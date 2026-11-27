@@ -32,15 +32,17 @@ enum class OverviewItemKind {
     ScheduleChange,
     CalendarEvent,
     GradeUpdate,
+    AppUpdate,
     Announcement,
 }
 
 internal fun OverviewItemKind.isPrivate(): Boolean = when (this) {
-    OverviewItemKind.CalendarEvent, OverviewItemKind.Announcement -> false
+    OverviewItemKind.CalendarEvent, OverviewItemKind.Announcement, OverviewItemKind.AppUpdate -> false
     else -> true
 }
 
 sealed interface OverviewDestination {
+    data object AppUpdate : OverviewDestination
     data object Schedule : OverviewDestination
     data object Calendar : OverviewDestination
     data class CalendarEvent(val id: String) : OverviewDestination

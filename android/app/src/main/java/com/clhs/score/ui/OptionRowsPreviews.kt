@@ -17,6 +17,7 @@ import com.clhs.score.data.FakeData
 import com.clhs.score.ui.theme.ScoreTheme
 import com.clhs.score.viewmodel.AuthState
 import com.clhs.score.viewmodel.SettingsUiState
+import com.clhs.score.viewmodel.UpdateState
 
 @Preview(name = "共用選項狀態 · Light", widthDp = 390, heightDp = 900)
 @Preview(name = "共用選項狀態 · Dark", widthDp = 390, heightDp = 900, uiMode = Configuration.UI_MODE_NIGHT_YES)
@@ -65,7 +66,7 @@ private fun GeneralSettingsContentPreview(signedIn: Boolean) {
     ScoreTheme {
         GeneralSettingsScreen(
             settings = AppSettings(),
-            uiState = SettingsUiState(),
+            uiState = SettingsUiState(updateState = UpdateState.UpdateAvailable(FakeData.appUpdate)),
             authState = if (signedIn) AuthState.Authenticated(0L) else AuthState.Guest,
             studentInfo = if (signedIn) FakeData.latestReport().studentInfo else null,
             onBack = {},

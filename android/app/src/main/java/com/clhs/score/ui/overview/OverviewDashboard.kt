@@ -113,8 +113,10 @@ private fun DashboardFloatingToolsPreview(
                 searchLocations = { emptyList() }, searchStations = { emptyList() },
                 retryLayout = {}, markYouBikeWidgetSeen = { true },
             ),
-            showNewWidgetBadge = false, authState = AuthState.Authenticated(1L),
-            onRequestLogin = {}, onOpenPersonal = {}, onOpenDestination = {}, showUpdateBadge = false,
+            showNewWidgetBadge = false,
+            authState = if (mode == "guest-update") AuthState.Guest else AuthState.Authenticated(1L),
+            onRequestLogin = {}, onOpenPersonal = {}, onOpenDestination = {},
+            availableUpdateVersion = FakeData.appUpdate.versionName,
             onRefresh = {}, unreadAnnouncementIds = emptySet(), isReadingAvailable = true,
             onRefreshYouBike = {}, cwaKeyConfigured = false, cwaKeySaving = false, cwaKeyMessage = null,
             onSaveCwaApiKey = {}, onClearCwaApiKey = {}, onDismissCwaKeyMessage = {}, onRefreshWeather = {}, initialAlertsStacked = mode == "stacked", initialAlertsHidden = mode == "hidden",
@@ -123,7 +125,7 @@ private fun DashboardFloatingToolsPreview(
 }
 
 class DashboardEditingPreviewProvider : androidx.compose.ui.tooling.preview.PreviewParameterProvider<String> {
-    override val values = sequenceOf("expanded", "stacked", "hidden", "editing")
+    override val values = sequenceOf("expanded", "stacked", "hidden", "editing", "guest-update")
 }
 
 class OverviewEditorActions(
@@ -147,7 +149,7 @@ internal fun OverviewDashboard(
     state: OverviewState, editor: OverviewEditorState, actions: OverviewEditorActions,
     showNewWidgetBadge: Boolean,
     authState: AuthState, onRequestLogin: () -> Unit, onOpenPersonal: () -> Unit,
-    onOpenDestination: (OverviewDestination) -> Unit, showUpdateBadge: Boolean,
+    onOpenDestination: (OverviewDestination) -> Unit, availableUpdateVersion: String?,
     onRefresh: () -> Unit,
     unreadAnnouncementIds: Set<String>, isReadingAvailable: Boolean,
     onRefreshYouBike: () -> Unit,
@@ -196,11 +198,28 @@ internal fun OverviewDashboard(
     val visible = remember(widgets) {
         widgets.filter { it.enabled && it.type != "date_time" && it.type != "alerts" }
     }
-    val alerts = remember(state.items, authState) {
-        if (authState is AuthState.Authenticated) state.items.filter { it.kind.isOverviewAlert() }
-        else emptyList()
+    val alerts = remember(state.items, authState, availableUpdateVersion) {
+        buildList {
+            if (authState is AuthState.Authenticated) {
+                addAll(state.items.filter { it.kind.isOverviewAlert() })
+            }
+            if (availableUpdateVersion != null) {
+                add(OverviewItem(
+                    id = "app-update-$availableUpdateVersion",
+                    priority = OverviewPriority.P2,
+                    kind = OverviewItemKind.AppUpdate,
+                    title = "有新版本",
+                    supportingText = "v$availableUpdateVersion · 查看更新內容",
+                    label = "App 更新",
+                    icon = "system_update",
+                    destination = OverviewDestination.AppUpdate,
+                ))
+            }
+        }
     }
-    var hiddenAlertIds by rememberSaveable(authState) { mutableStateOf(if (initialAlertsHidden) ArrayList(alerts.map { it.id }) else arrayListOf()) }
+    var hiddenAlertIds by rememberSaveable(authState) {
+        mutableStateOf<List<String>>(if (initialAlertsHidden) ArrayList(alerts.map { it.id }) else arrayListOf())
+    }
     var alertsStacked by rememberSaveable(authState) { mutableStateOf(initialAlertsStacked) }
     val visibleAlerts = alerts.filterNot { it.id in hiddenAlertIds }
     var restoringAlertIds by remember(authState) { mutableStateOf(emptySet<String>()) }
@@ -211,10 +230,9 @@ internal fun OverviewDashboard(
             restoringAlertIds = emptySet()
         }
     }
-    val canShowAlerts = authState is AuthState.Authenticated
-    val showAlertPanel = canShowAlerts && !editor.editing && visibleAlerts.isNotEmpty()
+    val showAlertPanel = !editor.editing && visibleAlerts.isNotEmpty()
     val inspectionMode = LocalInspectionMode.current
-    val alertVisibility = remember(authState, canShowAlerts) {
+    val alertVisibility = remember(authState) {
         MutableTransitionState(inspectionMode && showAlertPanel)
     }
     alertVisibility.targetState = showAlertPanel
@@ -228,7 +246,7 @@ internal fun OverviewDashboard(
     var gridScroll by remember { mutableStateOf<ScrollableState?>(null) }
     val dateHeight = 96.dp * density.fontScale
     val headerTop = actionsHeight + OverviewSpacing.headerGap
-    val expandedDateTop = headerTop + if (canShowAlerts) with(density) { alertsHeight.toDp() } else 0.dp
+    val expandedDateTop = headerTop + with(density) { alertsHeight.toDp() }
     val navigationClearance = LocalNavigationClearance.current
     val editProgress by animateFloatAsState(
         targetValue = if (editor.editing) 1f else 0f,
@@ -358,37 +376,35 @@ internal fun OverviewDashboard(
                 .fillMaxWidth()
                 .onSizeChanged { alertsHeight = it.height },
         ) {
-            if (canShowAlerts) {
-                AnimatedVisibility(
-                    visibleState = alertVisibility,
-                    enter = fadeIn(PocketMotion.stateChange()) +
-                        expandVertically(PocketMotion.contentReflow(), expandFrom = Alignment.Top, clip = false) +
-                        slideInVertically(PocketMotion.contentReflow()) { -it / 4 },
-                    exit = fadeOut(PocketMotion.stateChange()) +
-                        shrinkVertically(PocketMotion.contentReflow(), shrinkTowards = Alignment.Top, clip = false) +
-                        slideOutVertically(PocketMotion.contentReflow()) { -it / 4 },
-                ) {
-                    var lastVisibleAlerts by remember { mutableStateOf(visibleAlerts) }
-                    SideEffect { if (visibleAlerts.isNotEmpty()) lastVisibleAlerts = visibleAlerts }
-                    if (visibleAlerts.isNotEmpty() || lastVisibleAlerts.isNotEmpty()) {
-                        OverviewAlertPanel(
-                            alerts = visibleAlerts.ifEmpty { lastVisibleAlerts },
-                            restoringIds = restoringAlertIds,
-                            restoration = restoration.asState(),
-                            stacked = alertsStacked,
-                            maxListHeight = alertListHeight,
-                            cardGutter = alertGutter,
-                            panelVisible = showAlertPanel,
-                            onStackedChange = { alertsStacked = it },
-                            onHide = { id ->
-                                if (id !in hiddenAlertIds) hiddenAlertIds = ArrayList(hiddenAlertIds + id)
-                            },
-                            onHideAll = {
-                                hiddenAlertIds = ArrayList((hiddenAlertIds + visibleAlerts.map { it.id }).distinct())
-                            },
-                            onOpen = { item -> if (showAlertPanel) leave { onOpenDestination(item.destination) } },
-                        )
-                    }
+            AnimatedVisibility(
+                visibleState = alertVisibility,
+                enter = fadeIn(PocketMotion.stateChange()) +
+                    expandVertically(PocketMotion.contentReflow(), expandFrom = Alignment.Top, clip = false) +
+                    slideInVertically(PocketMotion.contentReflow()) { -it / 4 },
+                exit = fadeOut(PocketMotion.stateChange()) +
+                    shrinkVertically(PocketMotion.contentReflow(), shrinkTowards = Alignment.Top, clip = false) +
+                    slideOutVertically(PocketMotion.contentReflow()) { -it / 4 },
+            ) {
+                var lastVisibleAlerts by remember(authState) { mutableStateOf(visibleAlerts) }
+                SideEffect { if (visibleAlerts.isNotEmpty()) lastVisibleAlerts = visibleAlerts }
+                if (visibleAlerts.isNotEmpty() || lastVisibleAlerts.isNotEmpty()) {
+                    OverviewAlertPanel(
+                        alerts = visibleAlerts.ifEmpty { lastVisibleAlerts },
+                        restoringIds = restoringAlertIds,
+                        restoration = restoration.asState(),
+                        stacked = alertsStacked,
+                        maxListHeight = alertListHeight,
+                        cardGutter = alertGutter,
+                        panelVisible = showAlertPanel,
+                        onStackedChange = { alertsStacked = it },
+                        onHide = { id ->
+                            if (id !in hiddenAlertIds) hiddenAlertIds = ArrayList(hiddenAlertIds + id)
+                        },
+                        onHideAll = {
+                            hiddenAlertIds = ArrayList((hiddenAlertIds + visibleAlerts.map { it.id }).distinct())
+                        },
+                        onOpen = { item -> if (showAlertPanel) leave { onOpenDestination(item.destination) } },
+                    )
                 }
             }
         }
@@ -454,7 +470,7 @@ internal fun OverviewDashboard(
                                 enabled = !editor.editing && !editor.loading && editor.layoutError == null) {
                                 OutlinedRoundedSymbol("dashboard_customize", contentDescription = "編輯首頁")
                             }
-                            AccountIconButton(onClick = { if (!editor.editing) leave(onOpenPersonal) }, showUpdateBadge = showUpdateBadge, animateShape = false)
+                            AccountIconButton(onClick = { if (!editor.editing) leave(onOpenPersonal) }, animateShape = false)
                         }
                     }
                 }

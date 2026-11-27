@@ -258,24 +258,6 @@ fun GeneralSettingsScreen(
                     )
                 }
 
-                if (updateState is UpdateState.UpdateAvailable) {
-                    item {
-                        Box(Modifier.widthIn(max = ProfileMaxWidth).fillMaxWidth()) {
-                            SettingsGroup {
-                                SettingsRow(
-                                    icon = "system_update",
-                                    title = "有新版本",
-                                    supportingText = "查看更新內容",
-                                    value = "v${updateState.release.versionName}",
-                                    iconBadge = true,
-                                    compact = true,
-                                    onClick = onCheckUpdate,
-                                )
-                            }
-                        }
-                    }
-                }
-
                 if (BiometricHelper.canAuthenticate(context)) {
                     item {
                         SettingsSection("帳號安全") {

@@ -230,6 +230,13 @@ object FakeData {
     const val CURRENT_YEAR_VALUE = "114_1"
     const val CURRENT_EXAM_VALUE = "114_1_E4"
 
+    val appUpdate = UpdateResult.NewVersion(
+        versionName = "2026.11.26",
+        htmlUrl = "https://example.com/releases/2026.11.26",
+        apkAsset = null,
+        releaseNotes = "改善首頁通知顯示",
+    )
+
     val overviewGradeReminder: GradeReminderState = GradeReminderState(
         studentNo = session.studentNo,
         latestChangeSet = GradeChangeSet(
