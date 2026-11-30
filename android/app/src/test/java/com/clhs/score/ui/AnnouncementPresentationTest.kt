@@ -73,11 +73,12 @@ class AnnouncementPresentationTest {
     }
 
     @Test
-    fun emptyListDoesNotOverrideTheScrollAnchor() {
+    fun bookmarksArrivingAfterTheLoadingSkeletonKeepIdleViewportAtTop() {
         val anchor = AnnouncementTopAnchor()
-        assertFalse(anchor.shouldKeepAtTop(pinned.id, isAtTop = true, isScrollInProgress = false))
         assertFalse(anchor.shouldKeepAtTop(null, isAtTop = true, isScrollInProgress = false))
-        assertFalse(anchor.shouldKeepAtTop(unread.id, isAtTop = true, isScrollInProgress = false))
+        assertTrue(anchor.shouldKeepAtTop(pinned.id, isAtTop = true, isScrollInProgress = false))
+        assertTrue(anchor.shouldKeepAtTop(ordinary.id, isAtTop = true, isScrollInProgress = false))
+        assertFalse(anchor.shouldKeepAtTop(ordinary.id, isAtTop = true, isScrollInProgress = false))
     }
 
 

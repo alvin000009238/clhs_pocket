@@ -695,6 +695,7 @@ internal const val ANNOUNCEMENT_FOOTER_KEY = "announcement-footer"
 internal fun announcementItemKey(id: String): String = ANNOUNCEMENT_ITEM_PREFIX + id
 
 internal class AnnouncementTopAnchor {
+    private var hasObservedList = false
     private var previousFirstId: String? = null
 
     fun shouldKeepAtTop(
@@ -702,9 +703,10 @@ internal class AnnouncementTopAnchor {
         isAtTop: Boolean,
         isScrollInProgress: Boolean,
     ): Boolean {
-        val firstRowChanged = previousFirstId != null && firstId != null && previousFirstId != firstId
+        val firstAnnouncementChanged = hasObservedList && firstId != null && previousFirstId != firstId
+        hasObservedList = true
         previousFirstId = firstId
-        return firstRowChanged && isAtTop && !isScrollInProgress
+        return firstAnnouncementChanged && isAtTop && !isScrollInProgress
     }
 }
 
