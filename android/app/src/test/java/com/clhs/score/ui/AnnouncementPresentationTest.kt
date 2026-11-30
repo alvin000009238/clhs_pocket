@@ -40,40 +40,46 @@ class AnnouncementPresentationTest {
     }
 
     @Test
-    fun delayedUnreadInsertionKeepsIdleTopViewportAtTopOnce() {
+    fun firstPageReorderingDisplayedReadBookmarksKeepsIdleViewportAtTop() {
         val anchor = AnnouncementTopAnchor()
-        assertFalse(anchor.shouldKeepAtTop(setOf("pin"), null, isAtTop = true, isScrollInProgress = false))
-        assertTrue(anchor.shouldKeepAtTop(setOf("pin", "unread"), "unread", isAtTop = true, isScrollInProgress = false))
-        assertFalse(anchor.shouldKeepAtTop(setOf("pin", "unread"), "unread", isAtTop = true, isScrollInProgress = false))
+        val firstFallback = ordinary.copy(isPinned = true)
+        val bookmarks = listOf(firstFallback, pinned).map(AnnouncementBookmark::from)
+        val bookmarkedIds = bookmarks.map(AnnouncementBookmark::id).toSet()
+        val initial = orderAnnouncements(emptyList(), emptySet(), bookmarkedIds, bookmarks)
+        val loaded = orderAnnouncements(listOf(pinned, firstFallback, unread), emptySet(), bookmarkedIds, bookmarks)
+
+        assertEquals(firstFallback.id, initial.first().id)
+        assertEquals(pinned.id, loaded.first().id)
+        assertFalse(anchor.shouldKeepAtTop(initial.first().id, isAtTop = true, isScrollInProgress = false))
+        assertTrue(anchor.shouldKeepAtTop(loaded.first().id, isAtTop = true, isScrollInProgress = false))
+        assertFalse(anchor.shouldKeepAtTop(loaded.first().id, isAtTop = true, isScrollInProgress = false))
     }
 
     @Test
-    fun delayedUnreadInsertionPreservesScrolledOrMovingViewport() {
+    fun leadingUnreadInsertionKeepsIdleTopViewportAtTop() {
+        val anchor = AnnouncementTopAnchor()
+        assertFalse(anchor.shouldKeepAtTop(pinned.id, isAtTop = true, isScrollInProgress = false))
+        assertTrue(anchor.shouldKeepAtTop(unread.id, isAtTop = true, isScrollInProgress = false))
+    }
+
+    @Test
+    fun firstRowChangesPreserveScrolledOrMovingViewport() {
         for ((isAtTop, isScrolling) in listOf(false to false, true to true)) {
             val anchor = AnnouncementTopAnchor()
-            anchor.shouldKeepAtTop(setOf("pin"), null, isAtTop = true, isScrollInProgress = false)
-            assertFalse(anchor.shouldKeepAtTop(setOf("pin", "unread"), "unread", isAtTop, isScrolling))
-            assertFalse(anchor.shouldKeepAtTop(setOf("pin", "unread"), "unread", isAtTop = true, isScrollInProgress = false))
+            anchor.shouldKeepAtTop(pinned.id, isAtTop = true, isScrollInProgress = false)
+            assertFalse(anchor.shouldKeepAtTop(unread.id, isAtTop = isAtTop, isScrollInProgress = isScrolling))
+            assertFalse(anchor.shouldKeepAtTop(unread.id, isAtTop = true, isScrollInProgress = false))
         }
     }
 
     @Test
-    fun anUnreadBookmarkAtTheTopDoesNotRequestTheAnchorAgainWhenPagesChange() {
+    fun emptyListDoesNotOverrideTheScrollAnchor() {
         val anchor = AnnouncementTopAnchor()
-        val displayedIds = setOf("page-0", "saved")
-        assertFalse(anchor.shouldKeepAtTop(setOf("page-0"), null, isAtTop = true, isScrollInProgress = false))
-        assertTrue(anchor.shouldKeepAtTop(displayedIds, "saved", isAtTop = true, isScrollInProgress = false))
-        assertFalse(anchor.shouldKeepAtTop(displayedIds, "saved", isAtTop = true, isScrollInProgress = false))
-        assertFalse(anchor.shouldKeepAtTop(displayedIds + "page-1", "saved", isAtTop = true, isScrollInProgress = false))
+        assertFalse(anchor.shouldKeepAtTop(pinned.id, isAtTop = true, isScrollInProgress = false))
+        assertFalse(anchor.shouldKeepAtTop(null, isAtTop = true, isScrollInProgress = false))
+        assertFalse(anchor.shouldKeepAtTop(unread.id, isAtTop = true, isScrollInProgress = false))
     }
 
-    @Test
-    fun readStateChangesAndReplacementResultsDoNotRequestTopAnchor() {
-        val anchor = AnnouncementTopAnchor()
-        assertFalse(anchor.shouldKeepAtTop(setOf("pin", "unread"), "unread", isAtTop = true, isScrollInProgress = false))
-        assertFalse(anchor.shouldKeepAtTop(setOf("pin", "unread"), "pin", isAtTop = true, isScrollInProgress = false))
-        assertFalse(anchor.shouldKeepAtTop(setOf("replacement"), "replacement", isAtTop = true, isScrollInProgress = false))
-    }
 
     @Test
     fun reorderingPagesAboveTheSameViewportDoesNotRequestAnotherPage() {
