@@ -495,31 +495,22 @@ private fun AnnouncementList(
 ) {
     val listState = rememberLazyListState()
     val includeUnloadedBookmarks = uiState.searchQuery.isEmpty() && !uiState.hasFilters
-    val announcements = remember(uiState.announcements, unreadIds, bookmarks, includeUnloadedBookmarks) {
+    val announcements = remember(uiState.announcements, unreadIds, bookmarks, bookmarkedIds, includeUnloadedBookmarks) {
         orderAnnouncements(
             uiState.announcements, unreadIds, bookmarkedIds,
             bookmarkFallbacks = if (includeUnloadedBookmarks) bookmarks else emptyList(),
         )
     }
     val topAnchor = remember { AnnouncementTopAnchor() }
-    val displayedIds = remember(announcements) {
-        announcements.mapTo(HashSet(), SchoolAnnouncement::id)
-    }
     val firstId = announcements.firstOrNull()?.id
-    val firstUnreadId = firstId?.takeIf { it in unreadIds }
-    var previousBookmarks by remember { mutableStateOf(bookmarkedIds) }
-    var previousFirstId by remember { mutableStateOf(firstId) }
     SideEffect {
-        val keepTopAfterBookmarkChange = previousBookmarks != bookmarkedIds &&
-            previousFirstId != firstId && !listState.canScrollBackward && !listState.isScrollInProgress
-        previousBookmarks = bookmarkedIds
-        previousFirstId = firstId
-        val keepTopAfterUnreadInsertion = topAnchor.shouldKeepAtTop(
-                displayedIds, firstUnreadId,
-                isAtTop = !listState.canScrollBackward,
-                isScrollInProgress = listState.isScrollInProgress,
+        val keepAtTop = topAnchor.shouldKeepAtTop(
+            firstId,
+            isAtTop = !listState.canScrollBackward &&
+                listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0,
+            isScrollInProgress = listState.isScrollInProgress,
         )
-        if (keepTopAfterBookmarkChange || keepTopAfterUnreadInsertion) {
+        if (keepAtTop) {
             listState.requestScrollToItem(0)
         }
     }
@@ -704,18 +695,18 @@ internal const val ANNOUNCEMENT_FOOTER_KEY = "announcement-footer"
 internal fun announcementItemKey(id: String): String = ANNOUNCEMENT_ITEM_PREFIX + id
 
 internal class AnnouncementTopAnchor {
-    private var previousIds = emptySet<String>()
+    private var hasObservedList = false
+    private var previousFirstId: String? = null
 
     fun shouldKeepAtTop(
-        displayedIds: Set<String>,
-        firstUnreadId: String?,
+        firstId: String?,
         isAtTop: Boolean,
         isScrollInProgress: Boolean,
     ): Boolean {
-        val newUnreadAtTop = firstUnreadId != null && firstUnreadId !in previousIds &&
-            previousIds.isNotEmpty() && displayedIds.containsAll(previousIds)
-        previousIds = displayedIds
-        return newUnreadAtTop && isAtTop && !isScrollInProgress
+        val firstAnnouncementChanged = hasObservedList && firstId != null && previousFirstId != firstId
+        hasObservedList = true
+        previousFirstId = firstId
+        return firstAnnouncementChanged && isAtTop && !isScrollInProgress
     }
 }
 
