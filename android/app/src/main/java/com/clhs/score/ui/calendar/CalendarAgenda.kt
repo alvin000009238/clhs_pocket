@@ -24,10 +24,12 @@ import java.time.format.DateTimeFormatter
 private val agendaDate = DateTimeFormatter.ofPattern("M月d日")
 private val agendaTime = DateTimeFormatter.ofPattern("HH:mm")
 
-internal fun calendarAgendaDates(event: SchoolCalendarEvent, month: YearMonth): Sequence<LocalDate> {
+internal fun calendarAgendaDates(event: SchoolCalendarEvent, month: YearMonth? = null): Sequence<LocalDate> {
     if (!event.endExclusive.isAfter(event.start)) return emptySequence()
-    val first = maxOf(event.start.toLocalDate(), month.atDay(1))
-    val last = minOf(event.endExclusive.minusNanos(1).toLocalDate(), month.atEndOfMonth())
+    val eventFirst = event.start.toLocalDate()
+    val eventLast = event.endExclusive.minusNanos(1).toLocalDate()
+    val first = month?.let { maxOf(eventFirst, it.atDay(1)) } ?: eventFirst
+    val last = month?.let { minOf(eventLast, it.atEndOfMonth()) } ?: eventLast
     return generateSequence(first) { it.plusDays(1) }.takeWhile { it <= last }
 }
 
@@ -80,10 +82,12 @@ internal fun CalendarAgendaRow(
             verticalAlignment = Alignment.Top,
         ) {
             if (!largeText) {
-                Column(Modifier.width(45.dp).clearAndSetSemantics { contentDescription = timeRange }) {
-                    Text(start, style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
+                Column(Modifier.widthIn(min = 45.dp).width(IntrinsicSize.Max)
+                    .clearAndSetSemantics { contentDescription = timeRange }) {
+                    Text(start, style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1, softWrap = false)
                     if (!countdown) Text(end, style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        color = colors.onSurfaceVariant)
+                        color = colors.onSurfaceVariant, maxLines = 1, softWrap = false)
                 }
             }
             Spacer(Modifier.padding(top = 3.dp).size(width = 3.dp, height = 17.dp)
