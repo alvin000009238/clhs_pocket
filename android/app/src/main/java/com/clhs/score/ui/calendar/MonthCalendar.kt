@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import com.clhs.score.data.SchoolCalendarEvent
+import com.clhs.score.data.lastOccupiedDate
 import com.clhs.score.data.overlaps
 import com.clhs.score.ui.OutlinedRoundedSymbol
 import com.clhs.score.ui.hapticClick
@@ -179,9 +180,9 @@ internal fun calendarWeekTracks(
     val hidden = IntArray(7)
     val spans = buildList {
         for ((event, personal) in eventsInStartOrder) {
-            if (!event.endExclusive.isAfter(event.start)) continue
+            if (event.endExclusive.isBefore(event.start)) continue
             val start = maxOf(event.start.toLocalDate(), first)
-            val end = minOf(event.endExclusive.minusNanos(1).toLocalDate(), last)
+            val end = minOf(event.lastOccupiedDate(), last)
             if (end < start) continue
             val startColumn = (start.toEpochDay() - weekStart.toEpochDay()).toInt()
             val endColumn = (end.toEpochDay() - weekStart.toEpochDay()).toInt()

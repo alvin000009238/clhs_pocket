@@ -9,6 +9,20 @@ import java.time.YearMonth
 
 class CalendarAgendaTest {
     @Test
+    fun midnightPointAppearsOnlyOnItsStartDate() {
+        val monday = LocalDate.of(2026, 9, 7)
+        val midnight = monday.atStartOfDay()
+        val point = SchoolCalendarEvent("point", "活動開始", midnight, midnight, false)
+        val dates = listOf(monday.minusDays(1), monday, monday.plusDays(1))
+
+        assertEquals(listOf(monday), calendarAgendaDates(point).toList())
+        assertEquals(listOf(0, 1, 0), calendarDayCounts(listOf(point), dates).values.toList())
+        assertEquals(emptyList<MonthTrackSpan>(), calendarWeekTracks(monday.minusDays(7), listOf(point to false)).spans)
+        assertEquals(listOf(MonthTrackSpan(0, 0, 0, personal = false, allDay = false)),
+            calendarWeekTracks(monday, listOf(point to false)).spans)
+    }
+
+    @Test
     fun monthTracksContinueAcrossWeeksAndCountOverflowPerDate() {
         val monday = LocalDate.of(2026, 9, 7)
         val continuation = SchoolCalendarEvent("fair", "書展", monday.minusDays(2).atStartOfDay(),

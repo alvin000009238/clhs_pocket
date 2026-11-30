@@ -814,7 +814,17 @@ fun AppShell(
                         targetCountdownId = route.countdownId,
                         countdowns = countdowns,
                         countdownsLoading = overviewEditor.loading,
-                        onEditCountdown = { editingCountdownId = it },
+                        onEditCountdown = { id ->
+                            if (overviewEditor.editing) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "請先回首頁儲存或取消編輯，再修改倒數",
+                                    android.widget.Toast.LENGTH_LONG,
+                                ).show()
+                            } else {
+                                editingCountdownId = id
+                            }
+                        },
                         personalLaunch = route.personal,
                         onSavePersonal = viewModel::savePersonal,
                         onDeletePersonal = viewModel::deletePersonal,

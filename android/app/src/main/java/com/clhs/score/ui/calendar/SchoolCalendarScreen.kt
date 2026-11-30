@@ -156,7 +156,7 @@ fun SchoolCalendarScreen(
     }
     val search = searchText.trim()
     val agendaMode = listMode && search.isEmpty()
-    var agendaJump by remember { mutableStateOf<LocalDate?>(null) }
+    var agendaJump by rememberSaveable { mutableStateOf(today.toEpochDay().takeIf { initialListMode }) }
     var previousSearch by rememberSaveable { mutableStateOf(search) }
     val monthEntries = remember(entries, month) {
         entries.filter { entry ->
@@ -179,12 +179,6 @@ fun SchoolCalendarScreen(
             putIfAbsent(selected, mutableListOf())
         }
     }
-    LaunchedEffect(agendaMode) {
-        if (agendaMode) {
-            dayNumber = today.toEpochDay()
-            agendaJump = today
-        }
-    }
     val agendaDate by remember(listState, selected) {
         derivedStateOf {
             listState.layoutInfo.visibleItemsInfo
@@ -198,7 +192,7 @@ fun SchoolCalendarScreen(
     }
     val headerItems = (if (agendaMode) 1 else 2) + listOf(uiState.personalReadFailed, uiState.errorMessage != null, uiState.isInitialLoading).count { it }
     LaunchedEffect(agendaJump, agendaDays, headerItems) {
-        val requested = agendaJump ?: return@LaunchedEffect
+        val requested = agendaJump?.let(LocalDate::ofEpochDay) ?: return@LaunchedEffect
         if (!agendaMode || requested !in agendaDays) return@LaunchedEffect
         val previousItems = agendaDays.entries.takeWhile { it.key < requested }.sumOf { 1 + it.value.size }
         listState.scrollToItem(headerItems + previousItems)
@@ -228,6 +222,10 @@ fun SchoolCalendarScreen(
     }
     val canWrite = !uiState.personalLoading && !uiState.personalReadFailed
     val showDateAction = search.isEmpty() && !searchOpen && canWrite
+    val collapseSearch = {
+        focus.clearFocus()
+        searchOpen = false
+    }
     val closeSearch = {
         focus.clearFocus()
         searchText = ""
@@ -245,9 +243,11 @@ fun SchoolCalendarScreen(
         detailKey = null
         if (returnToCaller) onBack()
     }
-    BackHandler((searchOpen || search.isNotEmpty()) && !editorOpen && detailKey == null, onBack = closeSearch)
+    BackHandler(searchOpen && !editorOpen && detailKey == null, onBack = collapseSearch)
     LaunchedEffect(search) {
-        if (search != previousSearch) listState.scrollToItem(0)
+        if (search != previousSearch) {
+            if (agendaMode) agendaJump = today.toEpochDay() else listState.scrollToItem(0)
+        }
         previousSearch = search
     }
     LaunchedEffect(uiState.noticeMessage) {
@@ -259,12 +259,12 @@ fun SchoolCalendarScreen(
     }
 
     FloatingSubpageLayout(
-        onBack = if (searchOpen || search.isNotEmpty()) closeSearch else onBack,
+        onBack = if (searchOpen) collapseSearch else onBack,
         snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = if (showDateAction) 88.dp else 0.dp)) },
         toolbar = {
             PocketSearchToolbar(
                 expanded = searchOpen,
-                onExpandedChange = { searchOpen = it },
+                onExpandedChange = { if (it) searchOpen = true else collapseSearch() },
                 query = searchText,
                 onQueryChange = { searchText = it; onSearch(it) },
                 maxLength = SCHOOL_CALENDAR_SEARCH_MAX_LENGTH,
@@ -275,7 +275,7 @@ fun SchoolCalendarScreen(
                     if (search.isEmpty()) {
                         PocketOverflowMenuItem(text = { Text(if (agendaMode) "回到今天" else "回到頂端") }, onClick = {
                             closeMenu()
-                            if (agendaMode) agendaJump = today
+                            if (agendaMode) agendaJump = today.toEpochDay()
                             else scope.launch { listState.animateScrollToItem(0) }
                         })
                     }
@@ -314,7 +314,13 @@ fun SchoolCalendarScreen(
                             if (search.isEmpty() && !agendaMode) {
                                 CalendarViewControls(
                                     listMode,
-                                    onListMode = { listMode = it },
+                                    onListMode = { mode ->
+                                        listMode = mode
+                                        if (mode) {
+                                            dayNumber = today.toEpochDay()
+                                            agendaJump = today.toEpochDay()
+                                        }
+                                    },
                                 )
                             } else if (!searchOpen && search.isNotEmpty()) {
                                 InputChip(
@@ -450,7 +456,7 @@ fun SchoolCalendarScreen(
                     ) {
                         CalendarViewControls(listMode, onListMode = { mode ->
                             listMode = mode
-                            scope.launch { listState.scrollToItem(0) }
+                            if (!mode) scope.launch { listState.scrollToItem(0) }
                         })
                     }
                     AnimatedVisibility(
@@ -528,7 +534,7 @@ fun SchoolCalendarScreen(
 
     if (pickDay) CalendarDatePicker(selected, onDismiss = { pickDay = false }, onSelect = {
         dayNumber = it.toEpochDay()
-        if (agendaMode) agendaJump = it
+        if (agendaMode) agendaJump = it.toEpochDay()
         pickDay = false
     })
 
@@ -607,7 +613,7 @@ fun SchoolCalendarScreen(
                     onSavePersonal(event, isNew)
                     val eventDate = event.asCalendarEvent().start.toLocalDate()
                     if (!agendaMode || isNew) dayNumber = eventDate.toEpochDay()
-                    if (agendaMode && isNew) agendaJump = eventDate
+                    if (agendaMode && isNew) agendaJump = eventDate.toEpochDay()
                     closeEditor()
                     if (personalLaunch != PersonalCalendarLaunch.Create) {
                         scope.launch {

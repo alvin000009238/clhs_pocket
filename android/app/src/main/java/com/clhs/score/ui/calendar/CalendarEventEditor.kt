@@ -266,7 +266,12 @@ private fun CalendarTimePicker(time: LocalTime, onDismiss: () -> Unit, onSelect:
         onDismissRequest = onDismiss,
         title = { Text("選擇時間") },
         text = { TimeInput(state) },
-        confirmButton = { TextButton(onClick = { onSelect(state.hour * 60 + state.minute) }) { Text("確定") } },
+        confirmButton = {
+            TextButton(
+                enabled = state.hourInput in 0..23 && state.minuteInput in 0..59,
+                onClick = { onSelect(state.hour * 60 + state.minute) },
+            ) { Text("確定") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
 }

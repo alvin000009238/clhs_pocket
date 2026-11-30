@@ -117,4 +117,11 @@ class PersonalCalendarRepository internal constructor(private val store: DataSto
 }
 
 internal fun SchoolCalendarEvent.overlaps(startInclusive: LocalDateTime, endExclusive: LocalDateTime): Boolean =
-    start.isBefore(endExclusive) && this.endExclusive.isAfter(startInclusive)
+    start.isBefore(endExclusive) && if (this.endExclusive == start) {
+        !start.isBefore(startInclusive)
+    } else {
+        this.endExclusive.isAfter(startInclusive)
+    }
+
+internal fun SchoolCalendarEvent.lastOccupiedDate(): LocalDate =
+    if (endExclusive == start) start.toLocalDate() else endExclusive.minusNanos(1).toLocalDate()

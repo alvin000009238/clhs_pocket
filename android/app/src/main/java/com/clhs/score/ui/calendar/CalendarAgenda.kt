@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import com.clhs.score.data.SchoolCalendarEvent
+import com.clhs.score.data.lastOccupiedDate
 import com.clhs.score.ui.OutlinedRoundedSymbol
 import com.clhs.score.ui.hapticClick
 import java.time.LocalDate
@@ -25,9 +26,9 @@ private val agendaDate = DateTimeFormatter.ofPattern("M月d日")
 private val agendaTime = DateTimeFormatter.ofPattern("HH:mm")
 
 internal fun calendarAgendaDates(event: SchoolCalendarEvent, month: YearMonth? = null): Sequence<LocalDate> {
-    if (!event.endExclusive.isAfter(event.start)) return emptySequence()
+    if (event.endExclusive.isBefore(event.start)) return emptySequence()
     val eventFirst = event.start.toLocalDate()
-    val eventLast = event.endExclusive.minusNanos(1).toLocalDate()
+    val eventLast = event.lastOccupiedDate()
     val first = month?.let { maxOf(eventFirst, it.atDay(1)) } ?: eventFirst
     val last = month?.let { minOf(eventLast, it.atEndOfMonth()) } ?: eventLast
     return generateSequence(first) { it.plusDays(1) }.takeWhile { it <= last }
@@ -74,7 +75,8 @@ internal fun CalendarAgendaRow(
     val nextMidnight = midnight.plusDays(1)
     val start = maxOf(event.start, midnight).format(agendaTime)
     val end = if (event.endExclusive >= nextMidnight) "24:00" else event.endExclusive.format(agendaTime)
-    val timeRange = if (countdown) start else "$start – $end"
+    val showsEnd = !countdown && event.endExclusive != event.start
+    val timeRange = if (!showsEnd) start else "$start – $end"
     Surface(onClick = hapticClick(onClick), modifier = Modifier.fillMaxWidth(), color = Color.Transparent) {
         Row(
             Modifier.heightIn(min = 48.dp).padding(horizontal = 5.dp, vertical = 9.dp),
@@ -86,7 +88,7 @@ internal fun CalendarAgendaRow(
                     .clearAndSetSemantics { contentDescription = timeRange }) {
                     Text(start, style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                         maxLines = 1, softWrap = false)
-                    if (!countdown) Text(end, style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    if (showsEnd) Text(end, style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = colors.onSurfaceVariant, maxLines = 1, softWrap = false)
                 }
             }

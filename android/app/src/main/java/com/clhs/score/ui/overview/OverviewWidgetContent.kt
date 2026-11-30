@@ -234,7 +234,7 @@ internal fun OverviewWidgetContent(
         "calendar" -> {
             val listConfig = config as OverviewWidgetConfig.ListItems
             val limit = listConfig.limit
-            val items = remember(state.items, state.calendarEvents, listConfig) {
+            val items = remember(state.items, state.calendarEvents, state.personalCalendarEvents, listConfig) {
                 state.recentEvents(listConfig)
             }
             OverviewSection(
