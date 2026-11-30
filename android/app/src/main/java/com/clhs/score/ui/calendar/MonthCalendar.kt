@@ -41,9 +41,10 @@ import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.flow.dropWhile
 
 private val spokenDate = DateTimeFormatter.ofPattern("yyyy 年 M 月 d 日 EEEE", Locale.TAIWAN)
-private val weekdays = listOf("一", "二", "三", "四", "五", "六", "日")
+private val weekdays = listOf("日", "一", "二", "三", "四", "五", "六")
 private const val MONTH_TRACK_COUNT = 3
 private val monthTrackHeight = 15.dp
 
@@ -91,8 +92,10 @@ internal fun MonthCalendar(
                 val pageIndex = (month.year + 10000) * 12 + month.monthValue - 1
                 val pager = rememberPagerState(initialPage = pageIndex) { 240000 }
                 LaunchedEffect(pager, pageIndex) {
-                    if (pager.settledPage != pageIndex) pager.animateScrollToPage(pageIndex)
-                    snapshotFlow { pager.settledPage }.collect { settled ->
+                    if (pager.settledPage != pageIndex || pager.currentPage != pageIndex) {
+                        pager.requestScrollToPage(pageIndex)
+                    }
+                    snapshotFlow { pager.settledPage }.dropWhile { it != pageIndex }.collect { settled ->
                         if (settled != pageIndex) {
                             val target = YearMonth.of(settled / 12 - 10000, settled % 12 + 1)
                             selectDate.value(target.atDay(1))
@@ -114,7 +117,7 @@ internal fun MonthCalendar(
                     ) { index ->
                         val page = YearMonth.of(index / 12 - 10000, index % 12 + 1)
                         val first = page.atDay(1)
-                        val firstOffset = first.dayOfWeek.value - 1
+                        val firstOffset = first.dayOfWeek.value % 7
                         val dates = remember(page) {
                             val weeks = (firstOffset + page.lengthOfMonth() + 6) / 7
                             List(weeks * 7) { first.plusDays((it - firstOffset).toLong()) }
