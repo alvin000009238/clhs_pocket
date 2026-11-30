@@ -14,6 +14,15 @@ import java.time.LocalDate
 
 class OverviewWidgetLayoutTest {
     @Test
+    fun extremeImportedCountdownRemainsConfiguredWithoutCrashingCalendar() {
+        val config = OverviewWidgetConfig.CustomCountdown("日期上限", java.time.LocalDate.MAX.toString())
+        val widget = OverviewWidgetInstance.create("countdown", config)
+
+        assertEquals(config, widget.config())
+        assertNull(widget.customCountdownCalendarEvent())
+    }
+
+    @Test
     fun savedCustomCountdownWithoutTimeAppearsAsAnAllDayCalendarEntry() {
         val widget = OverviewWidgetInstance.create("countdown",
             OverviewWidgetConfig.CustomCountdown("報名截止", "2026-10-05"))

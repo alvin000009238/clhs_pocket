@@ -51,9 +51,9 @@ private val monthTrackHeight = 15.dp
 internal fun MonthCalendar(
     selected: LocalDate,
     today: LocalDate,
-    listMode: Boolean,
     schoolEvents: List<SchoolCalendarEvent>,
     personalEvents: List<SchoolCalendarEvent>,
+    countdowns: List<SchoolCalendarEvent>,
     onSelect: (LocalDate) -> Unit,
     onPickDate: () -> Unit,
 ) {
@@ -62,10 +62,9 @@ internal fun MonthCalendar(
     val dayLabelHeight = with(LocalDensity.current) { MaterialTheme.typography.bodyLarge.lineHeight.toDp() } + 2.dp
     val changeMonth: (Long) -> Unit = { delta ->
         val target = month.plusMonths(delta)
-        onSelect(target.atDay(selected.dayOfMonth.coerceAtMost(target.lengthOfMonth())))
+        onSelect(target.atDay(1))
     }
     val selectDate = rememberUpdatedState(onSelect)
-    val selectedDate = rememberUpdatedState(selected)
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(
@@ -80,11 +79,6 @@ internal fun MonthCalendar(
                     OutlinedRoundedSymbol("keyboard_arrow_down", size = 18.dp, contentDescription = "跳至日期")
                 }
             }
-            if (selected != today) {
-                IconButton(onClick = hapticClick { onSelect(today) }) {
-                    OutlinedRoundedSymbol("calendar_today", contentDescription = "回今天")
-                }
-            }
             IconButton(onClick = hapticClick { changeMonth(-1) }) {
                 OutlinedRoundedSymbol("arrow_back", contentDescription = "上一個月")
             }
@@ -92,7 +86,7 @@ internal fun MonthCalendar(
                 OutlinedRoundedSymbol("arrow_forward", contentDescription = "下一個月")
             }
         }
-        if (!listMode) BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp)) {
             if (maxWidth >= 336.dp) {
                 val pageIndex = (month.year + 10000) * 12 + month.monthValue - 1
                 val pager = rememberPagerState(initialPage = pageIndex) { 240000 }
@@ -101,7 +95,7 @@ internal fun MonthCalendar(
                     snapshotFlow { pager.settledPage }.collect { settled ->
                         if (settled != pageIndex) {
                             val target = YearMonth.of(settled / 12 - 10000, settled % 12 + 1)
-                            selectDate.value(target.atDay(selectedDate.value.dayOfMonth.coerceAtMost(target.lengthOfMonth())))
+                            selectDate.value(target.atDay(1))
                         }
                     }
                 }
@@ -127,10 +121,11 @@ internal fun MonthCalendar(
                         }
                         val schoolCounts = remember(schoolEvents, dates) { calendarDayCounts(schoolEvents, dates) }
                         val personalCounts = remember(personalEvents, dates) { calendarDayCounts(personalEvents, dates) }
-                        val weeksWithTracks = remember(dates, schoolEvents, personalEvents) {
+                        val countdownCounts = remember(countdowns, dates) { calendarDayCounts(countdowns, dates) }
+                        val weeksWithTracks = remember(dates, schoolEvents, personalEvents, countdowns) {
                             val start = dates.first().atStartOfDay()
                             val end = dates.last().plusDays(1).atStartOfDay()
-                            val events = (schoolEvents.map { it to false } + personalEvents.map { it to true })
+                            val events = (schoolEvents.map { it to false } + (personalEvents + countdowns).map { it to true })
                                 .filter { it.first.overlaps(start, end) }
                                 .sortedWith(compareBy<Pair<SchoolCalendarEvent, Boolean>> { it.first.start }
                                     .thenByDescending { it.first.endExclusive })
@@ -149,6 +144,7 @@ internal fun MonthCalendar(
                                                 inMonth = YearMonth.from(date) == page, past = date < today,
                                                 schoolCount = schoolCounts.getValue(date),
                                                 personalCount = personalCounts.getValue(date),
+                                                countdownCount = countdownCounts.getValue(date),
                                                 hiddenCount = tracks.hiddenByDay[column], showOverflow = showOverflow,
                                                 dayLabelHeight = dayLabelHeight, modifier = Modifier.weight(1f),
                                                 onClick = { if (page == month) onSelect(date) },
@@ -236,6 +232,7 @@ private fun CalendarDay(
     past: Boolean,
     schoolCount: Int,
     personalCount: Int,
+    countdownCount: Int,
     hiddenCount: Int,
     showOverflow: Boolean,
     dayLabelHeight: Dp,
@@ -249,7 +246,8 @@ private fun CalendarDay(
         if (today) add("今天")
         if (schoolCount > 0) add("${schoolCount} 筆校方行程")
         if (personalCount > 0) add("${personalCount} 筆個人行程")
-        if (schoolCount + personalCount == 0) add("沒有行程")
+        if (countdownCount > 0) add("${countdownCount} 筆首頁倒數")
+        if (schoolCount + personalCount + countdownCount == 0) add("沒有行程")
     }.joinToString("，")
     Box(
         modifier.heightIn(min = 48.dp).clip(shape)
@@ -291,7 +289,10 @@ private fun CalendarDay(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CalendarDatePicker(date: LocalDate, onDismiss: () -> Unit, onSelect: (LocalDate) -> Unit) {
-    val state = rememberDatePickerState(initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        yearRange = minOf(1900, date.year)..maxOf(2100, date.year),
+    )
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {

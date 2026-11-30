@@ -253,6 +253,7 @@ internal fun OverviewWidgetInstance.customCountdownCalendarEvent(): SchoolCalend
     val date = LocalDate.parse(config.date)
     val time = config.time?.let(LocalTime::parse)
     val start = if (time == null) date.atStartOfDay() else date.atTime(time)
+    if (date.year !in -10000..9999) return null
     val nextDay = date.plusDays(1).atStartOfDay()
     return SchoolCalendarEvent(id, config.title, start,
         if (time == null) nextDay else minOf(start.plusMinutes(1), nextDay), time == null)

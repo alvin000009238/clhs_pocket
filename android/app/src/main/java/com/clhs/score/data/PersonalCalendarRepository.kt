@@ -92,7 +92,10 @@ class PersonalCalendarRepository internal constructor(private val store: DataSto
     }
 
     suspend fun clear() {
-        store.edit { it.remove(calendarKey) }
+        store.edit { preferences ->
+            read(preferences)
+            preferences.remove(calendarKey)
+        }
     }
 
     private fun encode(events: List<PersonalCalendarEvent>) =

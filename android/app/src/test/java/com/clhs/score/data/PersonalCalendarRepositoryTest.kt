@@ -62,6 +62,7 @@ class PersonalCalendarRepositoryTest {
         assertTrue(runCatching { repository.events.first() }.exceptionOrNull() is IOException)
         assertTrue(runCatching { repository.save(event, isNew = true) }.exceptionOrNull() is IOException)
         assertTrue(runCatching { repository.delete(event.id) }.exceptionOrNull() is IOException)
+        assertTrue(runCatching { repository.clear() }.exceptionOrNull() is IOException)
         assertEquals(unknown, store.data.first()[key])
     }
 
