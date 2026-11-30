@@ -272,8 +272,9 @@ fun SchoolCalendarScreen(
                 collapsedWidth = 144.dp,
             ) {
                 IconButton(onClick = hapticClick {
+                    if (searchText.isNotEmpty()) closeSearch()
                     dayNumber = today.toEpochDay()
-                    if (agendaMode) agendaJump = today.toEpochDay()
+                    if (listMode) agendaJump = today.toEpochDay()
                     else scope.launch { listState.scrollToItem(0) }
                 }) {
                     Box(
@@ -288,6 +289,7 @@ fun SchoolCalendarScreen(
                     }
                 }
                 IconButton(onClick = hapticClick {
+                    if (searchText.isNotEmpty()) closeSearch()
                     listMode = !listMode
                     if (listMode) {
                         dayNumber = today.toEpochDay()
@@ -309,13 +311,17 @@ fun SchoolCalendarScreen(
             onRefresh = { focus.clearFocus(); onRefresh() },
         ) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                val agendaViewport = (maxHeight - padding.calculateTopPadding() - 8.dp).coerceAtLeast(0.dp)
+                val listTopPadding = padding.calculateTopPadding() + 8.dp
+                val listBottomPadding = if (showDateAction) 112.dp else 88.dp
+                val navigationPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                val agendaViewport = (maxHeight - listTopPadding - listBottomPadding - navigationPadding)
+                    .coerceAtLeast(0.dp)
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize().navigationBarsPadding().imePadding(),
                     contentPadding = readingContentPadding(PaddingValues(
-                        start = 12.dp, end = 12.dp, top = padding.calculateTopPadding() + 8.dp,
-                        bottom = if (showDateAction) 112.dp else 88.dp,
+                        start = 12.dp, end = 12.dp, top = listTopPadding,
+                        bottom = listBottomPadding,
                     )),
                 ) {
                     item("calendar-header") {
@@ -398,8 +404,9 @@ fun SchoolCalendarScreen(
                         }
                     }
                     if (agendaDays.isNotEmpty()) {
-                        val lastDayMinimum = 48.dp * (1 + agendaDays.values.last().size)
-                        item("agenda-end-space") {
+                        val (lastDate, lastEvents) = agendaDays.entries.last()
+                        val lastDayMinimum = 48.dp * (1 + lastEvents.size)
+                        item("agenda:${lastDate.toEpochDay()}:end-space") {
                             Spacer(Modifier.height((agendaViewport - lastDayMinimum).coerceAtLeast(0.dp)))
                         }
                     }
