@@ -18,6 +18,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import com.clhs.score.domain.overview.customCountdownCalendarEvent
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -481,6 +485,8 @@ fun AppShell(
                             when (destination) {
                                 OverviewDestination.Schedule ->
                                     navigator.selectTopLevel(TopLevelDestination.Schedule)
+                                is OverviewDestination.CustomCountdown ->
+                                    navigator.navigate(SchoolCalendarRoute(countdownId = destination.id))
                                 is OverviewDestination.CalendarEvent ->
                                     navigator.navigate(SchoolCalendarRoute(destination.id))
                                 is OverviewDestination.PersonalCalendarEvent ->
@@ -782,9 +788,18 @@ fun AppShell(
                         factory = SchoolCalendarViewModel.factory(context, route.eventId, fullCalendar = true),
                     )
                     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                    val countdowns = remember(overviewEditor.committed) {
+                        overviewEditor.committed.orEmpty().mapNotNull { it.customCountdownCalendarEvent() }
+                    }
+                    var editingCountdownId by rememberSaveable { mutableStateOf<String?>(null) }
+                    val countdownScope = rememberCoroutineScope()
                     com.clhs.score.ui.calendar.SchoolCalendarScreen(
                         uiState = uiState,
                         targetEventId = route.eventId,
+                        targetCountdownId = route.countdownId,
+                        countdowns = countdowns,
+                        countdownsLoading = overviewEditor.loading,
+                        onEditCountdown = { editingCountdownId = it },
                         personalLaunch = route.personal,
                         onSavePersonal = viewModel::savePersonal,
                         onDeletePersonal = viewModel::deletePersonal,
@@ -823,6 +838,32 @@ fun AppShell(
                         },
                         onNoticeShown = viewModel::consumeNotice,
                     )
+                    val countdownToEdit = overviewEditor.committed.orEmpty().firstOrNull {
+                        it.id == editingCountdownId && it.customCountdownCalendarEvent() != null
+                    }
+                    if (countdownToEdit != null) {
+                        com.clhs.score.ui.overview.OverviewWidgetConfigSheet(
+                            widget = countdownToEdit,
+                            customCountdownOnly = true,
+                            state = overviewState,
+                            onSearchLocations = overviewViewModel::searchLocations,
+                            onSearchStations = overviewViewModel::searchStations,
+                            onDismiss = { editingCountdownId = null },
+                            onConfirm = { updated ->
+                                if (!overviewEditor.saving) countdownScope.launch {
+                                    try {
+                                        overviewViewModel.updateCustomCountdown(countdownToEdit, updated)
+                                        editingCountdownId = null
+                                    } catch (error: CancellationException) {
+                                        throw error
+                                    } catch (_: Exception) {
+                                        android.widget.Toast.makeText(context, "倒數未能儲存，請再試一次",
+                                            android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                        )
+                    }
                 }
                 entry<SchoolAnnouncementsRoute> {
                     val context = LocalContext.current

@@ -247,6 +247,17 @@ object OverviewLayoutEngine {
     }
 }
 
+internal fun OverviewWidgetInstance.customCountdownCalendarEvent(): SchoolCalendarEvent? {
+    if (!enabled) return null
+    val config = config() as? OverviewWidgetConfig.CustomCountdown ?: return null
+    val date = LocalDate.parse(config.date)
+    val time = config.time?.let(LocalTime::parse)
+    val start = if (time == null) date.atStartOfDay() else date.atTime(time)
+    val nextDay = date.plusDays(1).atStartOfDay()
+    return SchoolCalendarEvent(id, config.title, start,
+        if (time == null) nextDay else minOf(start.plusMinutes(1), nextDay), time == null)
+}
+
 fun OverviewWidgetInstance.countdownItem(state: OverviewState): OverviewItem? = when (val config = config()) {
     is OverviewWidgetConfig.SchoolEvent -> state.withPreferences(OverviewPreferences(countdownEventIds = setOf(config.eventId)))
         .countdowns.firstOrNull()?.copy(id = id)
@@ -264,7 +275,7 @@ fun OverviewWidgetInstance.countdownItem(state: OverviewState): OverviewItem? = 
                 else -> "${remaining.toMinutes().coerceAtLeast(1)} 分鐘" }
         }
         OverviewItem(id, OverviewPriority.P1, OverviewItemKind.CalendarEvent, config.title,
-            config.date + (config.time?.let { " $it" } ?: ""), label, "calendar_today", OverviewDestination.Calendar,
+            config.date + (config.time?.let { " $it" } ?: ""), label, "calendar_today", OverviewDestination.CustomCountdown(id),
             displayDate = date)
     }.getOrNull()
     else -> null

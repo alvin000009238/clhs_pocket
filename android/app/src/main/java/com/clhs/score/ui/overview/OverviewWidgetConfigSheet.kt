@@ -84,6 +84,7 @@ fun OverviewWidgetConfigSheet(
     onSearchStations: suspend (String) -> List<YouBikeStation>,
     onConfirm: (OverviewWidgetInstance) -> Unit,
     onDismiss: () -> Unit,
+    customCountdownOnly: Boolean = false,
     cwaKeyConfigured: Boolean = false,
     cwaKeySaving: Boolean = false,
     cwaKeyMessage: String? = null,
@@ -251,8 +252,10 @@ fun OverviewWidgetConfigSheet(
                             Text("顯示前 50 筆，請輸入更完整的地點或站名", style = MaterialTheme.typography.bodySmall)
                     }
                     "countdown" -> {
-                        ChoiceRow("學校行程", icon = "calendar_today", selected = !customCountdown, onSelect = { customCountdown = false })
-                        ChoiceRow("自訂日期", icon = "event", selected = customCountdown, onSelect = { customCountdown = true })
+                        if (!customCountdownOnly) {
+                            ChoiceRow("學校行程", icon = "calendar_today", selected = !customCountdown, onSelect = { customCountdown = false })
+                            ChoiceRow("自訂日期", icon = "event", selected = customCountdown, onSelect = { customCountdown = true })
+                        }
                         if (customCountdown) {
                             OutlinedTextField(title, { title = it }, modifier = Modifier.fillMaxWidth(), label = { Text("名稱") }, singleLine = true)
                             TextButton(onClick = hapticClick { showDate = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),

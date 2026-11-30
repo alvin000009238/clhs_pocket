@@ -13,6 +13,21 @@ import java.time.LocalDateTime
 import java.time.LocalDate
 
 class OverviewWidgetLayoutTest {
+    @Test
+    fun savedCustomCountdownWithoutTimeAppearsAsAnAllDayCalendarEntry() {
+        val widget = OverviewWidgetInstance.create("countdown",
+            OverviewWidgetConfig.CustomCountdown("報名截止", "2026-10-05"))
+            .copy(configuration = """{"type":"custom_countdown","title":"報名截止","date":"2026-10-05"}""")
+
+        val event = checkNotNull(widget.customCountdownCalendarEvent())
+        assertEquals(widget.id, event.id)
+        assertEquals("2026-10-05T00:00", event.start.toString())
+        assertEquals("2026-10-06T00:00", event.endExclusive.toString())
+        assertEquals(true, event.isAllDay)
+        assertNull(widget.copy(enabled = false).customCountdownCalendarEvent())
+        assertNull(widget.copy(configVersion = 2).customCountdownCalendarEvent())
+    }
+
     @Test fun laterSmallWidgetCannotBackfillAboveEarlierFullWidthWidgets() {
         val widgets = listOf(
             weather("youbike", OverviewWidgetSize(2, 1)),

@@ -43,6 +43,7 @@ internal fun OverviewItemKind.isPrivate(): Boolean = when (this) {
 sealed interface OverviewDestination {
     data object Schedule : OverviewDestination
     data object Calendar : OverviewDestination
+    data class CustomCountdown(val id: String) : OverviewDestination
     data class CalendarEvent(val id: String) : OverviewDestination
     data class PersonalCalendarEvent(val id: String) : OverviewDestination
     data object NewPersonalCalendarEvent : OverviewDestination

@@ -12,6 +12,7 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import com.clhs.score.domain.overview.OverviewWidgetConfig
 import com.clhs.score.domain.overview.OverviewWidgetDefinitions
 import com.clhs.score.domain.overview.OverviewWidgetInstance
 import com.clhs.score.domain.overview.OverviewWidgetSize
@@ -52,6 +53,11 @@ abstract class OverviewLayoutDao {
     }
     @Insert abstract suspend fun insertMetadata(metadata: OverviewLayoutMetadata)
     @Insert abstract suspend fun insertWidgets(widgets: List<OverviewWidgetEntity>)
+    @Query("UPDATE overview_widget_instances SET configuration = :configuration WHERE id = :id " +
+        "AND type = 'countdown' AND configVersion = 1 AND configuration = :expected " +
+        "AND (SELECT formatVersion FROM overview_layout_metadata WHERE id = 1) IN (1, 2)")
+    abstract suspend fun updateCountdown(id: String, expected: String, configuration: String): Int
+
     @Query("DELETE FROM overview_widget_instances") abstract suspend fun deleteWidgets()
     @Query("UPDATE overview_layout_metadata SET formatVersion = 2 WHERE id = 1") abstract suspend fun markOrdered()
 
@@ -100,6 +106,13 @@ class OverviewLayoutRepository internal constructor(private val dao: OverviewLay
     internal suspend fun restore(snapshot: OverviewLayoutSnapshot) {
         validate(snapshot.widgets)
         dao.restore(snapshot.widgets.entities(), snapshot.legacyOrder)
+    }
+
+    internal suspend fun updateCustomCountdown(original: OverviewWidgetInstance, updated: OverviewWidgetInstance) {
+        require(original.id == updated.id &&
+            original.config() is OverviewWidgetConfig.CustomCountdown &&
+            updated.config() is OverviewWidgetConfig.CustomCountdown)
+        check(dao.updateCountdown(original.id, original.configuration, updated.configuration) == 1)
     }
 
     suspend fun save(widgets: List<OverviewWidgetInstance>) {

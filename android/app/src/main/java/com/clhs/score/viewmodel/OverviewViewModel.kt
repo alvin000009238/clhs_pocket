@@ -176,6 +176,17 @@ class OverviewViewModel(
         moveWidget(widget.id, 0)
         return true
     }
+    internal suspend fun updateCustomCountdown(original: OverviewWidgetInstance, updated: OverviewWidgetInstance) {
+        val current = _editor.value
+        check(!current.editing && !current.loading && !current.saving && current.layoutError == null)
+        _editor.value = current.copy(saving = true)
+        try {
+            checkNotNull(layoutRepository).updateCustomCountdown(original, updated)
+        } finally {
+            _editor.value = _editor.value.copy(saving = false)
+        }
+    }
+
     private fun edit(transform: (List<OverviewWidgetInstance>) -> List<OverviewWidgetInstance>) {
         val current = _editor.value
         val draft = current.draft ?: return

@@ -200,6 +200,14 @@ internal class OverviewTestLayoutDao(
     }
     override suspend fun insertMetadata(metadata: OverviewLayoutMetadata) { check(marker == null); marker = metadata }
     override suspend fun insertWidgets(widgets: List<OverviewWidgetEntity>) { rows.value += widgets }
+    override suspend fun updateCountdown(id: String, expected: String, configuration: String): Int {
+        if (metadata()?.formatVersion !in 1..2) return 0
+        val current = rows.value.firstOrNull {
+            it.id == id && it.type == "countdown" && it.configVersion == 1 && it.configuration == expected
+        } ?: return 0
+        rows.value = rows.value.map { if (it.id == id) current.copy(configuration = configuration) else it }
+        return 1
+    }
     override suspend fun deleteWidgets() { rows.value = emptyList() }
     override suspend fun markLegacy() { marker = requireNotNull(marker).copy(formatVersion = 1) }
     override suspend fun markOrdered() { marker = requireNotNull(marker).copy(formatVersion = 2) }

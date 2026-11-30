@@ -36,11 +36,12 @@ internal fun CalendarAgendaRow(
     event: SchoolCalendarEvent,
     date: LocalDate,
     personal: Boolean,
+    countdown: Boolean,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val accent = if (personal) colors.tertiary else colors.primary
-    val source = "個人".takeIf { personal }
+    val source = if (countdown) "倒數" else "個人".takeIf { personal }
     val largeText = LocalDensity.current.fontScale >= 1.5f
     if (event.isAllDay) {
         val first = event.start.toLocalDate()
@@ -71,7 +72,7 @@ internal fun CalendarAgendaRow(
     val nextMidnight = midnight.plusDays(1)
     val start = maxOf(event.start, midnight).format(agendaTime)
     val end = if (event.endExclusive >= nextMidnight) "24:00" else event.endExclusive.format(agendaTime)
-    val timeRange = "$start – $end"
+    val timeRange = if (countdown) start else "$start – $end"
     Surface(onClick = hapticClick(onClick), modifier = Modifier.fillMaxWidth(), color = Color.Transparent) {
         Row(
             Modifier.heightIn(min = 48.dp).padding(horizontal = 5.dp, vertical = 9.dp),
@@ -81,7 +82,7 @@ internal fun CalendarAgendaRow(
             if (!largeText) {
                 Column(Modifier.width(45.dp).clearAndSetSemantics { contentDescription = timeRange }) {
                     Text(start, style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
-                    Text(end, style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    if (!countdown) Text(end, style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = colors.onSurfaceVariant)
                 }
             }

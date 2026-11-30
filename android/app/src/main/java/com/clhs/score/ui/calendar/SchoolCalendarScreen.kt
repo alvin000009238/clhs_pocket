@@ -71,9 +71,14 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private data class CalendarEntry(val event: SchoolCalendarEvent, val personal: PersonalCalendarEvent? = null) {
-    val key: String get() = if (personal == null) "school-${event.id}" else "personal-${event.id}"
-    val source: String get() = if (personal == null) "校方" else "個人"
+private data class CalendarEntry(
+    val event: SchoolCalendarEvent,
+    val personal: PersonalCalendarEvent? = null,
+    val countdown: Boolean = false,
+) {
+    val local: Boolean get() = personal != null || countdown
+    val key: String get() = when { countdown -> "countdown-${event.id}"; local -> "personal-${event.id}"; else -> "school-${event.id}" }
+    val source: String get() = when { countdown -> "倒數"; local -> "個人"; else -> "校方" }
 }
 
 private val entryOrder = compareByDescending<CalendarEntry> { it.event.isAllDay }
@@ -102,6 +107,11 @@ fun SchoolCalendarScreen(
     onClearPersonal: suspend () -> Unit = {},
     onRetryPersonal: () -> Unit = {},
     initialListMode: Boolean = false,
+    countdowns: List<SchoolCalendarEvent> = emptyList(),
+    targetCountdownId: String? = null,
+    countdownsLoading: Boolean = false,
+    onEditCountdown: (String) -> Unit = {},
+
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var now by remember { mutableStateOf(LocalDateTime.now(SCHOOL_COURSE_ZONE)) }
@@ -126,11 +136,11 @@ fun SchoolCalendarScreen(
     var pickDay by rememberSaveable { mutableStateOf(false) }
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
-    var detailKey by rememberSaveable(targetEventId, personalLaunch) {
+    var detailKey by rememberSaveable(targetEventId, personalLaunch, targetCountdownId) {
         mutableStateOf(
             when (personalLaunch) {
                 is PersonalCalendarLaunch.Detail -> "personal-${personalLaunch.id}"
-                else -> targetEventId?.let { "school-$it" }
+                else -> targetCountdownId?.let { "countdown-$it" } ?: targetEventId?.let { "school-$it" }
             },
         )
     }
@@ -140,8 +150,9 @@ fun SchoolCalendarScreen(
 
     val selected = LocalDate.ofEpochDay(dayNumber)
     val month = YearMonth.from(selected)
-    val entries = remember(uiState.events, uiState.personalEvents) {
-        uiState.events.map { CalendarEntry(it) } + uiState.personalEvents.map { CalendarEntry(it.asCalendarEvent(), it) }
+    val entries = remember(uiState.events, uiState.personalEvents, countdowns) {
+        uiState.events.map { CalendarEntry(it) } + uiState.personalEvents.map { CalendarEntry(it.asCalendarEvent(), it) } +
+            countdowns.map { CalendarEntry(it, countdown = true) }
     }
     val search = searchText.trim()
     val agendaMode = listMode && search.isEmpty()
@@ -210,6 +221,10 @@ fun SchoolCalendarScreen(
         listState.scrollToItem(headerItems + index)
         targetPositioned = true
     }
+    val targetCountdown = countdowns.firstOrNull { it.id == targetCountdownId }
+    LaunchedEffect(targetCountdown?.start) {
+        targetCountdown?.let { dayNumber = it.start.toLocalDate().toEpochDay() }
+    }
     val canWrite = !uiState.personalLoading && !uiState.personalReadFailed
     val showDateAction = search.isEmpty() && !searchOpen && canWrite
     val closeSearch = {
@@ -224,7 +239,7 @@ fun SchoolCalendarScreen(
         editorDate = it.toEpochDay()
         editorOpen = true
     }
-    val returnToCaller = targetEventId != null || personalLaunch != null
+    val returnToCaller = targetEventId != null || personalLaunch != null || targetCountdownId != null
     val closeDetail: () -> Unit = {
         detailKey = null
         if (returnToCaller) onBack()
@@ -315,7 +330,7 @@ fun SchoolCalendarScreen(
                             today = today,
                             listMode = listMode,
                             schoolEvents = uiState.events,
-                            personalEvents = entries.mapNotNull { it.personal?.let { _ -> it.event } },
+                            personalEvents = entries.filter { it.local }.map { it.event },
                             onSelect = { date ->
                                 dayNumber = date.toEpochDay()
                                 if (agendaMode && date == today) agendaJump = date
@@ -369,7 +384,7 @@ fun SchoolCalendarScreen(
                         }
                     }
                     itemsIndexed(events, key = { _, entry -> "$dateKey:${entry.key}" }) { _, entry ->
-                        CalendarAgendaRow(entry.event, date, entry.personal != null) {
+                        CalendarAgendaRow(entry.event, date, entry.local, entry.countdown) {
                             focus.clearFocus()
                             detailKey = entry.key
                         }
@@ -386,7 +401,7 @@ fun SchoolCalendarScreen(
                             detailKey = entry.key
                         }
                         if (search.isEmpty()) {
-                            CalendarAgendaRow(entry.event, selected, entry.personal != null, openDetails)
+                            CalendarAgendaRow(entry.event, selected, entry.local, entry.countdown, openDetails)
                         } else {
                             CalendarSearchEventRow(entry, first = index == 0, onClick = openDetails)
                         }
@@ -505,8 +520,9 @@ fun SchoolCalendarScreen(
     val detail = entries.firstOrNull { it.key == detailKey }
     if (detailKey != null && !editorOpen) {
         val personalDetail = detailKey?.startsWith("personal-") == true
-        val loading = if (personalDetail) uiState.personalLoading else uiState.isInitialLoading || uiState.isRefreshing
-        val failed = if (personalDetail) uiState.personalReadFailed else uiState.errorMessage != null
+        val countdownDetail = detailKey?.startsWith("countdown-") == true
+        val loading = if (countdownDetail) countdownsLoading else if (personalDetail) uiState.personalLoading else uiState.isInitialLoading || uiState.isRefreshing
+        val failed = if (countdownDetail) false else if (personalDetail) uiState.personalReadFailed else uiState.errorMessage != null
         CalendarDetailSheet(
             entry = detail,
             loading = loading,
@@ -516,6 +532,7 @@ fun SchoolCalendarScreen(
             onDismiss = closeDetail,
             onRetry = if (personalDetail) onRetryPersonal else onRefresh,
             onAddToHome = onAddToHome,
+            onEditCountdown = onEditCountdown,
             onEdit = { event ->
                 editId = event.id
                 editorOpen = true
@@ -649,12 +666,12 @@ private fun CalendarSearchEventRow(entry: CalendarEntry, first: Boolean, onClick
     val colors = MaterialTheme.colorScheme
     val event = entry.event
     val time = if (event.isAllDay) "全天" else event.start.format(agendaClock)
-    val endTime = event.endExclusive.takeIf { !event.isAllDay && it.toLocalDate() == event.start.toLocalDate() }
+    val endTime = event.endExclusive.takeIf { !entry.countdown && !event.isAllDay && it.toLocalDate() == event.start.toLocalDate() }
         ?.format(agendaClock)
     val largeText = LocalDensity.current.fontScale >= 1.5f
     val crossesDates = if (event.isAllDay) event.endExclusive.toLocalDate().minusDays(1) > event.start.toLocalDate()
         else event.endExclusive.toLocalDate() != event.start.toLocalDate()
-    val timeDescription = eventTimeText(event).replace('\n', ' ')
+    val timeDescription = if (entry.countdown && !event.isAllDay) time else eventTimeText(event).replace('\n', ' ')
     Surface(
         onClick = hapticClick(onClick),
         color = Color.Transparent,
@@ -682,9 +699,9 @@ private fun CalendarSearchEventRow(entry: CalendarEntry, first: Boolean, onClick
                         } else Modifier,
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        if (entry.personal != null) Text(entry.source, color = colors.onSurfaceVariant,
+                        if (entry.local) Text(entry.source, color = colors.onSurfaceVariant,
                             style = MaterialTheme.typography.labelMedium)
-                        event.location?.let { Text(if (entry.personal != null) "· $it" else it, style = MaterialTheme.typography.bodySmall,
+                        event.location?.let { Text(if (entry.local) "· $it" else it, style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                     }
                 }
@@ -704,6 +721,7 @@ private fun CalendarDetailSheet(
     onDismiss: () -> Unit,
     onRetry: () -> Unit,
     onAddToHome: (SchoolCalendarEvent) -> Unit,
+    onEditCountdown: (String) -> Unit,
     onEdit: (PersonalCalendarEvent) -> Unit,
     onDelete: suspend (String) -> Unit,
 ) {
@@ -728,7 +746,9 @@ private fun CalendarDetailSheet(
                     entry == null -> Text("這筆行程已移除或目前未收錄。", style = MaterialTheme.typography.titleMedium)
                     else -> CalendarDetailContent(entry) {
                         if (error) Text("無法刪除行程，請再試一次。", color = MaterialTheme.colorScheme.error)
-                        if (entry.personal == null) {
+                        if (entry.countdown) {
+                            TextButton(onClick = { onEditCountdown(entry.event.id) }) { Text("編輯首頁倒數") }
+                        } else if (entry.personal == null) {
                             Button(onClick = { onAddToHome(entry.event) }) { Text("加入首頁倒數元件") }
                         } else {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -781,7 +801,8 @@ private fun CalendarDetailContent(entry: CalendarEntry, actions: @Composable () 
         Text(entry.event.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(entry.event.start.toLocalDate().format(fullDateFormatter), style = MaterialTheme.typography.titleMedium)
-            Text(eventTimeText(entry.event), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            Text(if (entry.countdown && !entry.event.isAllDay) entry.event.start.format(agendaClock)
+                else eventTimeText(entry.event), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         }
         entry.event.location?.let {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -795,7 +816,7 @@ private fun CalendarDetailContent(entry: CalendarEntry, actions: @Composable () 
                 Text(it, style = MaterialTheme.typography.bodyLarge)
             }
         }
-        Text(if (isPersonal) "個人行程" else "校方行事曆",
+        Text(when { entry.countdown -> "首頁倒數"; isPersonal -> "個人行程"; else -> "校方行事曆" },
             style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
         HorizontalDivider(color = colors.outlineVariant)
         actions()
@@ -985,6 +1006,8 @@ private fun CalendarPreview(listMode: Boolean = false, search: String = "") {
                     PersonalCalendarTime.AllDay(sampleDay.toString(), sampleDay.plusDays(1).toString()), "圖書館",
                 )),
             ),
+            countdowns = listOf(SchoolCalendarEvent("preview-countdown", "報名截止",
+                sampleDay.atTime(16, 0), sampleDay.atTime(16, 1), false)),
             onBack = {}, onRefresh = {}, onSearch = {}, onClearSearch = {},
             onOpenGoogleCalendar = {}, onAddToHome = {}, onNoticeShown = {}, initialListMode = listMode,
         )
