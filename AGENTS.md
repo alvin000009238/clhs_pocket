@@ -18,6 +18,7 @@ Paths below are relative to the repository root.
 | Versioned schedule storage, legacy import and retention | `android/app/src/main/java/com/clhs/score/data/ScheduleSnapshotStore.kt`, `GradeCacheStore.kt`; [storage contract](docs/architecture/schedule-storage-proposal.md) |
 | Schedule capture, MediaStore publication and bitmap ownership | `android/app/src/main/java/com/clhs/score/ui/schedule/ScheduleImageExport.kt` |
 | Overview aggregation | `android/app/src/main/java/com/clhs/score/domain/overview/` |
+| Campus calendar and local personal events | `android/app/src/main/java/com/clhs/score/ui/calendar/`, `data/SchoolCalendar.kt`, `data/PersonalCalendarRepository.kt` in the app package |
 | Attendance and merit records | `android/app/src/main/java/com/clhs/score/data/StudentRecords.kt`, `android/app/src/main/java/com/clhs/score/viewmodel/StudentRecordsStateOwner.kt`, `android/app/src/main/java/com/clhs/score/ui/StudentRecordsScreen.kt` |
 | Background work and Widget | `android/app/src/main/java/com/clhs/score/reminders/`, `android/app/src/main/java/com/clhs/score/widget/` |
 | Unit / framework tests | `android/app/src/test/`, `android/app/src/androidTest/` |

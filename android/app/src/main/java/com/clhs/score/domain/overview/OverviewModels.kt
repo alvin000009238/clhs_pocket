@@ -44,6 +44,8 @@ sealed interface OverviewDestination {
     data object Schedule : OverviewDestination
     data object Calendar : OverviewDestination
     data class CalendarEvent(val id: String) : OverviewDestination
+    data class PersonalCalendarEvent(val id: String) : OverviewDestination
+    data object NewPersonalCalendarEvent : OverviewDestination
     data object Announcements : OverviewDestination
     data class GradeExam(val yearValue: String, val examValue: String) : OverviewDestination
     data class Announcement(
@@ -75,6 +77,8 @@ data class OverviewState(
     val youBikeStations: Map<String, YouBikeState> = emptyMap(),
     val preferences: OverviewPreferences = OverviewPreferences(),
     val calendarEvents: List<SchoolCalendarEvent> = emptyList(),
+    val personalCalendarEvents: List<SchoolCalendarEvent> = emptyList(),
+    val personalCalendarFailed: Boolean = false,
     val announcements: List<SchoolAnnouncement> = emptyList(),
     val now: LocalDateTime = LocalDateTime.now(SCHOOL_ZONE),
     val countdowns: List<OverviewItem> = emptyList(),

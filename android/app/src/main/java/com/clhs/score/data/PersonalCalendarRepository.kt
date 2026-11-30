@@ -1,0 +1,120 @@
+package com.clhs.score.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import java.io.IOException
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.util.UUID
+
+private val Context.personalCalendarDataStore by preferencesDataStore("personal_calendar")
+private val calendarKey = stringPreferencesKey("calendar")
+private val calendarJson = Json { encodeDefaults = true }
+
+@Serializable
+sealed interface PersonalCalendarTime {
+    fun bounds(): Pair<LocalDateTime, LocalDateTime>
+
+    @Serializable
+    data class AllDay(val startDate: String, val endDateExclusive: String) : PersonalCalendarTime {
+        override fun bounds() =
+            LocalDate.parse(startDate).atStartOfDay() to LocalDate.parse(endDateExclusive).atStartOfDay()
+    }
+
+    @Serializable
+    data class Timed(val startMillis: Long, val endMillis: Long) : PersonalCalendarTime {
+        override fun bounds() = local(startMillis) to local(endMillis)
+
+        private fun local(millis: Long) =
+            LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), SCHOOL_COURSE_ZONE)
+    }
+}
+
+@Serializable
+data class PersonalCalendarEvent(
+    val id: String,
+    val title: String,
+    val time: PersonalCalendarTime,
+    val location: String = "",
+    val note: String = "",
+) {
+    fun asCalendarEvent(): SchoolCalendarEvent {
+        val (start, end) = time.bounds()
+        return SchoolCalendarEvent(id, title, start, end, time is PersonalCalendarTime.AllDay, location.ifBlank { null })
+    }
+
+    internal fun validate() {
+        require(UUID.fromString(id).toString() == id)
+        require(title.isNotBlank() && title.length <= TITLE_LIMIT)
+        require(location.length <= LOCATION_LIMIT && note.length <= NOTE_LIMIT)
+        val (start, end) = time.bounds()
+        require(end.isAfter(start))
+    }
+
+    companion object {
+        const val TITLE_LIMIT = 100
+        const val LOCATION_LIMIT = 150
+        const val NOTE_LIMIT = 2000
+    }
+}
+
+@Serializable
+private data class PersonalCalendarFile(val version: Int, val events: List<PersonalCalendarEvent>)
+
+class PersonalCalendarRepository internal constructor(private val store: DataStore<Preferences>) {
+    constructor(context: Context) : this(context.applicationContext.personalCalendarDataStore)
+
+    val events: Flow<List<PersonalCalendarEvent>> = store.data.map(::read)
+
+    suspend fun save(event: PersonalCalendarEvent, isNew: Boolean) {
+        event.validate()
+        store.edit { preferences ->
+            val events = read(preferences)
+            val existing = events.firstOrNull { it.id == event.id }
+            if (isNew && existing == event) return@edit
+            if (isNew == (existing != null)) throw IOException("Personal calendar event changed")
+            preferences[calendarKey] = encode(events.filterNot { it.id == event.id } + event)
+        }
+    }
+
+    suspend fun delete(id: String) {
+        store.edit { preferences -> preferences[calendarKey] = encode(read(preferences).filterNot { it.id == id }) }
+    }
+
+    suspend fun clear() {
+        store.edit { it.remove(calendarKey) }
+    }
+
+    private fun encode(events: List<PersonalCalendarEvent>) =
+        calendarJson.encodeToString(PersonalCalendarFile(1, events))
+
+    private fun read(preferences: Preferences): List<PersonalCalendarEvent> {
+        val encoded = preferences[calendarKey] ?: return emptyList()
+        return try {
+            val file = calendarJson.decodeFromString<PersonalCalendarFile>(encoded)
+            require(file.version == 1)
+            file.events.forEach(PersonalCalendarEvent::validate)
+            require(file.events.distinctBy { it.id }.size == file.events.size)
+            file.events
+        } catch (_: SerializationException) {
+            throw IOException("Personal calendar data could not be read")
+        } catch (_: IllegalArgumentException) {
+            throw IOException("Personal calendar data is invalid")
+        } catch (_: java.time.DateTimeException) {
+            throw IOException("Personal calendar dates are invalid")
+        }
+    }
+}
+
+internal fun SchoolCalendarEvent.overlaps(startInclusive: LocalDateTime, endExclusive: LocalDateTime): Boolean =
+    start.isBefore(endExclusive) && this.endExclusive.isAfter(startInclusive)

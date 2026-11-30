@@ -237,8 +237,15 @@ internal fun OverviewWidgetContent(
             val items = remember(state.items, state.calendarEvents, listConfig) {
                 state.recentEvents(listConfig)
             }
-            OverviewSection("近期行程", modifier.fillMaxWidth(), onViewAll = if (editing) null else { { open(OverviewDestination.Calendar) } }) {
-                EventGroup(items, state.calendarEvents, state.now.toLocalDate(), state.calendarLoading, state.calendarFailed, open,
+            OverviewSection(
+                "近期行程",
+                modifier.fillMaxWidth(),
+                onViewAll = if (editing) null else { { open(OverviewDestination.Calendar) } },
+                action = if (editing) null else { { IconButton(onClick = hapticClick { open(OverviewDestination.NewPersonalCalendarEvent) }) {
+                    OutlinedRoundedSymbol("add", contentDescription = "新增個人行程")
+                } } },
+            ) {
+                EventGroup(items, state, open,
                     skeletonRows = limit.coerceAtMost(3))
             }
         }

@@ -172,6 +172,16 @@ class ArchitectureBoundaryTest {
     }
 
     @Test
+    fun personalCalendarIsExcludedFromBackupAndDeviceTransfer() {
+        val exclude = "<exclude domain=\"file\" path=\"datastore/personal_calendar.preferences_pb\" />"
+        val backupRules = readSource("app/src/main/res/xml/backup_rules.xml")
+        val extractionRules = readSource("app/src/main/res/xml/data_extraction_rules.xml")
+        assertTrue(backupRules.contains(exclude))
+        assertTrue(extractionRules.substringAfter("<cloud-backup>").substringBefore("</cloud-backup>").contains(exclude))
+        assertTrue(extractionRules.substringAfter("<device-transfer>").substringBefore("</device-transfer>").contains(exclude))
+    }
+
+    @Test
     fun schoolCalendarHasLoadingEmptyErrorAndCachedStates() {
         val source = readSource("app/src/main/java/com/clhs/score/ui/calendar/SchoolCalendarScreen.kt")
         val shimmerSource = readSource("app/src/main/java/com/clhs/score/ui/LoadingShimmer.kt")

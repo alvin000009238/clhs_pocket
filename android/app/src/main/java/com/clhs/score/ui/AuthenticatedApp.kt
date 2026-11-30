@@ -80,6 +80,7 @@ import com.clhs.score.ui.navigation.ScheduleReliabilitySettingsRoute
 import com.clhs.score.ui.navigation.SchoolAnnouncementDetailRoute
 import com.clhs.score.ui.navigation.SchoolAnnouncementsRoute
 import com.clhs.score.ui.navigation.SchoolCalendarRoute
+import com.clhs.score.ui.navigation.PersonalCalendarLaunch
 import com.clhs.score.ui.navigation.SchoolWebsiteRoute
 import com.clhs.score.ui.navigation.ScoreSimulatorRoute
 import com.clhs.score.ui.navigation.SubjectTrendRoute
@@ -482,6 +483,10 @@ fun AppShell(
                                     navigator.selectTopLevel(TopLevelDestination.Schedule)
                                 is OverviewDestination.CalendarEvent ->
                                     navigator.navigate(SchoolCalendarRoute(destination.id))
+                                is OverviewDestination.PersonalCalendarEvent ->
+                                    navigator.navigate(SchoolCalendarRoute(personal = PersonalCalendarLaunch.Detail(destination.id)))
+                                OverviewDestination.NewPersonalCalendarEvent ->
+                                    navigator.navigate(SchoolCalendarRoute(personal = PersonalCalendarLaunch.Create))
                                 OverviewDestination.Calendar ->
                                     navigator.navigate(SchoolCalendarRoute())
                                 OverviewDestination.Announcements ->
@@ -774,12 +779,17 @@ fun AppShell(
                 entry<SchoolCalendarRoute> { route ->
                     val context = LocalContext.current
                     val viewModel = androidx.lifecycle.viewmodel.compose.viewModel<SchoolCalendarViewModel>(
-                        factory = SchoolCalendarViewModel.factory(context, route.eventId),
+                        factory = SchoolCalendarViewModel.factory(context, route.eventId, fullCalendar = true),
                     )
                     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
                     com.clhs.score.ui.calendar.SchoolCalendarScreen(
                         uiState = uiState,
                         targetEventId = route.eventId,
+                        personalLaunch = route.personal,
+                        onSavePersonal = viewModel::savePersonal,
+                        onDeletePersonal = viewModel::deletePersonal,
+                        onClearPersonal = viewModel::clearPersonal,
+                        onRetryPersonal = viewModel::retryPersonal,
                         onBack = { navigator.goBack() },
                         onRefresh = viewModel::refresh,
                         onSearch = viewModel::search,

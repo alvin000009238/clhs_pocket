@@ -251,8 +251,11 @@ private fun OverviewContent(
             "calendar" -> OverviewSection(
                 title = "近期行程",
                 onViewAll = { onOpenDestination(OverviewDestination.Calendar) },
+                action = { IconButton(onClick = { onOpenDestination(OverviewDestination.NewPersonalCalendarEvent) }) {
+                    OutlinedRoundedSymbol("add", contentDescription = "新增個人行程")
+                } },
             ) {
-                EventGroup(calendar, state.calendarEvents, state.now.toLocalDate(), state.calendarLoading, state.calendarFailed, onOpenDestination)
+                EventGroup(calendar, state, onOpenDestination)
             }
             "announcements" -> OverviewSection(
                 title = "重要公告",
@@ -504,7 +507,8 @@ private fun SectionHeader(title: String, onViewAll: (() -> Unit)? = null, action
     Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f).semantics { heading() },
             style = MaterialTheme.typography.titleLargeEmphasized)
-        if (action != null) action() else onViewAll?.let {
+        action?.invoke()
+        onViewAll?.let {
             TextButton(onClick = it, modifier = Modifier.heightIn(min = 48.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp)) {
                 Text("查看全部")
@@ -517,16 +521,20 @@ private fun SectionHeader(title: String, onViewAll: (() -> Unit)? = null, action
 
 @Composable
 internal fun EventGroup(
-    items: List<OverviewItem>, events: List<SchoolCalendarEvent>, today: LocalDate, loading: Boolean, failed: Boolean,
+    items: List<OverviewItem>, state: OverviewState,
     onOpenDestination: (OverviewDestination) -> Unit,
     skeletonRows: Int = 3,
 ) {
+    val today = state.now.toLocalDate()
+    val loading = state.calendarLoading
+    val failed = state.calendarFailed
     if (items.isEmpty()) {
-        if (loading && !failed) {
+        if (loading && !failed && !state.personalCalendarFailed) {
             OverviewListSkeleton(skeletonRows, "近期行程載入中")
             return
         }
         SectionMessage(when {
+            state.personalCalendarFailed -> "暫時無法讀取個人行程"
             loading -> "行程載入中…"
             failed -> "行程暫時無法取得，請稍後重試"
             else -> "目前沒有可顯示的近期行程"
@@ -535,12 +543,16 @@ internal fun EventGroup(
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items.forEachIndexed { index, item ->
-            val eventId = (item.destination as? OverviewDestination.CalendarEvent)?.id
-            val event = events.firstOrNull { it.id == eventId }
+            val event = when (val destination = item.destination) {
+                is OverviewDestination.CalendarEvent -> state.calendarEvents.firstOrNull { it.id == destination.id }
+                is OverviewDestination.PersonalCalendarEvent -> state.personalCalendarEvents.firstOrNull { it.id == destination.id }
+                else -> null
+            }
             OverviewListRow(item, today, item.eventSupportingText(), false,
                 dateLabel = event?.overviewDateRange(today), index = index, count = items.size) { onOpenDestination(item.destination) }
         }
-        if (failed) SectionMessage("行程更新失敗，顯示上次資料")
+        if (failed) SectionMessage("校方行程更新失敗")
+        if (state.personalCalendarFailed) SectionMessage("暫時無法讀取個人行程")
     }
 }
 

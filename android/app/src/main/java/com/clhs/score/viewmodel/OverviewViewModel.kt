@@ -29,6 +29,7 @@ import com.clhs.score.data.GradeReminderRepository
 import com.clhs.score.data.NetworkScheduleRepository
 import com.clhs.score.data.schoolAnnouncementsRepository
 import com.clhs.score.data.NetworkSchoolCalendarRepository
+import com.clhs.score.data.PersonalCalendarRepository
 import com.clhs.score.data.OverviewPreferences
 import com.clhs.score.data.ScheduleRepository
 import com.clhs.score.data.SchoolGradeClient
@@ -330,6 +331,7 @@ class OverviewViewModel(
                     OverviewCoordinator(
                         scheduleRepository = scheduleRepository,
                         calendarRepository = NetworkSchoolCalendarRepository(appContext.cacheDir),
+                        personalEvents = PersonalCalendarRepository(appContext).events,
                         announcementsRepository = schoolAnnouncementsRepository(
                             appContext.cacheDir,
                             useFakeData,

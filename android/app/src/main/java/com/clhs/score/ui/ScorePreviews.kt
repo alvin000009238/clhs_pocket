@@ -49,14 +49,20 @@ private fun OverviewPreview() {
             now.plusDays(26).toLocalDate().atStartOfDay(), now.plusDays(27).toLocalDate().atStartOfDay(), true),
     )
     val report = com.clhs.score.data.FakeScheduleData.report("114_2", "230", today = now.toLocalDate())
+    val personal = listOf(
+        com.clhs.score.data.SchoolCalendarEvent("preview-personal", "和同學做專題",
+            now.plusDays(1).withHour(14), now.plusDays(1).withHour(16), false, "圖書館"),
+    )
     val announcements = FakeData.announcementPage
     val state = com.clhs.score.domain.overview.OverviewState(
         now = now, isInitialLoading = false, hasSchedule = true,
         hero = com.clhs.score.domain.overview.scheduleOverviewHero(report, now),
         calendarEvents = events,
+        personalCalendarEvents = personal,
         items = com.clhs.score.domain.overview.calendarOverviewItems(
             com.clhs.score.data.SchoolCalendarSnapshot(com.clhs.score.data.SchoolCalendarFeed(events), instant), now,
-        ) + com.clhs.score.domain.overview.announcementOverviewItems(announcements),
+        ) + com.clhs.score.domain.overview.calendarOverviewItems(personal, now, personal = true) +
+            com.clhs.score.domain.overview.announcementOverviewItems(announcements),
         weather = com.clhs.score.domain.overview.OverviewWeatherState.Available(
             com.clhs.score.domain.overview.WeatherSnapshot(com.clhs.score.data.WeatherSource.OPEN_METEO,
                 "中壢區", 24, 27, "晴時多雲", 58, now, now.plusHours(1), instant,
