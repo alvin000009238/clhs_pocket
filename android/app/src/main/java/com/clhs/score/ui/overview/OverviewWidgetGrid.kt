@@ -209,7 +209,7 @@ internal fun OverviewWidgetGrid(
                     alpha = if (widget.id == draggedId || widget.id == resizingId) 0f else 1f
                     translationX = (animated.x - target.x).toFloat()
                     translationY = (animated.y - target.y).toFloat()
-                }) {
+                }, propagateMinConstraints = true) {
                     OverviewWidgetHost(widget, editing, canMove, activeWidgets,
                         onMove, onChange, onConfigure, onRemove, onDuplicate,
                         content)
@@ -479,9 +479,11 @@ private fun OverviewWidgetHost(
                 }) }
                 add(CustomAccessibilityAction("移除$title") { onRemove(widget.id); true })
             }
-        }) {
-        Box(Modifier.padding(if (editing && definition?.multiple == false && widget.type != "schedule") 8.dp else 0.dp)) { content(widget) }
-        if (editing) {
+        }, propagateMinConstraints = true) {
+        // Resizable cells are measured with their rows as the minimum height; the content fills it.
+        Box(Modifier.padding(if (editing && definition?.multiple == false && widget.type != "schedule") 8.dp else 0.dp),
+            propagateMinConstraints = true) { content(widget) }
+        if (editing) Box(Modifier.matchParentSize()) {
             // Intercepts content navigation while leaving drag gestures on the parent.
             Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.08f))
                 .pointerInput(widget.id, widget.configuration) { detectTapGestures(onTap = {
