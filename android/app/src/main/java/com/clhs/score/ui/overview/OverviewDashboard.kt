@@ -2,6 +2,7 @@
 
 package com.clhs.score.ui.overview
 
+import com.clhs.score.ui.centerOnFold
 import com.clhs.score.ui.rootBodyMotion
 import com.clhs.score.ui.pocketFloatingShadow
 
@@ -170,7 +171,7 @@ internal fun OverviewDashboard(
             }
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).centerOnFold()) {
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
             bottomBar = { AnimatedVisibility(editor.editing,
