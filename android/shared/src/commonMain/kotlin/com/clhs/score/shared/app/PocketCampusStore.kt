@@ -66,6 +66,16 @@ data class PocketCalendarMonth(
     val events: List<PocketEventRow>,
 )
 
+/** A school calendar event for iOS; [start] and [endExclusive] are local `yyyy-MM-ddTHH:mm` texts. */
+data class PocketCalendarEntry(
+    val id: String,
+    val title: String,
+    val start: String,
+    val endExclusive: String,
+    val isAllDay: Boolean,
+    val location: String?,
+)
+
 data class PocketRecordCount(val category: String, val count: Int, val isConcern: Boolean)
 
 data class PocketRecordRow(
@@ -273,6 +283,28 @@ object PocketCampusStore {
     private fun overlapsMonth(event: com.clhs.score.data.SchoolCalendarEvent, year: Int, month: Int): Boolean {
         val next = if (month == 12) localDateOf(year + 1, 1, 1) else localDateOf(year, month + 1, 1)
         return event.start.datePart() < next && DemoCampus.lastDay(event) >= localDateOf(year, month, 1)
+    }
+
+    fun calendarEntries(clock: PocketClock): List<PocketCalendarEntry> = DemoCampus.sharedEvents(clock).map {
+        PocketCalendarEntry(it.id, it.title, it.start.toString(), it.endExclusive.toString(), it.isAllDay, it.location)
+    }
+
+    /**
+     * A home row for an event the app does not own, such as a personal event. Days are `yyyy-MM-dd`,
+     * minutes count from midnight; null when either day is invalid.
+     */
+    fun eventRow(
+        clock: PocketClock, id: String, title: String, startDay: String, startMinute: Int,
+        endDay: String, endMinute: Int, isAllDay: Boolean, location: String?,
+    ): PocketEventRow? {
+        val start = com.clhs.score.shared.time.parseLocalDateOrNull(startDay) ?: return null
+        val end = com.clhs.score.shared.time.parseLocalDateOrNull(endDay) ?: return null
+        fun at(date: com.clhs.score.shared.time.LocalDate, minute: Int) =
+            date.at(com.clhs.score.shared.time.localTimeOf(minute / 60, minute % 60))
+        val event = com.clhs.score.data.SchoolCalendarEvent(
+            id, title, at(start, startMinute.coerceIn(0, 1439)), at(end, endMinute.coerceIn(0, 1439)), isAllDay, location,
+        )
+        return DemoCampus.eventRow(event, clock.date(), clock.dateTime())
     }
 
     fun eventsOn(clock: PocketClock, dayKey: String): List<PocketEventRow> {

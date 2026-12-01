@@ -29,12 +29,20 @@ struct CampusView: View {
         )
         let unread = Int(PocketCampusStore.shared.unreadCount(clock: model.clock, unreadIds: model.unreadAnnouncementIds))
         let unreadText = unread > 99 ? "99+" : "\(unread)"
-        let pinned = announcements.first(where: \.isPinned)
+        let manualPin = model.campusPinnedAnnouncementId.flatMap { id in
+            PocketAnnouncementFeed.shared.bookmarks(
+                clock: model.clock,
+                loaded: model.usesLiveData ? PocketLive.shared.listedAnnouncements : [],
+                unreadIds: model.unreadAnnouncementIds, bookmarkedIds: model.bookmarkedAnnouncementIds
+            ).first { $0.id == id }
+        }
+        let pinned = manualPin ?? announcements.first(where: \.isPinned)
         let failed = model.usesLiveData && announcements.isEmpty && model.live?.lastError != nil
         ScrollView {
             VStack(spacing: PocketMetrics.cardSpacing) {
                 PinnedAnnouncementCard(
                     announcement: pinned,
+                    isManualPin: manualPin != nil,
                     isLoading: model.usesLiveData && announcements.isEmpty && !failed,
                     isFailed: failed
                 )
@@ -159,6 +167,7 @@ private struct SchoolSystemScreen: View {
 /// Android's `PinnedAnnouncementCard`: the pinned announcement, or a state line that opens the list.
 private struct PinnedAnnouncementCard: View {
     let announcement: PocketAnnouncement?
+    var isManualPin = false
     let isLoading: Bool
     let isFailed: Bool
 
@@ -167,7 +176,7 @@ private struct PinnedAnnouncementCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 if let announcement {
                     HStack(spacing: 12) {
-                        Text("置頂公告")
+                        Text(isManualPin ? "釘選公告" : "置頂公告")
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(PocketColor.tertiaryContainer)
                             .padding(.horizontal, 12)

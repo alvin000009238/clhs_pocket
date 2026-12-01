@@ -20,6 +20,8 @@ enum PocketLaunch {
     private static var defaults: UserDefaults { .standard }
     /// `-resetLocalState YES`: start from a clean install.
     static var resetsLocalState: Bool { defaults.bool(forKey: "resetLocalState") }
+    /// Demo personal calendar events for screenshots and UI tests.
+    static var demoPersonalEvents: Bool { usesDemoData && defaults.bool(forKey: "demoPersonalEvents") }
     /// `-dataMode demo`: deterministic fixtures instead of the school and public services.
     static var usesDemoData: Bool { defaults.string(forKey: "dataMode") == "demo" }
     /// `-demoClock 2026-11-18T10:35` pins time.
