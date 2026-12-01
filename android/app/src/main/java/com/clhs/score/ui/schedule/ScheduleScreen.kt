@@ -12,6 +12,7 @@ import com.clhs.score.ui.navigation.navigationContentPadding
 
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.horizontalScroll
@@ -97,9 +98,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.graphics.luminance
@@ -200,7 +198,13 @@ fun ScheduleScreen(
     val coroutineScope = rememberCoroutineScope()
     var showMoreMenu by remember { mutableStateOf(false) }
     val overflowMenu = rememberPocketOverflowMenuState { showMoreMenu = it }
-    val captureLayer = rememberGraphicsLayer()
+    val exportColors = MaterialTheme.colorScheme
+    val exportPalette = ScheduleImagePalette(
+        background = exportColors.surface.toArgb(), panel = exportColors.surfaceContainerLow.toArgb(),
+        card = exportColors.surfaceContainerHigh.toArgb(), changed = exportColors.tertiaryContainer.toArgb(),
+        onChanged = exportColors.onTertiaryContainer.toArgb(), onSurface = exportColors.onSurface.toArgb(),
+        onSurfaceVariant = exportColors.onSurfaceVariant.toArgb(), dark = exportColors.background.luminance() < 0.5f,
+    )
     val snackbarHostState = remember { SnackbarHostState() }
     var scheduleNow by remember(uiState.report) { mutableStateOf(LocalDateTime.now(SCHOOL_COURSE_ZONE)) }
     val ensureCurrentWeek by rememberUpdatedState(onEnsureCurrentWeek)
@@ -308,9 +312,9 @@ fun ScheduleScreen(
                             PocketOverflowMenuItem(
                                 text = { Text("另存為圖片") },
                                 onClick = {
-                                    captureLayer.takeIf { it.size.width > 0 && it.size.height > 0 }?.let { layer ->
+                                    uiState.report.let { report ->
                                         coroutineScope.launch {
-                                            saveBitmapToGallery(context, layer)
+                                            saveScheduleImageToGallery(context, report, exportPalette)
                                                 .onSuccess {
                                                     Toast.makeText(context, "課表已儲存至相簿", Toast.LENGTH_SHORT).show()
                                                 }
@@ -322,8 +326,6 @@ fun ScheduleScreen(
                                                     ).show()
                                                 }
                                         }
-                                    } ?: run {
-                                        Toast.makeText(context, "無法擷取課表", Toast.LENGTH_SHORT).show()
                                     }
                                     showMoreMenu = false
                                 }
@@ -570,10 +572,7 @@ fun ScheduleScreen(
                 }
             } else {
                 uiState.report.let { report ->
-                    Surface(modifier = Modifier.fillMaxSize().drawWithContent {
-                        captureLayer.record { this@drawWithContent.drawContent() }
-                        drawLayer(captureLayer)
-                    }) {
+                    Surface(modifier = Modifier.fillMaxSize()) {
                         ScheduleGrid(
                             automaticWeek = uiState.weekTargetDate == null,
                             items = report.items,
@@ -982,7 +981,7 @@ internal fun scheduleCellTimeLabel(cell: ScheduleGridCell): String? {
     return "$start–$end"
 }
 
-private fun scheduleReportDateLabel(report: ScheduleReport): String {
+internal fun scheduleReportDateLabel(report: ScheduleReport): String {
     val start = runCatching { LocalDate.parse(report.weekStartDate) }.getOrNull()
     val end = runCatching { LocalDate.parse(report.weekEndDate) }.getOrNull()
     return if (start != null && end != null && end >= start) {
@@ -1826,7 +1825,7 @@ private fun ScheduleComparisonCard(
     }
 }
 
-private fun dayName(dayOfWeek: Int): String =
+internal fun dayName(dayOfWeek: Int): String =
     listOf("", "一", "二", "三", "四", "五", "六", "日").getOrElse(dayOfWeek) { dayOfWeek.toString() }
 
-private fun hasScheduleDetail(value: String): Boolean = value.isNotBlank() && value != "null"
+internal fun hasScheduleDetail(value: String): Boolean = value.isNotBlank() && value != "null"
