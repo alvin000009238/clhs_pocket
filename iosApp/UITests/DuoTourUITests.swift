@@ -1,6 +1,6 @@
 import XCTest
 
-/// Temporary screenshot tour for the iPhone Duo audit (not committed).
+/// iPhone Duo screen tour; SHOT_DIR saves captures, ORIENT and APPEARANCE pick the pose.
 @MainActor
 final class DuoTourUITests: XCTestCase {
     private var app: XCUIApplication!
