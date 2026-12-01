@@ -20,6 +20,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import com.clhs.score.domain.overview.OverviewLayoutEngine
@@ -38,11 +41,11 @@ class OverviewWidgetGridGestureTest {
 
     private fun grid(initial: List<OverviewWidgetInstance>, editing: Boolean = true, onBeginEdit: () -> Unit = {},
         onClick: () -> Unit = {}, reveal: MutableState<String?> = mutableStateOf(null),
-        headerHeight: Dp = 0.dp, width: Dp = 360.dp,
+        headerHeight: Dp = 0.dp, width: Dp = 360.dp, widthState: MutableState<Dp>? = null,
         naturalHeight: Dp = 112.dp) = mutableStateOf(initial).also { widgets ->
         rule.setContent {
             ScoreTheme {
-                Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).size(width, 640.dp)) {
+                Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).size(widthState?.value ?: width, 640.dp)) {
                     OverviewWidgetGrid(widgets.value, editing = editing, enabled = true,
                         onBeginEdit = onBeginEdit,
                         onMove = { id, index -> widgets.value = OverviewLayoutEngine.move(widgets.value, id, index) },
@@ -62,6 +65,31 @@ class OverviewWidgetGridGestureTest {
     }
 
     private fun point(x: Int, y: Int) = with(rule.density) { Offset(x.dp.toPx(), y.dp.toPx()) }
+
+    @Test fun columnChangeKeepsTheWidgetBeingReadInPlace() {
+        val width = mutableStateOf(360.dp)
+        grid((1..30).map {
+            OverviewWidgetInstance.create("weather", OverviewWidgetConfig.Weather())
+                .copy(id = "w$it", size = OverviewWidgetSize(2, 1))
+        }, editing = false, widthState = width)
+        val gridTop = rule.onNodeWithTag("grid").fetchSemanticsNode().boundsInRoot.top
+        rule.onNodeWithTag("grid").performTouchInput { swipeUp(startY = bottom - 40f, endY = top + 200f, durationMillis = 800) }
+        rule.waitForIdle()
+        fun firstVisible(): Pair<String, Float> = rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("widget") {
+            it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)?.startsWith("content-") == true
+        }, useUnmergedTree = true).fetchSemanticsNodes()
+            // Unclipped positions: the grid clips cells scrolled past its top edge.
+            .map { it to it.layoutInfo.coordinates.positionInRoot() }
+            .filter { (node, position) -> position.y + node.size.height > gridTop }
+            .minWith(compareBy({ it.second.y }, { it.second.x }))
+            .let { (node, position) -> node.config[androidx.compose.ui.semantics.SemanticsProperties.TestTag] to position.y - gridTop }
+        val (id, top) = firstVisible()
+        assertTrue("Grid did not scroll: $id at $top", id != "content-w1")
+        width.value = 640.dp
+        rule.waitForIdle()
+        val after = rule.onNodeWithTag(id, useUnmergedTree = true).getUnclippedBoundsInRoot().top.let { with(rule.density) { it.toPx() } } - gridTop
+        assertEquals(top, after, 2f)
+    }
 
     @Test fun wideningYouBikeKeepsAdjacentCountdownBeforeFollowingSections() {
         val widgets = grid(listOf(
