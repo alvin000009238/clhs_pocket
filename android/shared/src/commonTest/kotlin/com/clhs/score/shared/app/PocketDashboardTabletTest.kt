@@ -75,6 +75,29 @@ class PocketDashboardTabletTest {
     }
 
     /** Reading the grid top to bottom never meets a widget before one that precedes it in the edit order. */
+    /** Hiding this week's change in a slot must not hide next week's change in the same slot. */
+    @Test
+    fun scheduleChangeAlertIdsIncludeTheDate() {
+        fun ids(at: PocketClock) = PocketDashboard.alerts(at, signedIn = true)
+            .filter { it.destination == PocketAlertRow.SCHEDULE }.map { it.id }
+        val thisWeek = ids(clock)
+        assertTrue(thisWeek.isNotEmpty())
+        assertTrue(ids(clock.copy(day = clock.day + 7)).none { it in thisWeek })
+    }
+
+    /** The alert panel floats above the grid, so a move position never counts its stored widget. */
+    @Test
+    fun movesCountOnlyTheGridNotTheAlertPanel() {
+        val layout = PocketDashboard.defaultLayout()
+        assertTrue(PocketDashboard.instances(layout).any { it.enabled && it.type == "alerts" })
+        fun shown(value: String) = PocketDashboard.widgets(value, 4, clock, signedIn = true, unreadIds = emptySet(), bookmarkedIds = emptySet())
+            .map { it.id }
+        val visible = shown(layout)
+        for (index in visible.indices) {
+            assertEquals(visible.last(), shown(PocketDashboard.move(layout, visible.last(), index))[index], "index $index")
+        }
+    }
+
     @Test
     fun aSwitchedOffSingleWidgetCanBeAddedBackAndDoesNotShiftMoves() {
         run {
@@ -82,7 +105,7 @@ class PocketDashboardTabletTest {
             val off = all.first { com.clhs.score.domain.overview.OverviewWidgetDefinitions[it.type]?.multiple == false }
             // As imported from Android: the widget is stored but switched off.
             val layout = PocketDashboard.layout(all.map { if (it.id == off.id) it.copy(enabled = false) else it })
-            fun shown(value: String) = PocketDashboard.instances(value).filter { it.enabled }.map { it.id }
+            fun shown(value: String) = PocketDashboard.instances(value).filter { it.enabled && it.type != "alerts" }.map { it.id }
 
             assertTrue(PocketDashboard.widgetTypes(layout).first { it.type == off.type }.canAdd)
             val added = PocketDashboard.instances(PocketDashboard.add(layout, off.type, clock))

@@ -1,3 +1,4 @@
+import CryptoKit
 import PocketShared
 import SwiftUI
 
@@ -71,6 +72,7 @@ struct HomeView: View {
             .pocketPage()
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
+        .onChange(of: model.alertScope) { alertStorage = "" }
         .refreshable {
             await model.refreshLiveData(force: true)
             refreshes += 1
@@ -129,7 +131,8 @@ struct HomeView: View {
     private var alertAccount: String {
         guard model.isSignedIn else { return "" }
         let profile = model.profile
-        return [profile.studentName, profile.className, profile.seatNo].joined(separator: "|")
+        let identity = [model.alertScope, profile.studentName, profile.className, profile.seatNo].joined(separator: "|")
+        return SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     private var alertState: AlertState {
@@ -159,7 +162,7 @@ struct HomeView: View {
             onHideAll: {
                 withAnimation(reduceMotion ? nil : .snappy) { alertState.hidden += visibleAlerts.map(\.id) }
             },
-            onOpen: { alert in model.select(alert.id.hasPrefix("grade") ? .grades : .schedule) }
+            onOpen: { alert in model.openAlert(alert) }
         )
     }
 

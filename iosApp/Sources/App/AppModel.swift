@@ -70,6 +70,7 @@ enum PocketSession: String {
 final class AppModel {
     private enum Key {
         static let onboarding = "hasCompletedOnboarding"
+        static let alertScope = "home.alertScope"
         static let appearance = "appearance"
         static let session = "session"
         static let notifications = "notificationsEnabled"
@@ -372,6 +373,7 @@ final class AppModel {
         if PocketLaunch.resetsLocalState { try? FileManager.default.removeItem(at: calendarURL) }
         personalCalendar = PersonalCalendarStore(url: calendarURL)
         hasCompletedOnboarding = defaults.bool(forKey: Key.onboarding)
+        if let scope = defaults.string(forKey: Key.alertScope) { alertScope = scope } else { renewAlertScope(persist: true) }
         appearance = defaults.string(forKey: Key.appearance).flatMap(PocketAppearance.init) ?? .system
         session = defaults.string(forKey: Key.session).flatMap(PocketSession.init) ?? .guest
         dashboardLayout = defaults.string(forKey: Key.dashboard) ?? PocketDashboard.shared.defaultLayout()
@@ -603,6 +605,30 @@ final class AppModel {
         }
     }
 
+    /// An alert opens its tab at the root: 成績 on the newest exam, 課表 on the changed week.
+    struct ScheduleFocus: Equatable {
+        let date: String
+        let id = UUID()
+    }
+    private(set) var gradesFocus = 0
+    /// Random, renewed on sign-out and 刪除所有資料: hidden home alerts kept for state restoration
+    /// are keyed by it, so they never outlive the account and never store who the student is.
+    private(set) var alertScope = ""
+
+    private func renewAlertScope(persist: Bool) {
+        alertScope = UUID().uuidString
+        if persist { defaults.set(alertScope, forKey: Key.alertScope) } else { defaults.removeObject(forKey: Key.alertScope) }
+    }
+    private(set) var scheduleFocus: ScheduleFocus?
+
+    func openAlert(_ alert: PocketAlertRow) {
+        let grades = alert.destination == PocketAlertRow.companion.GRADES
+        let tab: PocketTab = grades ? .grades : .schedule
+        paths[tab] = []
+        if grades { gradesFocus += 1 } else { scheduleFocus = ScheduleFocus(date: alert.date) }
+        if tab != selectedTab { select(tab) }
+    }
+
     /// Presents the login sheet from any guest gate.
     var showingLogin = false
     var loginActionTitle: String { live != nil ? "登入校務帳號" : "使用示範帳號" }
@@ -641,6 +667,7 @@ final class AppModel {
         demoProfilePhoto = nil
         session = .guest
         paths = [:]
+        renewAlertScope(persist: true)
         guard !wasDemo, let live else { return }
         do {
             try await live.logout()
@@ -866,6 +893,7 @@ final class AppModel {
         startOnSchedule = false
         developerEnabled = false
         usage.clear()
+        renewAlertScope(persist: false)
         syncingUnread = false
         resettingPreferences = false
         // Pending reminders, the widget snapshot and Live Activities go with the data, and the
