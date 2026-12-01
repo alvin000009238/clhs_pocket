@@ -531,10 +531,6 @@ final class AppModel {
     }
 
     /// An alert opens its tab at the root: 成績 on the newest exam, 課表 on the changed week.
-    struct ScheduleFocus: Equatable {
-        let date: String
-        let id = UUID()
-    }
     private(set) var gradesFocus = 0
     /// Random, renewed on sign-out and 刪除所有資料: hidden home alerts kept for state restoration
     /// are keyed by it, so they never outlive the account and never store who the student is.
@@ -544,13 +540,19 @@ final class AppModel {
         alertScope = UUID().uuidString
         if persist { defaults.set(alertScope, forKey: Key.alertScope) } else { defaults.removeObject(forKey: Key.alertScope) }
     }
-    private(set) var scheduleFocus: ScheduleFocus?
+    /// ISO date of the week 課表 should show, until 課表 takes it once.
+    private(set) var scheduleFocus: String?
+
+    func takeScheduleFocus() -> String? {
+        defer { scheduleFocus = nil }
+        return scheduleFocus
+    }
 
     func openAlert(_ alert: PocketAlertRow) {
         let grades = alert.destination == PocketAlertRow.companion.GRADES
         let tab: PocketTab = grades ? .grades : .schedule
         paths[tab] = []
-        if grades { gradesFocus += 1 } else { scheduleFocus = ScheduleFocus(date: alert.date) }
+        if grades { gradesFocus += 1 } else { scheduleFocus = alert.date }
         if tab != selectedTab { select(tab) }
     }
 

@@ -119,8 +119,9 @@ struct ScheduleView: View {
         }
         .task(id: "\(yearValue)|\(classValue)|\(weekOffset)|\(showsSemester)") { await loadWeek() }
         .sensoryFeedback(.selection, trigger: weekOffset)
-        .onChange(of: model.scheduleFocus, initial: true) { _, focus in
-            guard let focus, let offset = Self.weekOffset(from: model.clock, to: focus.date) else { return }
+        .onChange(of: model.scheduleFocus, initial: true) {
+            // One-shot, so a later 重新選擇 is not pulled back to this week.
+            guard let date = model.takeScheduleFocus(), let offset = Self.weekOffset(from: model.clock, to: date) else { return }
             showsSemester = false
             weekOffset = offset
         }
