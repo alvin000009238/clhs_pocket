@@ -306,6 +306,14 @@ final class PocketShellUITests: XCTestCase {
             XCTAssertTrue(waitUntil(timeout: 20) { result = snapshotOrder(); return result != nil }, "the home screen can be read")
             return result ?? []
         }
+        // The course and grade alerts push the widgets down; hide them so enough widgets are in reach.
+        let stack = app.buttons["home-alerts-stack"]
+        if stack.waitForExistence(timeout: 5) {
+            if stack.label == "顯示較少" { stack.tap() }
+            let front = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'home-alert-'")).firstMatch
+            if front.waitForExistence(timeout: 3) { front.swipeRight() }
+            XCTAssertTrue(app.buttons["home-alerts-bell"].waitForExistence(timeout: 5), "the alerts can be hidden")
+        }
         // Wait for the home screen to settle, so a widget that finishes loading is not taken for a move.
         var before = order()
         for _ in 0..<5 {

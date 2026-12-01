@@ -73,7 +73,9 @@ final class HomeAlertsUITests: XCTestCase {
         let grade = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'home-alert-grade'")).firstMatch
         XCTAssertTrue(grade.exists)
         grade.tap()
-        XCTAssertTrue(app.tabBars.buttons["成績"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+        // iPad shows the tabs in a top bar, not a tab bar.
+        let grades = app.tabBars.firstMatch.exists ? app.tabBars.buttons["成績"] : app.buttons["成績"].firstMatch
+        XCTAssertTrue(grades.wait(for: \.isSelected, toEqual: true, timeout: 5))
     }
 
     func testBellRestoresAHiddenBackCard() throws {
