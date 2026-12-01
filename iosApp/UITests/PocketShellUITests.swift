@@ -969,6 +969,7 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("延期")
+        XCTAssertTrue(waitUntil { field.value as? String == "讀書會延期" })
         app.buttons["editor-save"].tap()
         let edited = starting("讀書會延期")
         XCTAssertTrue(edited.waitForExistence(timeout: 5))
