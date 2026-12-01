@@ -145,33 +145,49 @@ extension View {
 /// iPhone Duo the gap between the columns widens to cover the fold.
 struct PocketColumns<Leading: View, Trailing: View>: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var fold: ClosedRange<CGFloat>?
     var spacing: CGFloat = PocketMetrics.sectionSpacing
     @ViewBuilder var leading: Leading
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
         if sizeClass == .regular {
-            // One structure for both states, so a fold change keeps column state.
-            let foldMargin: CGFloat = 8
-            let leadingWidth = fold.map { max(0, $0.lowerBound - foldMargin) }
-            HStack(alignment: .top, spacing: 0) {
+            PocketFoldRow(spacing: 20) {
                 VStack(alignment: .leading, spacing: spacing) { leading }
-                    .frame(minWidth: leadingWidth, maxWidth: leadingWidth ?? .infinity, alignment: .topLeading)
-                Color.clear
-                    .frame(width: fold.map { $0.upperBound - $0.lowerBound + 2 * foldMargin } ?? 20, height: 0)
+            } trailing: {
                 VStack(alignment: .leading, spacing: spacing) { trailing }
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
             }
-            .onGeometryChange(for: ClosedRange<CGFloat>?.self) {
-                $0.pocketFold
-            } action: { fold = $0 }
         } else {
             VStack(alignment: .leading, spacing: spacing) {
                 leading
                 trailing
             }
         }
+    }
+}
+
+/// Two side-by-side views; with an active fold the leading one ends before it
+/// and the trailing one starts after it. One structure for both states, so a
+/// fold change keeps the views' state.
+struct PocketFoldRow<Leading: View, Trailing: View>: View {
+    @State private var fold: ClosedRange<CGFloat>?
+    var spacing: CGFloat
+    @ViewBuilder var leading: Leading
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        let foldMargin: CGFloat = 8
+        let leadingWidth = fold.map { max(0, $0.lowerBound - foldMargin) }
+        HStack(alignment: .top, spacing: 0) {
+            leading
+                .frame(minWidth: leadingWidth, maxWidth: leadingWidth ?? .infinity, alignment: .topLeading)
+            Color.clear
+                .frame(width: fold.map { $0.upperBound - $0.lowerBound + 2 * foldMargin } ?? spacing, height: 0)
+            trailing
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .onGeometryChange(for: ClosedRange<CGFloat>?.self) {
+            $0.pocketFold
+        } action: { fold = $0 }
     }
 }
 
