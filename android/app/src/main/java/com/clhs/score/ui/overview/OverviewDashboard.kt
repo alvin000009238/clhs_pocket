@@ -247,7 +247,6 @@ internal fun OverviewDashboard(
     var actionsWidth by remember { mutableStateOf(144.dp) }
     var scrollOffset by rememberSaveable { mutableFloatStateOf(0f) }
     var gridScroll by remember { mutableStateOf<ScrollableState?>(null) }
-    val dateHeight = 96.dp * density.fontScale
     val headerTop = actionsHeight + OverviewSpacing.headerGap
     val expandedDateTop = headerTop + with(density) { alertsHeight.toDp() }
     val navigationClearance = LocalNavigationClearance.current
@@ -257,7 +256,7 @@ internal fun OverviewDashboard(
         label = "首頁編輯版面",
     )
     val editingClearance = navigationClearance * editProgress.coerceIn(0f, 1f)
-    val header: @Composable () -> Unit = {
+    val header: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { dateHeight ->
         Column {
             Box {
                 Spacer(Modifier.height(lerp(
@@ -293,6 +292,7 @@ internal fun OverviewDashboard(
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         val alertListHeight = (maxHeight * 0.45f).coerceAtLeast(64.dp)
         val overviewWidth = (maxWidth - OverviewSpacing.page * 2).coerceIn(0.dp, 1200.dp)
+        val dateHeight = overviewDateHeaderHeight(state.now, overviewWidth)
         val alertGutter = (maxWidth - overviewWidth) / 2
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
@@ -342,12 +342,12 @@ internal fun OverviewDashboard(
                             onDuplicate = { configure(it.copy(id = UUID.randomUUID().toString())) },
                             modifier = Modifier.widthIn(max = 1200.dp).fillMaxWidth().weight(1f),
                             revealWidgetId = revealWidgetId, onWidgetRevealed = { revealWidgetId = null },
-                            header = header,
+                            header = { header(dateHeight) },
                             onScrollOffsetChanged = { scrollOffset = it },
                             onScrollStateReady = { gridScroll = it },
                             legacyOrder = editor.legacyOrder, onVisualOrderReady = actions.prepareLayoutOrder,
                         ) { widget ->
-                            Box(bodyMotion) {
+                            Box(bodyMotion, propagateMinConstraints = true) {
                                 OverviewWidgetContent(widget, state, authState is AuthState.Authenticated,
                                     editor.editing, { leave(onRequestLogin) }, { destination -> leave { onOpenDestination(destination) } },
                                     { onDismissCwaKeyMessage(); showCwaKeyDialog = true }, onRefresh,

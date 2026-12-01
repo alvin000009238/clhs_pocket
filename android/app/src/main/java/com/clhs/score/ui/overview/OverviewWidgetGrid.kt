@@ -110,27 +110,39 @@ internal fun OverviewWidgetGrid(
             onVisualOrderReady(columns, placements.map { it.id })
         }
         var naturalHeights by remember(columns, maxWidth, density.fontScale) { mutableStateOf<Map<String, Int>>(emptyMap()) }
+        // Heights that resizable widgets needed beyond their rows; rows grow to fit, like the iOS grid.
+        val sizeSignature = placements.map { it.id to it.columns * 10 + it.rows }
+        var contentFit by remember(columns, maxWidth, density.fontScale, sizeSignature, widgets.map { it.config() }) { mutableStateOf<Map<String, Int>>(emptyMap()) }
         val visible = remember(widgets) { widgets.filter { it.enabled } }
         val gap = with(density) { OverviewSpacing.cardGap.toPx() }
         // Keep the fixed padding/gaps fixed; reserve extra height for larger text.
-        val rowHeight = with(density) { (40.dp + 72.dp * density.fontScale.coerceAtLeast(1f)).toPx() }
+        val rowHeight = with(density) { OverviewSpacing.rowUnit(density.fontScale).toPx() }
         val availableWidth = with(density) { maxWidth.toPx() }
         val cellWidth = (availableWidth - gap * (columns - 1)) / columns
         val widthPitch = cellWidth + gap
         val heightPitch = rowHeight + gap
         val rowCount = placements.maxOfOrNull { it.row + it.rows } ?: 0
-        fun rowGeometry(heights: Map<String, Int>): Pair<List<Float>, List<Float>> {
+        fun isSingleton(p: OverviewPlacement) = OverviewWidgetDefinitions[visible.first { it.id == p.id }.type]?.multiple == false
+        /** Singletons keep their natural height; resizable widgets share the extra height they need across their rows. */
+        fun rowGeometry(natural: Map<String, Int>, fit: Map<String, Int>): Pair<List<Float>, List<Float>> {
             val rows = MutableList(rowCount) { 0f }
             placements.forEach { p ->
-                if (OverviewWidgetDefinitions[visible.first { it.id == p.id }.type]?.multiple == false) {
-                    rows[p.row] = maxOf(rows[p.row], (heights[p.id] ?: rowHeight.roundToInt()).toFloat())
-                } else repeat(p.rows) { row -> rows[p.row + row] = maxOf(rows[p.row + row], rowHeight) }
+                if (isSingleton(p)) rows[p.row] = maxOf(rows[p.row], (natural[p.id] ?: rowHeight.roundToInt()).toFloat())
+                else repeat(p.rows) { row -> rows[p.row + row] = maxOf(rows[p.row + row], rowHeight) }
+            }
+            placements.filterNot(::isSingleton).sortedBy { it.rows }.forEach { p ->
+                val needed = fit[p.id]?.toFloat() ?: return@forEach
+                val span = p.row until p.row + p.rows
+                val current = span.sumOf { rows[it].toDouble() }.toFloat() + gap * (p.rows - 1)
+                if (needed > current) span.forEach { rows[it] += (needed - current) / p.rows }
             }
             val tops = mutableListOf(headerHeight.toFloat())
             rows.forEach { height -> tops.add(tops.last() + height + gap) }
             return tops to rows
         }
-        val (rowTops, _) = rowGeometry(naturalHeights)
+        fun spanHeight(p: OverviewPlacement, rows: List<Float>): Float =
+            (p.row until p.row + p.rows).sumOf { rows.getOrElse(it) { rowHeight }.toDouble() }.toFloat() + gap * (p.rows - 1)
+        val (rowTops, _) = rowGeometry(naturalHeights, contentFit)
         val activeRowTops by rememberUpdatedState(rowTops)
         val activeNaturalHeights by rememberUpdatedState(naturalHeights)
         fun topOf(p: OverviewPlacement): Float = activeRowTops.getOrElse(p.row) { p.row * heightPitch }
@@ -197,7 +209,7 @@ internal fun OverviewWidgetGrid(
                     alpha = if (widget.id == draggedId || widget.id == resizingId) 0f else 1f
                     translationX = (animated.x - target.x).toFloat()
                     translationY = (animated.y - target.y).toFloat()
-                }) {
+                }, propagateMinConstraints = true) {
                     OverviewWidgetHost(widget, editing, canMove, activeWidgets,
                         onMove, onChange, onConfigure, onRemove, onDuplicate,
                         content)
@@ -373,21 +385,38 @@ internal fun OverviewWidgetGrid(
                         p.id to compose(index).map { it.measure(Constraints(minWidth = width, maxWidth = width)) }
                     }
                 }.toMap()
-                val heights = natural.mapValues { (_, cells) -> cells.maxOfOrNull { it.height } ?: 0 }
+                val singletonHeights = natural.mapValues { (_, cells) -> cells.maxOfOrNull { it.height } ?: 0 }
+                // Resizable widgets fill their rows but may grow past them; the grid is bounded, so measure all of them.
+                // A cell's minimum uses fits measured earlier in this pass plus later cells' previous fits, never its own,
+                // so recorded fits are real content needs: rows shrink with content and equal needs settle without looping.
+                val fit = mutableMapOf<String, Int>()
+                val fitted = placements.mapIndexedNotNull { index, p ->
+                    if (p.id in natural) null else {
+                        val width = (p.columns * widthPitch - gap).roundToInt().coerceAtLeast(1)
+                        val later = placements.subList(index + 1, placements.size).mapTo(HashSet()) { it.id }
+                        val (_, targetRows) = rowGeometry(singletonHeights, fit + contentFit.filterKeys { it in later })
+                        val target = spanHeight(p, targetRows).roundToInt().coerceAtLeast(1)
+                        val cells = compose(index).map { it.measure(Constraints(width, width, target, Constraints.Infinity)) }
+                        val needed = cells.maxOfOrNull { it.height } ?: 0
+                        if (needed > target) fit[p.id] = needed
+                        p.id to cells
+                    }
+                }.toMap()
+                if (contentFit != fit) contentFit = fit
+                val (measuredTops, measuredRows) = rowGeometry(singletonHeights, fit)
+                val heights = singletonHeights + placements.filter { it.id in fitted }
+                    .associate { it.id to spanHeight(it, measuredRows).roundToInt() }
                 if (naturalHeights != heights) naturalHeights = heights
-                val (measuredTops, _) = rowGeometry(heights)
                 val extent = (measuredTops.lastOrNull() ?: 0f) - gap
                 maxScroll = (extent + gap + clearance - constraints.maxHeight).coerceAtLeast(0f)
                 val offset = scrollOffset.coerceIn(0f, maxScroll)
                 if (scrollOffset != offset) scrollOffset = offset
-                val measured = placements.mapIndexedNotNull { index, p ->
+                val measured = placements.mapNotNull { p ->
                     val top = measuredTops[p.row] - offset
                     val height = heights[p.id]?.toFloat() ?: (p.rows * heightPitch - gap)
                     // Retain the active gesture owner after reordering moves its cell.
                     if (p.id != draggedId && p.id != resizingId && (top + height < -heightPitch || top > constraints.maxHeight + heightPitch)) null else {
-                        val cells = natural[p.id] ?: compose(index).map { it.measure(Constraints.fixed(
-                            (p.columns * widthPitch - gap).roundToInt().coerceAtLeast(1), height.roundToInt().coerceAtLeast(1))) }
-                        Triple(p, cells, top.roundToInt())
+                        Triple(p, natural[p.id] ?: fitted.getValue(p.id), top.roundToInt())
                     }
                 }
                 layout(constraints.maxWidth, constraints.maxHeight) {
@@ -453,9 +482,11 @@ private fun OverviewWidgetHost(
                 }) }
                 add(CustomAccessibilityAction("移除$title") { onRemove(widget.id); true })
             }
-        }) {
-        Box(Modifier.padding(if (editing && definition?.multiple == false && widget.type != "schedule") 8.dp else 0.dp)) { content(widget) }
-        if (editing) {
+        }, propagateMinConstraints = true) {
+        // Resizable cells are measured with their rows as the minimum height; the content fills it.
+        Box(Modifier.padding(if (editing && definition?.multiple == false && widget.type != "schedule") 8.dp else 0.dp),
+            propagateMinConstraints = true) { content(widget) }
+        if (editing) Box(Modifier.matchParentSize()) {
             // Intercepts content navigation while leaving drag gestures on the parent.
             Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.08f))
                 .pointerInput(widget.id, widget.configuration) { detectTapGestures(onTap = {
