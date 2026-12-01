@@ -112,7 +112,7 @@ internal fun OverviewWidgetGrid(
         var naturalHeights by remember(columns, maxWidth, density.fontScale) { mutableStateOf<Map<String, Int>>(emptyMap()) }
         // Heights that resizable widgets needed beyond their rows; rows grow to fit, like the iOS grid.
         val sizeSignature = placements.map { it.id to it.columns * 10 + it.rows }
-        var contentFit by remember(columns, maxWidth, density.fontScale, sizeSignature) { mutableStateOf<Map<String, Int>>(emptyMap()) }
+        var contentFit by remember(columns, maxWidth, density.fontScale, sizeSignature, widgets.map { it.config() }) { mutableStateOf<Map<String, Int>>(emptyMap()) }
         val visible = remember(widgets) { widgets.filter { it.enabled } }
         val gap = with(density) { OverviewSpacing.cardGap.toPx() }
         // Keep the fixed padding/gaps fixed; reserve extra height for larger text.
