@@ -692,13 +692,13 @@ final class PocketShellUITests: XCTestCase {
         tab("校園").tap()
         XCTAssertTrue(app.buttons["campus-行事曆"].waitForExistence(timeout: 5))
         app.buttons["campus-行事曆"].tap()
-        XCTAssertTrue(app.staticTexts["calendar-title"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["calendar-title"].waitForExistence(timeout: 5))
         capture("55-calendar-month")
         app.buttons["day-2026-11-26"].tap()
-        XCTAssertTrue(app.staticTexts["當日行程"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["calendar-day-header"].waitForExistence(timeout: 5))
         capture("56-calendar-day")
         app.buttons["calendar-next"].tap()
-        XCTAssertEqual(app.staticTexts["calendar-title"].label, "2026 年 12 月")
+        XCTAssertEqual(app.buttons["calendar-title"].label, "2026 年 12 月")
         app.segmentedControls["calendar-mode"].buttons["列表"].tap()
         capture("57-calendar-list")
 
@@ -858,6 +858,144 @@ final class PocketShellUITests: XCTestCase {
         search.typeText("段考")
         XCTAssertTrue(app.buttons["event-demo-e3"].waitForExistence(timeout: 5))
         capture("81-calendar-search")
+    }
+
+    func testPersonalCalendarEventsAndCampusPin() {
+        launch(onboarded: true, session: "demo", extra: ["-demoPersonalEvents", "YES"])
+        func starting(_ text: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        }
+        func reveal(_ element: XCUIElement, in container: XCUIElement) {
+            for _ in 0..<5 where !(element.exists && element.isHittable) { container.swipeUp() }
+        }
+
+        // Home 「近期行程」 lists personal events next to school ones and can add one.
+        // The widget container owns the identifiers inside it, so find the button by its label.
+        let homeAdd = app.buttons["新增個人行程"]
+        XCTAssertTrue(waitUntil { self.app.buttons["personal-button"].firstMatch.exists })
+        reveal(homeAdd, in: app.windows.firstMatch)
+        XCTAssertTrue(homeAdd.isHittable)
+        XCTAssertTrue(starting("社團成果發表彩排").exists)
+        capture("88-home-events")
+
+        // Only a bookmarked announcement can be pinned; the manual pin replaces the school pin on the hub.
+        tab("校園").tap()
+        XCTAssertTrue(app.buttons["campus-公告"].waitForExistence(timeout: 10))
+        app.buttons["campus-公告"].tap()
+        XCTAssertTrue(app.segmentedControls["announcement-filter"].waitForExistence(timeout: 5))
+        announcementRow("announcement-45055").tap()
+        let bookmark = app.buttons["announcement-bookmark"]
+        let pin = app.buttons["announcement-pin"]
+        XCTAssertTrue(bookmark.waitForExistence(timeout: 5))
+        XCTAssertFalse(pin.exists, "an announcement that is not bookmarked has no pin action")
+        bookmark.tap()
+        XCTAssertTrue(pin.waitForExistence(timeout: 5))
+        XCTAssertEqual(pin.label, "釘選到校園頁")
+        pin.tap()
+        XCTAssertTrue(waitUntil { pin.label == "取消釘選到校園頁" }, pin.label)
+        capture("95-announcement-pinned")
+        app.navigationBars.buttons.firstMatch.tap()
+        tab("校園").tap()
+        let hero = app.buttons["campus-pinned"]
+        XCTAssertTrue(hero.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntil { hero.label.contains("釘選公告") }, hero.label)
+        capture("96-campus-manual-pin")
+        hero.tap()
+        XCTAssertTrue(pin.waitForExistence(timeout: 5))
+        XCTAssertEqual(pin.label, "取消釘選到校園頁", "the hero opens the pinned announcement")
+        pin.tap()
+        XCTAssertTrue(waitUntil { pin.label == "釘選到校園頁" }, pin.label)
+        XCTAssertTrue(bookmark.exists, "unpinning keeps the bookmark")
+        pin.tap()
+        XCTAssertTrue(waitUntil { pin.label == "取消釘選到校園頁" }, pin.label)
+        bookmark.tap()
+        XCTAssertTrue(waitUntil { !pin.exists }, "removing the bookmark removes the pin")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(hero.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntil { hero.label.contains("置頂公告") }, hero.label)
+
+        // Month paging, 回到今天 and the date jump keep the selected day in step.
+        app.buttons["campus-行事曆"].tap()
+        let title = app.buttons["calendar-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["day-2026-11-19"].label.contains("1 筆個人行程"), app.buttons["day-2026-11-19"].label)
+        capture("89-calendar-month")
+        app.buttons["calendar-next"].tap()
+        XCTAssertTrue(waitUntil { title.label == "2026 年 12 月" }, title.label)
+        XCTAssertTrue(app.buttons["day-2026-12-18"].isSelected)
+        app.buttons["calendar-today"].tap()
+        XCTAssertTrue(waitUntil { title.label == "2026 年 11 月" }, title.label)
+        XCTAssertFalse(app.buttons["calendar-today"].exists)
+        title.tap()
+        XCTAssertTrue(app.datePickers.firstMatch.waitForExistence(timeout: 5))
+        app.navigationBars["選擇日期"].buttons["完成"].tap()
+
+        // Add, edit and delete a personal event on the selected day.
+        app.buttons["day-2026-11-26"].tap()
+        XCTAssertTrue(app.staticTexts["calendar-day-header"].waitForExistence(timeout: 5))
+        let add = app.buttons["calendar-add"]
+        XCTAssertEqual(add.label, "於 11月26日新增")
+        capture("90-calendar-day")
+        add.tap()
+        let field = app.textFields["editor-title"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["editor-save"].isEnabled, "a personal event needs a title")
+        field.tap()
+        field.typeText("讀書會")
+        capture("91-calendar-editor")
+        app.buttons["editor-save"].tap()
+        let created = starting("讀書會")
+        XCTAssertTrue(created.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["day-2026-11-26"].label.contains("1 筆個人行程"), app.buttons["day-2026-11-26"].label)
+
+        created.tap()
+        XCTAssertTrue(app.staticTexts["event-title"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["event-title"].label, "讀書會")
+        capture("92-calendar-personal-detail")
+        let edit = app.buttons["event-edit"]
+        reveal(edit, in: app.staticTexts["event-title"])
+        edit.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("延期")
+        app.buttons["editor-save"].tap()
+        let edited = starting("讀書會延期")
+        XCTAssertTrue(edited.waitForExistence(timeout: 5))
+
+        // A changed draft asks before it is thrown away.
+        add.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("草稿")
+        app.buttons["editor-cancel"].tap()
+        let discard = app.buttons["editor-discard"].firstMatch
+        XCTAssertTrue(discard.waitForExistence(timeout: 5))
+        discard.tap()
+        XCTAssertTrue(waitUntil { !field.exists })
+        XCTAssertFalse(starting("草稿").exists)
+
+        edited.tap()
+        let delete = app.buttons["event-delete"]
+        XCTAssertTrue(app.staticTexts["event-title"].waitForExistence(timeout: 5))
+        reveal(delete, in: app.staticTexts["event-title"])
+        delete.tap()
+        let confirm = app.buttons["event-delete-confirm"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(waitUntil { !edited.exists })
+        XCTAssertFalse(app.buttons["day-2026-11-26"].label.contains("個人行程"), app.buttons["day-2026-11-26"].label)
+
+        // The agenda and search include personal events.
+        app.segmentedControls["calendar-mode"].buttons["列表"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["calendar-agenda"].waitForExistence(timeout: 5))
+        XCTAssertTrue(starting("社團成果發表彩排").waitForExistence(timeout: 5))
+        capture("93-calendar-agenda")
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("彩排")
+        XCTAssertTrue(starting("社團成果發表彩排").waitForExistence(timeout: 5))
+        capture("94-calendar-search")
     }
 
     func testSettingsScreensAndDeleteData() {
