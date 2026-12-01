@@ -281,7 +281,7 @@ enum HomeCalendarRows {
                                 isAllDay: $0.isAllDay, location: $0.location)
         }
         return PocketCampusStore.shared.homeEvents(
-            clock: model.clock, limit: widget.limit, maxEventDurationDays: widget.maxEventDurationDays, extra: entries
+            clock: model.clock, limit: widget.shown, maxEventDurationDays: widget.maxEventDurationDays, extra: entries
         ).map { row in
             guard row.id.hasPrefix(CalendarItem.personalPrefix) else { return row }
             return PocketEventRow(id: row.id, monthText: row.monthText, dayText: row.dayText, title: row.title,
