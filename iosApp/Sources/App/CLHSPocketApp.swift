@@ -17,6 +17,7 @@ struct CLHSPocketApp: App {
                 .tint(PocketColor.primary)
                 .environment(\.locale, Locale(identifier: "zh_Hant_TW"))
                 .pocketPlatform(model)
+                .pocketStatusBarInset()
         }
     }
 }
