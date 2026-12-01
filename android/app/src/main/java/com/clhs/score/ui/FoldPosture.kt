@@ -28,16 +28,25 @@ internal fun foldCenteringInset(left: Float, right: Float, hingeX: Float, minPan
     return FoldInset(left = hingeX - left - half, right = right - hingeX - half)
 }
 
+/**
+ * Window bounds of a vertical fold that separates the window into two panes (book posture), or null.
+ * A flat but separating hinge is a dual-screen device fully opened, which keeps its normal layout.
+ */
+@Composable
+internal fun separatingVerticalHingeBounds(): androidx.compose.ui.geometry.Rect? = currentWindowAdaptiveInfoV2().windowPosture.hingeList
+    .firstOrNull { it.isSeparating && it.isVertical && !it.isFlat }?.bounds
+
+@Composable
+internal fun separatingVerticalHingeCenterX(): Float? = separatingVerticalHingeBounds()?.center?.x
+
 /** In book posture, pads the wider side so this content's horizontal centre sits on the fold. */
 @Composable
 internal fun Modifier.centerOnFold(): Modifier {
     val density = LocalDensity.current
     var bounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-    // A flat but separating hinge is a dual-screen device fully opened; only adjust in book posture.
-    val hinge = currentWindowAdaptiveInfoV2().windowPosture.hingeList
-        .firstOrNull { it.isSeparating && it.isVertical && !it.isFlat }?.bounds
-    val inset = if (hinge == null) null else bounds?.let {
-        foldCenteringInset(it.left, it.right, hinge.center.x, with(density) { MinFoldPaneWidth.toPx() })
+    val hingeX = separatingVerticalHingeCenterX()
+    val inset = if (hingeX == null) null else bounds?.let {
+        foldCenteringInset(it.left, it.right, hingeX, with(density) { MinFoldPaneWidth.toPx() })
     }
     return onGloballyPositioned { bounds = it.boundsInWindow() }
         .absolutePadding(
