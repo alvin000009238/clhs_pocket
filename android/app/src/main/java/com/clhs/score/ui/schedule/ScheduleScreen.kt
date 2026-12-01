@@ -12,6 +12,8 @@ import com.clhs.score.ui.navigation.navigationContentPadding
 
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.selectable
@@ -1265,9 +1267,13 @@ fun ScheduleGrid(
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val minimumDayWidth = 48.dp * (fontScale / 1.15f).coerceAtLeast(1f)
                         val gridWidth = maxOf(maxWidth, timeColumnWidth + minimumDayWidth * days.size)
+                        // Fold-aligned columns may be narrower than equal ones; measure for the narrowest.
+                        val foldNarrowing = if (com.clhs.score.ui.separatingVerticalHingeCenterX() != null) ScheduleFoldMinFraction else 1f
+                        val dayWidth = (gridWidth - ScheduleBoardPadding * 2 - timeColumnWidth - ScheduleCellGap * days.size) / days.size
                         val titleWidthPx = with(density) {
-                            ((gridWidth - timeColumnWidth) / days.size - 8.dp).roundToPx().coerceAtLeast(1)
+                            (dayWidth * foldNarrowing - 8.dp).roundToPx().coerceAtLeast(1)
                         }
+                        val wideRooms = dayWidth >= ScheduleRoomMinimumWidth * foldNarrowing
                         val badgeStyle = scheduleWeekBadgeStyle()
                         val timeLabelStyle = MaterialTheme.typography.labelLarge
                         val timeStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp, fontFeatureSettings = "tnum")
@@ -1276,7 +1282,7 @@ fun ScheduleGrid(
                                 textMeasurer.measure("16:05\n16:55", timeStyle).size.height).toDp() + 8.dp
                         }
                         // Match the tile's text constraints and padding before layout; no size feedback loop.
-                        val rowHeight = remember(cellsByDay, titleWidthPx, titleStyle, badgeStyle, density, textMeasurer, minimumTimeHeight) {
+                        val rowHeight = remember(cellsByDay, titleWidthPx, wideRooms, titleStyle, badgeStyle, density, textMeasurer, minimumTimeHeight) {
                             val height = cellsByDay.values.flatten().maxOfOrNull { cell ->
                                 val item = cell.item ?: cell.change?.semesterItem
                                 val title = textMeasurer.measure(
@@ -1284,7 +1290,7 @@ fun ScheduleGrid(
                                     maxLines = if (cell.periodCount > 1) 5 else 3,
                                     constraints = Constraints(maxWidth = titleWidthPx),
                                 ).size.height
-                                val room = if (cell.periodCount > 1 && item?.classroom?.let(::hasScheduleDetail) == true) {
+                                val room = if ((cell.periodCount > 1 || wideRooms) && item?.classroom?.let(::hasScheduleDetail) == true) {
                                     textMeasurer.measure(item.classroom, badgeStyle, maxLines = 1,
                                         constraints = Constraints(maxWidth = titleWidthPx)).size.height
                                 } else 0
@@ -1467,6 +1473,32 @@ private fun scheduleWeekBadgeStyle() = MaterialTheme.typography.labelSmall.copy(
     fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold,
 )
 
+private val ScheduleBoardShape = RoundedCornerShape(18.dp)
+private val ScheduleBoardPadding = 6.dp
+private val ScheduleCellShape = RoundedCornerShape(12.dp)
+private val ScheduleCellGap = 4.dp
+private val ScheduleLunchGap = 10.dp
+private val ScheduleRoomMinimumWidth = 104.dp
+private const val ScheduleFoldMinFraction = 0.85f
+
+private fun scheduleGapAfter(period: Int): Dp = if (period == 4) ScheduleLunchGap else ScheduleCellGap
+
+/**
+ * Day widths that put the gap between two days on a book-posture fold at [splitX], measured from the
+ * board content's left edge. Null keeps equal columns when no boundary can move there without a day
+ * becoming narrower than [ScheduleFoldMinFraction] of the equal width.
+ */
+internal fun scheduleFoldDayWidths(width: Float, timeWidth: Float, gap: Float, days: Int, splitX: Float): List<Float>? {
+    if (days < 2) return null
+    val start = timeWidth + gap
+    val even = (width - start - gap * (days - 1)) / days
+    return (1 until days).mapNotNull { k ->
+        val left = (splitX - gap / 2 - start - gap * (k - 1)) / k
+        val right = (width - splitX - gap / 2 - gap * (days - k - 1)) / (days - k)
+        if (minOf(left, right) < even * ScheduleFoldMinFraction) null else List(days) { if (it < k) left else right }
+    }.minByOrNull { kotlin.math.abs(it.first() - it.last()) }
+}
+
 @Composable
 private fun ScheduleWeekBoard(
     days: List<Int>,
@@ -1483,57 +1515,77 @@ private fun ScheduleWeekBoard(
     onCellClick: (ScheduleGridCell) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val divider = colors.outlineVariant.copy(alpha = 0.3f)
+    val density = LocalDensity.current
     val headerTextMeasurer = rememberTextMeasurer()
-    val headerHeight = with(LocalDensity.current) {
+    val headerHeight = with(density) {
         (headerTextMeasurer.measure("一", MaterialTheme.typography.labelLarge).size.height +
             headerTextMeasurer.measure("31", MaterialTheme.typography.labelSmall).size.height).toDp() + 16.dp
     }
     val today = currentDayOfWeek?.takeIf {
         report?.scope == ScheduleScope.CURRENT_WEEK && scheduleDayDate(report, it) == now.toLocalDate()
     }
+    val hingeX = com.clhs.score.ui.separatingVerticalHingeCenterX()
+    var rowBounds by remember { mutableStateOf<Pair<Float, Int>?>(null) }
+    val foldWidths = remember(rowBounds, hingeX, timeColumnWidth, days.size, density) {
+        val (left, width) = rowBounds ?: return@remember null
+        val x = hingeX ?: return@remember null
+        with(density) {
+            scheduleFoldDayWidths(width.toFloat(), timeColumnWidth.toPx(), ScheduleCellGap.toPx(), days.size, x - left)
+                ?.map { it.toDp() }
+        }
+    }
+    val evenDayWidth = rowBounds?.let { (_, width) ->
+        with(density) { (width.toDp() - timeColumnWidth - ScheduleCellGap * days.size) / days.size }
+    }
+    fun androidx.compose.foundation.layout.RowScope.dayModifier(index: Int): Modifier =
+        foldWidths?.let { Modifier.width(it[index]) } ?: Modifier.weight(1f)
     ScheduleMeasuredColumn(
-        availableHeight = availableHeight,
-        modifier = modifier.clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainerLow),
+        availableHeight = (availableHeight - ScheduleBoardPadding * 2).coerceAtLeast(0.dp),
+        modifier = modifier.clip(ScheduleBoardShape).background(colors.surfaceContainerLow).padding(ScheduleBoardPadding),
         header = {
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+                    .onGloballyPositioned { rowBounds = it.positionInWindow().x to it.size.width },
+                horizontalArrangement = Arrangement.spacedBy(ScheduleCellGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Box(Modifier.width(timeColumnWidth), contentAlignment = Alignment.Center) {
                     Text("節次", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
-                days.forEach { day ->
+                days.forEachIndexed { index, day ->
                     val date = report?.let { scheduleDayDate(it, day) }
-                    Column(
-                        Modifier.weight(1f).fillMaxHeight().heightIn(min = headerHeight)
-                            .background(if (day == today) colors.primary.copy(alpha = 0.05f) else Color.Transparent)
-                            .padding(vertical = 8.dp)
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = "週${dayName(day)}" + date?.let { "，${it.year} 年 ${it.monthValue} 月 ${it.dayOfMonth} 日" }.orEmpty() +
-                                    if (day == today) "，今天" else ""
-                            },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(dayName(day), style = MaterialTheme.typography.labelLarge,
-                            color = if (day == today) colors.primary else colors.onSurface)
-                        if (date != null) Text(date.dayOfMonth.toString(), minLines = 1,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (day == today) colors.primary else colors.onSurfaceVariant)
+                    val isToday = day == today
+                    Box(dayModifier(index).fillMaxHeight().heightIn(min = headerHeight), contentAlignment = Alignment.Center) {
+                        Column(
+                            Modifier.clip(ScheduleCellShape)
+                                .background(if (isToday) colors.primaryContainer else Color.Transparent)
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = "週${dayName(day)}" + date?.let { "，${it.year} 年 ${it.monthValue} 月 ${it.dayOfMonth} 日" }.orEmpty() +
+                                        if (isToday) "，今天" else ""
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(dayName(day), style = MaterialTheme.typography.labelLarge,
+                                color = if (isToday) colors.onPrimaryContainer else colors.onSurface)
+                            if (date != null) Text(date.dayOfMonth.toString(), minLines = 1,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isToday) colors.onPrimaryContainer else colors.onSurfaceVariant)
+                        }
                     }
                 }
             }
-            HorizontalDivider(color = divider)
+            Spacer(Modifier.height(ScheduleCellGap))
         },
     ) { rowsAvailableHeight ->
-        val rowHeight = scheduleFittedRowHeight(rowsAvailableHeight, minimumRowHeight, periods.size)
-        Row(Modifier.fillMaxWidth()) {
+        val gaps = periods.dropLast(1).fold(0.dp) { total, period -> total + scheduleGapAfter(period) }
+        val rowHeight = scheduleFittedRowHeight((rowsAvailableHeight - gaps).coerceAtLeast(0.dp), minimumRowHeight, periods.size)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ScheduleCellGap)) {
             Column(Modifier.width(timeColumnWidth)) {
-                periods.forEach { period ->
+                periods.forEachIndexed { index, period ->
+                    if (index > 0) Spacer(Modifier.height(scheduleGapAfter(periods[index - 1])))
                     Column(
-                        Modifier.fillMaxWidth().height(rowHeight).drawWithContent {
-                            drawContent()
-                            drawLine(divider, Offset(0f, size.height), Offset(size.width, size.height),
-                                if (period == 4) 1.dp.toPx() else 0.5.dp.toPx())
-                        },
+                        Modifier.fillMaxWidth().height(rowHeight),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -1544,21 +1596,20 @@ private fun ScheduleWeekBoard(
                     }
                 }
             }
-            days.forEach { day ->
-                Column(Modifier.weight(1f).background(if (day == today) colors.primary.copy(alpha = 0.05f) else Color.Transparent)) {
-                    cellsByDay.getValue(day).forEach { cell ->
-                        Box(Modifier.fillMaxWidth().height(rowHeight * cell.periodCount).drawWithContent {
-                            drawContent()
-                            drawLine(divider, Offset(0f, 0f), Offset(0f, size.height), 0.5.dp.toPx())
-                            // Only boundaries between cells are drawn, including across lunch.
-                            drawLine(divider.copy(alpha = if (cell.period + cell.periodCount == 5) 0.65f else 0.3f),
-                                Offset(0f, size.height), Offset(size.width, size.height),
-                                if (cell.period + cell.periodCount == 5) 1.dp.toPx() else 0.5.dp.toPx())
-                        }) {
+            days.forEachIndexed { index, day ->
+                val dayWidth = foldWidths?.get(index) ?: evenDayWidth ?: 0.dp
+                Column(dayModifier(index)) {
+                    val cells = cellsByDay.getValue(day)
+                    cells.forEachIndexed { cellIndex, cell ->
+                        if (cellIndex > 0) cells[cellIndex - 1].let { previous ->
+                            Spacer(Modifier.height(scheduleGapAfter(previous.period + previous.periodCount - 1)))
+                        }
+                        val inner = (cell.period until cell.period + cell.periodCount - 1).fold(0.dp) { total, period -> total + scheduleGapAfter(period) }
+                        Box(Modifier.fillMaxWidth().height(rowHeight * cell.periodCount + inner)) {
                             if (cell.item != null || cell.change != null) {
                                 ScheduleWeekTile(day, cell, subjectColors,
                                     scheduleCellTemporalStatus(report, day, cell, now), { onCellClick(cell) },
-                                    bottomEndRadius = if (day == days.last() && cell.period + cell.periodCount - 1 == periods.last()) 16.dp else 0.dp)
+                                    showRoom = cell.periodCount > 1 || dayWidth >= ScheduleRoomMinimumWidth)
                             }
                         }
                     }
@@ -1575,7 +1626,7 @@ private fun ScheduleWeekTile(
     subjectColors: Map<String, Long>,
     temporalStatus: ScheduleTemporalStatus?,
     onClick: () -> Unit,
-    bottomEndRadius: Dp = 0.dp,
+    showRoom: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     val item = cell.item ?: cell.change?.semesterItem
@@ -1588,10 +1639,10 @@ private fun ScheduleWeekTile(
         modifier = Modifier.fillMaxSize().semantics(mergeDescendants = true) {
             contentDescription = scheduleCellContentDescription(day, cell) + temporalStatus?.let { "，${it.label}" }.orEmpty()
         },
-        shape = RoundedCornerShape(bottomEnd = bottomEndRadius),
-        color = if (cell.change != null) colors.tertiaryContainer else Color.Transparent,
+        shape = ScheduleCellShape,
+        color = if (cell.change != null) colors.tertiaryContainer else colors.surfaceContainerHigh,
         contentColor = contentColor.copy(alpha = if (isEnded) 0.65f else 1f),
-        border = if (isCurrent) BorderStroke(1.5.dp, colors.primary) else null,
+        border = if (isCurrent) BorderStroke(2.dp, colors.primary) else null,
     ) {
         Column(
             Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp),
@@ -1605,7 +1656,7 @@ private fun ScheduleWeekTile(
                 textDecoration = if (isRemoved) TextDecoration.LineThrough else null,
                 maxLines = if (cell.periodCount > 1) 5 else 3, overflow = TextOverflow.Ellipsis,
             )
-            if (cell.periodCount > 1) item?.classroom?.takeIf(::hasScheduleDetail)?.let { room ->
+            if (showRoom) item?.classroom?.takeIf(::hasScheduleDetail)?.let { room ->
                 Text(room, style = scheduleWeekBadgeStyle(), color = contentColor.copy(alpha = 0.65f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
             }

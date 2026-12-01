@@ -28,15 +28,19 @@ internal fun foldCenteringInset(left: Float, right: Float, hingeX: Float, minPan
     return FoldInset(left = hingeX - left - half, right = right - hingeX - half)
 }
 
+/** Window x of a vertical fold that separates the window into two panes (book posture), or null. */
+@Composable
+internal fun separatingVerticalHingeCenterX(): Float? = currentWindowAdaptiveInfoV2().windowPosture.hingeList
+    .firstOrNull { it.isSeparating && it.isVertical }?.bounds?.center?.x
+
 /** In book posture, pads the wider side so this content's horizontal centre sits on the fold. */
 @Composable
 internal fun Modifier.centerOnFold(): Modifier {
     val density = LocalDensity.current
     var bounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-    val hinge = currentWindowAdaptiveInfoV2().windowPosture.hingeList
-        .firstOrNull { it.isSeparating && it.isVertical }?.bounds
-    val inset = if (hinge == null) null else bounds?.let {
-        foldCenteringInset(it.left, it.right, hinge.center.x, with(density) { MinFoldPaneWidth.toPx() })
+    val hingeX = separatingVerticalHingeCenterX()
+    val inset = if (hingeX == null) null else bounds?.let {
+        foldCenteringInset(it.left, it.right, hingeX, with(density) { MinFoldPaneWidth.toPx() })
     }
     return onGloballyPositioned { bounds = it.boundsInWindow() }
         .absolutePadding(
