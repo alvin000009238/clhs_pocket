@@ -2,6 +2,9 @@ import PocketShared
 import SwiftUI
 
 struct HomeView: View {
+    @SceneStorage("home.alerts") private var alertStorage = ""
+    @State private var restoringAlerts: Set<String> = []
+    @State private var pageHeight: CGFloat = 0
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var width: CGFloat = 0
@@ -21,6 +24,15 @@ struct HomeView: View {
         let widgets = model.widgets(columns: columns)
         ScrollView {
             VStack(alignment: .leading, spacing: PocketMetrics.sectionSpacing) {
+                if showsAlerts {
+                    alertPanel
+                        .transition(
+                            .asymmetric(
+                                insertion: .opacity.combined(with: .offset(y: -12)).combined(with: .scale(scale: 0.98, anchor: .top)),
+                                removal: .opacity
+                            )
+                        )
+                }
                 HomeGreeting(clock: model.clock, greeting: greetingLine, isRefreshing: isRefreshing)
                 DashboardGrid(columns: columns) {
                     ForEach(widgets) { widget in
@@ -55,8 +67,10 @@ struct HomeView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .sensoryFeedback(.selection, trigger: widgets.map(\.id))
             }
+            .animation(reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.3), value: showsAlerts)
             .pocketPage()
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
         .refreshable {
             await model.refreshLiveData(force: true)
             refreshes += 1
@@ -65,6 +79,11 @@ struct HomeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             brandItem
+            if hiddenAlertCount > 0 && !showingEditor {
+                ToolbarItem(placement: .topBarTrailing) {
+                    HomeAlertBell(hiddenCount: hiddenAlertCount, stacked: alertState.stacked) { restoreAlerts() }
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     showingEditor = true
@@ -78,6 +97,77 @@ struct HomeView: View {
         .sheet(isPresented: $showingEditor) { DashboardEditorView() }
         .sheet(item: $editing) { widget in
             NavigationStack { WidgetSettingsView(widgetID: widget.id, showsDone: true) }
+        }
+    }
+
+    // MARK: Alerts
+
+    /// Hidden alert ids and the stacked state, kept for state restoration and reset when the
+    /// account changes.
+    private struct AlertState {
+        var account = ""
+        var stacked = false
+        var hidden: [String] = []
+
+        init(account: String) { self.account = account }
+
+        init?(_ stored: String, account: String) {
+            let parts = stored.components(separatedBy: "\n")
+            guard parts.count == 3, parts[0] == account else { return nil }
+            self.account = account
+            stacked = parts[1] == "1"
+            hidden = parts[2].split(separator: ",").map(String.init)
+        }
+
+        var stored: String { [account, stacked ? "1" : "0", hidden.joined(separator: ",")].joined(separator: "\n") }
+    }
+
+    private var alertAccount: String {
+        guard model.isSignedIn else { return "" }
+        let profile = model.profile
+        return [profile.studentName, profile.className, profile.seatNo].joined(separator: "|")
+    }
+
+    private var alertState: AlertState {
+        get { AlertState(alertStorage, account: alertAccount) ?? AlertState(account: alertAccount) }
+        nonmutating set { alertStorage = newValue.stored }
+    }
+
+    private var alerts: [PocketAlertRow] { PocketDashboard.shared.alerts(clock: model.clock, signedIn: model.isSignedIn) }
+    private var visibleAlerts: [PocketAlertRow] {
+        let hidden = Set(alertState.hidden)
+        return alerts.filter { !hidden.contains($0.id) }
+    }
+    private var hiddenAlertCount: Int { alerts.count - visibleAlerts.count }
+    private var showsAlerts: Bool { model.isSignedIn && !showingEditor && !visibleAlerts.isEmpty }
+
+    private var alertPanel: some View {
+        HomeAlertPanel(
+            alerts: visibleAlerts,
+            restoring: restoringAlerts,
+            maxListHeight: max(64, pageHeight * 0.45),
+            stacked: Binding(get: { alertState.stacked }, set: { stacked in
+                withAnimation(reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.28)) { alertState.stacked = stacked }
+            }),
+            onHide: { id in
+                withAnimation(reduceMotion ? nil : .snappy) { alertState.hidden.append(id) }
+            },
+            onHideAll: {
+                withAnimation(reduceMotion ? nil : .snappy) { alertState.hidden += visibleAlerts.map(\.id) }
+            },
+            onOpen: { alert in model.select(alert.id.hasPrefix("grade") ? .grades : .schedule) }
+        )
+    }
+
+    private func restoreAlerts() {
+        let hidden = Set(alertState.hidden)
+        restoringAlerts = visibleAlerts.isEmpty ? [] : hidden
+        withAnimation(reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.28)) {
+            alertState.hidden = []
+            alertState.stacked = false
+        }
+        withAnimation(reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.28).delay(0.05)) {
+            restoringAlerts = []
         }
     }
 

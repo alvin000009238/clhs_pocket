@@ -1,0 +1,317 @@
+import SwiftUI
+import Shared
+
+/// Course and grade changes float above the home page as a stack of cards, like Android's
+/// overview alert panel: swipe a card away to hide it, collapse two or more into a stack, and
+/// bring hidden ones back with the bell.
+struct HomeAlertPanel: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let alerts: [PocketAlertRow]
+    let restoring: Set<String>
+    let maxListHeight: CGFloat
+    @Binding var stacked: Bool
+    let onHide: (String) -> Void
+    let onHideAll: () -> Void
+    let onOpen: (PocketAlertRow) -> Void
+
+    @State private var expansion: CGFloat = 1
+    @State private var dragExpansion: CGFloat?
+    @State private var minimization: CGFloat = 0
+    @State private var swipes: [String: CGFloat] = [:]
+    @State private var width: CGFloat = 0
+    @State private var contentHeight: CGFloat = 0
+
+    private static let depth: CGFloat = 8
+    private static let gap: CGFloat = 8
+    private var hasStackControl: Bool { alerts.count > 1 }
+    private var collapsed: Bool { stacked && hasStackControl }
+    private var shownExpansion: CGFloat { dragExpansion ?? expansion }
+    private var controlInset: CGFloat { hasStackControl ? (typeSize.isAccessibilitySize ? 30 : 18) : 0 }
+    private func motion(_ animation: Animation) -> Animation? { reduceMotion ? nil : animation }
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            ScrollView(.vertical) {
+                AlertStackLayout(expansion: shownExpansion, depth: Self.depth, gap: Self.gap) {
+                    ForEach(Array(alerts.enumerated()), id: \.element.id) { index, alert in
+                        card(alert, index: index)
+                    }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+            }
+            .scrollDisabled(collapsed || contentHeight <= maxListHeight)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(contentHeight, maxListHeight))
+            .padding(.bottom, controlInset)
+            .simultaneousGesture(verticalDrag)
+            if hasStackControl {
+                stackControl
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .scaleEffect(1 - 0.16 * minimization, anchor: UnitPoint(x: 0.85, y: 0))
+        .opacity(1 - minimization)
+        .offset(y: -24 * minimization)
+        .frame(height: minimization > 0 ? nil : nil)
+        .onAppear { expansion = collapsed ? 0 : 1 }
+        .onChange(of: collapsed) { _, now in
+            withAnimation(motion(.timingCurve(0.4, 0, 0.2, 1, duration: 0.28))) { expansion = now ? 0 : 1 }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "收起所有通知") { minimize() }
+        .accessibilityIdentifier("home-alerts")
+    }
+
+    private func card(_ alert: PocketAlertRow, index: Int) -> some View {
+        let isTop = index == 0
+        let back = collapsed && !isTop
+        let swipe = swipes[alert.id] ?? 0
+        let scale = isTop ? 1 : 1 - min(1, 2 * Self.depth / max(width, 1)) * (1 - shownExpansion)
+        return HomeAlertCard(
+            alert: alert,
+            arrowOpacity: hasStackControl ? shownExpansion : 1,
+            containerOpacity: hasStackControl ? 1 - 0.1 * shownExpansion : 0.9
+        ) {
+            if isTop && collapsed { stacked = false } else { onOpen(alert) }
+        }
+        .disabled(back || dragExpansion != nil)
+        .offset(x: swipe)
+        .opacity(restoring.contains(alert.id) ? 0 : 1)
+        .scaleEffect(x: scale, y: 1, anchor: .top)
+        .zIndex(Double(alerts.count - index))
+        .accessibilityHidden(back)
+        .accessibilityAction(named: "隱藏此通知") { hide(alert, index: index) }
+        .accessibilityIdentifier("home-alert-\(alert.id)")
+        .gesture(back ? nil : horizontalSwipe(alert, index: index))
+    }
+
+    private func horizontalSwipe(_ alert: PocketAlertRow, index: Int) -> some Gesture {
+        DragGesture(minimumDistance: 16)
+            .onChanged { value in
+                guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                swipes[alert.id] = value.translation.width
+            }
+            .onEnded { value in
+                let distance = value.predictedEndTranslation.width
+                guard abs(swipes[alert.id] ?? 0) > 0, abs(distance) > max(width, 1) * 0.4 else {
+                    withAnimation(motion(.snappy)) { swipes[alert.id] = 0 }
+                    return
+                }
+                let edge = (distance > 0 ? 1 : -1) * (width + 40)
+                withAnimation(motion(.easeOut(duration: 0.2))) { swipes[alert.id] = edge } completion: {
+                    swipes[alert.id] = nil
+                    hide(alert, index: index)
+                }
+            }
+    }
+
+    /// Down on a stack expands it; up on a stack or a single card hides everything, and up on an
+    /// expanded list stacks it again.
+    private var verticalDrag: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                let distance = value.translation.height
+                guard abs(distance) > abs(value.translation.width) else { return }
+                let canMinimize = collapsed || !hasStackControl
+                if collapsed || !canMinimize {
+                    let travel = collapsed ? max(0, distance) : distance
+                    dragExpansion = min(1, max(0, expansion + travel / 120))
+                }
+                if canMinimize { minimization = min(0.98, max(0, -distance / 120)) }
+            }
+            .onEnded { value in
+                let distance = value.translation.height
+                let canMinimize = collapsed || !hasStackControl
+                if collapsed && distance >= 28 { stacked = false }
+                withAnimation(motion(.timingCurve(0.4, 0, 0.2, 1, duration: 0.28))) {
+                    if dragExpansion != nil { expansion = collapsed && distance < 28 ? 0 : 1 }
+                    dragExpansion = nil
+                }
+                if distance <= -28 {
+                    if canMinimize { minimize() } else { stacked = true }
+                } else {
+                    withAnimation(motion(.snappy)) { minimization = 0 }
+                }
+            }
+    }
+
+    private func hide(_ alert: PocketAlertRow, index: Int) {
+        if index == 0 && collapsed { onHideAll() } else { onHide(alert.id) }
+    }
+
+    private func minimize() {
+        withAnimation(motion(.timingCurve(0.4, 0, 0.2, 1, duration: 0.3))) { minimization = 1 } completion: {
+            onHideAll()
+            minimization = 0
+        }
+    }
+
+    private var stackControl: some View {
+        Button {
+            stacked = !collapsed
+        } label: {
+            ZStack(alignment: .trailing) {
+                controlLabel("chevron.down", "+\(alerts.count - 1)")
+                    .opacity(1 - shownExpansion)
+                    .offset(y: -4 * shownExpansion)
+                controlLabel("chevron.up", "顯示較少")
+                    .opacity(shownExpansion)
+                    .offset(y: 4 * (1 - shownExpansion))
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(PocketColor.secondaryContainer, in: .capsule)
+            .overlay(Capsule().strokeBorder(PocketColor.outline, lineWidth: 1))
+            .foregroundStyle(PocketColor.onSecondaryContainer)
+            .frame(minWidth: 48, minHeight: 44, alignment: .bottomTrailing)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .sensoryFeedback(.selection, trigger: stacked)
+        .accessibilityLabel(collapsed ? "展開另外 \(alerts.count - 1) 則通知" : "顯示較少")
+        .accessibilityIdentifier("home-alerts-stack")
+    }
+
+    private func controlLabel(_ symbol: String, _ label: String) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: symbol).font(.caption2.weight(.semibold))
+            Text(label).font(.caption.weight(.medium)).lineLimit(1)
+        }
+        .fixedSize()
+    }
+}
+
+/// Stacked: the front card on top with the others peeking out `depth` below it. Expanded: a
+/// list. `expansion` animates between the two.
+private struct AlertStackLayout: Layout {
+    var expansion: CGFloat
+    let depth: CGFloat
+    let gap: CGFloat
+
+    var animatableData: CGFloat {
+        get { expansion }
+        set { expansion = newValue }
+    }
+
+    private func frames(_ proposal: ProposedViewSize, _ subviews: Subviews) -> (offsets: [CGFloat], heights: [CGFloat], height: CGFloat) {
+        let width = proposal.width
+        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        guard let top = heights.first else { return ([], [], 0) }
+        var nextY: CGFloat = 0
+        var offsets: [CGFloat] = []
+        var stackedBottom = top
+        for (index, height) in heights.enumerated() {
+            let stackedY = index == 0 ? 0 : max(0, top + depth - height)
+            offsets.append(stackedY + (nextY - stackedY) * expansion)
+            if index > 0 { stackedBottom = max(stackedBottom, stackedY + height) }
+            nextY += height + gap
+        }
+        let expandedHeight = max(0, nextY - gap)
+        return (offsets, heights, stackedBottom + (expandedHeight - stackedBottom) * expansion)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 0, height: frames(proposal, subviews).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let layout = frames(ProposedViewSize(width: bounds.width, height: nil), subviews)
+        for (index, subview) in subviews.enumerated() {
+            subview.place(
+                at: CGPoint(x: bounds.minX, y: bounds.minY + layout.offsets[index]),
+                proposal: ProposedViewSize(width: bounds.width, height: layout.heights[index])
+            )
+        }
+    }
+}
+
+struct HomeAlertCard: View {
+    let alert: PocketAlertRow
+    var arrowOpacity: CGFloat = 1
+    var containerOpacity: CGFloat = 0.9
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: alert.symbol)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(PocketColor.onSecondaryContainer)
+                    .frame(width: 36, height: 36)
+                    .background(PocketColor.secondaryContainer, in: .circle)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(alert.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(PocketColor.onSurface)
+                        .lineLimit(2)
+                    if !alert.detail.isEmpty {
+                        Text(alert.detail)
+                            .font(.footnote)
+                            .foregroundStyle(PocketColor.onSurfaceVariant)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(PocketColor.onSurfaceVariant)
+                    .opacity(arrowOpacity)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(minHeight: 48)
+            .background(
+                PocketColor.surfaceHigh.opacity(containerOpacity),
+                in: .rect(cornerRadius: 16, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(PocketColor.outline.opacity(0.55), lineWidth: 1)
+            )
+            .contentShape(.rect(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Appears once an alert is hidden; tapping it brings every hidden alert back.
+struct HomeAlertBell: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let hiddenCount: Int
+    let stacked: Bool
+    let action: () -> Void
+    @State private var ring = 0
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "bell")
+                .keyframeAnimator(initialValue: 0.0, trigger: ring) { content, angle in
+                    content.rotationEffect(.degrees(angle), anchor: UnitPoint(x: 0.5, y: 0.25))
+                } keyframes: { _ in
+                    LinearKeyframe(-14, duration: 0.08)
+                    LinearKeyframe(12, duration: 0.08)
+                    LinearKeyframe(-8, duration: 0.08)
+                    LinearKeyframe(4, duration: 0.08)
+                    LinearKeyframe(0, duration: 0.12)
+                }
+                .overlay(alignment: .topTrailing) {
+                    Text("\(hiddenCount)")
+                        .font(.caption2.weight(.bold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 4)
+                        .frame(minWidth: 16, minHeight: 16)
+                        .background(Color.red, in: .capsule)
+                        .offset(x: 9, y: -7)
+                }
+        }
+        .onAppear { if !reduceMotion { ring += 1 } }
+        .onChange(of: hiddenCount) { if !reduceMotion { ring += 1 } }
+        .onChange(of: stacked) { if !reduceMotion { ring += 1 } }
+        .accessibilityLabel("有 \(hiddenCount) 則通知已隱藏")
+        .accessibilityHint("恢復已隱藏的通知")
+        .accessibilityIdentifier("home-alerts-bell")
+    }
+}
