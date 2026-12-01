@@ -14,7 +14,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.MutableTransitionState
@@ -27,7 +28,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableState
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -68,6 +69,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import com.clhs.score.data.FakeData
 import com.clhs.score.data.WeatherLocation
 import com.clhs.score.data.YouBikeStation
@@ -534,16 +537,24 @@ private fun OverviewAlertPanel(
     val restoringControl = hasStackControl && restoringIds.isNotEmpty() &&
         alerts.count { it.id !in restoringIds } == 1
     val collapsed = stacked && hasStackControl
-    val swipeStates = alerts.map { item -> key(item.id) { rememberSwipeToDismissBoxState() } }
+    val swipeDistanceThreshold = with(LocalDensity.current) { 32.dp.toPx() }
+    val swipeStates = alerts.map { item ->
+        key(item.id) {
+            rememberSwipeToDismissBoxState(positionalThreshold = { swipeDistanceThreshold })
+        }
+    }
     val frontSwipe = swipeStates.first()
     var dragDismissal by remember { mutableStateOf<Float?>(null) }
     var dismissCommitted by remember { mutableStateOf(false) }
+    val dragMotion = remember {
+        spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+    }
     LaunchedEffect(panelVisible) {
         if (panelVisible) dismissCommitted = false
     }
     val minimization = animateFloatAsState(
         targetValue = dragDismissal ?: if (dismissCommitted) 1f else 0f,
-        animationSpec = if (dragDismissal != null) snap() else tween(300, easing = FastOutSlowInEasing),
+        animationSpec = if (dragDismissal != null) dragMotion else tween(300, easing = FastOutSlowInEasing),
         finishedListener = { if (it == 1f && dismissCommitted && panelVisible) onHideAll() },
         label = "overview-alert-minimization",
     )
@@ -556,7 +567,7 @@ private fun OverviewAlertPanel(
     var dragExpansion by remember { mutableStateOf<Float?>(null) }
     val expansion = animateFloatAsState(
         targetValue = dragExpansion ?: if (collapsed) 0f else 1f,
-        animationSpec = if (dragExpansion != null) snap() else tween(280, easing = FastOutSlowInEasing),
+        animationSpec = if (dragExpansion != null) dragMotion else tween(280, easing = FastOutSlowInEasing),
         label = "overview-alert-expansion",
     )
     val dragModifier = Modifier.overviewAlertDrag(
@@ -742,31 +753,43 @@ private fun Modifier.overviewAlertDrag(
     val dismiss by rememberUpdatedState(onDismiss)
     return pointerInput(collapsed, canMinimize) {
         val distanceThreshold = 28.dp.toPx()
-        val travelRange = 120.dp.toPx()
+        val flingThreshold = 650.dp.toPx()
+        val travelRange = 240.dp.toPx()
+        val velocityTracker = VelocityTracker()
         var origin = 0f
         var distance = 0f
-        detectVerticalDragGestures(
-            onDragStart = {
+        detectDragGestures(
+            orientationLock = Orientation.Vertical,
+            onDragStart = { down, _, _ ->
+                velocityTracker.resetTracking()
+                velocityTracker.addPointerInputChange(down)
                 origin = expansion.value
                 distance = 0f
             },
-            onVerticalDrag = { _, delta ->
-                distance += delta
+            onDrag = { change, delta ->
+                velocityTracker.addPointerInputChange(change)
+                distance += delta.y
+                val dragProgress = (distance / travelRange).coerceIn(-1f, 1f)
                 if (collapsed || !canMinimize) {
-                    val expansionDistance = if (collapsed) distance.coerceAtLeast(0f) else distance
-                    updateProgress((origin + expansionDistance / travelRange).coerceIn(0f, 1f))
+                    val expansionDelta = if (collapsed) dragProgress.coerceAtLeast(0f) else dragProgress
+                    updateProgress((origin + expansionDelta).coerceIn(0f, 1f))
                 }
-                if (canMinimize) updateDismissProgress((-distance / travelRange).coerceIn(0f, 0.98f))
+                // Leave the final frame of minimization for release so it can commit the dismissal.
+                if (canMinimize) updateDismissProgress((-dragProgress).coerceIn(0f, 0.98f))
             },
             onDragCancel = {
                 updateProgress(null)
                 updateDismissProgress(null)
             },
-            onDragEnd = {
-                if (collapsed && distance >= distanceThreshold) toggle(false)
+            onDragEnd = { up ->
+                velocityTracker.addPointerInputChange(up)
+                val velocity = velocityTracker.calculateVelocity().y
+                val shouldCommit = abs(distance) >= distanceThreshold ||
+                    (abs(velocity) >= flingThreshold && distance * velocity > 0f)
+                if (collapsed && shouldCommit && distance > 0f) toggle(false)
                 updateProgress(null)
                 updateDismissProgress(null)
-                if (distance <= -distanceThreshold) {
+                if (shouldCommit && distance < 0f) {
                     if (canMinimize) dismiss() else toggle(true)
                 }
             },
@@ -839,11 +862,11 @@ private fun OverviewAlertStackControl(
                 val height = maxOf(shortLabel.height, longLabel.height)
                 layout(width, height) {
                     shortLabel.placeRelativeWithLayer(width - shortLabel.width, (height - shortLabel.height) / 2) {
-                        alpha = 1f - fraction
+                        alpha = (1f - 2f * fraction).coerceAtLeast(0f)
                         translationY = -4.dp.toPx() * fraction
                     }
                     longLabel.placeRelativeWithLayer(width - longLabel.width, (height - longLabel.height) / 2) {
-                        alpha = fraction
+                        alpha = (2f * fraction - 1f).coerceAtLeast(0f)
                         translationY = 4.dp.toPx() * (1f - fraction)
                     }
                 }
