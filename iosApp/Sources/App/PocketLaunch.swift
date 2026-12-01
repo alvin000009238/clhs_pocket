@@ -41,6 +41,7 @@ enum PocketLaunch {
     #else
     static var resetsLocalState: Bool { false }
     static var usesDemoData: Bool { false }
+    static var demoPersonalEvents: Bool { false }
     static var demoClock: String? { nil }
     static var initialTab: String? { nil }
     static func authenticator() -> DeviceAuthenticating { SystemDeviceAuthenticator() }
