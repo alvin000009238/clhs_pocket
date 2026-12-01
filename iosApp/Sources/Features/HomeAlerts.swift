@@ -21,11 +21,14 @@ struct HomeAlertPanel: View {
     @State private var swipes: [String: CGFloat] = [:]
     @State private var width: CGFloat = 0
     @State private var contentHeight: CGFloat = 0
+    @State private var atTop = true
 
     private static let depth: CGFloat = 8
     private static let gap: CGFloat = 8
     private var hasStackControl: Bool { alerts.count > 1 }
     private var collapsed: Bool { stacked && hasStackControl }
+    /// A list taller than its cap scrolls; then only a downward drag at its top belongs to the stack.
+    private var scrollable: Bool { !collapsed && contentHeight > maxListHeight }
     private var shownExpansion: CGFloat { dragExpansion ?? expansion }
     private var controlInset: CGFloat { hasStackControl ? (typeSize.isAccessibilitySize ? 30 : 18) : 0 }
     private func motion(_ animation: Animation) -> Animation? { reduceMotion ? nil : animation }
@@ -40,7 +43,10 @@ struct HomeAlertPanel: View {
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
-            .scrollDisabled(collapsed || contentHeight <= maxListHeight)
+            .scrollDisabled(!scrollable)
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y <= -$0.contentInsets.top + 1 } action: { _, top in
+                atTop = top
+            }
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: min(contentHeight, maxListHeight))
             .padding(.bottom, controlInset)
@@ -112,7 +118,7 @@ struct HomeAlertPanel: View {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
                 let distance = value.translation.height
-                guard abs(distance) > abs(value.translation.width) else { return }
+                guard abs(distance) > abs(value.translation.width), !scrollable || (atTop && distance > 0) else { return }
                 let canMinimize = collapsed || !hasStackControl
                 if collapsed || !canMinimize {
                     let travel = collapsed ? max(0, distance) : distance
@@ -122,6 +128,11 @@ struct HomeAlertPanel: View {
             }
             .onEnded { value in
                 let distance = value.translation.height
+                guard !scrollable || (atTop && distance > 0) else {
+                    dragExpansion = nil
+                    minimization = 0
+                    return
+                }
                 let canMinimize = collapsed || !hasStackControl
                 if collapsed && distance >= 28 { stacked = false }
                 withAnimation(motion(.timingCurve(0.4, 0, 0.2, 1, duration: 0.28))) {

@@ -68,6 +68,7 @@ struct GradesView: View {
         }
         .refreshable { await reload(report) }
         .sensoryFeedback(.selection, trigger: examValue)
+        .onChange(of: model.gradesFocus) { examValue = nil }
         .task(id: report.examValue + (report.isLoaded ? "" : "?")) {
             guard !report.isLoaded, !report.examValue.isEmpty, let live = model.account else { return }
             loadingExam = true

@@ -21,7 +21,16 @@ enum class PocketWidgetSettings { NONE, WEATHER, YOUBIKE, COUNTDOWN, LIST }
 
 data class PocketWidgetSizeOption(val columns: Int, val rows: Int, val label: String, val isSelected: Boolean)
 
-data class PocketAlertRow(val id: String, val title: String, val detail: String, val symbol: String)
+/** [destination] is [SCHEDULE] or [GRADES]; [date] is the ISO date a schedule change happens on. */
+data class PocketAlertRow(
+    val id: String, val title: String, val detail: String, val symbol: String,
+    val destination: String, val date: String = "",
+) {
+    companion object {
+        const val SCHEDULE = "schedule"
+        const val GRADES = "grades"
+    }
+}
 
 data class PocketChoice(val id: String, val title: String, val detail: String)
 
@@ -338,7 +347,9 @@ object PocketDashboard {
         val all = decode(layout)
         // [index] counts the widgets on screen; hidden ones (disabled, or unknown to this version)
         // keep their place in the stored list, so the position is translated first.
-        val visible = all.filter { it.enabled && OverviewWidgetDefinitions[it.type] != null && it.type in symbols && it.id != id }
+        val visible = all.filter {
+            it.enabled && it.type != ALERTS && OverviewWidgetDefinitions[it.type] != null && it.type in symbols && it.id != id
+        }
         val rest = all.filterNot { it.id == id }
         val target = visible.getOrNull(index.coerceAtLeast(0))?.let { anchor -> rest.indexOfFirst { it.id == anchor.id } } ?: rest.size
         return encode(OverviewLayoutEngine.move(all, id, target))
