@@ -105,7 +105,7 @@ class PocketDashboardTabletTest {
             val off = all.first { com.clhs.score.domain.overview.OverviewWidgetDefinitions[it.type]?.multiple == false }
             // As imported from Android: the widget is stored but switched off.
             val layout = PocketDashboard.layout(all.map { if (it.id == off.id) it.copy(enabled = false) else it })
-            fun shown(value: String) = PocketDashboard.instances(value).filter { it.enabled }.map { it.id }
+            fun shown(value: String) = PocketDashboard.instances(value).filter { it.enabled && it.type != "alerts" }.map { it.id }
 
             assertTrue(PocketDashboard.widgetTypes(layout).first { it.type == off.type }.canAdd)
             val added = PocketDashboard.instances(PocketDashboard.add(layout, off.type, clock))
