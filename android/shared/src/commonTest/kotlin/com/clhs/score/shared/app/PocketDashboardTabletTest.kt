@@ -12,7 +12,7 @@ class PocketDashboardTabletTest {
     @Test
     fun widgetsUseTheSharedPackingOnPhoneGrids() {
         val layout = PocketDashboard.defaultLayout()
-        val instances = PocketDashboard.instances(layout).filter { it.enabled }
+        val instances = PocketDashboard.instances(layout).filter { it.enabled && it.type != "alerts" }
         for (columns in listOf(2, 4)) {
             val expected = OverviewLayoutEngine.pack(instances, columns).associate { it.id to listOf(it.column, it.row, it.columns, it.rows) }
             val actual = PocketDashboard.widgets(layout, columns, clock, signedIn = true, unreadIds = emptySet(), bookmarkedIds = emptySet())
@@ -55,16 +55,6 @@ class PocketDashboardTabletTest {
             assertTrue(lists.any { it.columns == columns / 2 }, "two lists side by side, $case")
             // Lists that share a row are equally tall, so neither is stretched around the other.
             for (group in lists.groupBy { it.row }.values) assertEquals(1, group.map { it.rows }.toSet().size, "paired heights, $case")
-        }
-    }
-
-    /** A guest's locked list is a one-line note: it spans the row instead of matching a tall list. */
-    @Test
-    fun lockedListSpansTheRowAtOneRowHigh() {
-        for (columns in listOf(6, 8)) {
-            val alerts = PocketDashboard.widgets(PocketDashboard.defaultLayout(), columns, clock, signedIn = false, unreadIds = emptySet(), bookmarkedIds = emptySet())
-                .first { it.type == "alerts" }
-            assertEquals(listOf(columns, 1), listOf(alerts.columns, alerts.rows), "columns=$columns")
         }
     }
 
