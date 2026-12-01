@@ -77,6 +77,27 @@ final class PersonalCalendarTests: XCTestCase {
         try store.save(event(), isNew: true)
     }
 
+    func testOpeningAndSavingAnUntouchedFutureEventKeepsItsBounds() {
+        let id = PersonalCalendarEvent.newID()
+        let start = Int64(Date.now.addingTimeInterval(30 * 86_400).timeIntervalSince1970 * 1000) / 60_000 * 60_000
+        let events = [
+            PersonalCalendarEvent(id: id, title: "旅行", time: .allDay(startDate: "2030-01-02", endDateExclusive: "2030-01-05")),
+            PersonalCalendarEvent(id: id, title: "彩排", time: .timed(startMillis: start, endMillis: start + 5_400_000),
+                                  location: "禮堂", note: "帶譜"),
+        ]
+        for event in events {
+            var draft = PersonalEventDraft(event: event)!
+            XCTAssertEqual(draft.event(id: id), event)
+            draft.title = "改名"
+            var renamed = event
+            renamed.title = "改名"
+            XCTAssertEqual(draft.event(id: id), renamed, "renaming keeps the dates")
+            let length = draft.end.timeIntervalSince(draft.start)
+            draft.moveStart(to: draft.start.addingTimeInterval(86_400))
+            XCTAssertEqual(draft.end.timeIntervalSince(draft.start), length, "moving the start keeps the length")
+        }
+    }
+
     // MARK: Agenda
 
     private func item(_ start: String, _ end: String, allDay: Bool = true, source: CalendarItem.Source = .school) -> CalendarItem {

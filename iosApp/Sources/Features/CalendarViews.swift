@@ -628,14 +628,7 @@ struct PersonalEventEditor: View {
         let day: Date
     }
 
-    private struct Draft: Equatable {
-        var title = ""
-        var allDay = true
-        var start = Date.now
-        var end = Date.now
-        var location = ""
-        var note = ""
-    }
+    private typealias Draft = PersonalEventDraft
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -648,12 +641,7 @@ struct PersonalEventEditor: View {
 
     private var isDirty: Bool { loaded && draft != initial }
 
-    /// Inclusive last day for all-day events; exclusive end time for timed events.
-    private var bounds: (start: Date, end: Date) {
-        draft.allDay
-            ? (SchoolCalendar.startOfDay(draft.start), SchoolCalendar.adding(days: 1, to: draft.end))
-            : (draft.start, draft.end)
-    }
+    private var bounds: (start: Date, end: Date) { draft.bounds }
 
     private var rangeError: String? {
         bounds.end > bounds.start ? nil : draft.allDay ? "結束日期不可早於開始日期" : "結束時間需晚於開始時間"
@@ -673,7 +661,7 @@ struct PersonalEventEditor: View {
                 Section {
                     Toggle("全天", isOn: $draft.allDay)
                         .accessibilityIdentifier("editor-all-day")
-                    DatePicker("開始", selection: $draft.start, displayedComponents: draft.allDay ? .date : [.date, .hourAndMinute])
+                    DatePicker("開始", selection: Binding(get: { draft.start }, set: { draft.moveStart(to: $0) }), displayedComponents: draft.allDay ? .date : [.date, .hourAndMinute])
                         .accessibilityIdentifier("editor-start")
                     DatePicker("結束", selection: $draft.end, displayedComponents: draft.allDay ? .date : [.date, .hourAndMinute])
                         .accessibilityIdentifier("editor-end")
@@ -711,11 +699,6 @@ struct PersonalEventEditor: View {
                 }
             }
             .interactiveDismissDisabled(isDirty)
-            .onChange(of: draft.start) { old, new in
-                // Moving the start keeps the event's length, like Android.
-                let length = draft.end.timeIntervalSince(old)
-                if length >= 0 { draft.end = new.addingTimeInterval(length) }
-            }
             .alert("無法儲存", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
                 Button("好") {}
             } message: {
@@ -731,32 +714,14 @@ struct PersonalEventEditor: View {
 
     private func load() {
         guard !loaded else { return }
-        var next = Draft()
-        if let event = request.event, let bounds = event.bounds {
-            next.title = event.title
-            next.allDay = event.isAllDay
-            next.start = bounds.start
-            next.end = event.isAllDay ? SchoolCalendar.adding(days: -1, to: bounds.end) : bounds.end
-            next.location = event.location
-            next.note = event.note
-        } else {
-            let day = SchoolCalendar.startOfDay(request.day)
-            next.start = day.addingTimeInterval(9 * 3600)
-            next.end = day.addingTimeInterval(10 * 3600)
-        }
+        let next = request.event.flatMap(Draft.init(event:)) ?? Draft(day: request.day)
         draft = next
         initial = next
         loaded = true
     }
 
     private func save() {
-        let time: PersonalCalendarEvent.Time = draft.allDay
-            ? .allDay(startDate: SchoolCalendar.key(bounds.start), endDateExclusive: SchoolCalendar.key(bounds.end))
-            : .timed(startMillis: Int64(draft.start.timeIntervalSince1970 * 1000), endMillis: Int64(draft.end.timeIntervalSince1970 * 1000))
-        let event = PersonalCalendarEvent(
-            id: request.event?.id ?? PersonalCalendarEvent.newID(), title: draft.title, time: time,
-            location: draft.location, note: draft.note
-        )
+        let event = draft.event(id: request.event?.id ?? PersonalCalendarEvent.newID())
         do {
             try model.personalCalendar.save(event, isNew: request.event == nil)
             dismiss()
@@ -765,5 +730,55 @@ struct PersonalEventEditor: View {
         } catch {
             failure = "無法儲存行程，請再試一次。"
         }
+    }
+}
+
+/// The editable form of a personal event; an all-day draft keeps an inclusive last day.
+struct PersonalEventDraft: Equatable {
+    var title = ""
+    var allDay = true
+    var start = Date.now
+    var end = Date.now
+    var location = ""
+    var note = ""
+
+    init() {}
+
+    /// A new 09:00–10:00 event on [day].
+    init(day: Date) {
+        let day = SchoolCalendar.startOfDay(day)
+        start = day.addingTimeInterval(9 * 3600)
+        end = day.addingTimeInterval(10 * 3600)
+    }
+
+    init?(event: PersonalCalendarEvent) {
+        guard let bounds = event.bounds else { return nil }
+        title = event.title
+        allDay = event.isAllDay
+        start = bounds.start
+        end = event.isAllDay ? SchoolCalendar.adding(days: -1, to: bounds.end) : bounds.end
+        location = event.location
+        note = event.note
+    }
+
+    /// The saved range: whole days end at the next midnight, timed events at their end time.
+    var bounds: (start: Date, end: Date) {
+        allDay ? (SchoolCalendar.startOfDay(start), SchoolCalendar.adding(days: 1, to: end)) : (start, end)
+    }
+
+    /// Moving the start keeps the event's length, like Android.
+    mutating func moveStart(to date: Date) {
+        let length = end.timeIntervalSince(start)
+        start = date
+        if length >= 0 { end = date.addingTimeInterval(length) }
+    }
+
+    func event(id: String) -> PersonalCalendarEvent {
+        let bounds = bounds
+        let time: PersonalCalendarEvent.Time = allDay
+            ? .allDay(startDate: SchoolCalendar.key(bounds.start), endDateExclusive: SchoolCalendar.key(bounds.end))
+            : .timed(startMillis: Int64((start.timeIntervalSince1970 * 1000).rounded()),
+                     endMillis: Int64((end.timeIntervalSince1970 * 1000).rounded()))
+        return PersonalCalendarEvent(id: id, title: title, time: time, location: location, note: note)
     }
 }
