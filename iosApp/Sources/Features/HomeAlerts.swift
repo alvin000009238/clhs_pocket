@@ -23,7 +23,9 @@ struct HomeAlertPanel: View {
     @State private var contentHeight: CGFloat = 0
     @State private var atTop = true
 
-    private static let depth: CGFloat = 8
+    private static let depth: CGFloat = 6
+    /// Back cards that peek out under the front one while stacked.
+    private static let peeks = 2
     private static let gap: CGFloat = 8
     private var hasStackControl: Bool { alerts.count > 1 }
     private var collapsed: Bool { stacked && hasStackControl }
@@ -36,7 +38,7 @@ struct HomeAlertPanel: View {
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             ScrollView(.vertical) {
-                AlertStackLayout(expansion: shownExpansion, depth: Self.depth, gap: Self.gap) {
+                AlertStackLayout(expansion: shownExpansion, depth: Self.depth, peeks: Self.peeks, gap: Self.gap) {
                     ForEach(Array(alerts.enumerated()), id: \.element.id) { index, alert in
                         card(alert, index: index)
                     }
@@ -73,7 +75,10 @@ struct HomeAlertPanel: View {
         let isTop = index == 0
         let back = collapsed && !isTop
         let swipe = swipes[alert.id] ?? 0
-        let scale = isTop ? 1 : 1 - min(1, 2 * Self.depth / max(width, 1)) * (1 - shownExpansion)
+        let level = CGFloat(min(index, Self.peeks))
+        let stackedness = 1 - shownExpansion
+        let scale = 1 - min(1, 3 * Self.depth * level / max(width, 1)) * stackedness
+        let peekOpacity = index > Self.peeks ? 0 : 1 - 0.2 * level
         return HomeAlertCard(
             alert: alert,
             arrowOpacity: hasStackControl ? shownExpansion : 1,
@@ -83,7 +88,7 @@ struct HomeAlertPanel: View {
         }
         .disabled(back || dragExpansion != nil)
         .offset(x: swipe)
-        .opacity(restoring.contains(alert.id) ? 0 : 1)
+        .opacity(restoring.contains(alert.id) ? 0 : 1 - (1 - peekOpacity) * stackedness)
         .scaleEffect(x: scale, y: 1, anchor: .top)
         .zIndex(Double(alerts.count - index))
         .accessibilityHidden(back)
@@ -193,11 +198,12 @@ struct HomeAlertPanel: View {
     }
 }
 
-/// Stacked: the front card on top with the others peeking out `depth` below it. Expanded: a
+/// Stacked: the front card on top with up to `peeks` others each peeking out `depth` further below. Expanded: a
 /// list. `expansion` animates between the two.
 private struct AlertStackLayout: Layout {
     var expansion: CGFloat
     let depth: CGFloat
+    let peeks: Int
     let gap: CGFloat
 
     var animatableData: CGFloat {
@@ -213,7 +219,7 @@ private struct AlertStackLayout: Layout {
         var offsets: [CGFloat] = []
         var stackedBottom = top
         for (index, height) in heights.enumerated() {
-            let stackedY = index == 0 ? 0 : max(0, top + depth - height)
+            let stackedY = index == 0 ? 0 : max(0, top + depth * CGFloat(min(index, peeks)) - height)
             offsets.append(stackedY + (nextY - stackedY) * expansion)
             if index > 0 { stackedBottom = max(stackedBottom, stackedY + height) }
             nextY += height + gap
@@ -238,6 +244,7 @@ private struct AlertStackLayout: Layout {
 }
 
 struct HomeAlertCard: View {
+    @ScaledMetric(relativeTo: .headline) private var iconSize: CGFloat = 40
     let alert: PocketAlertRow
     var arrowOpacity: CGFloat = 1
     var containerOpacity: CGFloat = 0.9
@@ -245,21 +252,21 @@ struct HomeAlertCard: View {
 
     // A gesture rather than a Button, so a sideways swipe never also opens the alert.
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
                 Image(systemName: alert.symbol)
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.body.weight(.medium))
                     .foregroundStyle(PocketColor.onSecondaryContainer)
-                    .frame(width: 36, height: 36)
+                    .frame(width: iconSize, height: iconSize)
                     .background(PocketColor.secondaryContainer, in: .circle)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(alert.title)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.headline)
                         .foregroundStyle(PocketColor.onSurface)
                         .lineLimit(2)
                     if !alert.detail.isEmpty {
                         Text(alert.detail)
-                            .font(.footnote)
+                            .font(.subheadline)
                             .foregroundStyle(PocketColor.onSurfaceVariant)
                             .lineLimit(1)
                     }
@@ -271,18 +278,18 @@ struct HomeAlertCard: View {
                     .opacity(arrowOpacity)
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(minHeight: 48)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .frame(minHeight: 64)
             .background(
                 PocketColor.surfaceHigh.opacity(containerOpacity),
-                in: .rect(cornerRadius: 16, style: .continuous)
+                in: .rect(cornerRadius: 20, style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .strokeBorder(PocketColor.outline.opacity(0.55), lineWidth: 1)
             )
-            .contentShape(.rect(cornerRadius: 16, style: .continuous))
+            .contentShape(.rect(cornerRadius: 20, style: .continuous))
             .onTapGesture(perform: action)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
