@@ -169,7 +169,7 @@ final class DuoTourUITests: XCTestCase {
             XCTAssertEqual(app.textFields["editor-title"].value as? String, "摺疊測試", "the editor lost its input at \(step)")
         }
         app.buttons["editor-cancel"].tap()
-        if app.buttons["editor-discard"].waitForExistence(timeout: 3) { app.buttons["editor-discard"].tap() }
+        if app.buttons["editor-discard"].firstMatch.waitForExistence(timeout: 3) { app.buttons["editor-discard"].firstMatch.tap() }
 
         tab("成績").tap()
         tap(app.buttons["grades-simulator"], "simulator")
