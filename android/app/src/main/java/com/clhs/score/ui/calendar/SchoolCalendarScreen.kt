@@ -279,12 +279,12 @@ fun SchoolCalendarScreen(
                     else scope.launch { listState.scrollToItem(0) }
                 }) {
                     Box(
-                        Modifier.size(25.dp).semantics { contentDescription = "回到今天，${today.dayOfMonth} 日" },
+                        Modifier.size(28.dp).semantics { contentDescription = "回到今天，${today.dayOfMonth} 日" },
                         contentAlignment = Alignment.Center,
                     ) {
-                        OutlinedRoundedSymbol("calendar_today", size = 25.dp, contentDescription = null)
-                        val digitSize = with(LocalDensity.current) { 10.dp.toSp() }
-                        Text(today.dayOfMonth.toString(), Modifier.offset(y = 2.dp).clearAndSetSemantics {},
+                        OutlinedRoundedSymbol("calendar_today", size = 28.dp, contentDescription = null)
+                        val digitSize = with(LocalDensity.current) { 13.dp.toSp() }
+                        Text(today.dayOfMonth.toString(), Modifier.offset(y = 4.dp).clearAndSetSemantics {},
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = digitSize, lineHeight = digitSize),
                             maxLines = 1)
                     }

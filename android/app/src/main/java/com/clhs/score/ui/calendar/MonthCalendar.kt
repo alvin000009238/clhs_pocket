@@ -61,11 +61,11 @@ internal fun MonthCalendar(
     val month = YearMonth.from(selected)
     val colors = MaterialTheme.colorScheme
     val dayLabelHeight = with(LocalDensity.current) { MaterialTheme.typography.bodyLarge.lineHeight.toDp() } + 2.dp
-    val changeMonth: (Long) -> Unit = { delta ->
-        val target = month.plusMonths(delta)
-        onSelect(target.atDay(1))
+    val selectMonth: (YearMonth) -> Unit = { target ->
+        onSelect(if (target == YearMonth.from(today)) today else target.atDay(1))
     }
-    val selectDate = rememberUpdatedState(onSelect)
+    val changeMonth: (Long) -> Unit = { delta -> selectMonth(month.plusMonths(delta)) }
+    val onMonthSettled = rememberUpdatedState(selectMonth)
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(
@@ -98,7 +98,7 @@ internal fun MonthCalendar(
                     snapshotFlow { pager.settledPage }.dropWhile { it != pageIndex }.collect { settled ->
                         if (settled != pageIndex) {
                             val target = YearMonth.of(settled / 12 - 10000, settled % 12 + 1)
-                            selectDate.value(target.atDay(1))
+                            onMonthSettled.value(target)
                         }
                     }
                 }
@@ -138,7 +138,6 @@ internal fun MonthCalendar(
                             if (page == month) Modifier.selectableGroup() else Modifier.clearAndSetSemantics {},
                         ) {
                             weeksWithTracks.forEach { (week, tracks) ->
-                                val showOverflow = tracks.hiddenByDay.any { it > 0 }
                                 Box(Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
                                     Row(Modifier.fillMaxWidth()) {
                                         week.forEachIndexed { column, date ->
@@ -148,7 +147,7 @@ internal fun MonthCalendar(
                                                 schoolCount = schoolCounts.getValue(date),
                                                 personalCount = personalCounts.getValue(date),
                                                 countdownCount = countdownCounts.getValue(date),
-                                                hiddenCount = tracks.hiddenByDay[column], showOverflow = showOverflow,
+                                                hiddenCount = tracks.hiddenByDay[column],
                                                 dayLabelHeight = dayLabelHeight, modifier = Modifier.weight(1f),
                                                 onClick = { if (page == month) onSelect(date) },
                                             )
@@ -237,7 +236,6 @@ private fun CalendarDay(
     personalCount: Int,
     countdownCount: Int,
     hiddenCount: Int,
-    showOverflow: Boolean,
     dayLabelHeight: Dp,
     modifier: Modifier,
     onClick: () -> Unit,
@@ -281,10 +279,8 @@ private fun CalendarDay(
                     })
             }
             Spacer(Modifier.height(4.dp + monthTrackHeight))
-            if (showOverflow) {
-                Text(if (hiddenCount > 0) "+$hiddenCount" else " ", style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant, maxLines = 1)
-            }
+            Text(if (hiddenCount > 0) "+$hiddenCount" else " ", style = MaterialTheme.typography.labelSmall,
+                color = scheme.onSurfaceVariant, maxLines = 1)
         }
     }
 }

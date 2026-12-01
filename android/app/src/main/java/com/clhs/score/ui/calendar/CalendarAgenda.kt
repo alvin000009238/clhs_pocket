@@ -46,7 +46,7 @@ internal fun CalendarAgendaRow(
     val colors = MaterialTheme.colorScheme
     val accent = if (personal) colors.tertiary else colors.primary
     val source = if (countdown) "倒數" else "個人".takeIf { personal }
-    if (showDivider) {
+    if (showDivider && !event.isAllDay) {
         HorizontalDivider(Modifier.padding(start = 42.dp, end = 14.dp),
             color = colors.outlineVariant.copy(alpha = 0.55f))
     }
