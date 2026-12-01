@@ -98,7 +98,7 @@ App 頂層依序為「首頁、課表、成績、校園」。手機直向使用 
 
 ### 首頁
 
-首頁由 `ui/overview/OverviewDashboard.kt`、`OverviewWidgetGrid.kt`、`OverviewWidgetContent.kt`、`OverviewCourseCard.kt` 與 `OverviewScreen.kt` 組成，使用既有多實例 grid 與 editor state，資料取自 `OverviewState`。寬版沿用既有 grid packing 與 Widget 尺寸；課表摘要整區點擊導向課表，不加重複 CTA 箭頭。
+首頁由 `ui/overview/OverviewDashboard.kt`、`OverviewWidgetGrid.kt`、`OverviewWidgetContent.kt`、`OverviewCourseCard.kt` 與 `OverviewScreen.kt` 組成，使用既有多實例 grid 與 editor state，資料取自 `OverviewState`。寬版沿用既有 grid packing 與 Widget 尺寸。可縮放元件的列高從 `OverviewSpacing.rowUnit` 起算，內容需要更多空間時整列一起長高，同列卡片等高，不留大片空白也不裁切；4×1 倒數把天數與事件名稱放在同一列。課表摘要整區點擊導向課表，不加重複 CTA 箭頭。
 
 首頁視覺焦點為課程 Hero。天氣、YouBike 與倒數依數值層級區分用途；短版顯示主要資訊，較高版本才增加細節。`PocketVisual` 只共用 Hero 與數值容器兩種形狀。主數字使用 emphasized typography；Outfit subset 不含數字，不用於數值內容。
 

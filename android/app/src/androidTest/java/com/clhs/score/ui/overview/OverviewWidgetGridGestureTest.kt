@@ -74,16 +74,16 @@ class OverviewWidgetGridGestureTest {
         ), headerHeight = 96.dp, naturalHeight = 400.dp)
         val target = rule.onNodeWithTag("grid")
         val originalTop = rule.onNodeWithTag("content-countdown", useUnmergedTree = true).getUnclippedBoundsInRoot().top
-        target.performTouchInput { down(point(165, 199)); moveTo(point(350, 199), delayMillis = 200) }
+        target.performTouchInput { down(point(165, 171)); moveTo(point(350, 171), delayMillis = 200) }
         rule.runOnIdle {
             assertEquals(OverviewWidgetSize(4, 1), widgets.value.first().size)
             assertEquals(listOf("bike", "countdown", "calendar", "announcements"), widgets.value.map { it.id })
         }
         val countdown = rule.onNodeWithTag("content-countdown", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val calendar = rule.onNodeWithTag("content-calendar", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertEquals(124f, (countdown.top - originalTop).value, 1f)
+        assertEquals(94f, (countdown.top - originalTop).value, 1f)
         assertTrue(countdown.bottom <= calendar.top)
-        target.performTouchInput { moveTo(point(165, 199), delayMillis = 200); up() }
+        target.performTouchInput { moveTo(point(165, 171), delayMillis = 200); up() }
         rule.runOnIdle { assertEquals(OverviewWidgetSize(2, 1), widgets.value.first().size) }
         assertEquals(originalTop, rule.onNodeWithTag("content-countdown", useUnmergedTree = true).getUnclippedBoundsInRoot().top)
     }
@@ -95,7 +95,7 @@ class OverviewWidgetGridGestureTest {
                 .copy(id = "compact", size = OverviewWidgetSize(2, 1)),
         ), width = 640.dp, naturalHeight = 400.dp)
         val compact = rule.onNodeWithTag("content-compact", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertEquals(112f, (compact.bottom - compact.top).value, 0.1f)
+        assertEquals(OverviewSpacing.rowUnit(1f).value, (compact.bottom - compact.top).value, 0.5f)
     }
 
     @Test fun movingHeldPreviewWithinItsSlotDoesNotRecomposeDashboard() {
@@ -149,7 +149,7 @@ class OverviewWidgetGridGestureTest {
         val firstTop = rule.onNodeWithText("widget-1", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
         assertEquals(with(rule.density) { 96.dp.toPx() }, firstTop - target.fetchSemanticsNode().boundsInRoot.top, 1f)
         target.performTouchInput {
-            down(point(100, 152)); advanceEventTime(700); moveTo(point(100, 296)); up()
+            down(point(100, 152)); advanceEventTime(700); moveTo(point(100, 266)); up()
         }
         rule.runOnIdle { assertEquals(listOf("widget-2", "widget-1"), widgets.value.take(2).map { it.id }) }
         target.performTouchInput {
@@ -184,7 +184,7 @@ class OverviewWidgetGridGestureTest {
         })
         val target = rule.onNodeWithTag("grid")
         target.performTouchInput {
-            down(point(100, 56)); advanceEventTime(700); moveTo(point(100, 200))
+            down(point(100, 56)); advanceEventTime(700); moveTo(point(100, 170))
         }
         // The held drag runs an edge-scroll frame loop. Freeze its clock while
         // checking the intermediate layout, then resume after releasing.
@@ -192,7 +192,7 @@ class OverviewWidgetGridGestureTest {
         rule.mainClock.advanceTimeBy(32)
         rule.waitForIdle()
         rule.runOnIdle { assertEquals(listOf("b", "a", "c"), widgets.value.map { it.id }) }
-        target.performTouchInput { moveTo(point(100, 340)); up() }
+        target.performTouchInput { moveTo(point(100, 280)); up() }
         rule.mainClock.autoAdvance = true
         rule.runOnIdle { assertEquals(listOf("b", "c", "a"), widgets.value.map { it.id }) }
     }
@@ -223,7 +223,7 @@ class OverviewWidgetGridGestureTest {
                 .copy(id = it, size = if (it == "a") OverviewWidgetSize(2, 1) else OverviewWidgetSize(4, 1))
         })
         rule.onNodeWithTag("grid").performTouchInput {
-            down(point(70, 56)); advanceEventTime(700); moveTo(point(70, 242)); up()
+            down(point(70, 56)); advanceEventTime(700); moveTo(point(70, 183)); up()
         }
         rule.runOnIdle {
             assertEquals(listOf("b", "a", "c"), widgets.value.map { it.id })
@@ -263,23 +263,23 @@ class OverviewWidgetGridGestureTest {
         })
         val target = rule.onNodeWithTag("grid")
         val originalTop = rule.onNodeWithText("b", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
-        target.performTouchInput { down(point(165, 103)); moveTo(point(245, 150), delayMillis = 200) }
+        target.performTouchInput { down(point(165, 75)); moveTo(point(245, 111), delayMillis = 200) }
         val preview = rule.onNodeWithTag("overview-resize-preview", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val width = with(rule.density) { preview.width.toDp().value }
         assertTrue("Preview width was $width dp", width > 250f && width < 260f)
         rule.runOnIdle { assertEquals(OverviewWidgetSize(2, 1), widgets.value.first().size) }
-        target.performTouchInput { moveTo(point(350, 240), delayMillis = 200) }
+        target.performTouchInput { moveTo(point(350, 182), delayMillis = 200) }
         rule.runOnIdle { assertEquals(OverviewWidgetSize(4, 2), widgets.value.first().size) }
         val expandedTop = rule.onNodeWithText("b", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
-        assertEquals(with(rule.density) { 124.dp.toPx() }, expandedTop - originalTop, 2f)
-        target.performTouchInput { moveTo(point(165, 103), delayMillis = 200) }
+        assertEquals(with(rule.density) { 94.dp.toPx() }, expandedTop - originalTop, 2f)
+        target.performTouchInput { moveTo(point(165, 75), delayMillis = 200) }
         rule.runOnIdle { assertEquals(OverviewWidgetSize(2, 1), widgets.value.first().size) }
         assertEquals(originalTop, rule.onNodeWithText("b", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top, 2f)
         val returned = rule.onNodeWithTag("overview-resize-preview", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertEquals(174f, with(rule.density) { returned.width.toDp().value }, 1f)
-        target.performTouchInput { moveTo(point(350, 240), delayMillis = 200); up() }
+        assertEquals(175f, with(rule.density) { returned.width.toDp().value }, 1f)
+        target.performTouchInput { moveTo(point(350, 182), delayMillis = 200); up() }
         rule.runOnIdle { assertEquals(OverviewWidgetSize(4, 2), widgets.value.first().size) }
-        target.performTouchInput { down(point(350, 230)); moveTo(point(165, 103), delayMillis = 200); up() }
+        target.performTouchInput { down(point(350, 172)); moveTo(point(165, 75), delayMillis = 200); up() }
         rule.runOnIdle { assertEquals(OverviewWidgetSize(2, 1), widgets.value.first().size) }
     }
 }

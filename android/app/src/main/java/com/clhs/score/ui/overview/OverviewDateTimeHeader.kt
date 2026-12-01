@@ -48,6 +48,21 @@ private fun FloatingClockPreview() {
     }
 }
 
+private fun overviewDateStacked(expandedWidth: Dp, timeWidth: Dp, fontScale: Float): Boolean =
+    expandedWidth - timeWidth < 152.dp * fontScale
+
+/** Expanded card height; the taller card leaves room when the date stacks under the clock. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun overviewDateHeaderHeight(now: LocalDateTime, expandedWidth: Dp): Dp {
+    val density = LocalDensity.current
+    val timeWidth = with(density) {
+        rememberTextMeasurer().measure(now.format(headerTimeFormat), MaterialTheme.typography.displaySmallEmphasized
+            .copy(fontFeatureSettings = "tnum"), maxLines = 1, softWrap = false).size.width.toDp()
+    }
+    return (if (overviewDateStacked(expandedWidth, timeWidth, density.fontScale)) 96.dp else 80.dp) * density.fontScale
+}
+
 /** One surface morphs from the first content card into a floating clock; it never owns the viewport. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -102,7 +117,7 @@ internal fun OverviewDateTimeHeader(
     val compactLeft = with(density) { (dockWidth.toPx() - compactLayout.size.width).toDp() / 2 }
     val prefixWidth = with(density) { compactLayout.getHorizontalPosition(compactPrefix.length, true).toDp() }
     val timeWidth = with(density) { expandedTime.size.width.toDp() }
-    val stacked = expandedWidth - timeWidth < 152.dp * density.fontScale
+    val stacked = overviewDateStacked(expandedWidth, timeWidth, density.fontScale)
     val headerShape = RoundedCornerShape(lerp(28.dp, height / 2, fraction))
     Surface(
         modifier = Modifier.offset(lerp(expandedLeft, 16.dp, fraction),
