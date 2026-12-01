@@ -145,21 +145,26 @@ extension View {
 /// iPhone Duo the gap between the columns widens to cover the fold.
 struct PocketColumns<Leading: View, Trailing: View>: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var fold: CGFloat = 0
+    @State private var fold: ClosedRange<CGFloat>?
     var spacing: CGFloat = PocketMetrics.sectionSpacing
     @ViewBuilder var leading: Leading
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
         if sizeClass == .regular {
-            HStack(alignment: .top, spacing: fold > 0 ? fold + 16 : 20) {
+            // One structure for both states, so a fold change keeps column state.
+            let foldMargin: CGFloat = 8
+            let leadingWidth = fold.map { max(0, $0.lowerBound - foldMargin) }
+            HStack(alignment: .top, spacing: 0) {
                 VStack(alignment: .leading, spacing: spacing) { leading }
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .frame(minWidth: leadingWidth, maxWidth: leadingWidth ?? .infinity, alignment: .topLeading)
+                Color.clear
+                    .frame(width: fold.map { $0.upperBound - $0.lowerBound + 2 * foldMargin } ?? 20, height: 0)
                 VStack(alignment: .leading, spacing: spacing) { trailing }
                     .frame(maxWidth: .infinity, alignment: .topLeading)
             }
-            .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.pocketFold.map { $0.upperBound - $0.lowerBound } ?? 0
+            .onGeometryChange(for: ClosedRange<CGFloat>?.self) {
+                $0.pocketFold
             } action: { fold = $0 }
         } else {
             VStack(alignment: .leading, spacing: spacing) {
