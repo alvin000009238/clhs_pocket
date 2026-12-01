@@ -326,7 +326,7 @@ internal fun OverviewDashboard(
                             onScrollStateReady = { gridScroll = it },
                             legacyOrder = editor.legacyOrder, onVisualOrderReady = actions.prepareLayoutOrder,
                         ) { widget ->
-                            Box(bodyMotion) {
+                            Box(bodyMotion, propagateMinConstraints = true) {
                                 OverviewWidgetContent(widget, state, authState is AuthState.Authenticated,
                                     editor.editing, { leave(onRequestLogin) }, { destination -> leave { onOpenDestination(destination) } },
                                     { onDismissCwaKeyMessage(); showCwaKeyDialog = true }, onRefresh,
