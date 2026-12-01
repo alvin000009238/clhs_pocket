@@ -83,7 +83,7 @@ struct HomeAlertPanel: View {
         .accessibilityHidden(back)
         .accessibilityAction(named: "隱藏此通知") { hide(alert, index: index) }
         .accessibilityIdentifier("home-alert-\(alert.id)")
-        .simultaneousGesture(horizontalSwipe(alert, index: index), including: back ? .none : .all)
+        .gesture(horizontalSwipe(alert, index: index), including: back ? .none : .all)
     }
 
     private func horizontalSwipe(_ alert: PocketAlertRow, index: Int) -> some Gesture {
@@ -232,9 +232,9 @@ struct HomeAlertCard: View {
     var containerOpacity: CGFloat = 0.9
     let action: () -> Void
 
+    // A gesture rather than a Button, so a sideways swipe never also opens the alert.
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
+        HStack(spacing: 10) {
                 Image(systemName: alert.symbol)
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(PocketColor.onSecondaryContainer)
@@ -272,8 +272,10 @@ struct HomeAlertCard: View {
                     .strokeBorder(PocketColor.outline.opacity(0.55), lineWidth: 1)
             )
             .contentShape(.rect(cornerRadius: 16, style: .continuous))
-        }
-        .buttonStyle(.plain)
+            .onTapGesture(perform: action)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(action)
     }
 }
 
