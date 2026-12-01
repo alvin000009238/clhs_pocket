@@ -953,7 +953,7 @@ final class PocketShellUITests: XCTestCase {
         capture("91-calendar-editor")
         // Typing can still be committing when the tap lands; save once the title has reached the form.
         XCTAssertTrue(app.buttons["editor-save"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
-        XCTAssertTrue(field.wait(for: \.value as? String, toEqual: "讀書會", timeout: 5))
+        XCTAssertTrue(waitUntil { field.value as? String == "讀書會" })
         app.buttons["editor-save"].tap()
         let created = starting("讀書會")
         XCTAssertTrue(created.waitForExistence(timeout: 5))
