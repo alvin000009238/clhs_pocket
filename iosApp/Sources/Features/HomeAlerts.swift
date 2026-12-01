@@ -1,5 +1,5 @@
+import PocketShared
 import SwiftUI
-import Shared
 
 /// Course and grade changes float above the home page as a stack of cards, like Android's
 /// overview alert panel: swipe a card away to hide it, collapse two or more into a stack, and
