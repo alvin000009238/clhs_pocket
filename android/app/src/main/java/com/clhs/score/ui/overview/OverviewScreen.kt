@@ -319,7 +319,7 @@ internal fun OverviewSection(
 @Composable
 internal fun WeatherStrip(state: OverviewWeatherState, now: LocalDateTime, modifier: Modifier = Modifier,
     compact: Boolean = false, expanded: Boolean = false, editing: Boolean = false,
-    refreshing: Boolean = false, wide: Boolean = true) {
+    refreshing: Boolean = false, wide: Boolean = true, fillHeight: Boolean = true) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(
         if (expanded) 8.dp else 4.dp,
         alignment = if (compact) Alignment.CenterVertically else Alignment.Top,
@@ -346,7 +346,7 @@ internal fun WeatherStrip(state: OverviewWeatherState, now: LocalDateTime, modif
                     WeatherCurrent(weather, compact = true)
                     WeatherRain(weather)
                 } else if (wide) {
-                    Row(if (expanded) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth(),
+                    Row(if (expanded && fillHeight) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Column(Modifier.weight(1f)) { WeatherCurrent(weather, compact = false) }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {

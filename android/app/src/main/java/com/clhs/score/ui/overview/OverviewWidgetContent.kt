@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -181,7 +182,7 @@ internal fun OverviewWidgetContent(
             }
             Surface(onClick = hapticClick(onClick), enabled = !editing, modifier = modifier.fillMaxSize(), shape = PocketVisual.metricShape,
                 color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Box(Modifier.fillMaxSize().pocketMeshBackground()) {
+                Box(Modifier.fillMaxSize().pocketMeshBackground(), propagateMinConstraints = true) {
                     Column(Modifier.fillMaxSize().padding(horizontal = OverviewSpacing.content, vertical = if (widget.size.rows == 1) 10.dp else OverviewSpacing.content), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (weatherConfig.location.countryCode != "TW") {
                             Text("請重新選擇台灣地點", style = MaterialTheme.typography.bodyMedium)
@@ -191,14 +192,19 @@ internal fun OverviewWidgetContent(
                                 expanded = widget.size.rows > 1,
                                 showForecast = widget.size.columns == 4 && widget.size.rows == 2,
                                 modifier = Modifier.fillMaxSize(),
-                            ) else WeatherStrip(weather, state.now, compact = widget.size.columns == 2 && widget.size.rows == 1,
-                                expanded = widget.size.rows > 1, editing = editing, wide = widget.size.columns == 4,
-                                refreshing = weatherConfig.resourceKey() in state.manuallyRefreshingWeatherKeys,
-                                modifier = if (widget.size.columns == 4 && widget.size.rows == 2) Modifier.weight(1f) else Modifier.fillMaxSize())
-                            val available = weather as? OverviewWeatherState.Available
-                            if (widget.size.columns == 4 && widget.size.rows == 2 && available != null) {
-                                val periods = available.snapshot.forecast.filter { it.endsAtExclusive.isAfter(state.now.atZone(SCHOOL_ZONE).toInstant()) }
-                                if (periods.isNotEmpty()) {
+                            ) else {
+                                val wideTall = widget.size.columns == 4 && widget.size.rows == 2
+                                val available = weather as? OverviewWeatherState.Available
+                                val periods = if (!wideTall || available == null) emptyList() else
+                                    available.snapshot.forecast.filter { it.endsAtExclusive.isAfter(state.now.atZone(SCHOOL_ZONE).toInstant()) }
+                                // With a forecast below, the current weather keeps its natural height so the grid can grow the row.
+                                WeatherStrip(weather, state.now, compact = widget.size.columns == 2 && widget.size.rows == 1,
+                                    expanded = widget.size.rows > 1, editing = editing, wide = widget.size.columns == 4,
+                                    refreshing = weatherConfig.resourceKey() in state.manuallyRefreshingWeatherKeys,
+                                    fillHeight = periods.isEmpty(),
+                                    modifier = when { periods.isNotEmpty() -> Modifier; wideTall -> Modifier.weight(1f); else -> Modifier.fillMaxSize() })
+                                if (available != null && periods.isNotEmpty()) {
+                                    Spacer(Modifier.weight(1f))
                                     HorizontalDivider(Modifier.padding(vertical = 8.dp),
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                                     ForecastRow(periods, available.snapshot.timezoneId, editing)
@@ -206,7 +212,7 @@ internal fun OverviewWidgetContent(
                             }
                         }
                     }
-                    if (!editing && weatherConfig.resourceKey() in state.manuallyRefreshingWeatherKeys) {
+                    if (!editing && weatherConfig.resourceKey() in state.manuallyRefreshingWeatherKeys) Box(Modifier.matchParentSize()) {
                         LoadingIndicator(Modifier.align(Alignment.TopEnd).padding(12.dp).size(24.dp)
                             .semantics { contentDescription = "正在更新天氣" })
                     }
