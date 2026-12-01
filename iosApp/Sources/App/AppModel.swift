@@ -269,8 +269,8 @@ final class AppModel {
         didSet {
             defaults.set(Array(bookmarkedAnnouncementIds), forKey: Key.bookmarks)
             // A pin belongs to a bookmark: removing the bookmark removes the pin with it.
-            if let pin = campusPinnedAnnouncementId, !bookmarkedAnnouncementIds.contains(pin) {
-                campusPinnedAnnouncementId = nil
+            if campusPinnedAnnouncementId != nil {
+                campusPinnedAnnouncementId = CampusPinRule.kept(campusPinnedAnnouncementId, bookmarks: bookmarkedAnnouncementIds)
             }
             guard oldValue != bookmarkedAnnouncementIds, !resettingPreferences, usesLiveData else { return }
             live?.syncBookmarks(bookmarkedAnnouncementIds)
@@ -286,14 +286,14 @@ final class AppModel {
     /// Returns false, changing nothing, when the announcement is not bookmarked.
     @discardableResult
     func pinToCampus(_ id: String) -> Bool {
-        guard bookmarkedAnnouncementIds.contains(id) else { return false }
-        campusPinnedAnnouncementId = id
+        guard let pin = CampusPinRule.pin(id, bookmarks: bookmarkedAnnouncementIds) else { return false }
+        campusPinnedAnnouncementId = pin
         return true
     }
 
     /// Unpins [id] if it is the current pin; the bookmark stays.
     func removeCampusPin(_ id: String) {
-        if campusPinnedAnnouncementId == id { campusPinnedAnnouncementId = nil }
+        campusPinnedAnnouncementId = CampusPinRule.unpinned(campusPinnedAnnouncementId, id: id)
     }
 
     // Notification and quiet-hours preferences live in `PlatformSettings`, which the platform
@@ -381,10 +381,9 @@ final class AppModel {
         weatherSource = defaults.string(forKey: Key.weatherSource) ?? "open-meteo"
         let lockEnabled = lockSetting.isEnabled
         appLockEnabled = lockEnabled
-        bookmarkedAnnouncementIds = Set(defaults.stringArray(forKey: Key.bookmarks) ?? [])
-        campusPinnedAnnouncementId = defaults.string(forKey: Key.campusPin).flatMap {
-            bookmarkedAnnouncementIds.contains($0) ? $0 : nil
-        }
+        let bookmarks = Set(defaults.stringArray(forKey: Key.bookmarks) ?? [])
+        bookmarkedAnnouncementIds = bookmarks
+        campusPinnedAnnouncementId = defaults.string(forKey: Key.campusPin).flatMap { CampusPinRule.kept($0, bookmarks: bookmarks) }
         let opensSchedule = defaults.bool(forKey: Key.startOnSchedule)
         startOnSchedule = opensSchedule
         developerEnabled = defaults.bool(forKey: Key.developer)
@@ -930,4 +929,14 @@ extension PocketAlertRow: @retroactive Identifiable {}
 extension PocketChoice: @retroactive Identifiable {}
 extension PocketWidgetType: @retroactive Identifiable {
     public var id: String { type }
+}
+
+/// Android `AnnouncementBookmarkRepository` campus pin rules: one pin, always a bookmarked announcement.
+enum CampusPinRule {
+    /// The new pin for [id], replacing any other; nil when [id] is not bookmarked.
+    static func pin(_ id: String, bookmarks: Set<String>) -> String? { bookmarks.contains(id) ? id : nil }
+    /// The pin that survives a bookmark change.
+    static func kept(_ pin: String?, bookmarks: Set<String>) -> String? { pin.flatMap { bookmarks.contains($0) ? $0 : nil } }
+    /// Unpinning [id] only clears the pin when it is the pinned one; the bookmark stays.
+    static func unpinned(_ pin: String?, id: String) -> String? { pin == id ? nil : pin }
 }

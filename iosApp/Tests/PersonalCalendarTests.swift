@@ -1,0 +1,135 @@
+import XCTest
+@testable import CLHSPocket
+
+@MainActor
+final class PersonalCalendarTests: XCTestCase {
+    private var url: URL!
+
+    override func setUp() {
+        url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            .appendingPathComponent("personal_calendar.json")
+    }
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+    }
+
+    private func event(_ title: String = "社團", id: String = PersonalCalendarEvent.newID(),
+                       time: PersonalCalendarEvent.Time = .allDay(startDate: "2026-12-15", endDateExclusive: "2026-12-16")) -> PersonalCalendarEvent {
+        PersonalCalendarEvent(id: id, title: title, time: time)
+    }
+
+    func testSavesEditsDeletesAndClearsInAVersionedFileExcludedFromBackup() throws {
+        let store = PersonalCalendarStore(url: url)
+        var first = event()
+        try store.save(first, isNew: true)
+        try store.save(event("考試"), isNew: true)
+        first.title = "  社團成果  "
+        try store.save(first, isNew: false)
+        let reopened = PersonalCalendarStore(url: url)
+        XCTAssertEqual(reopened.events.map(\.title), ["社團成果", "考試"])
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
+        XCTAssertEqual(json?["version"] as? Int, 1)
+        XCTAssertEqual(try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+
+        try reopened.delete(id: first.id)
+        XCTAssertEqual(PersonalCalendarStore(url: url).events.map(\.title), ["考試"])
+        try reopened.clear()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertTrue(PersonalCalendarStore(url: url).events.isEmpty)
+    }
+
+    func testRejectsInvalidEventsDuplicatesAndMissingEdits() throws {
+        let store = PersonalCalendarStore(url: url)
+        let saved = event()
+        try store.save(saved, isNew: true)
+        XCTAssertThrowsError(try store.save(saved, isNew: true)) { XCTAssertEqual($0 as? PersonalCalendarStore.StoreError, .conflict) }
+        XCTAssertThrowsError(try store.save(event(), isNew: false)) { XCTAssertEqual($0 as? PersonalCalendarStore.StoreError, .missing) }
+        let invalid = [
+            event(" "),
+            event(String(repeating: "字", count: 101)),
+            event(id: "not-a-uuid"),
+            event(id: UUID().uuidString.uppercased()),
+            event(time: .allDay(startDate: "2026-12-15", endDateExclusive: "2026-12-15")),
+            event(time: .timed(startMillis: 2_000, endMillis: 2_000)),
+            PersonalCalendarEvent(id: PersonalCalendarEvent.newID(), title: "a", time: .timed(startMillis: 0, endMillis: 1),
+                                  location: String(repeating: "x", count: 151)),
+            PersonalCalendarEvent(id: PersonalCalendarEvent.newID(), title: "a", time: .timed(startMillis: 0, endMillis: 1),
+                                  note: String(repeating: "x", count: 2001)),
+        ]
+        for item in invalid {
+            XCTAssertThrowsError(try store.save(item, isNew: true)) { XCTAssertEqual($0 as? PersonalCalendarStore.StoreError, .invalid) }
+        }
+        XCTAssertEqual(PersonalCalendarStore(url: url).events, [saved])
+    }
+
+    func testUnreadableOrNewerFileIsKeptAndBlocksWritesUntilCleared() throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let newer = Data(#"{"version":2,"events":[]}"#.utf8)
+        try newer.write(to: url)
+        let store = PersonalCalendarStore(url: url)
+        XCTAssertTrue(store.readFailed)
+        XCTAssertThrowsError(try store.save(event(), isNew: true)) { XCTAssertEqual($0 as? PersonalCalendarStore.StoreError, .unreadable) }
+        XCTAssertEqual(try Data(contentsOf: url), newer, "an unreadable file is never overwritten")
+        try store.clear()
+        XCTAssertFalse(store.readFailed)
+        try store.save(event(), isNew: true)
+    }
+
+    // MARK: Agenda
+
+    private func item(_ start: String, _ end: String, allDay: Bool = true, source: CalendarItem.Source = .school) -> CalendarItem {
+        let parse: (String) -> Date = { allDay ? SchoolCalendar.day($0)! : SchoolCalendar.dateTime($0)! }
+        return CalendarItem(id: UUID().uuidString, sourceId: "x", title: "t", start: parse(start), end: parse(end),
+                            isAllDay: allDay, location: nil, source: source)
+    }
+
+    func testEndExclusiveDaysDoNotSpillIntoTheNextDay() {
+        let day = SchoolCalendar.day("2026-12-16")!
+        let allDay = item("2026-12-14", "2026-12-16")
+        XCTAssertEqual(CalendarAgenda.days(of: allDay).map(SchoolCalendar.key), ["2026-12-14", "2026-12-15"])
+        XCTAssertTrue(CalendarAgenda.items([allDay], on: day).isEmpty)
+        let midnight = item("2026-12-15T22:00", "2026-12-16T00:00", allDay: false)
+        XCTAssertEqual(CalendarAgenda.days(of: midnight).map(SchoolCalendar.key), ["2026-12-15"])
+        let moment = item("2026-12-16T00:00", "2026-12-16T00:00", allDay: false, source: .countdown)
+        XCTAssertEqual(CalendarAgenda.items([moment], on: day).count, 1, "a moment at midnight belongs to its own day")
+        XCTAssertTrue(CalendarAgenda.items([moment], on: SchoolCalendar.day("2026-12-15")!).isEmpty)
+    }
+
+    func testAgendaCoversEveryDayOfCrossDayEventsAndClipsTimes() {
+        let today = SchoolCalendar.day("2026-12-01")!
+        let trip = item("2026-12-30", "2027-01-02", source: .personal)
+        let overnight = item("2026-12-10T22:00", "2026-12-11T02:00", allDay: false)
+        let agenda = CalendarAgenda.agenda([trip, overnight], including: today)
+        XCTAssertEqual(agenda.map { SchoolCalendar.key($0.day) },
+                       ["2026-12-01", "2026-12-10", "2026-12-11", "2026-12-30", "2026-12-31", "2027-01-01"])
+        XCTAssertEqual(CalendarAgenda.schedule(overnight, on: SchoolCalendar.day("2026-12-10")!), "22:00 – 24:00")
+        XCTAssertEqual(CalendarAgenda.schedule(overnight, on: SchoolCalendar.day("2026-12-11")!), "00:00 – 02:00")
+        XCTAssertEqual(CalendarAgenda.schedule(trip, on: SchoolCalendar.day("2026-12-31")!), "2026年12月30日 – 2027年1月1日")
+        XCTAssertEqual(CalendarAgenda.supporting(trip, on: today), "2026年12月30日 – 2027年1月1日 · 個人")
+    }
+
+    func testWeekTracksUseThreeLanesAndCountTheRest() {
+        let week = SchoolCalendar.day("2026-12-13")!
+        let long = item("2026-12-12", "2026-12-16")
+        let others = (0..<3).map { _ in item("2026-12-14", "2026-12-15") }
+        let layout = CalendarAgenda.tracks(weekStart: week, items: [long] + others)
+        XCTAssertEqual(layout.tracks.first, .init(start: 0, end: 2, lane: 0, source: .school, isAllDay: true))
+        XCTAssertEqual(layout.tracks.count, 3)
+        XCTAssertEqual(layout.hidden, [0, 1, 0, 0, 0, 0, 0])
+        XCTAssertEqual(CalendarAgenda.spokenLabel(SchoolCalendar.day("2026-12-15")!, isToday: false, items: [long, others[0]]),
+                       "2026 年 12 月 15 日 星期二，2 筆校方行程")
+    }
+
+    // MARK: Campus pin
+
+    func testCampusPinRequiresABookmarkReplacesAndFollowsIt() {
+        XCTAssertNil(CampusPinRule.pin("a", bookmarks: []), "only a bookmarked announcement can be pinned")
+        XCTAssertEqual(CampusPinRule.pin("b", bookmarks: ["a", "b"]), "b", "a new pin replaces the old one")
+        XCTAssertEqual(CampusPinRule.unpinned("b", id: "a"), "b", "unpinning another id changes nothing")
+        XCTAssertNil(CampusPinRule.unpinned("b", id: "b"))
+        XCTAssertEqual(CampusPinRule.kept("a", bookmarks: ["a", "b"]), "a")
+        XCTAssertNil(CampusPinRule.kept("a", bookmarks: ["b"]), "removing the bookmark removes its pin")
+    }
+}

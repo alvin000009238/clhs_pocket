@@ -132,7 +132,7 @@ struct AnnouncementListView: View {
             }
         }
         .onScrollPhaseChange { _, phase in isScrolling = phase.isScrolling }
-        // An unread announcement found on a later page moves to the top. Keep it in view only when the
+        // A row found on a later page can move to the top. Keep it in view only when the
         // reader is resting at the top; otherwise the scroll position keeps the row they were reading.
         // Every load or refresh re-sorts with the current unread set; reading a row alone does not.
         .onChange(of: feed.listRevision, initial: true) {
@@ -142,9 +142,10 @@ struct AnnouncementListView: View {
             defer { listedIds = ids }
             let listed = PocketAnnouncementFeed.shared.rows(items: feed.items, unreadIds: unread, bookmarkedIds: [])
             let first = AnnouncementFeed.ordered(listed, unreadIds: unread, bookmarkedIds: model.bookmarkedAnnouncementIds).first?.id
-            guard filter == .all, let first, unread.contains(first),
-                  !listedIds.isEmpty, !listedIds.contains(first), listedIds.isSubset(of: ids),
-                  isAtTop, !isScrolling else { return }
+            // Android #278: the first load and cached rows that land above the first row keep the list
+            // at the top too.
+            guard filter == .all, let first, listedIds.isEmpty || !listedIds.contains(first),
+                  listedIds.isSubset(of: ids), isAtTop, !isScrolling else { return }
             scrollToTop()
         }
         .overlay(alignment: .bottomTrailing) {
