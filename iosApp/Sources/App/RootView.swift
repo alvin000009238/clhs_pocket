@@ -60,7 +60,10 @@ struct PocketShell: View {
                                     .background(PocketColor.background.ignoresSafeArea())
                             }
                             .toolbar {
-                                ToolbarItem(placement: .topBarTrailing) { PersonalButton() }
+                                // 首頁 places it itself, after its alert bell.
+                                if tab != .home {
+                                    ToolbarItem(placement: .topBarTrailing) { PersonalButton() }
+                                }
                             }
                     }
                 }
