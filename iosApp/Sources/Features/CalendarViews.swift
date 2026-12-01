@@ -48,12 +48,14 @@ struct CalendarListView: View {
         Group {
             if !search.isEmpty {
                 ScrollView { searchResults(items, query: search).pocketPage() }
-            } else if sizeClass == .regular {
+            } else if sizeClass == .regular && mode == 0 {
                 HStack(alignment: .top, spacing: 20) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
+                            modePicker
                             readFailure
                             monthCard(items)
+                            dayList(items)
                         }
                         .padding(.vertical, 16)
                     }
@@ -541,6 +543,7 @@ struct CalendarItemSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             .confirmationDialog("刪除這筆行程？", isPresented: $confirmingDelete, titleVisibility: .visible) {
                 Button("刪除行程", role: .destructive) { delete() }
+                    .accessibilityIdentifier("event-delete-confirm")
             }
             .alert("無法完成", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
                 Button("好") {}
@@ -697,6 +700,7 @@ struct PersonalEventEditor: View {
                         .accessibilityIdentifier("editor-cancel")
                         .confirmationDialog("捨棄這些變更？", isPresented: $confirmingDiscard, titleVisibility: .visible) {
                             Button("捨棄變更", role: .destructive) { dismiss() }
+                                .accessibilityIdentifier("editor-discard")
                             Button("繼續編輯", role: .cancel) {}
                         }
                 }
