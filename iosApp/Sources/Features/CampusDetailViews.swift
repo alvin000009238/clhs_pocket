@@ -59,6 +59,23 @@ struct AnnouncementDetailView: View {
     @State private var loadingDetail = true
     @State private var attachmentNotice = false
     @State private var richBody: AttributedString?
+    @State private var pinMessage: String?
+    @State private var pinMessageTick = 0
+
+    private func togglePin(pinned: Bool) {
+        if pinned {
+            model.removeCampusPin(id)
+            showPinMessage("已取消校園頁釘選。")
+        } else {
+            showPinMessage(model.pinToCampus(id) ? "已釘選到校園頁。" : "請先收藏這則公告。")
+        }
+    }
+
+    private func showPinMessage(_ message: String) {
+        pinMessage = message
+        pinMessageTick += 1
+        AccessibilityNotification.Announcement(message).post()
+    }
 
     private func loadDetail() async {
         guard model.usesLiveData, let live = model.live else { return }
@@ -224,12 +241,42 @@ struct AnnouncementDetailView: View {
             Text(model.usesLiveData ? "這個附件沒有有效的網址，請到學校網站查看這則公告。"
                 : "示範資料不含實際檔案；使用真實資料時會開啟學校網站上的附件。")
         }
+        .overlay(alignment: .bottom) {
+            if let pinMessage {
+                Text(pinMessage)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(PocketColor.background)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(PocketColor.onSurface, in: .capsule)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 16)
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
+                    .accessibilityIdentifier("announcement-pin-message")
+            }
+        }
+        .animation(.default, value: pinMessage)
+        .task(id: pinMessageTick) {
+            guard pinMessage != nil else { return }
+            try? await Task.sleep(for: .seconds(2.5))
+            pinMessage = nil
+        }
         .background(PocketColor.background.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let detail {
                 let saved = model.bookmarkedAnnouncementIds.contains(id)
+                let pinned = saved && model.campusPinnedAnnouncementId == id
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    if saved {
+                        Button(pinned ? "取消釘選到校園頁" : "釘選到校園頁", systemImage: pinned ? "pin.fill" : "pin") {
+                            togglePin(pinned: pinned)
+                        }
+                        .contentTransition(.symbolEffect(.replace))
+                        .sensoryFeedback(.selection, trigger: pinned)
+                        .accessibilityIdentifier("announcement-pin")
+                    }
                     Button(saved ? "取消收藏公告" : "收藏公告", systemImage: saved ? "bookmark.fill" : "bookmark") {
                         if saved { model.bookmarkedAnnouncementIds.remove(id) } else { model.bookmarkedAnnouncementIds.insert(id) }
                     }
@@ -248,211 +295,6 @@ struct AnnouncementDetailView: View {
                         Link(destination: original) { Label("查看原文", systemImage: "arrow.up.forward.square") }
                             .accessibilityIdentifier("announcement-original")
                     }
-                }
-            }
-        }
-    }
-}
-
-// MARK: - Calendar
-
-struct CalendarListView: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var mode = 0
-    @State private var year = 0
-    @State private var month = 0
-    @State private var selectedDay: String?
-    @State private var query = ""
-    @State private var selectedEvent: PocketEventDetail?
-    @Environment(\.openURL) private var openURL
-
-    private func open(_ id: String) {
-        selectedEvent = PocketAnnouncementFeed.shared.eventDetail(clock: model.clock, id: id)
-    }
-
-    var body: some View {
-        let store = PocketCampusStore.shared
-        let searchText = PocketAnnouncementFeed.shared.normalizedQuery(query: query)
-        let shownYear = year == 0 ? Int(model.clock.year) : year
-        let shownMonth = month == 0 ? Int(model.clock.month) : month
-        let data = store.month(clock: model.clock, year: Int32(shownYear), month: Int32(shownMonth))
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Picker("檢視方式", selection: $mode) {
-                    Text("月曆").tag(0)
-                    Text("列表").tag(1)
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("calendar-mode")
-
-                if !searchText.isEmpty {
-                    let results = PocketAnnouncementFeed.shared.searchEvents(clock: model.clock, query: searchText)
-                    Text("搜尋：\(searchText)")
-                        .font(.subheadline)
-                        .foregroundStyle(PocketColor.onSurfaceVariant)
-                        .padding(.horizontal, 4)
-                    if results.isEmpty {
-                        ContentUnavailableView {
-                            Label("找不到符合「\(searchText)」的活動", systemImage: "calendar.badge.exclamationmark")
-                        } description: {
-                            Text("請嘗試其他關鍵字，或清除搜尋查看接下來的活動。")
-                        }
-                    } else {
-                        PocketCard(padding: 8) { EventRows(events: results, onSelect: open) }
-                    }
-                } else if mode == 0 {
-                    if sizeClass == .regular {
-                        HStack(alignment: .top, spacing: 20) {
-                            monthCard(data).frame(maxWidth: .infinity)
-                            eventList(data, store: store).frame(maxWidth: .infinity)
-                        }
-                    } else {
-                        monthCard(data)
-                        eventList(data, store: store)
-                    }
-                } else {
-                    let events = model.dataSource.campus(clock: model.clock).events
-                    Text("共 \(events.count) 個即將到來的行程")
-                        .font(.subheadline)
-                        .foregroundStyle(PocketColor.onSurfaceVariant)
-                        .padding(.horizontal, 4)
-                    PocketCard(padding: 8) { EventRows(events: events, onSelect: open) }
-                }
-                Text("部分重複活動請前往 Google 行事曆查看。")
-                    .font(.footnote)
-                    .foregroundStyle(PocketColor.onSurfaceVariant)
-                    .padding(.horizontal, 4)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .pocketPage()
-        }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜尋行事曆")
-        .navigationTitle("行事曆")
-        .navigationBarTitleDisplayMode(.large)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Google 行事曆", systemImage: "safari") {
-                    if let url = URL(string: PocketAnnouncementFeed.shared.SCHOOL_CALENDAR_URL) { openURL(url) }
-                }
-                .accessibilityIdentifier("calendar-google")
-            }
-        }
-        .sheet(item: $selectedEvent) { CalendarEventSheet(detail: $0) }
-        .sensoryFeedback(.selection, trigger: selectedDay)
-        .sensoryFeedback(.selection, trigger: mode)
-        .sensoryFeedback(.selection, trigger: month)
-    }
-
-    private func step(_ delta: Int, from data: PocketCalendarMonth) {
-        var newMonth = Int(data.month) + delta
-        var newYear = Int(data.year)
-        if newMonth < 1 { newMonth = 12; newYear -= 1 }
-        if newMonth > 12 { newMonth = 1; newYear += 1 }
-        year = newYear
-        month = newMonth
-        selectedDay = nil
-    }
-
-    private func monthCard(_ data: PocketCalendarMonth) -> some View {
-        PocketCard(padding: 16) {
-            VStack(spacing: 12) {
-                HStack {
-                    Text(data.title)
-                        .font(PocketFont.cardTitle)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .foregroundStyle(PocketColor.onSurface)
-                        .contentTransition(.numericText())
-                        .animation(.snappy, value: data.title)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("calendar-title")
-                    Spacer()
-                    Button("上個月", systemImage: "chevron.left") { step(-1, from: data) }
-                        .accessibilityIdentifier("calendar-previous")
-                    Button("下個月", systemImage: "chevron.right") { step(1, from: data) }
-                        .accessibilityIdentifier("calendar-next")
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.circle)
-
-                Grid(horizontalSpacing: 0, verticalSpacing: 4) {
-                    GridRow {
-                        ForEach(data.weekdays, id: \.self) { label in
-                            Text(label)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(PocketColor.onSurfaceVariant)
-                                .frame(maxWidth: .infinity)
-                        }
-                    }
-                    .accessibilityHidden(true)
-                    ForEach(0..<data.days.count / 7, id: \.self) { week in
-                        GridRow {
-                            ForEach(data.days[week * 7..<week * 7 + 7], id: \.key) { day in
-                                dayCell(day)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func dayCell(_ day: PocketCalendarDay) -> some View {
-        let selected = selectedDay == day.key
-        return Button {
-            selectedDay = selected ? nil : day.key
-        } label: {
-            VStack(spacing: 3) {
-                Text(day.dayText)
-                    .font(.body.weight(day.isToday ? .bold : .regular))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                    .foregroundStyle(
-                        selected ? PocketColor.onPrimary
-                            : day.isToday ? PocketColor.primary
-                            : day.inMonth ? PocketColor.onSurface : PocketColor.outline
-                    )
-                Circle()
-                    .fill(day.eventCount > 0 ? (selected ? PocketColor.onPrimary : PocketColor.primary) : .clear)
-                    .frame(width: 5, height: 5)
-            }
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(
-                selected ? PocketColor.primary : day.isToday ? PocketColor.primaryContainer : .clear,
-                in: .rect(cornerRadius: 12, style: .continuous)
-            )
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(day.accessibilityLabel)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("day-\(day.key)")
-    }
-
-    @ViewBuilder
-    private func eventList(_ data: PocketCalendarMonth, store: PocketCampusStore) -> some View {
-        let events = selectedDay.map { store.eventsOn(clock: model.clock, dayKey: $0) } ?? data.events
-        VStack(alignment: .leading, spacing: 8) {
-            PocketSectionHeader(title: selectedDay == nil ? "本月行程" : "當日行程") {
-                if selectedDay != nil {
-                    Button("顯示整月") { selectedDay = nil }
-                        .font(.subheadline.weight(.medium))
-                }
-            }
-            PocketCard(padding: 8) {
-                if events.isEmpty {
-                    Text(selectedDay == nil ? "這個月沒有行程" : "這一天沒有行程")
-                        .font(.subheadline)
-                        .foregroundStyle(PocketColor.onSurfaceVariant)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                } else {
-                    EventRows(events: events, onSelect: open)
                 }
             }
         }
