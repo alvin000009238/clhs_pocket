@@ -2,7 +2,6 @@ import PocketShared
 import SwiftUI
 
 struct CampusView: View {
-    @State private var fold: ClosedRange<CGFloat>?
     @Environment(AppModel.self) private var model
     @State private var showingSchoolSystem = false
 
@@ -47,14 +46,8 @@ struct CampusView: View {
                     isLoading: model.usesLiveData && announcements.isEmpty && !failed,
                     isFailed: failed
                 )
-                // The leading column ends before an active fold.
-                let foldMargin: CGFloat = 8
-                let leadingWidth = fold.map { max(0, $0.lowerBound - foldMargin) }
-                Grid(
-                    horizontalSpacing: fold.map { $0.upperBound - $0.lowerBound + 2 * foldMargin } ?? PocketMetrics.cardSpacing,
-                    verticalSpacing: PocketMetrics.cardSpacing
-                ) {
-                    GridRow {
+                VStack(spacing: PocketMetrics.cardSpacing) {
+                    PocketFoldRow(spacing: PocketMetrics.cardSpacing) {
                         CampusShortcut(
                             title: "公告",
                             detail: unread > 0 ? "\(unreadText) 則未讀" : "學校最新消息",
@@ -62,18 +55,17 @@ struct CampusView: View {
                             route: .announcements,
                             showsDot: unread > 0
                         )
-                        .frame(minWidth: leadingWidth, maxWidth: leadingWidth ?? .infinity)
+                    } trailing: {
                         CampusShortcut(title: "行事曆", detail: "\(model.clock.year) 年 \(model.clock.month) 月", systemImage: "calendar", route: .calendar)
                     }
-                    GridRow {
+                    .fixedSize(horizontal: false, vertical: true)
+                    PocketFoldRow(spacing: PocketMetrics.cardSpacing) {
                         CampusShortcut(title: "出缺勤", detail: "請假與缺曠", systemImage: "person", route: .attendance)
-                            .frame(minWidth: leadingWidth, maxWidth: leadingWidth ?? .infinity)
+                    } trailing: {
                         CampusShortcut(title: "獎懲", detail: "功過紀錄", systemImage: "hand.thumbsup", route: .merits)
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .onGeometryChange(for: ClosedRange<CGFloat>?.self) {
-                    $0.pocketFold
-                } action: { fold = $0 }
                 if showsSchoolSystem {
                     SchoolSystemCard { showingSchoolSystem = true }
                 }
