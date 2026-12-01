@@ -67,7 +67,7 @@ final class HomeAlertsUITests: XCTestCase {
         XCTAssertTrue(control.waitForExistence(timeout: 3))
         app.buttons["home-edit"].tap()
         XCTAssertTrue(control.waitForNonExistence(timeout: 3), "the stack is hidden while editing the layout")
-        app.swipeDown(velocity: .fast)
+        app.buttons["dashboard-done"].tap()
         XCTAssertTrue(control.waitForExistence(timeout: 5))
 
         let grade = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'home-alert-grade'")).firstMatch

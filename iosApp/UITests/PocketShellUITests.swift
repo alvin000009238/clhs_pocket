@@ -412,7 +412,8 @@ final class PocketShellUITests: XCTestCase {
         // First use asks for add-only access to Photos.
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for label in ["Allow", "允許", "OK", "好"] {
-            let button = springboard.alerts.buttons[label]
+            // iOS 27 may host the prompt outside an alert element.
+            let button = springboard.buttons[label].firstMatch
             if button.waitForExistence(timeout: label == "Allow" ? 5 : 1) {
                 button.tap()
                 break
