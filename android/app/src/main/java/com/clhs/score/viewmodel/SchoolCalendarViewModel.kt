@@ -38,11 +38,16 @@ data class SchoolCalendarUiState(
         get() = if (searchQuery.isEmpty()) {
             events
         } else {
-            events.filter { event ->
-                event.title.contains(searchQuery, ignoreCase = true) ||
-                    event.location?.contains(searchQuery, ignoreCase = true) == true
-            }
+            events.filter { event -> calendarSearchMatches(searchQuery, event.title, event.location) }
         }
+}
+
+private val CALENDAR_SEARCH_SEPARATOR = Regex("[\\s\\u3000]+")
+
+/** Every whitespace-separated term must appear in at least one field. */
+internal fun calendarSearchMatches(query: String, vararg fields: String?): Boolean {
+    val terms = query.split(CALENDAR_SEARCH_SEPARATOR).filter(String::isNotEmpty)
+    return terms.all { term -> fields.any { it?.contains(term, ignoreCase = true) == true } }
 }
 
 class SchoolCalendarViewModel(
