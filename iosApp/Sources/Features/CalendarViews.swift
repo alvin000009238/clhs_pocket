@@ -8,6 +8,7 @@ import SwiftUI
 struct CalendarListView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var pageWidth: CGFloat = 0
     @Environment(\.openURL) private var openURL
     @State private var mode = 0
     @State private var selected: Date?
@@ -48,22 +49,8 @@ struct CalendarListView: View {
         Group {
             if !search.isEmpty {
                 ScrollView { searchResults(items, query: search).pocketPage() }
-            } else if sizeClass == .regular && mode == 0 {
-                HStack(alignment: .top, spacing: 20) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            modePicker
-                            readFailure
-                            monthCard(items)
-                            dayList(items)
-                        }
-                        .padding(.vertical, 16)
-                    }
-                    .frame(maxWidth: 520)
-                    agendaList(items)
-                        .frame(maxWidth: .infinity)
-                }
-                .padding(.horizontal, 20)
+            } else if (sizeClass == .regular || pageWidth >= 700) && mode == 0 {
+                sideBySide(items)
             } else if mode == 1 {
                 VStack(spacing: 0) {
                     modePicker.padding(.horizontal, 16).padding(.top, 8)
@@ -83,6 +70,7 @@ struct CalendarListView: View {
                 }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
         .background(PocketColor.background.ignoresSafeArea())
         .safeAreaInset(edge: .bottom) {
             if search.isEmpty && !model.personalCalendar.readFailed { addButton }
@@ -298,6 +286,42 @@ struct CalendarListView: View {
                 .padding(.horizontal, 4)
             CalendarItemRows(items: dayItems, day: selectedDay) { detail = $0 }
         }
+    }
+
+    /// Month and agenda side by side; on iOS 27.1 an ArrangementView keeps both off the fold.
+    @ViewBuilder
+    private func sideBySide(_ items: [CalendarItem]) -> some View {
+        let month = ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                modePicker
+                readFailure
+                monthCard(items)
+                dayList(items)
+            }
+            .padding(.vertical, 16)
+        }
+        #if canImport(SwiftUICore, _version: 8.0.85)
+        if #available(iOS 27.1, *) {
+            ArrangementView {
+                month.padding(.horizontal, 20)
+            } secondary: {
+                agendaList(items).padding(.horizontal, 20)
+            }
+            .arrangementViewStyle(.split.axes(.horizontal))
+        } else {
+            columns(month, items)
+        }
+        #else
+        columns(month, items)
+        #endif
+    }
+
+    private func columns(_ month: some View, _ items: [CalendarItem]) -> some View {
+        HStack(alignment: .top, spacing: 20) {
+            month.frame(maxWidth: 520)
+            agendaList(items).frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, 20)
     }
 
     private func agendaList(_ items: [CalendarItem]) -> some View {
