@@ -85,6 +85,30 @@ class PocketDashboardTabletTest {
         assertTrue(ids(clock.copy(day = clock.day + 7)).none { it in thisWeek })
     }
 
+    /** A school week listed from Sunday: the same change keeps its id from Sunday to Monday. */
+    @Test
+    fun scheduleChangeAlertIdsFollowTheLessonDateInASundayWeek() {
+        val sunday = PocketClock(2026, 11, 22, 7, 600)
+        val monday = PocketClock(2026, 11, 23, 1, 600)
+        val week = com.clhs.score.data.FakeScheduleData.report(
+            "115_1", "230", com.clhs.score.data.ScheduleScope.CURRENT_WEEK, monday.date(),
+        ).copy(weekStartDate = "2026-11-22", weekEndDate = "2026-11-28")
+        PocketData.useLive()
+        try {
+            PocketLive.clearAll()
+            PocketLive.putSchedule("", week)
+            fun alerts(at: PocketClock) = PocketDashboard.alerts(at, signedIn = true)
+                .filter { it.destination == PocketAlertRow.SCHEDULE }
+            val onSunday = alerts(sunday)
+            assertTrue(onSunday.isNotEmpty())
+            assertEquals(onSunday.map { it.id }, alerts(monday).map { it.id })
+            assertTrue(onSunday.all { it.date in setOf("2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27") })
+        } finally {
+            PocketLive.clearAll()
+            PocketData.useDemo()
+        }
+    }
+
     /** The alert panel floats above the grid, so a move position never counts its stored widget. */
     @Test
     fun movesCountOnlyTheGridNotTheAlertPanel() {
