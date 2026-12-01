@@ -29,12 +29,15 @@ internal fun foldCenteringInset(left: Float, right: Float, hingeX: Float, minPan
 }
 
 /**
- * Window x of a vertical fold that separates the window into two panes (book posture), or null.
+ * Window bounds of a vertical fold that separates the window into two panes (book posture), or null.
  * A flat but separating hinge is a dual-screen device fully opened, which keeps its normal layout.
  */
 @Composable
-internal fun separatingVerticalHingeCenterX(): Float? = currentWindowAdaptiveInfoV2().windowPosture.hingeList
-    .firstOrNull { it.isSeparating && it.isVertical && !it.isFlat }?.bounds?.center?.x
+internal fun separatingVerticalHingeBounds(): androidx.compose.ui.geometry.Rect? = currentWindowAdaptiveInfoV2().windowPosture.hingeList
+    .firstOrNull { it.isSeparating && it.isVertical && !it.isFlat }?.bounds
+
+@Composable
+internal fun separatingVerticalHingeCenterX(): Float? = separatingVerticalHingeBounds()?.center?.x
 
 /** In book posture, pads the wider side so this content's horizontal centre sits on the fold. */
 @Composable

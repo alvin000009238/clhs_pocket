@@ -1482,20 +1482,26 @@ private const val ScheduleFoldMinFraction = 0.85f
 
 private fun scheduleGapAfter(period: Int): Dp = if (period == 4) ScheduleLunchGap else ScheduleCellGap
 
+internal data class ScheduleFoldColumns(val widths: List<Float>, val boundary: Int)
+
 /**
- * Day widths that put the gap between two days on a book-posture fold at [splitX], measured from the
- * board content's left edge. Null keeps equal columns when no boundary can move there without a day
- * becoming narrower than [ScheduleFoldMinFraction] of the equal width.
+ * Day widths that centre a [foldGap]-wide gap between days `boundary - 1` and `boundary` on a
+ * book-posture fold at [splitX], measured from the board content's left edge. Null keeps equal columns
+ * when no boundary can move there without a day becoming narrower than [ScheduleFoldMinFraction] of
+ * the equal width.
  */
-internal fun scheduleFoldDayWidths(width: Float, timeWidth: Float, gap: Float, days: Int, splitX: Float): List<Float>? {
+internal fun scheduleFoldDayWidths(
+    width: Float, timeWidth: Float, gap: Float, days: Int, splitX: Float, foldGap: Float = gap,
+): ScheduleFoldColumns? {
     if (days < 2) return null
     val start = timeWidth + gap
     val even = (width - start - gap * (days - 1)) / days
     return (1 until days).mapNotNull { k ->
-        val left = (splitX - gap / 2 - start - gap * (k - 1)) / k
-        val right = (width - splitX - gap / 2 - gap * (days - k - 1)) / (days - k)
-        if (minOf(left, right) < even * ScheduleFoldMinFraction) null else List(days) { if (it < k) left else right }
-    }.minByOrNull { kotlin.math.abs(it.first() - it.last()) }
+        val left = (splitX - foldGap / 2 - start - gap * (k - 1)) / k
+        val right = (width - splitX - foldGap / 2 - gap * (days - k - 1)) / (days - k)
+        if (minOf(left, right) < even * ScheduleFoldMinFraction) null
+        else ScheduleFoldColumns(List(days) { if (it < k) left else right }, k)
+    }.minByOrNull { kotlin.math.abs(it.widths.first() - it.widths.last()) }
 }
 
 @Composable
@@ -1523,15 +1529,23 @@ private fun ScheduleWeekBoard(
     val today = currentDayOfWeek?.takeIf {
         report?.scope == ScheduleScope.CURRENT_WEEK && scheduleDayDate(report, it) == now.toLocalDate()
     }
-    val hingeX = com.clhs.score.ui.separatingVerticalHingeCenterX()
+    val hinge = com.clhs.score.ui.separatingVerticalHingeBounds()
     var rowBounds by remember { mutableStateOf<Pair<Float, Int>?>(null) }
-    val foldWidths = remember(rowBounds, hingeX, timeColumnWidth, days.size, density) {
+    val foldColumns = remember(rowBounds, hinge, timeColumnWidth, days.size, density) {
         val (left, width) = rowBounds ?: return@remember null
-        val x = hingeX ?: return@remember null
+        val fold = hinge ?: return@remember null
         with(density) {
-            scheduleFoldDayWidths(width.toFloat(), timeColumnWidth.toPx(), ScheduleCellGap.toPx(), days.size, x - left)
-                ?.map { it.toDp() }
+            val gap = ScheduleCellGap.toPx()
+            // An occluding hinge keeps a card gap on each side of it.
+            val foldGap = if (fold.width > 0f) fold.width + gap * 2 else gap
+            scheduleFoldDayWidths(width.toFloat(), timeColumnWidth.toPx(), gap, days.size, fold.center.x - left, foldGap)
         }
+    }
+    val foldWidths = foldColumns?.widths?.map { with(density) { it.toDp() } }
+    val hingeGap = with(density) { (hinge?.width ?: 0f).toDp() }.takeIf { foldColumns != null && it > 0.dp }
+    @Composable
+    fun androidx.compose.foundation.layout.RowScope.HingeGap(index: Int) {
+        if (hingeGap != null && index == foldColumns?.boundary) Spacer(Modifier.width(hingeGap))
     }
     val evenDayWidth = rowBounds?.let { (_, width) ->
         with(density) { (width.toDp() - timeColumnWidth - ScheduleCellGap * days.size) / days.size }
@@ -1552,6 +1566,7 @@ private fun ScheduleWeekBoard(
                     Text("節次", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
                 days.forEachIndexed { index, day ->
+                    HingeGap(index)
                     val date = report?.let { scheduleDayDate(it, day) }
                     val isToday = day == today
                     Box(dayModifier(index).fillMaxHeight().heightIn(min = headerHeight), contentAlignment = Alignment.Center) {
@@ -1596,6 +1611,7 @@ private fun ScheduleWeekBoard(
                 }
             }
             days.forEachIndexed { index, day ->
+                HingeGap(index)
                 val dayWidth = foldWidths?.get(index) ?: evenDayWidth ?: 0.dp
                 Column(dayModifier(index)) {
                     val cells = cellsByDay.getValue(day)
