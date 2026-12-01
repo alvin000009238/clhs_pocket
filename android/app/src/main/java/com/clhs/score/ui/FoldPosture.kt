@@ -33,8 +33,9 @@ internal fun foldCenteringInset(left: Float, right: Float, hingeX: Float, minPan
 internal fun Modifier.centerOnFold(): Modifier {
     val density = LocalDensity.current
     var bounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    // A flat but separating hinge is a dual-screen device fully opened; only adjust in book posture.
     val hinge = currentWindowAdaptiveInfoV2().windowPosture.hingeList
-        .firstOrNull { it.isSeparating && it.isVertical }?.bounds
+        .firstOrNull { it.isSeparating && it.isVertical && !it.isFlat }?.bounds
     val inset = if (hinge == null) null else bounds?.let {
         foldCenteringInset(it.left, it.right, hinge.center.x, with(density) { MinFoldPaneWidth.toPx() })
     }
