@@ -526,6 +526,22 @@ final class AppModel {
         }
     }
 
+    /// An alert opens its tab at the root: 成績 on the newest exam, 課表 on the changed week.
+    struct ScheduleFocus: Equatable {
+        let date: String
+        let id = UUID()
+    }
+    private(set) var gradesFocus = 0
+    private(set) var scheduleFocus: ScheduleFocus?
+
+    func openAlert(_ alert: PocketAlertRow) {
+        let grades = alert.destination == PocketAlertRow.companion.GRADES
+        let tab: PocketTab = grades ? .grades : .schedule
+        paths[tab] = []
+        if grades { gradesFocus += 1 } else { scheduleFocus = ScheduleFocus(date: alert.date) }
+        if tab != selectedTab { select(tab) }
+    }
+
     /// Presents the login sheet from any guest gate.
     var showingLogin = false
     var loginActionTitle: String { live != nil ? "登入校務帳號" : "使用示範帳號" }

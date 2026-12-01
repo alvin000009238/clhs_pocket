@@ -159,7 +159,7 @@ struct HomeView: View {
             onHideAll: {
                 withAnimation(reduceMotion ? nil : .snappy) { alertState.hidden += visibleAlerts.map(\.id) }
             },
-            onOpen: { alert in model.select(alert.destination == PocketAlertRow.companion.GRADES ? .grades : .schedule) }
+            onOpen: { alert in model.openAlert(alert) }
         )
     }
 
