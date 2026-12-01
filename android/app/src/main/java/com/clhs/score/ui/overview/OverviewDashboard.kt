@@ -2,6 +2,7 @@
 
 package com.clhs.score.ui.overview
 
+import com.clhs.score.ui.centerOnFold
 import com.clhs.score.ui.rootBodyMotion
 import com.clhs.score.ui.pocketFloatingShadow
 
@@ -289,7 +290,11 @@ internal fun OverviewDashboard(
             }
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .centerOnFold(),
+    ) {
         val alertListHeight = (maxHeight * 0.45f).coerceAtLeast(64.dp)
         val overviewWidth = (maxWidth - OverviewSpacing.page * 2).coerceIn(0.dp, 1200.dp)
         val dateHeight = overviewDateHeaderHeight(state.now, overviewWidth)

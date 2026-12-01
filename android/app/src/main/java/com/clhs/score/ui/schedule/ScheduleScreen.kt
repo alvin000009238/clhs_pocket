@@ -12,6 +12,9 @@ import com.clhs.score.ui.navigation.navigationContentPadding
 
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.selectable
@@ -47,6 +50,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
@@ -95,9 +99,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.graphics.luminance
@@ -198,7 +199,13 @@ fun ScheduleScreen(
     val coroutineScope = rememberCoroutineScope()
     var showMoreMenu by remember { mutableStateOf(false) }
     val overflowMenu = rememberPocketOverflowMenuState { showMoreMenu = it }
-    val captureLayer = rememberGraphicsLayer()
+    val exportColors = MaterialTheme.colorScheme
+    val exportPalette = ScheduleImagePalette(
+        background = exportColors.surface.toArgb(), panel = exportColors.surfaceContainerLow.toArgb(),
+        card = exportColors.surfaceContainerHigh.toArgb(), changed = exportColors.tertiaryContainer.toArgb(),
+        onChanged = exportColors.onTertiaryContainer.toArgb(), onSurface = exportColors.onSurface.toArgb(),
+        onSurfaceVariant = exportColors.onSurfaceVariant.toArgb(), dark = exportColors.background.luminance() < 0.5f,
+    )
     val snackbarHostState = remember { SnackbarHostState() }
     var scheduleNow by remember(uiState.report) { mutableStateOf(LocalDateTime.now(SCHOOL_COURSE_ZONE)) }
     val ensureCurrentWeek by rememberUpdatedState(onEnsureCurrentWeek)
@@ -306,9 +313,9 @@ fun ScheduleScreen(
                             PocketOverflowMenuItem(
                                 text = { Text("另存為圖片") },
                                 onClick = {
-                                    captureLayer.takeIf { it.size.width > 0 && it.size.height > 0 }?.let { layer ->
+                                    uiState.report.let { report ->
                                         coroutineScope.launch {
-                                            saveBitmapToGallery(context, layer)
+                                            saveScheduleImageToGallery(context, report, exportPalette)
                                                 .onSuccess {
                                                     Toast.makeText(context, "課表已儲存至相簿", Toast.LENGTH_SHORT).show()
                                                 }
@@ -320,8 +327,6 @@ fun ScheduleScreen(
                                                     ).show()
                                                 }
                                         }
-                                    } ?: run {
-                                        Toast.makeText(context, "無法擷取課表", Toast.LENGTH_SHORT).show()
                                     }
                                     showMoreMenu = false
                                 }
@@ -568,10 +573,7 @@ fun ScheduleScreen(
                 }
             } else {
                 uiState.report.let { report ->
-                    Surface(modifier = Modifier.fillMaxSize().drawWithContent {
-                        captureLayer.record { this@drawWithContent.drawContent() }
-                        drawLayer(captureLayer)
-                    }) {
+                    Surface(modifier = Modifier.fillMaxSize()) {
                         ScheduleGrid(
                             automaticWeek = uiState.weekTargetDate == null,
                             items = report.items,
@@ -980,7 +982,7 @@ internal fun scheduleCellTimeLabel(cell: ScheduleGridCell): String? {
     return "$start–$end"
 }
 
-private fun scheduleReportDateLabel(report: ScheduleReport): String {
+internal fun scheduleReportDateLabel(report: ScheduleReport): String {
     val start = runCatching { LocalDate.parse(report.weekStartDate) }.getOrNull()
     val end = runCatching { LocalDate.parse(report.weekEndDate) }.getOrNull()
     return if (start != null && end != null && end >= start) {
@@ -1264,10 +1266,14 @@ fun ScheduleGrid(
                 } else {
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val minimumDayWidth = 48.dp * (fontScale / 1.15f).coerceAtLeast(1f)
-                        val gridWidth = maxOf(maxWidth, timeColumnWidth + minimumDayWidth * days.size)
+                        val gridWidth = maxOf(maxWidth, ScheduleBoardPadding * 2 + timeColumnWidth + (minimumDayWidth + ScheduleCellGap) * days.size)
+                        // Fold-aligned columns may be narrower than equal ones; measure for the narrowest.
+                        val foldNarrowing = if (com.clhs.score.ui.separatingVerticalHingeCenterX() != null) ScheduleFoldMinFraction else 1f
+                        val dayWidth = (gridWidth - ScheduleBoardPadding * 2 - timeColumnWidth - ScheduleCellGap * days.size) / days.size
                         val titleWidthPx = with(density) {
-                            ((gridWidth - timeColumnWidth) / days.size - 8.dp).roundToPx().coerceAtLeast(1)
+                            (dayWidth * foldNarrowing - 8.dp).roundToPx().coerceAtLeast(1)
                         }
+                        val wideRooms = dayWidth >= ScheduleRoomMinimumWidth * foldNarrowing
                         val badgeStyle = scheduleWeekBadgeStyle()
                         val timeLabelStyle = MaterialTheme.typography.labelLarge
                         val timeStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp, fontFeatureSettings = "tnum")
@@ -1276,7 +1282,7 @@ fun ScheduleGrid(
                                 textMeasurer.measure("16:05\n16:55", timeStyle).size.height).toDp() + 8.dp
                         }
                         // Match the tile's text constraints and padding before layout; no size feedback loop.
-                        val rowHeight = remember(cellsByDay, titleWidthPx, titleStyle, badgeStyle, density, textMeasurer, minimumTimeHeight) {
+                        val rowHeight = remember(cellsByDay, titleWidthPx, wideRooms, titleStyle, badgeStyle, density, textMeasurer, minimumTimeHeight) {
                             val height = cellsByDay.values.flatten().maxOfOrNull { cell ->
                                 val item = cell.item ?: cell.change?.semesterItem
                                 val title = textMeasurer.measure(
@@ -1284,7 +1290,7 @@ fun ScheduleGrid(
                                     maxLines = if (cell.periodCount > 1) 5 else 3,
                                     constraints = Constraints(maxWidth = titleWidthPx),
                                 ).size.height
-                                val room = if (cell.periodCount > 1 && item?.classroom?.let(::hasScheduleDetail) == true) {
+                                val room = if ((cell.periodCount > 1 || wideRooms) && item?.classroom?.let(::hasScheduleDetail) == true) {
                                     textMeasurer.measure(item.classroom, badgeStyle, maxLines = 1,
                                         constraints = Constraints(maxWidth = titleWidthPx)).size.height
                                 } else 0
@@ -1467,6 +1473,38 @@ private fun scheduleWeekBadgeStyle() = MaterialTheme.typography.labelSmall.copy(
     fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold,
 )
 
+private val ScheduleBoardShape = RoundedCornerShape(18.dp)
+private val ScheduleBoardPadding = 6.dp
+private val ScheduleCellShape = RoundedCornerShape(12.dp)
+private val ScheduleCellGap = 4.dp
+private val ScheduleLunchGap = 10.dp
+private val ScheduleRoomMinimumWidth = 104.dp
+private const val ScheduleFoldMinFraction = 0.85f
+
+private fun scheduleGapAfter(period: Int): Dp = if (period == 4) ScheduleLunchGap else ScheduleCellGap
+
+internal data class ScheduleFoldColumns(val widths: List<Float>, val boundary: Int)
+
+/**
+ * Day widths that centre a [foldGap]-wide gap between days `boundary - 1` and `boundary` on a
+ * book-posture fold at [splitX], measured from the board content's left edge. Null keeps equal columns
+ * when no boundary can move there without a day becoming narrower than [ScheduleFoldMinFraction] of
+ * the equal width.
+ */
+internal fun scheduleFoldDayWidths(
+    width: Float, timeWidth: Float, gap: Float, days: Int, splitX: Float, foldGap: Float = gap,
+): ScheduleFoldColumns? {
+    if (days < 2) return null
+    val start = timeWidth + gap
+    val even = (width - start - gap * (days - 1)) / days
+    return (1 until days).mapNotNull { k ->
+        val left = (splitX - foldGap / 2 - start - gap * (k - 1)) / k
+        val right = (width - splitX - foldGap / 2 - gap * (days - k - 1)) / (days - k)
+        if (minOf(left, right) < even * ScheduleFoldMinFraction) null
+        else ScheduleFoldColumns(List(days) { if (it < k) left else right }, k)
+    }.minByOrNull { kotlin.math.abs(it.widths.first() - it.widths.last()) }
+}
+
 @Composable
 private fun ScheduleWeekBoard(
     days: List<Int>,
@@ -1483,57 +1521,100 @@ private fun ScheduleWeekBoard(
     onCellClick: (ScheduleGridCell) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val divider = colors.outlineVariant.copy(alpha = 0.3f)
+    val density = LocalDensity.current
     val headerTextMeasurer = rememberTextMeasurer()
-    val headerHeight = with(LocalDensity.current) {
+    val headerHeight = with(density) {
         (headerTextMeasurer.measure("一", MaterialTheme.typography.labelLarge).size.height +
             headerTextMeasurer.measure("31", MaterialTheme.typography.labelSmall).size.height).toDp() + 16.dp
     }
     val today = currentDayOfWeek?.takeIf {
         report?.scope == ScheduleScope.CURRENT_WEEK && scheduleDayDate(report, it) == now.toLocalDate()
     }
+    val hinge = com.clhs.score.ui.separatingVerticalHingeBounds()
+    var rowBounds by remember { mutableStateOf<Pair<Float, Int>?>(null) }
+    val foldColumns = remember(rowBounds, hinge, timeColumnWidth, days.size, density) {
+        val (left, width) = rowBounds ?: return@remember null
+        val fold = hinge ?: return@remember null
+        with(density) {
+            val gap = ScheduleCellGap.toPx()
+            // An occluding hinge keeps a card gap on each side of it.
+            val foldGap = if (fold.width > 0f) fold.width + gap * 2 else gap
+            scheduleFoldDayWidths(width.toFloat(), timeColumnWidth.toPx(), gap, days.size, fold.center.x - left, foldGap)
+        }
+    }
+    val foldWidths = foldColumns?.widths?.map { with(density) { it.toDp() } }
+    val hingeGap = with(density) { (hinge?.width ?: 0f).toDp() }.takeIf { foldColumns != null && it > 0.dp }
+    @Composable
+    fun androidx.compose.foundation.layout.RowScope.HingeGap(index: Int) {
+        if (hingeGap != null && index == foldColumns?.boundary) Spacer(Modifier.width(hingeGap))
+    }
+    val evenDayWidth = rowBounds?.let { (_, width) ->
+        with(density) { (width.toDp() - timeColumnWidth - ScheduleCellGap * days.size) / days.size }
+    }
+    fun androidx.compose.foundation.layout.RowScope.dayModifier(index: Int): Modifier =
+        foldWidths?.let { Modifier.width(it[index]) } ?: Modifier.weight(1f)
     ScheduleMeasuredColumn(
-        availableHeight = availableHeight,
-        modifier = modifier.clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainerLow),
+        availableHeight = (availableHeight - ScheduleBoardPadding * 2).coerceAtLeast(0.dp),
+        modifier = modifier.clip(ScheduleBoardShape).background(colors.surfaceContainerLow).padding(ScheduleBoardPadding),
         header = {
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+                    .onGloballyPositioned { rowBounds = it.positionInWindow().x to it.size.width },
+                horizontalArrangement = Arrangement.spacedBy(ScheduleCellGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Box(Modifier.width(timeColumnWidth), contentAlignment = Alignment.Center) {
                     Text("節次", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
-                days.forEach { day ->
+                days.forEachIndexed { index, day ->
+                    HingeGap(index)
                     val date = report?.let { scheduleDayDate(it, day) }
-                    Column(
-                        Modifier.weight(1f).fillMaxHeight().heightIn(min = headerHeight)
-                            .background(if (day == today) colors.primary.copy(alpha = 0.05f) else Color.Transparent)
-                            .padding(vertical = 8.dp)
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = "週${dayName(day)}" + date?.let { "，${it.year} 年 ${it.monthValue} 月 ${it.dayOfMonth} 日" }.orEmpty() +
-                                    if (day == today) "，今天" else ""
-                            },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(dayName(day), style = MaterialTheme.typography.labelLarge,
-                            color = if (day == today) colors.primary else colors.onSurface)
-                        if (date != null) Text(date.dayOfMonth.toString(), minLines = 1,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (day == today) colors.primary else colors.onSurfaceVariant)
+                    val isToday = day == today
+                    Box(dayModifier(index).fillMaxHeight().heightIn(min = headerHeight), contentAlignment = Alignment.Center) {
+                        Column(
+                            Modifier.padding(vertical = 2.dp)
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = "週${dayName(day)}" + date?.let { "，${it.year} 年 ${it.monthValue} 月 ${it.dayOfMonth} 日" }.orEmpty() +
+                                        if (isToday) "，今天" else ""
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(dayName(day), style = MaterialTheme.typography.labelLarge,
+                                color = colors.onSurface)
+                            if (date != null) {
+                                Box(
+                                    modifier = Modifier.widthIn(min = 24.dp).heightIn(min = 24.dp)
+                                        .background(
+                                            if (isToday) colors.primaryContainer else Color.Transparent,
+                                            CircleShape,
+                                        )
+                                        .padding(horizontal = 3.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = date.dayOfMonth.toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isToday) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
-            HorizontalDivider(color = divider)
+            Spacer(Modifier.height(ScheduleCellGap))
         },
     ) { rowsAvailableHeight ->
-        val rowHeight = scheduleFittedRowHeight(rowsAvailableHeight, minimumRowHeight, periods.size)
-        Row(Modifier.fillMaxWidth()) {
+        val gaps = periods.dropLast(1).fold(0.dp) { total, period -> total + scheduleGapAfter(period) }
+        val rowHeight = scheduleFittedRowHeight((rowsAvailableHeight - gaps).coerceAtLeast(0.dp), minimumRowHeight, periods.size)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ScheduleCellGap)) {
             Column(Modifier.width(timeColumnWidth)) {
-                periods.forEach { period ->
+                periods.forEachIndexed { index, period ->
+                    if (index > 0) Spacer(Modifier.height(scheduleGapAfter(periods[index - 1])))
                     Column(
-                        Modifier.fillMaxWidth().height(rowHeight).drawWithContent {
-                            drawContent()
-                            drawLine(divider, Offset(0f, size.height), Offset(size.width, size.height),
-                                if (period == 4) 1.dp.toPx() else 0.5.dp.toPx())
-                        },
+                        Modifier.fillMaxWidth().height(rowHeight),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -1544,21 +1625,21 @@ private fun ScheduleWeekBoard(
                     }
                 }
             }
-            days.forEach { day ->
-                Column(Modifier.weight(1f).background(if (day == today) colors.primary.copy(alpha = 0.05f) else Color.Transparent)) {
-                    cellsByDay.getValue(day).forEach { cell ->
-                        Box(Modifier.fillMaxWidth().height(rowHeight * cell.periodCount).drawWithContent {
-                            drawContent()
-                            drawLine(divider, Offset(0f, 0f), Offset(0f, size.height), 0.5.dp.toPx())
-                            // Only boundaries between cells are drawn, including across lunch.
-                            drawLine(divider.copy(alpha = if (cell.period + cell.periodCount == 5) 0.65f else 0.3f),
-                                Offset(0f, size.height), Offset(size.width, size.height),
-                                if (cell.period + cell.periodCount == 5) 1.dp.toPx() else 0.5.dp.toPx())
-                        }) {
+            days.forEachIndexed { index, day ->
+                HingeGap(index)
+                val dayWidth = foldWidths?.get(index) ?: evenDayWidth ?: 0.dp
+                Column(dayModifier(index)) {
+                    val cells = cellsByDay.getValue(day)
+                    cells.forEachIndexed { cellIndex, cell ->
+                        if (cellIndex > 0) cells[cellIndex - 1].let { previous ->
+                            Spacer(Modifier.height(scheduleGapAfter(previous.period + previous.periodCount - 1)))
+                        }
+                        val inner = (cell.period until cell.period + cell.periodCount - 1).fold(0.dp) { total, period -> total + scheduleGapAfter(period) }
+                        Box(Modifier.fillMaxWidth().height(rowHeight * cell.periodCount + inner)) {
                             if (cell.item != null || cell.change != null) {
                                 ScheduleWeekTile(day, cell, subjectColors,
                                     scheduleCellTemporalStatus(report, day, cell, now), { onCellClick(cell) },
-                                    bottomEndRadius = if (day == days.last() && cell.period + cell.periodCount - 1 == periods.last()) 16.dp else 0.dp)
+                                    showRoom = cell.periodCount > 1 || dayWidth >= ScheduleRoomMinimumWidth)
                             }
                         }
                     }
@@ -1575,7 +1656,7 @@ private fun ScheduleWeekTile(
     subjectColors: Map<String, Long>,
     temporalStatus: ScheduleTemporalStatus?,
     onClick: () -> Unit,
-    bottomEndRadius: Dp = 0.dp,
+    showRoom: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     val item = cell.item ?: cell.change?.semesterItem
@@ -1588,10 +1669,10 @@ private fun ScheduleWeekTile(
         modifier = Modifier.fillMaxSize().semantics(mergeDescendants = true) {
             contentDescription = scheduleCellContentDescription(day, cell) + temporalStatus?.let { "，${it.label}" }.orEmpty()
         },
-        shape = RoundedCornerShape(bottomEnd = bottomEndRadius),
-        color = if (cell.change != null) colors.tertiaryContainer else Color.Transparent,
+        shape = ScheduleCellShape,
+        color = if (cell.change != null) colors.tertiaryContainer else colors.surfaceContainerHigh,
         contentColor = contentColor.copy(alpha = if (isEnded) 0.65f else 1f),
-        border = if (isCurrent) BorderStroke(1.5.dp, colors.primary) else null,
+        border = if (isCurrent) BorderStroke(2.dp, colors.primary) else null,
     ) {
         Column(
             Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp),
@@ -1605,7 +1686,7 @@ private fun ScheduleWeekTile(
                 textDecoration = if (isRemoved) TextDecoration.LineThrough else null,
                 maxLines = if (cell.periodCount > 1) 5 else 3, overflow = TextOverflow.Ellipsis,
             )
-            if (cell.periodCount > 1) item?.classroom?.takeIf(::hasScheduleDetail)?.let { room ->
+            if (showRoom) item?.classroom?.takeIf(::hasScheduleDetail)?.let { room ->
                 Text(room, style = scheduleWeekBadgeStyle(), color = contentColor.copy(alpha = 0.65f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
             }
@@ -1775,7 +1856,7 @@ private fun ScheduleComparisonCard(
     }
 }
 
-private fun dayName(dayOfWeek: Int): String =
+internal fun dayName(dayOfWeek: Int): String =
     listOf("", "一", "二", "三", "四", "五", "六", "日").getOrElse(dayOfWeek) { dayOfWeek.toString() }
 
-private fun hasScheduleDetail(value: String): Boolean = value.isNotBlank() && value != "null"
+internal fun hasScheduleDetail(value: String): Boolean = value.isNotBlank() && value != "null"

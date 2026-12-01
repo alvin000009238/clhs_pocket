@@ -97,6 +97,7 @@ internal fun OverviewWidgetGrid(
         old - scrollOffset
     }
     LaunchedEffect(scroll) { onScrollStateReady(scroll) }
+    val scrollAnchor = remember { OverviewScrollAnchor() }
 
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
         val columns = OverviewLayoutEngine.columns(maxWidth.value, density.fontScale)
@@ -412,7 +413,18 @@ internal fun OverviewWidgetGrid(
                 if (naturalHeights != heights) naturalHeights = heights
                 val extent = (measuredTops.lastOrNull() ?: 0f) - gap
                 maxScroll = (extent + gap + clearance - constraints.maxHeight).coerceAtLeast(0f)
-                val offset = scrollOffset.coerceIn(0f, maxScroll)
+                var offset = scrollOffset.coerceIn(0f, maxScroll)
+                // A column change repacks rows; keep the widget being read at the same viewport position.
+                if (scrollAnchor.columns != 0 && scrollAnchor.columns != columns) {
+                    placements.firstOrNull { it.id == scrollAnchor.id }?.let {
+                        offset = (measuredTops[it.row] + scrollAnchor.delta).coerceIn(0f, maxScroll)
+                    }
+                }
+                scrollAnchor.columns = columns
+                val anchor = placements.filter { measuredTops[it.row + it.rows] - gap > offset }
+                    .minWithOrNull(compareBy({ it.row }, { it.column }))?.takeIf { offset > measuredTops[0] }
+                scrollAnchor.id = anchor?.id
+                scrollAnchor.delta = anchor?.let { offset - measuredTops[it.row] } ?: 0f
                 if (scrollOffset != offset) scrollOffset = offset
                 val measured = placements.mapNotNull { p ->
                     val top = measuredTops[p.row] - offset
@@ -527,3 +539,6 @@ private val EditorMenuRegion = 48.dp + EditorMenuPadding * 2
 private val EditorResizeHandle = 48.dp
 
 private data class DragSlot(val index: Int, val ownRow: Boolean, val center: Offset)
+
+/** First widget at the top of the viewport and its scroll distance into it; plain fields, written during measure. */
+private class OverviewScrollAnchor(var columns: Int = 0, var id: String? = null, var delta: Float = 0f)
