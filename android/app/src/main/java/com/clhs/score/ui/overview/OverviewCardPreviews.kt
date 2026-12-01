@@ -46,7 +46,7 @@ import java.time.LocalDateTime
 @Composable
 private fun OverviewMetricCardsPreview() {
     val state = cardPreviewState()
-    val rowHeight = 40.dp + 72.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val rowHeight = OverviewSpacing.rowUnit(LocalDensity.current.fontScale)
     ScoreTheme {
         Surface(color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.padding(OverviewSpacing.page), verticalArrangement = Arrangement.spacedBy(OverviewSpacing.cardGap)) {

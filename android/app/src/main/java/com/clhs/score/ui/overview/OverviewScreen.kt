@@ -792,46 +792,64 @@ private fun SchoolCalendarEvent.overviewDateRange(today: LocalDate): String {
 internal fun CountdownCards(
     items: List<OverviewItem>, onOpenDestination: (OverviewDestination) -> Unit,
     modifier: Modifier = Modifier, singleInstance: Boolean = false, showDate: Boolean = false,
+    wide: Boolean = false,
 ) {
+    // A grid widget fills its cell and may grow past it; the list form pairs cards per row.
+    if (singleInstance) {
+        items.firstOrNull()?.let { CountdownTile(it, onOpenDestination, showDate, wide, modifier.fillMaxSize()) }
+        return
+    }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val columns = if (!singleInstance && maxWidth >= 320.dp && fontScale < 1.8f) 2 else 1
-        Column(Modifier.then(if (singleInstance) Modifier.fillMaxSize() else Modifier.widthIn(max = 480.dp).fillMaxWidth()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val columns = if (maxWidth >= 320.dp && fontScale < 1.8f) 2 else 1
+        Column(Modifier.widthIn(max = 480.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items.chunked(columns).forEach { rowItems ->
-                Row(
-                    Modifier.fillMaxWidth().then(if (singleInstance) Modifier.weight(1f) else Modifier.height(IntrinsicSize.Min)),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     rowItems.forEach { item ->
-                        val countdown = item.countdownText()
-                        Surface(
-                            onClick = { onOpenDestination(item.destination) },
-                            modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
-                                .semantics(mergeDescendants = true) {
-                                    contentDescription = listOf(item.title, countdown)
-                                        .filter(String::isNotBlank).joinToString("，")
-                                },
-                            shape = PocketVisual.metricShape,
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                        ) {
-                            Column(
-                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(if (showDate) 8.dp else 4.dp),
-                            ) {
-                                CountdownValue(countdown, showDate)
-                                if (showDate) Spacer(Modifier.weight(1f))
-                                Text(item.title, style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                if (showDate) item.displayDate?.let {
-                                    Text(it.format(DateTimeFormatter.ofPattern("M 月 d 日")), style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-                        }
+                        CountdownTile(item, onOpenDestination, showDate, wide = false,
+                            Modifier.weight(1f).fillMaxHeight())
                     }
                     if (rowItems.size < columns) Spacer(Modifier.weight(1f))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CountdownTile(
+    item: OverviewItem, onOpenDestination: (OverviewDestination) -> Unit,
+    showDate: Boolean, wide: Boolean, modifier: Modifier,
+) {
+    val countdown = item.countdownText()
+    val date = item.displayDate?.format(DateTimeFormatter.ofPattern("M 月 d 日"))
+    Surface(
+        onClick = { onOpenDestination(item.destination) },
+        modifier = modifier.heightIn(min = 48.dp).semantics(mergeDescendants = true) {
+            contentDescription = listOf(item.title, countdown).filter(String::isNotBlank).joinToString("，")
+        },
+        shape = PocketVisual.metricShape,
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+    ) {
+        if (wide && !showDate) {
+            // One row: the count on the left, the event and its date beside it.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                CountdownValue(countdown, expanded = false)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    date?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+                }
+            }
+        } else Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (showDate) 8.dp else 4.dp),
+        ) {
+            CountdownValue(countdown, showDate)
+            if (showDate) Spacer(Modifier.weight(1f))
+            Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (showDate) date?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
         }
     }
 }

@@ -226,7 +226,8 @@ internal fun OverviewDashboard(
     var actionsWidth by remember { mutableStateOf(144.dp) }
     var scrollOffset by rememberSaveable { mutableFloatStateOf(0f) }
     var gridScroll by remember { mutableStateOf<ScrollableState?>(null) }
-    val dateHeight = 96.dp * density.fontScale
+    // Large text stacks the date under the clock and needs the taller card.
+    val dateHeight = (if (density.fontScale > 1.3f) 96.dp else 80.dp) * density.fontScale
     val headerTop = actionsHeight + OverviewSpacing.headerGap
     val expandedDateTop = headerTop + if (canShowAlerts) with(density) { alertsHeight.toDp() } else 0.dp
     val navigationClearance = LocalNavigationClearance.current
