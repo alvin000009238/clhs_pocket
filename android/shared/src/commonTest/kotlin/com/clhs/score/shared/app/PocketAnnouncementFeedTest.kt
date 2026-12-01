@@ -71,6 +71,17 @@ class PocketAnnouncementFeedTest {
     }
 
     @Test
+    fun calendarSearchNeedsEveryTermInSomeField() {
+        val fields = listOf("期中考", "松風館", null)
+        assertTrue(feed.matchesEveryTerm("期中考 松風館", fields), "terms may match different fields")
+        assertTrue(feed.matchesEveryTerm("期中考\u3000松風館", fields), "a full-width space separates terms too")
+        assertFalse(feed.matchesEveryTerm("期中考 禮堂", fields), "a term matching nothing excludes the event")
+        assertTrue(feed.matchesEveryTerm("松風", fields), "a single term behaves as before")
+        assertFalse(feed.matchesEveryTerm("考松", fields), "a term must sit inside one field")
+        assertEquals(listOf("第二次段考"), feed.searchEvents(clock, "第二次\u3000段考").map { it.title })
+    }
+
+    @Test
     fun anEventDetailAddsItsOwnHomeCountdown() {
         val layout = PocketDashboard.defaultLayout()
         val added = feed.addEventCountdown(layout, "demo-e4", clock)
