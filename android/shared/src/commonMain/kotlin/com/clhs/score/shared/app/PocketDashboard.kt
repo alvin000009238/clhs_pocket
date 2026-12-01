@@ -196,7 +196,10 @@ object PocketDashboard {
         layout: String, columns: Int, clock: PocketClock, signedIn: Boolean,
         unreadIds: Set<String>, bookmarkedIds: Set<String>,
     ): List<PocketWidget> {
-        val instances = decode(layout).filter { it.enabled && OverviewWidgetDefinitions[it.type] != null && it.type in symbols }
+        // Course and grade changes float above the grid as the home alert panel, as on Android.
+        val instances = decode(layout).filter {
+            it.enabled && it.type != ALERTS && OverviewWidgetDefinitions[it.type] != null && it.type in symbols
+        }
         val lockedIds = if (signedIn) emptySet() else instances.filter { it.type in privateTypes }.map { it.id }.toSet()
         val placements = place(instances, columns, lockedIds).associateBy { it.id }
         val ownSizes = OverviewLayoutEngine.pack(instances, columns).associateBy { it.id }
@@ -286,10 +289,16 @@ object PocketDashboard {
         "$year/${month.toInt()}/${day.toInt()}"
     }
 
+    /** Alerts for the home alert panel: this week's timetable changes and the latest grade publication. */
+    fun alerts(clock: PocketClock, signedIn: Boolean): List<PocketAlertRow> =
+        if (signedIn) DemoSchedule.alerts(clock) else emptyList()
+
+    private const val ALERTS = "alerts"
+
     fun widgetTypes(layout: String): List<PocketWidgetType> {
         // A widget switched off on Android is still stored; it is not on screen and can be added.
         val present = decode(layout).filter { it.enabled }.map { it.type }.toSet()
-        return OverviewWidgetDefinitions.all.map {
+        return OverviewWidgetDefinitions.all.filterNot { it.type == ALERTS }.map {
             PocketWidgetType(it.type, it.title, symbols.getValue(it.type), details.getValue(it.type), it.multiple || it.type !in present)
         }
     }
