@@ -590,9 +590,14 @@ private struct HomeAddEventButton: View {
     @State private var request: PersonalEventEditor.Request?
 
     var body: some View {
-        Button("新增個人行程", systemImage: "plus") { request = .init(event: nil, day: model.now) }
-            .labelStyle(.iconOnly)
-            .font(.subheadline.weight(.semibold))
+        Button { request = .init(event: nil, day: model.now) } label: {
+            Image(systemName: "plus")
+                .font(.subheadline.weight(.semibold))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .padding(.vertical, -12)
+        .accessibilityLabel("新增個人行程")
             .disabled(model.personalCalendar.readFailed)
             .accessibilityIdentifier("home-add-event")
             .sheet(item: $request) { PersonalEventEditor(request: $0) }
