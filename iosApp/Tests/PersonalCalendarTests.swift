@@ -106,6 +106,26 @@ final class PersonalCalendarTests: XCTestCase {
                             isAllDay: allDay, location: nil, source: source)
     }
 
+    func testSearchNeedsEveryTermInTheTitleLocationOrNote() {
+        let now = SchoolCalendar.day("2026-12-01")!
+        func event(_ title: String, location: String?, note: String = "") -> CalendarItem {
+            CalendarItem(id: UUID().uuidString, sourceId: "x", title: title, start: SchoolCalendar.day("2026-12-10")!,
+                         end: SchoolCalendar.day("2026-12-11")!, isAllDay: true, location: location, note: note, source: .personal)
+        }
+        let exam = event("期中考", location: "松風館")
+        let gym = event("期中考", location: "體育館", note: "帶 2B 鉛筆")
+        let all = [exam, gym]
+        func found(_ query: String) -> Set<CalendarItem> { Set(CalendarAgenda.search(all, query: query, now: now).upcoming) }
+
+        XCTAssertEqual(found("期中考 松風館"), [exam], "terms may match different fields")
+        XCTAssertEqual(found("期中考\u{3000}松風館"), [exam], "a full-width space separates terms too")
+        XCTAssertEqual(found("期中考 2b"), [gym], "notes count and case is ignored")
+        XCTAssertEqual(found("期中考 禮堂"), [], "a term matching nothing excludes the event")
+        XCTAssertEqual(found("期中考"), Set(all), "a single term behaves as before")
+        XCTAssertEqual(found("松風"), [exam])
+        XCTAssertEqual(found(" \u{3000} "), [])
+    }
+
     func testEndExclusiveDaysDoNotSpillIntoTheNextDay() {
         let day = SchoolCalendar.day("2026-12-16")!
         let allDay = item("2026-12-14", "2026-12-16")

@@ -255,13 +255,13 @@ enum CalendarAgenda {
         SchoolCalendar.calendar.dateComponents([.day], from: start, to: day).day ?? 0
     }
 
-    /// Android search: title, location or note, upcoming first and the rest after.
+    /// Every space-separated term must appear in the title, location or note; upcoming first, the rest after.
     static func search(_ all: [CalendarItem], query: String, now: Date) -> (upcoming: [CalendarItem], past: [CalendarItem]) {
-        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return ([], []) }
-        let matches = all.filter {
-            $0.title.localizedCaseInsensitiveContains(text) || ($0.location?.localizedCaseInsensitiveContains(text) ?? false)
-                || $0.note.localizedCaseInsensitiveContains(text)
+        let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !terms.isEmpty else { return ([], []) }
+        let matches = all.filter { item in
+            let fields = [item.title, item.location ?? "", item.note]
+            return terms.allSatisfy { term in fields.contains { $0.localizedCaseInsensitiveContains(term) } }
         }
         let upcoming = matches.filter { $0.end > now || ($0.end == $0.start && $0.start >= now) }.sorted(by: ordered)
         let past = matches.filter { !upcoming.contains($0) }.sorted { $0.start > $1.start }
