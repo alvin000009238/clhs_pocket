@@ -1266,7 +1266,7 @@ fun ScheduleGrid(
                 } else {
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val minimumDayWidth = 48.dp * (fontScale / 1.15f).coerceAtLeast(1f)
-                        val gridWidth = maxOf(maxWidth, timeColumnWidth + minimumDayWidth * days.size)
+                        val gridWidth = maxOf(maxWidth, ScheduleBoardPadding * 2 + timeColumnWidth + (minimumDayWidth + ScheduleCellGap) * days.size)
                         // Fold-aligned columns may be narrower than equal ones; measure for the narrowest.
                         val foldNarrowing = if (com.clhs.score.ui.separatingVerticalHingeCenterX() != null) ScheduleFoldMinFraction else 1f
                         val dayWidth = (gridWidth - ScheduleBoardPadding * 2 - timeColumnWidth - ScheduleCellGap * days.size) / days.size
