@@ -387,11 +387,12 @@ internal fun OverviewWidgetGrid(
                 }.toMap()
                 val singletonHeights = natural.mapValues { (_, cells) -> cells.maxOfOrNull { it.height } ?: 0 }
                 // Resizable widgets fill their rows but may grow past them; the grid is bounded, so measure all of them.
-                val (_, targetRows) = rowGeometry(singletonHeights, contentFit)
-                val fit = contentFit.toMutableMap()
+                // Each cell's minimum leaves out its own previous fit, so content that shrinks lets its rows shrink too.
+                val fit = mutableMapOf<String, Int>()
                 val fitted = placements.mapIndexedNotNull { index, p ->
                     if (p.id in natural) null else {
                         val width = (p.columns * widthPitch - gap).roundToInt().coerceAtLeast(1)
+                        val (_, targetRows) = rowGeometry(singletonHeights, contentFit - p.id)
                         val target = spanHeight(p, targetRows).roundToInt().coerceAtLeast(1)
                         val cells = compose(index).map { it.measure(Constraints(width, width, target, Constraints.Infinity)) }
                         val needed = cells.maxOfOrNull { it.height } ?: 0
