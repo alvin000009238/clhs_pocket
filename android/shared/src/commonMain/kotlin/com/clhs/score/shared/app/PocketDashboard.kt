@@ -335,7 +335,9 @@ object PocketDashboard {
         val all = decode(layout)
         // [index] counts the widgets on screen; hidden ones (disabled, or unknown to this version)
         // keep their place in the stored list, so the position is translated first.
-        val visible = all.filter { it.enabled && OverviewWidgetDefinitions[it.type] != null && it.type in symbols && it.id != id }
+        val visible = all.filter {
+            it.enabled && it.type != ALERTS && OverviewWidgetDefinitions[it.type] != null && it.type in symbols && it.id != id
+        }
         val rest = all.filterNot { it.id == id }
         val target = visible.getOrNull(index.coerceAtLeast(0))?.let { anchor -> rest.indexOfFirst { it.id == anchor.id } } ?: rest.size
         return encode(OverviewLayoutEngine.move(all, id, target))

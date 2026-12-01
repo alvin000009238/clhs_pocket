@@ -75,6 +75,19 @@ class PocketDashboardTabletTest {
     }
 
     /** Reading the grid top to bottom never meets a widget before one that precedes it in the edit order. */
+    /** The alert panel floats above the grid, so a move position never counts its stored widget. */
+    @Test
+    fun movesCountOnlyTheGridNotTheAlertPanel() {
+        val layout = PocketDashboard.defaultLayout()
+        assertTrue(PocketDashboard.instances(layout).any { it.enabled && it.type == "alerts" })
+        fun shown(value: String) = PocketDashboard.widgets(value, 4, clock, signedIn = true, unreadIds = emptySet(), bookmarkedIds = emptySet())
+            .map { it.id }
+        val visible = shown(layout)
+        for (index in visible.indices) {
+            assertEquals(visible.last(), shown(PocketDashboard.move(layout, visible.last(), index))[index], "index $index")
+        }
+    }
+
     @Test
     fun aSwitchedOffSingleWidgetCanBeAddedBackAndDoesNotShiftMoves() {
         run {
