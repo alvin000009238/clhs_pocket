@@ -269,27 +269,23 @@ enum CalendarAgenda {
     }
 }
 
-/// Home 「近期行程」: the school rows with the upcoming personal events merged in by start.
+/// Home 「近期行程」: school and personal events chosen together by the shared widget rules.
 enum HomeCalendarRows {
     @MainActor
-    static func rows(school: [PocketEventRow], model: AppModel, limit: Int) -> [PocketEventRow] {
-        let now = model.now
-        let personal = model.personalCalendar.events.compactMap(CalendarItem.init(personal:)).filter { $0.end > now }
-        guard !personal.isEmpty else { return school }
-        let starts = Dictionary(model.calendarItems.map { ($0.id, $0.start) }, uniquingKeysWith: { first, _ in first })
-        func minute(_ date: Date) -> Int32 { Int32(date.timeIntervalSince(SchoolCalendar.startOfDay(date)) / 60) }
-        let personalRows: [(Date, PocketEventRow)] = personal.compactMap { item in
-            guard let row = PocketCampusStore.shared.eventRow(
-                clock: model.clock, id: item.id, title: item.title, startDay: SchoolCalendar.key(item.start),
-                startMinute: minute(item.start), endDay: SchoolCalendar.key(item.end), endMinute: minute(item.end),
-                isAllDay: item.isAllDay, location: item.location
-            ) else { return nil }
-            return (item.start, PocketEventRow(id: row.id, monthText: row.monthText, dayText: row.dayText, title: row.title,
-                                               subtitle: row.subtitle + " · 個人", isOngoing: row.isOngoing))
+    static func rows(widget: PocketWidget, model: AppModel) -> [PocketEventRow] {
+        let personal = model.personalCalendar.events.compactMap(CalendarItem.init(personal:))
+        guard !personal.isEmpty else { return widget.events }
+        func text(_ date: Date) -> String { "\(SchoolCalendar.key(date))T\(SchoolCalendar.time(date))" }
+        let entries = personal.map {
+            PocketCalendarEntry(id: $0.id, title: $0.title, start: text($0.start), endExclusive: text($0.end),
+                                isAllDay: $0.isAllDay, location: $0.location)
         }
-        let merged = (school.map { (starts[$0.id] ?? .distantFuture, $0) } + personalRows)
-            .sorted { $0.0 < $1.0 }
-            .map(\.1)
-        return Array(merged.prefix(limit > 0 ? limit : merged.count))
+        return PocketCampusStore.shared.homeEvents(
+            clock: model.clock, limit: widget.shown, maxEventDurationDays: widget.maxEventDurationDays, extra: entries
+        ).map { row in
+            guard row.id.hasPrefix(CalendarItem.personalPrefix) else { return row }
+            return PocketEventRow(id: row.id, monthText: row.monthText, dayText: row.dayText, title: row.title,
+                                  subtitle: row.subtitle + " · 個人", isOngoing: row.isOngoing)
+        }
     }
 }
