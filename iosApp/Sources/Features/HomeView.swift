@@ -83,7 +83,11 @@ struct HomeView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     HomeAlertBell(hiddenCount: hiddenAlertCount, stacked: alertState.stacked) { restoreAlerts() }
                 }
+                if #available(iOS 26.0, *) {
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                }
             }
+            ToolbarItem(placement: .topBarTrailing) { PersonalButton() }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     showingEditor = true
