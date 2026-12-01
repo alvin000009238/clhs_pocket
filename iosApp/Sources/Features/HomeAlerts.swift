@@ -83,7 +83,7 @@ struct HomeAlertPanel: View {
         .accessibilityHidden(back)
         .accessibilityAction(named: "隱藏此通知") { hide(alert, index: index) }
         .accessibilityIdentifier("home-alert-\(alert.id)")
-        .gesture(back ? nil : horizontalSwipe(alert, index: index))
+        .simultaneousGesture(horizontalSwipe(alert, index: index), including: back ? .none : .all)
     }
 
     private func horizontalSwipe(_ alert: PocketAlertRow, index: Int) -> some Gesture {
