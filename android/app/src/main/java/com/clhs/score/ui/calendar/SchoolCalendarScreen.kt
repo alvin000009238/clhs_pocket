@@ -62,6 +62,7 @@ import com.clhs.score.ui.rememberLoadingShimmerProgress
 import com.clhs.score.ui.theme.PocketMotion
 import com.clhs.score.ui.theme.ScoreTheme
 import com.clhs.score.viewmodel.SchoolCalendarUiState
+import com.clhs.score.viewmodel.calendarSearchMatches
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
@@ -370,9 +371,7 @@ fun SchoolCalendarScreen(
                         agendaMode -> emptyList()
                         search.isNotEmpty() -> {
                             val matches = entries.filter { entry ->
-                                entry.event.title.contains(search, ignoreCase = true) ||
-                                    entry.event.location?.contains(search, ignoreCase = true) == true ||
-                                    entry.personal?.note?.contains(search, ignoreCase = true) == true
+                                calendarSearchMatches(search, entry.event.title, entry.event.location, entry.personal?.note)
                             }
                             val (upcoming, past) = matches.partition { it.event.endExclusive.isAfter(now) }
                             listOf(
