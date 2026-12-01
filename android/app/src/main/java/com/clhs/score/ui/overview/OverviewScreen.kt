@@ -833,14 +833,12 @@ private fun CountdownTile(
         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
     ) {
         if (wide && !showDate) {
-            // One row: the count on the left, the event and its date beside it.
+            // One row: the count on the left, the event beside it; taller sizes add the date.
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 CountdownValue(countdown, expanded = false)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    date?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
-                }
+                Text(item.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         } else Column(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
