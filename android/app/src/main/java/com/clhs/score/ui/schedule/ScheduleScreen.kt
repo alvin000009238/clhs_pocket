@@ -50,6 +50,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
@@ -1571,9 +1572,7 @@ private fun ScheduleWeekBoard(
                     val isToday = day == today
                     Box(dayModifier(index).fillMaxHeight().heightIn(min = headerHeight), contentAlignment = Alignment.Center) {
                         Column(
-                            Modifier.clip(ScheduleCellShape)
-                                .background(if (isToday) colors.primaryContainer else Color.Transparent)
-                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                            Modifier.padding(vertical = 2.dp)
                                 .semantics(mergeDescendants = true) {
                                     contentDescription = "週${dayName(day)}" + date?.let { "，${it.year} 年 ${it.monthValue} 月 ${it.dayOfMonth} 日" }.orEmpty() +
                                         if (isToday) "，今天" else ""
@@ -1581,10 +1580,26 @@ private fun ScheduleWeekBoard(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(dayName(day), style = MaterialTheme.typography.labelLarge,
-                                color = if (isToday) colors.onPrimaryContainer else colors.onSurface)
-                            if (date != null) Text(date.dayOfMonth.toString(), minLines = 1,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isToday) colors.onPrimaryContainer else colors.onSurfaceVariant)
+                                color = colors.onSurface)
+                            if (date != null) {
+                                Box(
+                                    modifier = Modifier.widthIn(min = 24.dp).heightIn(min = 24.dp)
+                                        .background(
+                                            if (isToday) colors.primaryContainer else Color.Transparent,
+                                            CircleShape,
+                                        )
+                                        .padding(horizontal = 3.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = date.dayOfMonth.toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isToday) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
