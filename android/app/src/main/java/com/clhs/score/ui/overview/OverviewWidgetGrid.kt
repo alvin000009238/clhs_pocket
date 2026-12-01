@@ -115,8 +115,11 @@ internal fun OverviewWidgetGrid(
         var contentFit by remember(columns, maxWidth, density.fontScale, sizeSignature, widgets.map { it.config() }) { mutableStateOf<Map<String, Int>>(emptyMap()) }
         val visible = remember(widgets) { widgets.filter { it.enabled } }
         val gap = with(density) { OverviewSpacing.cardGap.toPx() }
-        // Keep the fixed padding/gaps fixed; reserve extra height for larger text.
-        val rowHeight = with(density) { OverviewSpacing.rowUnit(density.fontScale).toPx() }
+        val rowHeight = with(density) {
+            val contentRow = OverviewSpacing.rowUnit(fontScale)
+            val editorRow = EditorMenuRegion + EditorResizeHandle
+            (if (editing) maxOf(contentRow, editorRow) else contentRow).toPx()
+        }
         val availableWidth = with(density) { maxWidth.toPx() }
         val cellWidth = (availableWidth - gap * (columns - 1)) / columns
         val widthPitch = cellWidth + gap
@@ -242,12 +245,12 @@ internal fun OverviewWidgetGrid(
                     }
                     val origin = Offset(placement.column * widthPitch, topOf(placement) - scrollOffset)
                     // The top-end menu owns its entire hold-and-drag stream.
-                    val menuHandle = with(density) { 56.dp.toPx() }
+                    val menuHandle = with(density) { EditorMenuRegion.toPx() }
                     if (currentEditing &&
                         down.position.x >= origin.x + placement.columns * widthPitch - gap - menuHandle &&
                         down.position.y < origin.y + menuHandle
                     ) return@awaitEachGesture
-                    val handle = with(density) { 48.dp.toPx() }
+                    val handle = with(density) { EditorResizeHandle.toPx() }
                     val resize = currentEditing && definition?.multiple == true && widget.config() != null &&
                         down.position.x >= origin.x + placement.columns * widthPitch - gap - handle &&
                         down.position.y >= origin.y + heightOf(placement) - handle
@@ -494,7 +497,7 @@ private fun OverviewWidgetHost(
                 }) })
             Box(Modifier.align(Alignment.TopEnd)) {
                 FilledTonalIconButton(onClick = { menu = true }, enabled = enabled,
-                    modifier = Modifier.pocketOverflowMenuAnchor(overflowMenu, enabled).padding(4.dp)) {
+                    modifier = Modifier.pocketOverflowMenuAnchor(overflowMenu, enabled).padding(EditorMenuPadding)) {
                     OutlinedRoundedSymbol("more_vert", contentDescription = "$title 元件選單")
                 }
                 PocketOverflowDropdownMenu(state = overflowMenu, offset = androidx.compose.ui.unit.DpOffset(0.dp, 10.dp), expanded = menu, onDismissRequest = { menu = false }) {
@@ -509,7 +512,7 @@ private fun OverviewWidgetHost(
                 }
             }
             if (definition?.multiple == true && widget.config() != null) {
-                Box(Modifier.align(Alignment.BottomEnd).size(48.dp)
+                Box(Modifier.align(Alignment.BottomEnd).size(EditorResizeHandle)
                     .semantics { contentDescription = "調整$title 大小" },
                     contentAlignment = Alignment.BottomEnd) {
                     Text("◢", modifier = Modifier.padding(end = 8.dp, bottom = 8.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
@@ -518,5 +521,9 @@ private fun OverviewWidgetHost(
         }
     }
 }
+
+private val EditorMenuPadding = 4.dp
+private val EditorMenuRegion = 48.dp + EditorMenuPadding * 2
+private val EditorResizeHandle = 48.dp
 
 private data class DragSlot(val index: Int, val ownRow: Boolean, val center: Offset)
