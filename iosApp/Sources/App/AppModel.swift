@@ -373,7 +373,8 @@ final class AppModel {
         if PocketLaunch.resetsLocalState { try? FileManager.default.removeItem(at: calendarURL) }
         personalCalendar = PersonalCalendarStore(url: calendarURL)
         hasCompletedOnboarding = defaults.bool(forKey: Key.onboarding)
-        if let scope = defaults.string(forKey: Key.alertScope) { alertScope = scope } else { renewAlertScope(persist: true) }
+        alertScope = defaults.string(forKey: Key.alertScope) ?? UUID().uuidString
+        defaults.set(alertScope, forKey: Key.alertScope)
         appearance = defaults.string(forKey: Key.appearance).flatMap(PocketAppearance.init) ?? .system
         session = defaults.string(forKey: Key.session).flatMap(PocketSession.init) ?? .guest
         dashboardLayout = defaults.string(forKey: Key.dashboard) ?? PocketDashboard.shared.defaultLayout()
