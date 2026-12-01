@@ -21,7 +21,16 @@ enum class PocketWidgetSettings { NONE, WEATHER, YOUBIKE, COUNTDOWN, LIST }
 
 data class PocketWidgetSizeOption(val columns: Int, val rows: Int, val label: String, val isSelected: Boolean)
 
-data class PocketAlertRow(val id: String, val title: String, val detail: String, val symbol: String)
+/** [destination] is [SCHEDULE] or [GRADES]; [date] is the ISO date a schedule change happens on. */
+data class PocketAlertRow(
+    val id: String, val title: String, val detail: String, val symbol: String,
+    val destination: String, val date: String = "",
+) {
+    companion object {
+        const val SCHEDULE = "schedule"
+        const val GRADES = "grades"
+    }
+}
 
 data class PocketChoice(val id: String, val title: String, val detail: String)
 

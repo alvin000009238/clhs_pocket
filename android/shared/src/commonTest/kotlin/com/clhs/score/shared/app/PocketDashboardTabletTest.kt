@@ -75,6 +75,16 @@ class PocketDashboardTabletTest {
     }
 
     /** Reading the grid top to bottom never meets a widget before one that precedes it in the edit order. */
+    /** Hiding this week's change in a slot must not hide next week's change in the same slot. */
+    @Test
+    fun scheduleChangeAlertIdsIncludeTheDate() {
+        fun ids(at: PocketClock) = PocketDashboard.alerts(at, signedIn = true)
+            .filter { it.destination == PocketAlertRow.SCHEDULE }.map { it.id }
+        val thisWeek = ids(clock)
+        assertTrue(thisWeek.isNotEmpty())
+        assertTrue(ids(clock.copy(day = clock.day + 7)).none { it in thisWeek })
+    }
+
     /** The alert panel floats above the grid, so a move position never counts its stored widget. */
     @Test
     fun movesCountOnlyTheGridNotTheAlertPanel() {
