@@ -383,7 +383,7 @@ private struct WidgetView: View {
                     }
                 } trailing: { EmptyView() }
             case "calendar":
-                let events = HomeCalendarRows.rows(school: widget.events, model: model, limit: Int(widget.limit))
+                let events = HomeCalendarRows.rows(widget: widget, model: model)
                 HomeSection(title: widget.title) {
                     if events.isEmpty {
                         EmptyLine(text: "近期沒有行程")

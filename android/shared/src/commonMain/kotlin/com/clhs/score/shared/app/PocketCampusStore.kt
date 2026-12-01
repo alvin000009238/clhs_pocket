@@ -291,21 +291,30 @@ object PocketCampusStore {
     }
 
     /**
-     * A home row for an event the app does not own, such as a personal event. Days are `yyyy-MM-dd`,
-     * minutes count from midnight; null when either day is invalid.
+     * The home 「近期行程」 rows with [extra] events the app does not own, such as personal ones, chosen by the
+     * same rules as school events: starting within 14 days, at most [maxEventDurationDays] long (0 keeps
+     * every length) and [limit] rows. Entries with unreadable times are left out.
      */
-    fun eventRow(
-        clock: PocketClock, id: String, title: String, startDay: String, startMinute: Int,
-        endDay: String, endMinute: Int, isAllDay: Boolean, location: String?,
-    ): PocketEventRow? {
-        val start = com.clhs.score.shared.time.parseLocalDateOrNull(startDay) ?: return null
-        val end = com.clhs.score.shared.time.parseLocalDateOrNull(endDay) ?: return null
-        fun at(date: com.clhs.score.shared.time.LocalDate, minute: Int) =
-            date.at(com.clhs.score.shared.time.localTimeOf(minute / 60, minute % 60))
-        val event = com.clhs.score.data.SchoolCalendarEvent(
-            id, title, at(start, startMinute.coerceIn(0, 1439)), at(end, endMinute.coerceIn(0, 1439)), isAllDay, location,
+    fun homeEvents(
+        clock: PocketClock, limit: Int, maxEventDurationDays: Int, extra: List<PocketCalendarEntry>,
+    ): List<PocketEventRow> {
+        val config = com.clhs.score.domain.overview.OverviewWidgetConfig.ListItems(
+            limit.coerceIn(1, 20), maxEventDurationDays = maxEventDurationDays.takeIf { it > 0 },
         )
-        return DemoCampus.eventRow(event, clock.date(), clock.dateTime())
+        return DemoCampus.events(clock, config, config.limit, extra.mapNotNull { it.toEvent() })
+    }
+
+    private fun PocketCalendarEntry.toEvent(): com.clhs.score.data.SchoolCalendarEvent? {
+        fun parse(text: String): com.clhs.score.shared.time.LocalDateTime? {
+            if (text.length < 16 || text[10] != 'T') return null
+            val date = com.clhs.score.shared.time.parseLocalDateOrNull(text.take(10)) ?: return null
+            val hour = text.substring(11, 13).toIntOrNull()?.takeIf { it in 0..23 } ?: return null
+            val minute = text.substring(14, 16).toIntOrNull()?.takeIf { it in 0..59 } ?: return null
+            return date.at(com.clhs.score.shared.time.localTimeOf(hour, minute))
+        }
+        val start = parse(start) ?: return null
+        val end = parse(endExclusive) ?: return null
+        return com.clhs.score.data.SchoolCalendarEvent(id, title, start, end, isAllDay, location)
     }
 
     fun eventsOn(clock: PocketClock, dayKey: String): List<PocketEventRow> {
