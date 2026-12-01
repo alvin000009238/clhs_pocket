@@ -988,9 +988,10 @@ final class PocketShellUITests: XCTestCase {
         // The agenda and search include personal events.
         app.segmentedControls["calendar-mode"].buttons["列表"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["calendar-agenda"].waitForExistence(timeout: 5))
-        // At accessibility text sizes the agenda row starts below the screen.
+        // The agenda opens at the selected day (11/26); at accessibility sizes the 11/19 row sits above the screen.
         let agendaRow = starting("社團成果發表彩排")
-        reveal(agendaRow, in: app.windows.firstMatch)
+        let agenda = app.descendants(matching: .any)["calendar-agenda"]
+        for _ in 0..<8 where !(agendaRow.exists && agendaRow.isHittable) { agenda.swipeDown(velocity: .slow) }
         XCTAssertTrue(agendaRow.waitForExistence(timeout: 5))
         capture("93-calendar-agenda")
         let search = app.searchFields.firstMatch
