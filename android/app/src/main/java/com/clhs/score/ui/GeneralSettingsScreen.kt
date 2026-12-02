@@ -276,53 +276,6 @@ fun GeneralSettingsScreen(
                     }
                 }
 
-                if (BiometricHelper.canAuthenticate(context)) {
-                    item {
-                        SettingsSection("帳號安全") {
-                            SettingsGroup {
-                                AuthGate(
-                                    authState = authState,
-                                    requirement = AuthRequirement.Session,
-                                    onRequestLogin = onRequestLogin,
-                                    restoring = {
-                                        SettingsRow(
-                                            icon = "fingerprint",
-                                            title = "生物識別解鎖",
-                                            supportingText = "正在確認登入狀態",
-                                            enabled = false,
-                                            compact = true,
-                                            onClick = {},
-                                        )
-                                    },
-                                    fallback = {
-                                        SettingsRow(
-                                            icon = "fingerprint",
-                                            title = "生物識別解鎖",
-                                            supportingText = "登入後可設定生物識別與備用密碼",
-                                            value = if (authState is AuthState.Authenticating) "確認中" else "登入",
-                                            enabled = authState is AuthState.Guest,
-                                            compact = true,
-                                            onClick = onRequestLogin,
-                                        )
-                                    },
-                                ) {
-                                    SettingsSwitchRow(
-                                        icon = "fingerprint",
-                                        title = "生物識別解鎖",
-                                        supportingText = "啟動時驗證，並設定 4–6 位備用密碼",
-                                        checked = settings.biometricEnabled,
-                                        onCheckedChange = { enabled ->
-                                            if (enabled) showPinSetupDialog = true
-                                            else onSetBiometricEnabled(false, null)
-                                        },
-                                        compact = true,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
                 item {
                     SettingsSection("外觀") {
                         SettingsGroup {
@@ -434,6 +387,46 @@ fun GeneralSettingsScreen(
                                 compact = true,
                                 onClick = onOpenUsageStatistics,
                             )
+                            if (BiometricHelper.canAuthenticate(context)) {
+                                AuthGate(
+                                    authState = authState,
+                                    requirement = AuthRequirement.Session,
+                                    onRequestLogin = onRequestLogin,
+                                    restoring = {
+                                        SettingsRow(
+                                            icon = "fingerprint",
+                                            title = "生物識別解鎖",
+                                            supportingText = "正在確認登入狀態",
+                                            enabled = false,
+                                            compact = true,
+                                            onClick = {},
+                                        )
+                                    },
+                                    fallback = {
+                                        SettingsRow(
+                                            icon = "fingerprint",
+                                            title = "生物識別解鎖",
+                                            supportingText = "登入後可設定生物識別與備用密碼",
+                                            value = if (authState is AuthState.Authenticating) "確認中" else "登入",
+                                            enabled = authState is AuthState.Guest,
+                                            compact = true,
+                                            onClick = onRequestLogin,
+                                        )
+                                    },
+                                ) {
+                                    SettingsSwitchRow(
+                                        icon = "fingerprint",
+                                        title = "生物識別解鎖",
+                                        supportingText = "啟動時驗證，並設定 4–6 位備用密碼",
+                                        checked = settings.biometricEnabled,
+                                        onCheckedChange = { enabled ->
+                                            if (enabled) showPinSetupDialog = true
+                                            else onSetBiometricEnabled(false, null)
+                                        },
+                                        compact = true,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -496,6 +489,14 @@ fun GeneralSettingsScreen(
                                     },
                                 )
                             }
+                            if (settings.developerEnabled) {
+                                SettingsRow(
+                                    icon = "science",
+                                    title = "開發者選項",
+                                    supportingText = "更多進階設定",
+                                    onClick = onOpenDeveloperSettings,
+                                )
+                            }
                         }
                     }
                 }
@@ -519,21 +520,6 @@ fun GeneralSettingsScreen(
                             ) {
                                 OutlinedRoundedSymbol("meeting_room", size = 20.dp, contentDescription = null)
                                 Text("登出帳號", style = MaterialTheme.typography.titleMedium)
-                            }
-                        }
-                    }
-                }
-
-                if (settings.developerEnabled) {
-                    item {
-                        SettingsSection("開發者選項", subdued = true) {
-                            SettingsGroup {
-                                SettingsRow(
-                                    icon = "science",
-                                    title = "開發者選項",
-                                    supportingText = "更多進階設定",
-                                    onClick = onOpenDeveloperSettings,
-                                )
                             }
                         }
                     }
