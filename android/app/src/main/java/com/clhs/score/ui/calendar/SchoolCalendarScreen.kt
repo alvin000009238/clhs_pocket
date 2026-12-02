@@ -359,7 +359,6 @@ fun SchoolCalendarScreen(
                 val panel = key(compactStack) {
                     rememberCalendarPanel(collapseDistance, initialDayPanelExpanded || compactStack)
                 }
-                val panelScroll = rememberCalendarPanelScroll(panel)
                 val panelFling = AnchoredDraggableDefaults.flingBehavior(panel, animationSpec = calendarPanelSpring)
                 val dayPager = rememberCalendarDayPagerState(selected)
                 val listContent: LazyListScope.(LocalDate, List<CalendarEntry>) -> Unit = { date, dayEntries ->
@@ -488,6 +487,7 @@ fun SchoolCalendarScreen(
                         CalendarDayPager(dayPager, selected, { dayNumber = it.toEpochDay() }, modifier) { date ->
                             val dayEntries = remember(orderedEntries, date) { orderedEntries.eventsOn(date) }
                             val dayList = rememberLazyListState()
+                            val panelScroll = if (swipeToExpand) rememberCalendarPanelScroll(panel, dayList) else null
                             val resetRequest = dayScrollReset.takeIf { dayListResetDate == date }
                             LaunchedEffect(resetRequest) {
                                 if (resetRequest != null) {
@@ -512,7 +512,7 @@ fun SchoolCalendarScreen(
                                 LazyColumn(
                                     state = dayList,
                                     modifier = Modifier.fillMaxWidth().weight(1f)
-                                        .then(if (swipeToExpand) Modifier.nestedScroll(panelScroll) else Modifier),
+                                        .then(if (panelScroll != null) Modifier.nestedScroll(panelScroll) else Modifier),
                                     contentPadding = PaddingValues(bottom = if (sideBySide) 76.dp else listBottomPadding),
                                 ) { listContent(date, dayEntries) }
                             }

@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
@@ -103,31 +104,46 @@ internal fun rememberCalendarPanel(collapseDistance: Float, initiallyExpanded: B
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun rememberCalendarPanelScroll(state: AnchoredDraggableState<Boolean>): NestedScrollConnection {
+internal fun rememberCalendarPanelScroll(
+    state: AnchoredDraggableState<Boolean>,
+    list: LazyListState,
+): NestedScrollConnection {
     val flingThreshold = with(LocalDensity.current) { 125.dp.toPx() }
-    return remember(state, flingThreshold) {
+    return remember(state, list, flingThreshold) {
         object : NestedScrollConnection {
-            private var restoringMonth = false
+            private var panelOwnsDrag: Boolean? = null
 
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
-                if (source == NestedScrollSource.UserInput && available.y < 0f) consume(available.y) else Offset.Zero
-
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
-                val moved = consume(available.y)
-                restoringMonth = restoringMonth || moved.y != 0f
-                // A gesture that restores the month must not continue into pull-to-refresh.
-                return if (restoringMonth) Offset(0f, available.y) else moved
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
+                if (panelOwnsDrag == null) {
+                    val offset = state.offset
+                    panelOwnsDrag = !offset.isNaN() && !state.isAnimationRunning && if (available.y < 0f) {
+                        offset > state.anchors.minPosition()
+                    } else {
+                        offset < 0f && !list.canScrollBackward
+                    }
+                }
+                if (panelOwnsDrag != true) return Offset.Zero
+                // Resizing the viewport and scrolling its list in the same gesture can shift rows.
+                state.dispatchRawDelta(available.y)
+                return Offset(0f, available.y)
             }
 
-            private fun consume(delta: Float): Offset =
-                if (state.offset.isNaN() || state.isAnimationRunning) Offset.Zero
-                else Offset(0f, state.dispatchRawDelta(delta))
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                // Reaching the top of the list should neither restore the month nor refresh it.
+                return if (source == NestedScrollSource.UserInput && available.y > 0f && state.offset < 0f) {
+                    Offset(0f, available.y)
+                } else Offset.Zero
+            }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
+                val ownsDrag = panelOwnsDrag == true
+                panelOwnsDrag = null
+                if (!ownsDrag) return Velocity.Zero
                 val offset = state.offset
-                restoringMonth = false
-                if (offset.isNaN() || offset == state.anchors.minPosition() || offset == 0f) return Velocity.Zero
+                if (offset.isNaN() || offset == state.anchors.minPosition() || offset == 0f) {
+                    return Velocity(0f, available.y)
+                }
                 val target = if (abs(available.y) >= flingThreshold) available.y < 0f
                     else state.anchors.closestAnchor(offset) ?: state.currentValue
                 state.anchoredDrag(target) { anchors, latest ->
