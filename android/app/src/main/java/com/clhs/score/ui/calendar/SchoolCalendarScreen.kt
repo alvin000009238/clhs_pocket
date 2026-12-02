@@ -351,15 +351,17 @@ fun SchoolCalendarScreen(
                 val agendaViewport = (maxHeight - listTopPadding - listBottomPadding - navigationPadding)
                     .coerceAtLeast(0.dp)
                 val weekHeight = calendarWeekHeight()
+                val sideBySide = monthMode && maxWidth >= 600.dp && maxWidth > maxHeight
+                val compactStack = !sideBySide && maxHeight < listTopPadding + weekHeight * 6 + 216.dp
                 val collapseDistance = with(LocalDensity.current) {
                     (weekHeight.roundToPx() * (month.calendarWeekCount() - 1)).toFloat()
                 }
-                val panel = rememberCalendarPanel(collapseDistance, initialDayPanelExpanded)
+                val panel = key(compactStack) {
+                    rememberCalendarPanel(collapseDistance, initialDayPanelExpanded || compactStack)
+                }
                 val panelScroll = rememberCalendarPanelScroll(panel)
                 val panelFling = AnchoredDraggableDefaults.flingBehavior(panel, animationSpec = calendarPanelSpring)
-                val sideBySide = monthMode && maxWidth >= 600.dp && maxWidth > maxHeight
                 val dayPager = rememberCalendarDayPagerState(selected)
-                val compactStack = maxHeight < listTopPadding + weekHeight * month.calendarWeekCount() + 216.dp
                 val listContent: LazyListScope.(LocalDate, List<CalendarEntry>) -> Unit = { date, dayEntries ->
                     if (!monthMode) item("calendar-header") {
                         Column(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -459,6 +461,8 @@ fun SchoolCalendarScreen(
                 if (monthMode) {
                     val panePadding = readingContentPadding(PaddingValues(start = 12.dp, end = 12.dp))
                     val topPadding = padding.calculateTopPadding()
+                    val compactMonthHeight = (maxHeight - topPadding - navigationPadding - 120.dp)
+                        .coerceAtLeast(weekHeight + 80.dp)
                     val showMonth: @Composable (Modifier) -> Unit = { modifier ->
                         MonthCalendar(
                             selected = selected,
@@ -472,14 +476,13 @@ fun SchoolCalendarScreen(
                             collapseFraction = {
                                 when {
                                     sideBySide -> 0f
-                                    compactStack -> 1f
                                     panel.offset.isNaN() -> if (panel.currentValue) 1f else 0f
                                     else -> (panel.offset / panel.anchors.minPosition()).coerceIn(0f, 1f)
                                 }
                             },
                         )
                     }
-                    val swipeToExpand = !sideBySide && !compactStack
+                    val swipeToExpand = !sideBySide
                     val showDay: @Composable (Modifier) -> Unit = { modifier ->
                         CalendarDayPager(dayPager, selected, { dayNumber = it.toEpochDay() }, modifier) { date ->
                             val dayEntries = remember(orderedEntries, date) {
@@ -521,7 +524,12 @@ fun SchoolCalendarScreen(
                         }
                     } else {
                         Column(screen.padding(top = topPadding)) {
-                            showMonth(Modifier.fillMaxWidth().padding(panePadding))
+                            val monthModifier = Modifier.fillMaxWidth().padding(panePadding)
+                            if (compactStack) {
+                                showMonth(monthModifier.heightIn(max = compactMonthHeight).verticalScroll(rememberScrollState()))
+                            } else {
+                                showMonth(monthModifier)
+                            }
                             showDay(Modifier.fillMaxWidth().weight(1f))
                         }
                     }
@@ -543,7 +551,7 @@ fun SchoolCalendarScreen(
                     CalendarScrollDate(listState, today, { agendaDate }, padding.calculateTopPadding() + 8.dp)
                 }
                 if (showDateAction) {
-                    CalendarCreateAction(maxWidth, agendaMode || sideBySide, today, {
+                    CalendarCreateAction(maxWidth, agendaMode || sideBySide || (monthMode && compactStack), today, {
                         when {
                             agendaMode -> agendaDate
                             monthMode -> dayPager.visibleCalendarDay()
@@ -1050,6 +1058,7 @@ private fun dateHeading(date: LocalDate, today: LocalDate): String =
 @Preview(name = "行事曆 · 深色", widthDp = 390, heightDp = 844, uiMode = 32)
 @Preview(name = "行事曆 · 大字體", widthDp = 320, heightDp = 1000, fontScale = 2f)
 @Preview(name = "行事曆 · 手機橫向", widthDp = 780, heightDp = 380)
+@Preview(name = "行事曆 · 短視窗", widthDp = 540, heightDp = 300)
 @Preview(name = "行事曆 · 月格大字體", widthDp = 400, heightDp = 1000, fontScale = 2f)
 @Composable
 private fun CalendarContentPreview() = CalendarPreview()

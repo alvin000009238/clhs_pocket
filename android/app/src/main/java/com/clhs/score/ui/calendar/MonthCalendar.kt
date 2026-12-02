@@ -196,8 +196,11 @@ internal fun MonthCalendar(
                 val focusWeek = (firstOffset + focusDay - 1) / 7
                 val gridSemantics = if (page == month) Modifier.selectableGroup() else Modifier.clearAndSetSemantics {}
                 Column(Modifier.clipToBounds().layout { measurable, constraints ->
-                    val grid = measurable.measure(constraints.copy(minHeight = 0))
                     val rowHeight = weekHeight.roundToPx()
+                    val grid = measurable.measure(constraints.copy(
+                        minHeight = 0,
+                        maxHeight = rowHeight * weeksWithTracks.size,
+                    ))
                     val fraction = collapseFraction()
                     val hideAbove = (focusWeek * rowHeight * fraction).roundToInt()
                     val hidden = ((grid.height - rowHeight).coerceAtLeast(0) * fraction).roundToInt()
