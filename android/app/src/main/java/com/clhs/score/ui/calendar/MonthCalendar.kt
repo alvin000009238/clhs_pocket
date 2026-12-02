@@ -17,9 +17,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -41,12 +43,22 @@ import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.dropWhile
 
 private val spokenDate = DateTimeFormatter.ofPattern("yyyy 年 M 月 d 日 EEEE", Locale.TAIWAN)
 private val weekdays = listOf("日", "一", "二", "三", "四", "五", "六")
 private const val MONTH_TRACK_COUNT = 3
 private val monthTrackHeight = 11.dp
+
+internal fun YearMonth.calendarWeekCount(): Int = (atDay(1).dayOfWeek.value % 7 + lengthOfMonth() + 6) / 7
+
+@Composable
+internal fun calendarWeekHeight(): Dp = with(LocalDensity.current) {
+    val typography = MaterialTheme.typography
+    val content = typography.bodyMedium.lineHeight.toDp() + typography.labelSmall.lineHeight.toDp()
+    (content + monthTrackHeight + 5.dp).coerceAtLeast(48.dp) + 3.dp
+}
 
 @Composable
 internal fun MonthCalendar(
@@ -57,10 +69,12 @@ internal fun MonthCalendar(
     countdowns: List<SchoolCalendarEvent>,
     onSelect: (LocalDate) -> Unit,
     onPickDate: () -> Unit,
+    collapseFraction: () -> Float,
 ) {
     val month = YearMonth.from(selected)
     val colors = MaterialTheme.colorScheme
     val dayLabelHeight = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
+    val weekHeight = calendarWeekHeight()
     val selectMonth: (YearMonth) -> Unit = { target ->
         onSelect(if (target == YearMonth.from(today)) today else target.atDay(1))
     }
@@ -119,7 +133,7 @@ internal fun MonthCalendar(
                         val first = page.atDay(1)
                         val firstOffset = first.dayOfWeek.value % 7
                         val dates = remember(page) {
-                            val weeks = (firstOffset + page.lengthOfMonth() + 6) / 7
+                            val weeks = page.calendarWeekCount()
                             List(weeks * 7) { first.plusDays((it - firstOffset).toLong()) }
                         }
                         val schoolCounts = remember(schoolEvents, dates) { calendarDayCounts(schoolEvents, dates) }
@@ -134,12 +148,26 @@ internal fun MonthCalendar(
                                     .thenByDescending { it.first.endExclusive })
                             dates.chunked(7).map { week -> week to calendarWeekTracks(week.first(), events) }
                         }
-                        Column(
-                            if (page == month) Modifier.selectableGroup() else Modifier.clearAndSetSemantics {},
-                        ) {
+                        val focusDay = when (page) {
+                            month -> selected.dayOfMonth
+                            YearMonth.from(today) -> today.dayOfMonth
+                            else -> 1
+                        }
+                        val focusWeek = (firstOffset + focusDay - 1) / 7
+                        val gridSemantics = if (page == month) Modifier.selectableGroup() else Modifier.clearAndSetSemantics {}
+                        Column(Modifier.clipToBounds().layout { measurable, constraints ->
+                            val grid = measurable.measure(constraints.copy(minHeight = 0))
+                            val rowHeight = weekHeight.roundToPx()
+                            val fraction = collapseFraction()
+                            val hideAbove = (focusWeek * rowHeight * fraction).roundToInt()
+                            val hidden = ((grid.height - rowHeight).coerceAtLeast(0) * fraction).roundToInt()
+                            layout(grid.width, (grid.height - hidden).coerceIn(constraints.minHeight, constraints.maxHeight)) {
+                                grid.placeRelative(0, -hideAbove)
+                            }
+                        }.then(gridSemantics)) {
                             weeksWithTracks.forEach { (week, tracks) ->
-                                Box(Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
-                                    Row(Modifier.fillMaxWidth()) {
+                                Box(Modifier.fillMaxWidth().height(weekHeight).padding(bottom = 3.dp)) {
+                                    Row(Modifier.fillMaxSize()) {
                                         week.forEachIndexed { column, date ->
                                             CalendarDay(
                                                 date, date == selected, date == today,
@@ -148,7 +176,7 @@ internal fun MonthCalendar(
                                                 personalCount = personalCounts.getValue(date),
                                                 countdownCount = countdownCounts.getValue(date),
                                                 hiddenCount = tracks.hiddenByDay[column],
-                                                dayLabelHeight = dayLabelHeight, modifier = Modifier.weight(1f),
+                                                dayLabelHeight = dayLabelHeight, modifier = Modifier.weight(1f).fillMaxHeight(),
                                                 onClick = { if (page == month) onSelect(date) },
                                             )
                                         }
@@ -251,17 +279,17 @@ private fun CalendarDay(
         if (schoolCount + personalCount + countdownCount == 0) add("沒有行程")
     }.joinToString("，")
     Box(
-        modifier.heightIn(min = 48.dp).clip(shape)
+        modifier.clip(shape)
             .selectable(selected, onClick = hapticClick(onClick), role = Role.Button)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 1.5.dp)
+            Modifier.fillMaxSize().padding(horizontal = 1.5.dp)
                 .clip(shape)
                 .background(if (selected) scheme.primaryContainer else if (inMonth) scheme.surfaceContainerLow else scheme.surface)
                 .then(if (selected) Modifier.border(1.dp, scheme.primary, shape) else Modifier)
-                .heightIn(min = 48.dp).padding(top = 2.dp, bottom = 1.dp).clearAndSetSemantics {},
+                .padding(top = 2.dp, bottom = 1.dp).clearAndSetSemantics {},
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(Modifier.height(dayLabelHeight), contentAlignment = Alignment.Center) {

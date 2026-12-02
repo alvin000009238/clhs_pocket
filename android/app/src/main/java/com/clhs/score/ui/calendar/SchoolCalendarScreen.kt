@@ -7,7 +7,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.animateTo
+import androidx.compose.foundation.gestures.anchoredDraggable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -25,6 +29,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
@@ -89,7 +94,7 @@ private val agendaClock = DateTimeFormatter.ofPattern("HH:mm")
 private val fullDateFormatter = DateTimeFormatter.ofPattern("yyyy 年 M 月 d 日", Locale.TAIWAN)
 private val cacheFormatter = DateTimeFormatter.ofPattern("M/d HH:mm").withZone(SCHOOL_COURSE_ZONE)
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun SchoolCalendarScreen(
     uiState: SchoolCalendarUiState,
@@ -111,6 +116,7 @@ fun SchoolCalendarScreen(
     targetCountdownId: String? = null,
     countdownsLoading: Boolean = false,
     onEditCountdown: (String) -> Unit = {},
+    initialDayPanelExpanded: Boolean = false,
 
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -313,6 +319,14 @@ fun SchoolCalendarScreen(
                 val navigationPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 val agendaViewport = (maxHeight - listTopPadding - listBottomPadding - navigationPadding)
                     .coerceAtLeast(0.dp)
+                val weekHeight = calendarWeekHeight()
+                val collapseDistance = with(LocalDensity.current) {
+                    (weekHeight.roundToPx() * (month.calendarWeekCount() - 1)).toFloat()
+                }
+                val panel = rememberCalendarPanel(collapseDistance, initialDayPanelExpanded)
+                val canExpandPanel = monthMode && maxWidth >= 360.dp
+                val panelScroll = rememberCalendarPanelScroll(panel)
+                val panelAnimation = PocketMotion.contentReflow<Float>()
                 Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
                     if (monthMode) {
                         Column(Modifier.padding(readingContentPadding(PaddingValues(
@@ -326,13 +340,31 @@ fun SchoolCalendarScreen(
                                 countdowns = countdowns,
                                 onSelect = { dayNumber = it.toEpochDay() },
                                 onPickDate = { pickDay = true },
+                                collapseFraction = {
+                                    if (canExpandPanel) {
+                                        val offset = panel.offset.takeUnless { it.isNaN() }
+                                        if (offset == null) {
+                                            if (panel.currentValue) 1f else 0f
+                                        } else (-offset / collapseDistance).coerceIn(0f, 1f)
+                                    } else 0f
+                                },
                             )
-                            CalendarSelectedDayHeading(selected, today)
+                            CalendarSelectedDayHeading(
+                                selected, today,
+                                modifier = if (canExpandPanel) {
+                                    Modifier.anchoredDraggable(panel, Orientation.Vertical)
+                                } else Modifier,
+                                panelExpanded = panel.targetValue,
+                                onTogglePanel = if (canExpandPanel) {
+                                    { scope.launch { panel.animateTo(!panel.targetValue, panelAnimation) } }
+                                } else null,
+                            )
                         }
                     }
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        modifier = Modifier.fillMaxWidth().weight(1f)
+                            .then(if (canExpandPanel) Modifier.nestedScroll(panelScroll) else Modifier),
                         contentPadding = readingContentPadding(PaddingValues(
                             start = 12.dp, end = 12.dp, top = if (monthMode) 0.dp else listTopPadding,
                             bottom = listBottomPadding,
@@ -608,21 +640,40 @@ private fun CalendarHeading(label: String) {
 }
 
 @Composable
-private fun CalendarSelectedDayHeading(date: LocalDate, today: LocalDate) {
+private fun CalendarSelectedDayHeading(
+    date: LocalDate,
+    today: LocalDate,
+    modifier: Modifier,
+    panelExpanded: Boolean,
+    onTogglePanel: (() -> Unit)?,
+) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 4.dp, top = 16.dp, bottom = 8.dp).clearAndSetSemantics {
-            heading()
-            contentDescription = dateHeading(date, today)
-        },
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier.fillMaxWidth().padding(start = 4.dp, top = 16.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(date.dayOfMonth.toString(), style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"))
-        Text(
-            if (date == today) "今天 · ${date.format(calendarWeekday)}" else date.format(calendarWeekday),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(
+            Modifier.weight(1f).clearAndSetSemantics {
+                heading()
+                contentDescription = dateHeading(date, today)
+            },
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(date.dayOfMonth.toString(), style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"))
+            Text(
+                if (date == today) "今天 · ${date.format(calendarWeekday)}" else date.format(calendarWeekday),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (onTogglePanel != null) {
+            IconButton(onClick = hapticClick(onTogglePanel)) {
+                OutlinedRoundedSymbol(
+                    if (panelExpanded) "keyboard_arrow_down" else "keyboard_arrow_up",
+                    contentDescription = if (panelExpanded) "顯示整月" else "展開當日行程",
+                )
+            }
+        }
     }
 }
 
@@ -923,6 +974,11 @@ private fun dateHeading(date: LocalDate, today: LocalDate): String =
 @Composable
 private fun CalendarContentPreview() = CalendarPreview()
 
+@Preview(name = "行事曆 · 行程展開", widthDp = 390, heightDp = 844)
+@Preview(name = "行事曆 · 行程展開深色", widthDp = 390, heightDp = 844, uiMode = 32)
+@Composable
+private fun CalendarExpandedPanelPreview() = CalendarPreview(dayPanelExpanded = true)
+
 @Preview(name = "行事曆 · 清單", widthDp = 390, heightDp = 844)
 @Preview(name = "行事曆 · 清單深色", widthDp = 390, heightDp = 844, uiMode = 32)
 @Preview(name = "行事曆 · 清單大字體", widthDp = 320, heightDp = 870, fontScale = 2f)
@@ -959,7 +1015,7 @@ private fun CalendarDetailPreview() {
 private fun CalendarSearchPreview() = CalendarPreview(search = "期中")
 
 @Composable
-private fun CalendarPreview(listMode: Boolean = false, search: String = "") {
+private fun CalendarPreview(listMode: Boolean = false, search: String = "", dayPanelExpanded: Boolean = false) {
     val today = LocalDate.now(SCHOOL_COURSE_ZONE)
     val month = YearMonth.from(today)
     val sampleDay = if (listMode) month.atDay(15) else today
@@ -993,6 +1049,7 @@ private fun CalendarPreview(listMode: Boolean = false, search: String = "") {
                 sampleDay.atTime(16, 0), sampleDay.atTime(16, 1), false)),
             onBack = {}, onRefresh = {}, onSearch = {}, onClearSearch = {},
             onOpenGoogleCalendar = {}, onAddToHome = {}, onNoticeShown = {}, initialListMode = listMode,
+            initialDayPanelExpanded = dayPanelExpanded,
         )
     }
 }
