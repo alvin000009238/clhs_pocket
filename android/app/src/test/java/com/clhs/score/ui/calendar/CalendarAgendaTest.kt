@@ -2,6 +2,8 @@ package com.clhs.score.ui.calendar
 
 import com.clhs.score.data.SchoolCalendarEvent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.YearMonth
@@ -14,7 +16,7 @@ class CalendarAgendaTest {
         val point = SchoolCalendarEvent("point", "活動開始", midnight, midnight, false)
         val dates = listOf(monday.minusDays(1), monday, monday.plusDays(1))
 
-        assertEquals(listOf(monday), calendarAgendaDates(point).toList())
+        assertEquals(listOf(monday), CalendarAgendaDates(listOf(point), emptyList()))
         assertEquals(listOf(0, 1, 0), calendarDayCounts(listOf(point), dates).values.toList())
         assertEquals(emptyList<MonthTrackSpan>(), calendarWeekTracks(monday.minusDays(7), listOf(point to false)).spans)
         assertEquals(listOf(MonthTrackSpan(0, 0, 0, personal = false, allDay = false)),
@@ -44,14 +46,44 @@ class CalendarAgendaTest {
     }
 
     @Test
-    fun agendaRepeatsCrossDayEventsWithinTheMonthAndExcludesTheEndMidnight() {
+    fun agendaDatesMergeAcrossMonthsAndExcludeTheEndMidnight() {
         val month = YearMonth.of(2026, 9)
         val first = month.atDay(1)
         val event = SchoolCalendarEvent("fair", "書展", first.minusDays(2).atStartOfDay(), first.plusDays(2).atStartOfDay(), true)
         val overnight = SchoolCalendarEvent("show", "晚會", first.atTime(22, 0), first.plusDays(1).atTime(1, 0), false)
-        assertEquals(listOf(first, first.plusDays(1)), calendarAgendaDates(event, month).toList())
-        assertEquals(listOf(first, first.plusDays(1)), calendarAgendaDates(overnight, month).toList())
-        assertEquals(emptyList<LocalDate>(), calendarAgendaDates(event, month.plusMonths(1)).toList())
+        val dates = CalendarAgendaDates(listOf(event, overnight), listOf(first.plusDays(4), first))
+
+        assertEquals(((-2L)..1L).map(first::plusDays) + first.plusDays(4), dates)
+        assertEquals(2, dates.indexOf(first))
+        assertEquals(-1, dates.indexOf(first.plusDays(2)))
+        assertEquals(4, dates.indexOf(first.plusDays(4)))
+    }
+
+    @Test
+    fun agendaCanJumpToAnyDayWithinAnEventSpanningThePickerRange() {
+        val first = LocalDate.of(1900, 1, 1)
+        val last = LocalDate.of(2100, 12, 31)
+        val event = SchoolCalendarEvent("long", "長期行程", first.atStartOfDay(), last.plusDays(1).atStartOfDay(), true)
+        val target = LocalDate.of(2026, 12, 2)
+        val dates = CalendarAgendaDates(listOf(event), listOf(target))
+        val targetIndex = (target.toEpochDay() - first.toEpochDay()).toInt()
+
+        assertEquals(73_414, dates.size)
+        assertEquals(first, dates.first())
+        assertEquals(last, dates.last())
+        assertEquals(targetIndex, dates.indexOf(target))
+        assertEquals(target, dates[targetIndex])
+        assertEquals(-1, dates.indexOf(last.plusDays(1)))
+    }
+
+    @Test
+    fun timedEditorRejectsMissingTaipeiTimeDuringHistoricalClockChange() {
+        val date = LocalDate.of(1979, 7, 1)
+
+        assertNull(calendarEditorInstant(date.atTime(0, 50)))
+        val start = checkNotNull(calendarEditorInstant(date.atTime(8, 0)))
+        val end = checkNotNull(calendarEditorInstant(date.atTime(9, 0)))
+        assertTrue(start.isBefore(end))
     }
 
     @Test

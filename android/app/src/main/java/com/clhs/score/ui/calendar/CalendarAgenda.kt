@@ -18,20 +18,52 @@ import com.clhs.score.data.lastOccupiedDate
 import com.clhs.score.ui.OutlinedRoundedSymbol
 import com.clhs.score.ui.hapticClick
 import java.time.LocalDate
-import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
 private val agendaDate = DateTimeFormatter.ofPattern("M月d日")
 private val agendaYearDate = DateTimeFormatter.ofPattern("yyyy年M月d日")
 private val agendaTime = DateTimeFormatter.ofPattern("HH:mm")
 
-internal fun calendarAgendaDates(event: SchoolCalendarEvent, month: YearMonth? = null): Sequence<LocalDate> {
-    if (event.endExclusive.isBefore(event.start)) return emptySequence()
-    val eventFirst = event.start.toLocalDate()
-    val eventLast = event.lastOccupiedDate()
-    val first = month?.let { maxOf(eventFirst, it.atDay(1)) } ?: eventFirst
-    val last = month?.let { minOf(eventLast, it.atEndOfMonth()) } ?: eventLast
-    return generateSequence(first) { it.plusDays(1) }.takeWhile { it <= last }
+internal class CalendarAgendaDates(
+    events: List<SchoolCalendarEvent>,
+    anchors: List<LocalDate>,
+) : AbstractList<LocalDate>() {
+    private data class Span(val firstDay: Long, val lastDay: Long, val firstIndex: Int) {
+        val endIndex: Int get() = firstIndex + (lastDay - firstDay + 1).toInt()
+    }
+
+    private val spans = buildList<Span> {
+        val occupied = buildList {
+            events.filterNot { it.endExclusive.isBefore(it.start) }.forEach { event ->
+                add(event.start.toLocalDate().toEpochDay()..event.lastOccupiedDate().toEpochDay())
+            }
+            anchors.forEach { date -> date.toEpochDay().let { add(it..it) } }
+        }.sortedBy { it.first }
+        occupied.forEach { range ->
+            val previous = lastOrNull()
+            if (previous != null && range.first <= previous.lastDay + 1) {
+                this[lastIndex] = previous.copy(lastDay = maxOf(previous.lastDay, range.last))
+            } else {
+                add(Span(range.first, range.last, previous?.endIndex ?: 0))
+            }
+        }
+    }
+
+    override val size: Int get() = spans.lastOrNull()?.endIndex ?: 0
+
+    override fun get(index: Int): LocalDate {
+        if (index !in indices) throw IndexOutOfBoundsException("Agenda index: $index, size: $size")
+        val position = spans.binarySearch { it.firstIndex.compareTo(index) }
+        val span = spans[if (position >= 0) position else -position - 2]
+        return LocalDate.ofEpochDay(span.firstDay + index - span.firstIndex)
+    }
+
+    override fun indexOf(element: LocalDate): Int {
+        val day = element.toEpochDay()
+        val position = spans.binarySearch { it.firstDay.compareTo(day) }
+        val span = spans.getOrNull(if (position >= 0) position else -position - 2) ?: return -1
+        return if (day <= span.lastDay) span.firstIndex + (day - span.firstDay).toInt() else -1
+    }
 }
 
 @Composable

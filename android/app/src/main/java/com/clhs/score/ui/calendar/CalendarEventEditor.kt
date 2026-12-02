@@ -25,7 +25,9 @@ import com.clhs.score.data.SCHOOL_COURSE_ZONE
 import com.clhs.score.ui.OutlinedRoundedSymbol
 import com.clhs.score.ui.theme.ScoreTheme
 import java.io.IOException
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.UUID
@@ -34,6 +36,11 @@ import kotlinx.coroutines.launch
 private enum class EditorPicker { StartDate, EndDate, StartTime, EndTime }
 private val editorDateFormat = DateTimeFormatter.ofPattern("yyyy/MM/dd")
 private val editorTimeFormat = DateTimeFormatter.ofPattern("HH:mm")
+
+internal fun calendarEditorInstant(time: LocalDateTime): Instant? {
+    val zoned = time.atZone(SCHOOL_COURSE_ZONE)
+    return zoned.toInstant().takeIf { zoned.toLocalDateTime() == time }
+}
 
 @Composable
 internal fun CalendarEventEditor(
@@ -92,7 +99,14 @@ private fun EditorContent(
     val endDate = LocalDate.ofEpochDay(endDay)
     val startTime = LocalTime.ofSecondOfDay(startMinute * 60L)
     val endTime = LocalTime.ofSecondOfDay(endMinute * 60L)
-    val invalidEnd = if (allDay) endDate < startDate else !endDate.atTime(endTime).isAfter(startDate.atTime(startTime))
+    val startInstant = if (allDay) null else calendarEditorInstant(startDate.atTime(startTime))
+    val endInstant = if (allDay) null else calendarEditorInstant(endDate.atTime(endTime))
+    val timeError = when {
+        allDay -> "結束日期不得早於開始日期".takeIf { endDate < startDate }
+        startInstant == null || endInstant == null -> "所選日期沒有這個時間，請調整開始或結束時間"
+        !endInstant.isAfter(startInstant) -> "結束時間必須晚於開始時間"
+        else -> null
+    }
     val changed = title != original?.title.orEmpty() || location != original?.location.orEmpty() ||
         note != original?.note.orEmpty() || allDay != initialAllDay || startDate != initialStart || endDate != initialEnd ||
         (!allDay && (startTime != initialStartTime || endTime != initialEndTime))
@@ -127,15 +141,15 @@ private fun EditorContent(
             Text(if (original == null) "新增行程" else "編輯行程",
                 Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
             Button(
-                enabled = !saving && title.isNotBlank() && !invalidEnd,
+                enabled = !saving && title.isNotBlank() && timeError == null,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 onClick = {
                     val time = if (allDay) {
                         PersonalCalendarTime.AllDay(startDate.toString(), endDate.plusDays(1).toString())
                     } else {
                         PersonalCalendarTime.Timed(
-                            startDate.atTime(startTime).atZone(SCHOOL_COURSE_ZONE).toInstant().toEpochMilli(),
-                            endDate.atTime(endTime).atZone(SCHOOL_COURSE_ZONE).toInstant().toEpochMilli(),
+                            checkNotNull(startInstant).toEpochMilli(),
+                            checkNotNull(endInstant).toEpochMilli(),
                         )
                     }
                     val event = PersonalCalendarEvent(eventId, title.trim(), time, location.trim(), note.trim())
@@ -196,8 +210,8 @@ private fun EditorContent(
                         Spacer(Modifier.height(8.dp))
                         EditorDateRow("結束", endDate, if (allDay) null else endTime, !saving,
                             onDate = { picker = EditorPicker.EndDate }, onTime = { picker = EditorPicker.EndTime })
-                        if (invalidEnd) Text(
-                            if (allDay) "結束日期不得早於開始日期" else "結束時間必須晚於開始時間",
+                        if (timeError != null) Text(
+                            timeError,
                             Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.error,

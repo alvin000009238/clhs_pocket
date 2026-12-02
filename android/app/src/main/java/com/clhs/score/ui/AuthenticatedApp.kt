@@ -23,6 +23,7 @@ import com.clhs.score.domain.overview.customCountdownCalendarEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -812,6 +813,7 @@ fun AppShell(
                         overviewEditor.committed.orEmpty().mapNotNull { it.customCountdownCalendarEvent() }
                     }
                     var editingCountdownId by rememberSaveable { mutableStateOf<String?>(null) }
+                    var countdownEditGeneration by remember { mutableIntStateOf(0) }
                     val countdownScope = rememberCoroutineScope()
                     com.clhs.score.ui.calendar.SchoolCalendarScreen(
                         uiState = uiState,
@@ -828,6 +830,7 @@ fun AppShell(
                                     android.widget.Toast.LENGTH_LONG,
                                 ).show()
                             } else {
+                                countdownEditGeneration++
                                 editingCountdownId = id
                             }
                         },
@@ -873,6 +876,7 @@ fun AppShell(
                         it.id == editingCountdownId && it.customCountdownCalendarEvent() != null
                     }
                     if (countdownToEdit != null) {
+                        val editGeneration = countdownEditGeneration
                         com.clhs.score.ui.overview.OverviewWidgetConfigSheet(
                             widget = countdownToEdit,
                             customCountdownOnly = true,
@@ -884,7 +888,7 @@ fun AppShell(
                                 if (!overviewEditor.saving) countdownScope.launch {
                                     try {
                                         overviewViewModel.updateCustomCountdown(countdownToEdit, updated)
-                                        editingCountdownId = null
+                                        if (countdownEditGeneration == editGeneration) editingCountdownId = null
                                     } catch (error: CancellationException) {
                                         throw error
                                     } catch (_: Exception) {

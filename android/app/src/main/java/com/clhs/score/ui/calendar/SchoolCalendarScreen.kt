@@ -96,6 +96,12 @@ private data class CalendarEntry(
     val key: String get() = when { countdown -> "countdown-${event.id}"; local -> "personal-${event.id}"; else -> "school-${event.id}" }
 }
 
+private fun List<CalendarEntry>.eventsOn(date: LocalDate): List<CalendarEntry> {
+    val start = date.atStartOfDay()
+    val end = date.plusDays(1).atStartOfDay()
+    return filter { it.event.overlaps(start, end) }
+}
+
 private val entryOrder = compareByDescending<CalendarEntry> { it.event.isAllDay }
     .thenBy { it.event.start }.thenBy { it.event.endExclusive }.thenBy { it.key }
 private val yearHeadingFormatter = DateTimeFormatter.ofPattern("yyyy年M月d日 EEE", Locale.TAIWAN)
@@ -179,24 +185,19 @@ fun SchoolCalendarScreen(
     val monthMode = !listMode && search.isEmpty()
     val listState = agendaListState
     var dayScrollReset by remember { mutableIntStateOf(0) }
+    var dayListResetDate by remember { mutableStateOf<LocalDate?>(null) }
+    val resetDayScroll: (LocalDate) -> Unit = { date ->
+        dayListResetDate = date
+        dayScrollReset++
+    }
     var agendaJump by rememberSaveable { mutableStateOf(today.toEpochDay().takeIf { initialListMode }) }
     var previousSearch by rememberSaveable { mutableStateOf(search) }
     val orderedEntries = remember(entries) { entries.sortedWith(entryOrder) }
-    val eventDays = remember(orderedEntries) { lazy(LazyThreadSafetyMode.NONE) {
-        sortedMapOf<LocalDate, MutableList<CalendarEntry>>().apply {
-            for (entry in orderedEntries) {
-                for (date in calendarAgendaDates(entry.event)) {
-                    getOrPut(date) { mutableListOf() }.add(entry)
-                }
-            }
-        }
-    } }
-    val agendaDays = remember(agendaMode, eventDays, today, selected) {
-        if (!agendaMode) emptyMap() else eventDays.value.toSortedMap().apply {
-            putIfAbsent(today, mutableListOf())
-            putIfAbsent(selected, mutableListOf())
-        }
+    val agendaDays = remember(agendaMode, entries, today, selected) {
+        if (agendaMode) CalendarAgendaDates(entries.map { it.event }, listOf(today, selected)) else emptyList()
     }
+    val calendarLoaded = !uiState.isInitialLoading && uiState.errorMessage == null &&
+        !uiState.personalLoading && !uiState.personalReadFailed
     val searchGroups = remember(entries, search, now) {
         if (search.isEmpty()) emptyList() else {
             val terms = calendarSearchTerms(search)
@@ -232,11 +233,10 @@ fun SchoolCalendarScreen(
         }
     }
     val headerItems = (if (monthMode) 0 else 1) + listOf(uiState.personalReadFailed, uiState.errorMessage != null, uiState.isInitialLoading).count { it }
-    LaunchedEffect(agendaJump, agendaDays, headerItems) {
-        val requested = agendaJump?.let(LocalDate::ofEpochDay) ?: return@LaunchedEffect
-        if (!agendaMode || requested !in agendaDays) return@LaunchedEffect
-        val previousItems = agendaDays.entries.takeWhile { it.key < requested }.sumOf { 1 + it.value.size }
-        listState.scrollToItem(headerItems + previousItems)
+    val agendaJumpIndex = agendaJump?.let { agendaDays.indexOf(LocalDate.ofEpochDay(it)) } ?: -1
+    LaunchedEffect(agendaJump, agendaJumpIndex, headerItems) {
+        if (agendaJumpIndex < 0) return@LaunchedEffect
+        listState.scrollToItem(headerItems + agendaJumpIndex)
         agendaJump = null
     }
     var targetPositioned by rememberSaveable(targetEventId) { mutableStateOf(false) }
@@ -309,7 +309,7 @@ fun SchoolCalendarScreen(
                     if (searchText.isNotEmpty()) closeSearch()
                     dayNumber = today.toEpochDay()
                     if (listMode) agendaJump = today.toEpochDay()
-                    else dayScrollReset++
+                    else resetDayScroll(today)
                 }) {
                     Box(
                         Modifier.size(28.dp).semantics { contentDescription = "回到今天，${today.dayOfMonth} 日" },
@@ -329,7 +329,7 @@ fun SchoolCalendarScreen(
                         dayNumber = today.toEpochDay()
                         agendaJump = today.toEpochDay()
                     } else {
-                        dayScrollReset++
+                        resetDayScroll(selected)
                     }
                 }) {
                     OutlinedRoundedSymbol(if (listMode) "calendar_today" else "calendar_view_week",
@@ -392,31 +392,32 @@ fun SchoolCalendarScreen(
                         CalendarLoadingList()
                     }
 
-                    agendaDays.entries.forEachIndexed { index, (date, events) ->
-                        val dateKey = "agenda:${date.toEpochDay()}"
-                        item(dateKey) {
+                    items(agendaDays.size, key = { "agenda:${agendaDays[it].toEpochDay()}" }) { index ->
+                        val date = agendaDays[index]
+                        val events = remember(orderedEntries, date) { orderedEntries.eventsOn(date) }
+                        Column {
                             if (index > 0) HorizontalDivider(
                                 Modifier.padding(top = 10.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant,
                             )
                             CalendarHeading(dateHeading(date, today))
-                            if (events.isEmpty() && !uiState.isInitialLoading && !uiState.personalLoading &&
-                                !uiState.personalReadFailed
-                            ) {
-                                CalendarStatus("這天沒有行程")
-                            }
-                        }
-                        itemsIndexed(events, key = { _, entry -> "$dateKey:${entry.key}" }) { eventIndex, entry ->
-                            CalendarAgendaRow(entry.event, date, entry.local, entry.countdown, eventIndex > 0) {
-                                focus.clearFocus()
-                                detailKey = entry.key
+                            if (events.isEmpty() && calendarLoaded) CalendarStatus("這天沒有行程")
+                            events.forEachIndexed { eventIndex, entry ->
+                                key(entry.key) {
+                                    CalendarAgendaRow(entry.event, date, entry.local, entry.countdown, eventIndex > 0) {
+                                        focus.clearFocus()
+                                        detailKey = entry.key
+                                    }
+                                }
                             }
                         }
                     }
                     if (agendaDays.isNotEmpty()) {
-                        val (lastDate, lastEvents) = agendaDays.entries.last()
-                        val lastDayMinimum = 48.dp * (1 + lastEvents.size)
+                        val lastDate = agendaDays.last()
                         item("agenda:${lastDate.toEpochDay()}:end-space") {
+                            val lastDayMinimum = 48.dp * (1 + remember(orderedEntries, lastDate) {
+                                orderedEntries.eventsOn(lastDate).size
+                            })
                             Spacer(Modifier.height((agendaViewport - lastDayMinimum).coerceAtLeast(0.dp)))
                         }
                     }
@@ -438,8 +439,7 @@ fun SchoolCalendarScreen(
                             }
                         }
                     }
-                    if (agendaDays.isEmpty() && dayEntries.isEmpty() && searchGroups.isEmpty() &&
-                        !uiState.isInitialLoading && !uiState.personalLoading && !uiState.personalReadFailed) {
+                    if (agendaDays.isEmpty() && dayEntries.isEmpty() && searchGroups.isEmpty() && calendarLoaded) {
                         item("calendar-empty") {
                             when {
                                 search.isNotEmpty() -> CalendarStatus("找不到符合「$search」的行程", "清除搜尋", closeSearch)
@@ -486,14 +486,14 @@ fun SchoolCalendarScreen(
                     val swipeToExpand = !sideBySide
                     val showDay: @Composable (Modifier) -> Unit = { modifier ->
                         CalendarDayPager(dayPager, selected, { dayNumber = it.toEpochDay() }, modifier) { date ->
-                            val dayEntries = remember(orderedEntries, date) {
-                                val start = date.atStartOfDay()
-                                val end = date.plusDays(1).atStartOfDay()
-                                orderedEntries.filter { it.event.overlaps(start, end) }
-                            }
+                            val dayEntries = remember(orderedEntries, date) { orderedEntries.eventsOn(date) }
                             val dayList = rememberLazyListState()
-                            LaunchedEffect(dayScrollReset) {
-                                if (dayScrollReset != 0) dayList.scrollToItem(0)
+                            val resetRequest = dayScrollReset.takeIf { dayListResetDate == date }
+                            LaunchedEffect(resetRequest) {
+                                if (resetRequest != null) {
+                                    dayList.scrollToItem(0)
+                                    if (dayScrollReset == resetRequest) dayListResetDate = null
+                                }
                             }
                             Column(Modifier.fillMaxSize().then(
                                 if (sideBySide) Modifier else Modifier.padding(panePadding),
@@ -567,7 +567,7 @@ fun SchoolCalendarScreen(
     if (pickDay) CalendarDatePicker(selected, onDismiss = { pickDay = false }, onSelect = {
         dayNumber = it.toEpochDay()
         if (agendaMode) agendaJump = it.toEpochDay()
-        else if (monthMode) dayScrollReset++
+        else if (monthMode) resetDayScroll(it)
         pickDay = false
     })
 
@@ -651,7 +651,7 @@ fun SchoolCalendarScreen(
                     closeEditor()
                     if (personalLaunch != PersonalCalendarLaunch.Create) {
                         scope.launch {
-                            if (monthMode) dayScrollReset++
+                            if (monthMode) resetDayScroll(eventDate)
                             snackbar.showSnackbar("已儲存行程")
                         }
                     }
