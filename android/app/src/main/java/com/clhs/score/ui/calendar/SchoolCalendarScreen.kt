@@ -142,6 +142,7 @@ fun SchoolCalendarScreen(
     stayOnCalendarAfterDetail: Boolean = false,
     countdownPersonalIds: Set<String> = emptySet(),
     initialDayPanelExpanded: Boolean = false,
+    initialSearchOpen: Boolean = uiState.searchQuery.isNotEmpty(),
 
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -161,7 +162,7 @@ fun SchoolCalendarScreen(
     val agendaListState = rememberLazyListState()
     val focus = LocalFocusManager.current
     var searchText by rememberSaveable { mutableStateOf(uiState.searchQuery) }
-    var searchOpen by rememberSaveable { mutableStateOf(uiState.searchQuery.isNotEmpty()) }
+    var searchOpen by rememberSaveable { mutableStateOf(initialSearchOpen) }
     var listMode by rememberSaveable { mutableStateOf(initialListMode) }
     var dayNumber by rememberSaveable { mutableLongStateOf(today.toEpochDay()) }
     var pickDay by rememberSaveable { mutableStateOf(false) }
@@ -315,7 +316,7 @@ fun SchoolCalendarScreen(
                 // The back button and its gap occupy 60 dp outside this slot.
                 val start = ((maxWidth - 60.dp - switchWidth) / 2).coerceIn(0.dp, available - switchWidth)
                 AnimatedVisibility(
-                    visible = !searchOpen && !(agendaMode && listState.isScrollInProgress),
+                    visible = !searchOpen && search.isEmpty() && !(agendaMode && listState.isScrollInProgress),
                     modifier = Modifier.padding(start = start),
                     enter = fadeIn(tween(durationMillis = 320)),
                     exit = fadeOut(tween(durationMillis = 320)),
@@ -392,7 +393,7 @@ fun SchoolCalendarScreen(
                 val dayPager = rememberCalendarDayPagerState(selected)
                 val listContent: LazyListScope.(LocalDate, List<CalendarEntry>) -> Unit = { date, dayEntries ->
                     if (!monthMode) item("calendar-header") {
-                        Column(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(start = 4.dp, end = 4.dp, bottom = if (agendaMode) 12.dp else 0.dp)) {
                             if (!searchOpen && search.isNotEmpty()) {
                                 InputChip(
                                     selected = false,
@@ -432,7 +433,8 @@ fun SchoolCalendarScreen(
                             if (events.isEmpty() && calendarLoaded) CalendarStatus("這天沒有行程")
                             events.forEachIndexed { eventIndex, entry ->
                                 key(entry.key) {
-                                    CalendarAgendaRow(entry.event, date, entry.local, eventIndex > 0) {
+                                    CalendarAgendaRow(entry.event, date, entry.local,
+                                        showDivider = events.getOrNull(eventIndex - 1)?.event?.isAllDay == false) {
                                         focus.clearFocus()
                                         detailKey = entry.key
                                     }
@@ -451,16 +453,17 @@ fun SchoolCalendarScreen(
                     }
                     if (monthMode) {
                         itemsIndexed(dayEntries, key = { _, entry -> entry.key }) { index, entry ->
-                            CalendarAgendaRow(entry.event, date, entry.local, index > 0) {
+                            CalendarAgendaRow(entry.event, date, entry.local,
+                                showDivider = dayEntries.getOrNull(index - 1)?.event?.isAllDay == false) {
                                 focus.clearFocus()
                                 detailKey = entry.key
                             }
                         }
                     } else {
-                        searchGroups.forEach { (heading, events) ->
-                            item("heading-$heading") { CalendarHeading(heading) }
-                            itemsIndexed(events, key = { _, entry -> entry.key }) { index, entry ->
-                                CalendarSearchEventRow(entry, first = index == 0) {
+                        searchGroups.forEachIndexed { index, (heading, events) ->
+                            item("heading-$heading") { CalendarHeading(heading, topPadding = if (index == 0) 4.dp else 20.dp) }
+                            itemsIndexed(events, key = { _, entry -> entry.key }) { _, entry ->
+                                CalendarSearchEventRow(entry) {
                                     focus.clearFocus()
                                     detailKey = entry.key
                                 }
@@ -693,8 +696,8 @@ fun SchoolCalendarScreen(
 }
 
 @Composable
-private fun CalendarHeading(label: String) {
-    Text(label, Modifier.fillMaxWidth().padding(start = 4.dp, top = 20.dp, bottom = 6.dp)
+private fun CalendarHeading(label: String, topPadding: Dp = 20.dp) {
+    Text(label, Modifier.fillMaxWidth().padding(start = 4.dp, top = topPadding, bottom = 6.dp)
         .semantics { heading() }, style = MaterialTheme.typography.titleMedium)
 }
 
@@ -891,7 +894,7 @@ private fun CalendarStatus(message: String, action: String? = null, onAction: ()
 }
 
 @Composable
-private fun CalendarSearchEventRow(entry: CalendarEntry, first: Boolean, onClick: () -> Unit) {
+private fun CalendarSearchEventRow(entry: CalendarEntry, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val event = entry.event
     val time = if (event.isAllDay) "全天" else event.start.format(agendaClock)
@@ -903,11 +906,12 @@ private fun CalendarSearchEventRow(entry: CalendarEntry, first: Boolean, onClick
     val timeDescription = eventTimeText(event).replace('\n', ' ')
     Surface(
         onClick = hapticClick(onClick),
-        color = Color.Transparent,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 5.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = colors.surfaceContainerLow,
     ) {
         Column {
-            if (!first) HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 10.dp),
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!largeText) {
                     Column(Modifier.width(49.dp).clearAndSetSemantics {
@@ -1231,8 +1235,14 @@ private fun CalendarSchoolDetailPreview() {
 @Composable
 private fun CalendarSearchPreview() = CalendarPreview(search = "期中")
 
+@Preview(name = "行事曆 · 搜尋結果深色", widthDp = 390, heightDp = 844, uiMode = 32)
 @Composable
-private fun CalendarPreview(listMode: Boolean = false, search: String = "", dayPanelExpanded: Boolean = false) {
+private fun CalendarCollapsedSearchPreview() = CalendarPreview(search = "期中", searchExpanded = false)
+
+@Composable
+private fun CalendarPreview(listMode: Boolean = false, search: String = "", dayPanelExpanded: Boolean = false,
+    searchExpanded: Boolean = search.isNotEmpty(),
+) {
     val today = LocalDate.now(SCHOOL_COURSE_ZONE)
     val month = YearMonth.from(today)
     val sampleDay = if (listMode) month.atDay(15) else today
@@ -1265,6 +1275,7 @@ private fun CalendarPreview(listMode: Boolean = false, search: String = "", dayP
             onBack = {}, onRefresh = {}, onSearch = {}, onClearSearch = {},
             onOpenGoogleCalendar = {}, onAddToHome = { _, _ -> }, onNoticeShown = {}, initialListMode = listMode,
             initialDayPanelExpanded = dayPanelExpanded,
+            initialSearchOpen = searchExpanded,
         )
     }
 }
