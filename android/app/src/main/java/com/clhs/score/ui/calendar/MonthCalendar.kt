@@ -4,7 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -12,20 +16,25 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -37,6 +46,7 @@ import com.clhs.score.data.lastOccupiedDate
 import com.clhs.score.data.overlaps
 import com.clhs.score.ui.OutlinedRoundedSymbol
 import com.clhs.score.ui.hapticClick
+import com.clhs.score.ui.theme.PocketMotion
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -44,7 +54,11 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
-import kotlinx.coroutines.flow.dropWhile
+import kotlin.math.abs
+import kotlin.math.sign
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 private val spokenDate = DateTimeFormatter.ofPattern("yyyy 年 M 月 d 日 EEEE", Locale.TAIWAN)
 private val weekdays = listOf("日", "一", "二", "三", "四", "五", "六")
@@ -52,6 +66,10 @@ private const val MONTH_TRACK_COUNT = 3
 private val monthTrackHeight = 11.dp
 
 internal fun YearMonth.calendarWeekCount(): Int = (atDay(1).dayOfWeek.value % 7 + lengthOfMonth() + 6) / 7
+
+private fun YearMonth.pageIndex(): Int = (year + 10000) * 12 + monthValue - 1
+private fun monthAtPage(page: Int): YearMonth = YearMonth.of(page / 12 - 10000, page % 12 + 1)
+private val calendarPageSpring = spring<Float>(Spring.DampingRatioNoBouncy, stiffness = 550f, visibilityThreshold = 1f)
 
 @Composable
 internal fun calendarWeekHeight(): Dp = with(LocalDensity.current) {
@@ -71,119 +89,138 @@ internal fun MonthCalendar(
     onPickDate: () -> Unit,
     collapseFraction: () -> Float,
 ) {
-    val month = YearMonth.from(selected)
+    val month = remember(selected.year, selected.monthValue) { YearMonth.from(selected) }
+    val currentMonth = remember(today.year, today.monthValue) { YearMonth.from(today) }
     val colors = MaterialTheme.colorScheme
     val dayLabelHeight = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
     val weekHeight = calendarWeekHeight()
     val selectMonth: (YearMonth) -> Unit = { target ->
-        onSelect(if (target == YearMonth.from(today)) today else target.atDay(1))
+        onSelect(if (target == currentMonth) today else target.atDay(1))
     }
-    val changeMonth: (Long) -> Unit = { delta -> selectMonth(month.plusMonths(delta)) }
     val onMonthSettled = rememberUpdatedState(selectMonth)
+    val pageIndex = month.pageIndex()
+    val pager = rememberPagerState(initialPage = pageIndex) { 240000 }
+    val swipeSelection = remember(pager) { mutableIntStateOf(-1) }
+    LaunchedEffect(pager, pageIndex) {
+        val fromSwipe = pageIndex == swipeSelection.intValue
+        swipeSelection.intValue = -1
+        if (!fromSwipe && (pager.settledPage != pageIndex || pager.currentPage != pageIndex)) {
+            if (abs(pager.currentPage - pageIndex) <= 1) {
+                coroutineScope { launch { pager.animateScrollToPage(pageIndex, animationSpec = calendarPageSpring) }.join() }
+            } else {
+                pager.requestScrollToPage(pageIndex)
+                snapshotFlow { pager.settledPage }.first { it == pageIndex }
+            }
+        }
+        snapshotFlow { pager.settledPage }.collect { settled ->
+            if (settled != pageIndex) {
+                swipeSelection.intValue = settled
+                onMonthSettled.value(monthAtPage(settled))
+            }
+        }
+    }
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(
                 onClick = hapticClick(onPickDate),
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { heading() },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics {
+                    heading()
+                    customActions = listOf(
+                        CustomAccessibilityAction("上一個月") { selectMonth(monthAtPage(pager.currentPage).minusMonths(1)); true },
+                        CustomAccessibilityAction("下一個月") { selectMonth(monthAtPage(pager.currentPage).plusMonths(1)); true },
+                    )
+                },
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${month.year} 年 ${month.monthValue} 月", Modifier.weight(1f, fill = false),
+                    val visibleMonth = monthAtPage(pager.currentPage)
+                    Text("${visibleMonth.year} 年 ${visibleMonth.monthValue} 月", Modifier.weight(1f, fill = false),
                         style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
                     Spacer(Modifier.width(4.dp))
                     OutlinedRoundedSymbol("keyboard_arrow_down", size = 18.dp, contentDescription = "跳至日期")
                 }
             }
-            IconButton(onClick = hapticClick { changeMonth(-1) }) {
-                OutlinedRoundedSymbol("arrow_back", contentDescription = "上一個月")
-            }
-            IconButton(onClick = hapticClick { changeMonth(1) }) {
-                OutlinedRoundedSymbol("arrow_forward", contentDescription = "下一個月")
-            }
         }
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            if (maxWidth >= 336.dp) {
-                val pageIndex = (month.year + 10000) * 12 + month.monthValue - 1
-                val pager = rememberPagerState(initialPage = pageIndex) { 240000 }
-                LaunchedEffect(pager, pageIndex) {
-                    if (pager.settledPage != pageIndex || pager.currentPage != pageIndex) {
-                        pager.requestScrollToPage(pageIndex)
-                    }
-                    snapshotFlow { pager.settledPage }.dropWhile { it != pageIndex }.collect { settled ->
-                        if (settled != pageIndex) {
-                            val target = YearMonth.of(settled / 12 - 10000, settled % 12 + 1)
-                            onMonthSettled.value(target)
-                        }
-                    }
+        Column {
+            Row(Modifier.fillMaxWidth().clearAndSetSemantics {}) {
+                weekdays.forEach { weekday ->
+                    Text(weekday, Modifier.weight(1f).padding(vertical = 3.dp),
+                        textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant)
                 }
-                Column {
-                    Row(Modifier.fillMaxWidth().clearAndSetSemantics {}) {
-                        weekdays.forEach { weekday ->
-                            Text(weekday, Modifier.weight(1f).padding(vertical = 3.dp),
-                                textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium,
-                                color = colors.onSurfaceVariant)
-                        }
+            }
+            HorizontalPager(
+                state = pager,
+                modifier = Modifier.fillMaxWidth().clipToBounds().layout { measurable, constraints ->
+                    val grid = measurable.measure(constraints)
+                    val page = pager.currentPage
+                    val offset = pager.currentPageOffsetFraction
+                    val weeks = monthAtPage(page).calendarWeekCount()
+                    val neighbor = (page + offset.sign.toInt()).coerceIn(0, pager.pageCount - 1)
+                    val interpolated = weeks + (monthAtPage(neighbor).calendarWeekCount() - weeks) * abs(offset)
+                    val height = ((interpolated - 1f) * (1f - collapseFraction()) + 1f) * weekHeight.roundToPx()
+                    layout(grid.width, height.roundToInt().coerceIn(constraints.minHeight, constraints.maxHeight)) {
+                        grid.placeRelative(0, 0)
                     }
-                    HorizontalPager(
-                        state = pager,
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top,
-                    ) { index ->
-                        val page = YearMonth.of(index / 12 - 10000, index % 12 + 1)
-                        val first = page.atDay(1)
-                        val firstOffset = first.dayOfWeek.value % 7
-                        val dates = remember(page) {
-                            val weeks = page.calendarWeekCount()
-                            List(weeks * 7) { first.plusDays((it - firstOffset).toLong()) }
-                        }
-                        val schoolCounts = remember(schoolEvents, dates) { calendarDayCounts(schoolEvents, dates) }
-                        val personalCounts = remember(personalEvents, dates) { calendarDayCounts(personalEvents, dates) }
-                        val countdownCounts = remember(countdowns, dates) { calendarDayCounts(countdowns, dates) }
-                        val weeksWithTracks = remember(dates, schoolEvents, personalEvents, countdowns) {
-                            val start = dates.first().atStartOfDay()
-                            val end = dates.last().plusDays(1).atStartOfDay()
-                            val events = (schoolEvents.map { it to false } + (personalEvents + countdowns).map { it to true })
-                                .filter { it.first.overlaps(start, end) }
-                                .sortedWith(compareBy<Pair<SchoolCalendarEvent, Boolean>> { it.first.start }
-                                    .thenByDescending { it.first.endExclusive })
-                            dates.chunked(7).map { week -> week to calendarWeekTracks(week.first(), events) }
-                        }
-                        val focusDay = when (page) {
-                            month -> selected.dayOfMonth
-                            YearMonth.from(today) -> today.dayOfMonth
-                            else -> 1
-                        }
-                        val focusWeek = (firstOffset + focusDay - 1) / 7
-                        val gridSemantics = if (page == month) Modifier.selectableGroup() else Modifier.clearAndSetSemantics {}
-                        Column(Modifier.clipToBounds().layout { measurable, constraints ->
-                            val grid = measurable.measure(constraints.copy(minHeight = 0))
-                            val rowHeight = weekHeight.roundToPx()
-                            val fraction = collapseFraction()
-                            val hideAbove = (focusWeek * rowHeight * fraction).roundToInt()
-                            val hidden = ((grid.height - rowHeight).coerceAtLeast(0) * fraction).roundToInt()
-                            layout(grid.width, (grid.height - hidden).coerceIn(constraints.minHeight, constraints.maxHeight)) {
-                                grid.placeRelative(0, -hideAbove)
-                            }
-                        }.then(gridSemantics)) {
-                            weeksWithTracks.forEach { (week, tracks) ->
-                                Box(Modifier.fillMaxWidth().height(weekHeight).padding(bottom = 3.dp)) {
-                                    Row(Modifier.fillMaxSize()) {
-                                        week.forEachIndexed { column, date ->
-                                            CalendarDay(
-                                                date, date == selected, date == today,
-                                                inMonth = YearMonth.from(date) == page, past = date < today,
-                                                schoolCount = schoolCounts.getValue(date),
-                                                personalCount = personalCounts.getValue(date),
-                                                countdownCount = countdownCounts.getValue(date),
-                                                hiddenCount = tracks.hiddenByDay[column],
-                                                dayLabelHeight = dayLabelHeight, modifier = Modifier.weight(1f).fillMaxHeight(),
-                                                onClick = { if (page == month) onSelect(date) },
-                                            )
-                                        }
-                                    }
-                                    MonthTracks(tracks.spans, Modifier.align(Alignment.TopStart).padding(top = dayLabelHeight + 4.dp))
+                },
+                beyondViewportPageCount = 1,
+                flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = calendarPageSpring, snapPositionalThreshold = 0.35f),
+                verticalAlignment = Alignment.Top,
+            ) { index ->
+                val page = remember(index) { monthAtPage(index) }
+                val first = page.atDay(1)
+                val firstOffset = first.dayOfWeek.value % 7
+                val dates = remember(page) {
+                    val weeks = page.calendarWeekCount()
+                    List(weeks * 7) { first.plusDays((it - firstOffset).toLong()) }
+                }
+                val (counts, weeksWithTracks) = remember(dates, schoolEvents, personalEvents, countdowns) {
+                    val start = dates.first().atStartOfDay()
+                    val end = dates.last().plusDays(1).atStartOfDay()
+                    val school = schoolEvents.filter { it.overlaps(start, end) }
+                    val personal = personalEvents.filter { it.overlaps(start, end) }
+                    val reminders = countdowns.filter { it.overlaps(start, end) }
+                    val events = (school.map { it to false } + (personal + reminders).map { it to true })
+                        .sortedWith(compareBy<Pair<SchoolCalendarEvent, Boolean>> { it.first.start }
+                            .thenByDescending { it.first.endExclusive })
+                    Triple(calendarDayCounts(school, dates), calendarDayCounts(personal, dates), calendarDayCounts(reminders, dates)) to
+                        dates.chunked(7).map { week -> week to calendarWeekTracks(week.first(), events) }
+                }
+                val (schoolCounts, personalCounts, countdownCounts) = counts
+                val focusDay = when (page) {
+                    month -> selected.dayOfMonth
+                    currentMonth -> today.dayOfMonth
+                    else -> 1
+                }
+                val focusWeek = (firstOffset + focusDay - 1) / 7
+                val gridSemantics = if (page == month) Modifier.selectableGroup() else Modifier.clearAndSetSemantics {}
+                Column(Modifier.clipToBounds().layout { measurable, constraints ->
+                    val grid = measurable.measure(constraints.copy(minHeight = 0))
+                    val rowHeight = weekHeight.roundToPx()
+                    val fraction = collapseFraction()
+                    val hideAbove = (focusWeek * rowHeight * fraction).roundToInt()
+                    val hidden = ((grid.height - rowHeight).coerceAtLeast(0) * fraction).roundToInt()
+                    layout(grid.width, (grid.height - hidden).coerceIn(constraints.minHeight, constraints.maxHeight)) {
+                        grid.placeRelative(0, -hideAbove)
+                    }
+                }.then(gridSemantics)) {
+                    weeksWithTracks.forEach { (week, tracks) ->
+                        Box(Modifier.fillMaxWidth().height(weekHeight).padding(bottom = 3.dp)) {
+                            Row(Modifier.fillMaxSize()) {
+                                week.forEachIndexed { column, date ->
+                                    CalendarDay(
+                                        date, date == selected, date == today,
+                                        inMonth = YearMonth.from(date) == page, past = date < today,
+                                        schoolCount = schoolCounts.getValue(date),
+                                        personalCount = personalCounts.getValue(date),
+                                        countdownCount = countdownCounts.getValue(date),
+                                        hiddenCount = tracks.hiddenByDay[column],
+                                        dayLabelHeight = dayLabelHeight, modifier = Modifier.weight(1f).fillMaxHeight(),
+                                        onClick = { if (index == pager.currentPage) onSelect(date) },
+                                    )
                                 }
                             }
+                            MonthTracks(tracks.spans, Modifier.align(Alignment.TopStart).padding(top = dayLabelHeight + 4.dp))
                         }
                     }
                 }
@@ -245,12 +282,21 @@ private fun MonthTracks(spans: List<MonthTrackSpan>, modifier: Modifier) {
 }
 
 internal fun calendarDayCounts(events: List<SchoolCalendarEvent>, dates: List<LocalDate>): Map<LocalDate, Int> {
-    val visibleEvents = events.filter {
-        it.overlaps(dates.first().atStartOfDay(), dates.last().plusDays(1).atStartOfDay())
+    if (dates.isEmpty()) return emptyMap()
+    val firstDay = dates.first().toEpochDay()
+    val lastDay = dates.last().toEpochDay()
+    val differences = IntArray((lastDay - firstDay + 2).toInt())
+    for (event in events) {
+        if (event.endExclusive < event.start) continue
+        val first = maxOf(firstDay, event.start.toLocalDate().toEpochDay())
+        val last = minOf(lastDay, event.lastOccupiedDate().toEpochDay())
+        if (first <= last) {
+            differences[(first - firstDay).toInt()]++
+            differences[(last - firstDay + 1).toInt()]--
+        }
     }
-    return dates.associateWith { date ->
-        visibleEvents.count { it.overlaps(date.atStartOfDay(), date.plusDays(1).atStartOfDay()) }
-    }
+    for (index in 1 until differences.size) differences[index] += differences[index - 1]
+    return dates.associateWith { differences[(it.toEpochDay() - firstDay).toInt()] }
 }
 
 @Composable
@@ -270,14 +316,18 @@ private fun CalendarDay(
 ) {
     val scheme = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.extraSmall
-    val label = buildList {
+    val label = remember(date, today, schoolCount, personalCount, countdownCount) { buildList {
         add(date.format(spokenDate))
         if (today) add("今天")
         if (schoolCount > 0) add("${schoolCount} 筆校方行程")
         if (personalCount > 0) add("${personalCount} 筆個人行程")
         if (countdownCount > 0) add("${countdownCount} 筆首頁倒數")
         if (schoolCount + personalCount + countdownCount == 0) add("沒有行程")
-    }.joinToString("，")
+    }.joinToString("，") }
+    val selectionColor = animateColorAsState(
+        if (selected) scheme.primaryContainer else Color.Transparent,
+        PocketMotion.microVisualState(), label = "日期選取",
+    )
     Box(
         modifier.clip(shape)
             .selectable(selected, onClick = hapticClick(onClick), role = Role.Button)
@@ -287,7 +337,8 @@ private fun CalendarDay(
         Column(
             Modifier.fillMaxSize().padding(horizontal = 1.5.dp)
                 .clip(shape)
-                .background(if (selected) scheme.primaryContainer else if (inMonth) scheme.surfaceContainerLow else scheme.surface)
+                .background(if (inMonth) scheme.surfaceContainerLow else scheme.surface)
+                .drawBehind { drawRect(selectionColor.value) }
                 .then(if (selected) Modifier.border(1.dp, scheme.primary, shape) else Modifier)
                 .padding(top = 2.dp, bottom = 1.dp).clearAndSetSemantics {},
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -302,13 +353,14 @@ private fun CalendarDay(
                         selected -> scheme.onPrimaryContainer
                         !inMonth -> scheme.onSurfaceVariant.copy(alpha = 0.72f)
                         past -> scheme.onSurfaceVariant
-                        date.dayOfWeek.value >= 6 -> scheme.onSurface
                         else -> scheme.onSurface
                     })
             }
-            Spacer(Modifier.height(2.dp + monthTrackHeight))
-            Text(if (hiddenCount > 0) "+$hiddenCount" else " ", style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant, maxLines = 1)
+            if (hiddenCount > 0) {
+                Spacer(Modifier.height(2.dp + monthTrackHeight))
+                Text("+$hiddenCount", style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant, maxLines = 1)
+            }
         }
     }
 }

@@ -7,13 +7,16 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
 import androidx.compose.foundation.gestures.animateTo
 import androidx.compose.foundation.gestures.anchoredDraggable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
@@ -29,13 +32,17 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
@@ -68,6 +75,7 @@ import com.clhs.score.ui.theme.PocketMotion
 import com.clhs.score.ui.theme.ScoreTheme
 import com.clhs.score.viewmodel.SchoolCalendarUiState
 import com.clhs.score.viewmodel.calendarSearchMatches
+import com.clhs.score.viewmodel.calendarSearchTerms
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
@@ -139,6 +147,7 @@ fun SchoolCalendarScreen(
     var searchOpen by rememberSaveable { mutableStateOf(uiState.searchQuery.isNotEmpty()) }
     var listMode by rememberSaveable { mutableStateOf(initialListMode) }
     var dayNumber by rememberSaveable { mutableLongStateOf(today.toEpochDay()) }
+    val changeDay = remember { { delta: Long -> dayNumber += delta } }
     var pickDay by rememberSaveable { mutableStateOf(false) }
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
@@ -156,14 +165,22 @@ fun SchoolCalendarScreen(
 
     val selected = LocalDate.ofEpochDay(dayNumber)
     val month = YearMonth.from(selected)
-    val entries = remember(uiState.events, uiState.personalEvents, countdowns) {
-        uiState.events.map { CalendarEntry(it) } + uiState.personalEvents.map { CalendarEntry(it.asCalendarEvent(), it) } +
+    val personalEntries = remember(uiState.personalEvents) { uiState.personalEvents.map { CalendarEntry(it.asCalendarEvent(), it) } }
+    val personalEvents = remember(personalEntries) { personalEntries.map { it.event } }
+    val entries = remember(uiState.events, personalEntries, countdowns) {
+        uiState.events.map { CalendarEntry(it) } + personalEntries +
             countdowns.map { CalendarEntry(it, countdown = true) }
     }
     val search = searchText.trim()
     val agendaMode = listMode && search.isEmpty()
     val monthMode = !listMode && search.isEmpty()
-    val listState = if (monthMode) key(selected) { rememberLazyListState() } else agendaListState
+    val monthListState = rememberLazyListState()
+    val listState = if (monthMode) monthListState else agendaListState
+    var listDay by remember { mutableStateOf(selected) }
+    LaunchedEffect(selected) {
+        if (selected != listDay) monthListState.requestScrollToItem(0)
+        listDay = selected
+    }
     var agendaJump by rememberSaveable { mutableStateOf(today.toEpochDay().takeIf { initialListMode }) }
     var previousSearch by rememberSaveable { mutableStateOf(search) }
     val monthEntries = remember(entries, month) {
@@ -176,16 +193,44 @@ fun SchoolCalendarScreen(
             it.event.overlaps(selected.atStartOfDay(), selected.plusDays(1).atStartOfDay())
         }.sortedWith(entryOrder)
     }
-    val agendaDays = remember(agendaMode, entries, today, selected) {
-        if (!agendaMode) emptyMap() else sortedMapOf<LocalDate, MutableList<CalendarEntry>>().apply {
+    val eventDays = remember(entries) { lazy(LazyThreadSafetyMode.NONE) {
+        sortedMapOf<LocalDate, MutableList<CalendarEntry>>().apply {
             for (entry in entries.sortedWith(entryOrder)) {
                 for (date in calendarAgendaDates(entry.event)) {
                     getOrPut(date) { mutableListOf() }.add(entry)
                 }
             }
+        }
+    } }
+    val agendaDays = remember(agendaMode, eventDays, today, selected) {
+        if (!agendaMode) emptyMap() else eventDays.value.toSortedMap().apply {
             putIfAbsent(today, mutableListOf())
             putIfAbsent(selected, mutableListOf())
         }
+    }
+    val searchGroups = remember(entries, search, now) {
+        if (search.isEmpty()) emptyList() else {
+            val terms = calendarSearchTerms(search)
+            val matches = entries.filter { entry ->
+                calendarSearchMatches(terms, entry.event.title, entry.event.location, entry.personal?.note)
+            }
+            val (upcoming, past) = matches.partition { it.event.endExclusive.isAfter(now) }
+            listOf(
+                "即將到來與進行中" to upcoming.sortedWith(compareBy<CalendarEntry> { it.event.start }.then(entryOrder)),
+                "過往行程" to past.sortedWith(compareByDescending<CalendarEntry> { it.event.start }.then(entryOrder)),
+            ).filter { it.second.isNotEmpty() }
+        }
+    }
+    val groups = if (monthMode) listOf(dateHeading(selected, today) to dayEntries) else searchGroups
+    val listAlpha = remember { Animatable(1f) }
+    var listShown by remember { mutableStateOf(false) }
+    val listMotion = PocketMotion.microVisualState<Float>()
+    LaunchedEffect(monthMode, agendaMode, selected.takeIf { monthMode }) {
+        if (listShown) {
+            listAlpha.snapTo(0.72f)
+            listAlpha.animateTo(1f, listMotion)
+        }
+        listShown = true
     }
     val agendaDate by remember(listState, selected) {
         derivedStateOf {
@@ -324,9 +369,8 @@ fun SchoolCalendarScreen(
                     (weekHeight.roundToPx() * (month.calendarWeekCount() - 1)).toFloat()
                 }
                 val panel = rememberCalendarPanel(collapseDistance, initialDayPanelExpanded)
-                val canExpandPanel = monthMode && maxWidth >= 360.dp
                 val panelScroll = rememberCalendarPanelScroll(panel)
-                val panelAnimation = PocketMotion.contentReflow<Float>()
+                val panelFling = AnchoredDraggableDefaults.flingBehavior(panel, animationSpec = calendarPanelSpring)
                 Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
                     if (monthMode) {
                         Column(Modifier.padding(readingContentPadding(PaddingValues(
@@ -336,35 +380,32 @@ fun SchoolCalendarScreen(
                                 selected = selected,
                                 today = today,
                                 schoolEvents = uiState.events,
-                                personalEvents = entries.filter { it.personal != null }.map { it.event },
+                                personalEvents = personalEvents,
                                 countdowns = countdowns,
                                 onSelect = { dayNumber = it.toEpochDay() },
                                 onPickDate = { pickDay = true },
                                 collapseFraction = {
-                                    if (canExpandPanel) {
-                                        val offset = panel.offset.takeUnless { it.isNaN() }
-                                        if (offset == null) {
-                                            if (panel.currentValue) 1f else 0f
-                                        } else (-offset / collapseDistance).coerceIn(0f, 1f)
-                                    } else 0f
+                                    val offset = panel.offset
+                                    if (offset.isNaN()) {
+                                        if (panel.currentValue) 1f else 0f
+                                    } else (offset / panel.anchors.minPosition()).coerceIn(0f, 1f)
                                 },
                             )
                             CalendarSelectedDayHeading(
                                 selected, today,
-                                modifier = if (canExpandPanel) {
-                                    Modifier.anchoredDraggable(panel, Orientation.Vertical)
-                                } else Modifier,
-                                panelExpanded = panel.targetValue,
-                                onTogglePanel = if (canExpandPanel) {
-                                    { scope.launch { panel.animateTo(!panel.targetValue, panelAnimation) } }
-                                } else null,
+                                modifier = Modifier.calendarDaySwipe(changeDay)
+                                    .anchoredDraggable(panel, Orientation.Vertical, flingBehavior = panelFling),
+                                panelExpanded = { panel.targetValue },
+                                onTogglePanel = { scope.launch { panel.animateTo(!panel.targetValue, calendarPanelSpring) } },
+                                onChangeDay = changeDay,
                             )
                         }
                     }
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxWidth().weight(1f)
-                            .then(if (canExpandPanel) Modifier.nestedScroll(panelScroll) else Modifier),
+                            .graphicsLayer { alpha = listAlpha.value }
+                            .then(if (monthMode) Modifier.calendarDaySwipe(changeDay).nestedScroll(panelScroll) else Modifier),
                         contentPadding = readingContentPadding(PaddingValues(
                             start = 12.dp, end = 12.dp, top = if (monthMode) 0.dp else listTopPadding,
                             bottom = listBottomPadding,
@@ -399,20 +440,6 @@ fun SchoolCalendarScreen(
                             CalendarLoadingList()
                         }
 
-                        val groups = when {
-                            agendaMode -> emptyList()
-                            search.isNotEmpty() -> {
-                                val matches = entries.filter { entry ->
-                                    calendarSearchMatches(search, entry.event.title, entry.event.location, entry.personal?.note)
-                                }
-                                val (upcoming, past) = matches.partition { it.event.endExclusive.isAfter(now) }
-                                listOf(
-                                    "即將到來與進行中" to upcoming.sortedWith(compareBy<CalendarEntry> { it.event.start }.then(entryOrder)),
-                                    "過往行程" to past.sortedWith(compareByDescending<CalendarEntry> { it.event.start }.then(entryOrder)),
-                                ).filter { it.second.isNotEmpty() }
-                            }
-                            else -> listOf(dateHeading(selected, today) to dayEntries)
-                        }
                         agendaDays.entries.forEachIndexed { index, (date, events) ->
                             val dateKey = "agenda:${date.toEpochDay()}"
                             item(dateKey) {
@@ -483,55 +510,10 @@ fun SchoolCalendarScreen(
                     modifier = Modifier.align(Alignment.TopCenter).padding(top = padding.calculateTopPadding() - 56.dp),
                 )
                 if (agendaMode && !searchOpen) {
-                    AnimatedVisibility(
-                        visible = listState.isScrollInProgress,
-                        modifier = Modifier.align(Alignment.TopCenter)
-                            .padding(top = padding.calculateTopPadding() + 8.dp),
-                        enter = fadeIn(PocketMotion.stateChange()),
-                        exit = fadeOut(PocketMotion.stateChange()),
-                    ) {
-                        Surface(
-                            shape = MaterialTheme.shapes.extraLarge,
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.87f),
-                        ) {
-                            Text(dateHeading(agendaDate, today),
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
+                    CalendarScrollDate(listState, today, { agendaDate }, padding.calculateTopPadding() + 8.dp)
                 }
                 if (showDateAction) {
-                    val creationDate = if (agendaMode) agendaDate else selected
-                    val shape = MaterialTheme.shapes.extraLarge
-                    val offset by animateDpAsState(
-                        if (agendaMode) (maxWidth - 56.dp) / 2 - 16.dp else 0.dp,
-                        PocketMotion.contentReflow(),
-                        label = "新增按鈕位置",
-                    )
-                    Surface(
-                        onClick = hapticClick { openCreate(creationDate) },
-                        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                            .padding(bottom = 14.dp).offset(x = offset).pocketFloatingShadow(shape)
-                            .semantics { contentDescription = "於 ${creationDate.format(if (creationDate.year == today.year) dateHeadingFormatter else yearHeadingFormatter)}新增" },
-                        shape = shape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ) {
-                        Row(Modifier.height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-                            AnimatedVisibility(
-                                visible = !agendaMode,
-                                enter = expandHorizontally(PocketMotion.contentReflow()) + fadeIn(PocketMotion.stateChange()),
-                                exit = shrinkHorizontally(PocketMotion.contentReflow()) + fadeOut(PocketMotion.stateChange()),
-                            ) {
-                                Text("於 ${creationDate.monthValue}月${creationDate.dayOfMonth}日新增",
-                                    modifier = Modifier.padding(start = 20.dp).clearAndSetSemantics {},
-                                    style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                            }
-                            Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
-                                OutlinedRoundedSymbol("add", size = 24.dp, contentDescription = null)
-                            }
-                        }
-                    }
+                    CalendarCreateAction(maxWidth, agendaMode, today, { if (agendaMode) agendaDate else selected }, openCreate)
                 }
             }
         }
@@ -640,12 +622,71 @@ private fun CalendarHeading(label: String) {
 }
 
 @Composable
+private fun BoxScope.CalendarScrollDate(state: LazyListState, today: LocalDate, date: () -> LocalDate, top: Dp) {
+    AnimatedVisibility(
+        visible = state.isScrollInProgress,
+        modifier = Modifier.align(Alignment.TopCenter).padding(top = top),
+        enter = fadeIn(PocketMotion.stateChange()),
+        exit = fadeOut(PocketMotion.stateChange()),
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.87f),
+        ) {
+            Text(dateHeading(date(), today), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.CalendarCreateAction(
+    width: Dp,
+    agendaMode: Boolean,
+    today: LocalDate,
+    date: () -> LocalDate,
+    onCreate: (LocalDate) -> Unit,
+) {
+    val creationDate = date()
+    val shape = MaterialTheme.shapes.extraLarge
+    val translation = animateDpAsState(
+        if (agendaMode) (width - 56.dp) / 2 - 16.dp else 0.dp,
+        PocketMotion.contentReflow(), label = "新增按鈕位置",
+    )
+    Surface(
+        onClick = hapticClick { onCreate(date()) },
+        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+            .padding(bottom = 14.dp).offset { IntOffset(translation.value.roundToPx(), 0) }.pocketFloatingShadow(shape)
+            .semantics { contentDescription = "於 ${dateHeading(creationDate, today)}新增" },
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Row(Modifier.height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+            AnimatedVisibility(
+                visible = !agendaMode,
+                enter = expandHorizontally(PocketMotion.contentReflow()) + fadeIn(PocketMotion.stateChange()),
+                exit = shrinkHorizontally(PocketMotion.contentReflow()) + fadeOut(PocketMotion.stateChange()),
+            ) {
+                Text("於 ${creationDate.monthValue}月${creationDate.dayOfMonth}日新增",
+                    modifier = Modifier.padding(start = 20.dp).clearAndSetSemantics {},
+                    style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+            Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+                OutlinedRoundedSymbol("add", size = 24.dp, contentDescription = null)
+            }
+        }
+    }
+}
+
+@Composable
 private fun CalendarSelectedDayHeading(
     date: LocalDate,
     today: LocalDate,
     modifier: Modifier,
-    panelExpanded: Boolean,
-    onTogglePanel: (() -> Unit)?,
+    panelExpanded: () -> Boolean,
+    onTogglePanel: () -> Unit,
+    onChangeDay: (Long) -> Unit,
 ) {
     Row(
         modifier.fillMaxWidth().padding(start = 4.dp, top = 16.dp, bottom = 8.dp),
@@ -655,6 +696,14 @@ private fun CalendarSelectedDayHeading(
             Modifier.weight(1f).clearAndSetSemantics {
                 heading()
                 contentDescription = dateHeading(date, today)
+                customActions = listOf(
+                    CustomAccessibilityAction(if (panelExpanded()) "顯示整月" else "展開當日行程") {
+                        onTogglePanel()
+                        true
+                    },
+                    CustomAccessibilityAction("前一天") { onChangeDay(-1); true },
+                    CustomAccessibilityAction("後一天") { onChangeDay(1); true },
+                )
             },
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -665,14 +714,6 @@ private fun CalendarSelectedDayHeading(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-        if (onTogglePanel != null) {
-            IconButton(onClick = hapticClick(onTogglePanel)) {
-                OutlinedRoundedSymbol(
-                    if (panelExpanded) "keyboard_arrow_down" else "keyboard_arrow_up",
-                    contentDescription = if (panelExpanded) "顯示整月" else "展開當日行程",
-                )
-            }
         }
     }
 }
