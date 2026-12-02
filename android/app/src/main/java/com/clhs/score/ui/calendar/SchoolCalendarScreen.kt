@@ -955,8 +955,17 @@ private fun CalendarDetailContent(entry: CalendarEntry, actions: @Composable () 
                 Text(it, style = MaterialTheme.typography.bodyLarge)
             }
         }
-        Text(if (isPersonal) "個人行程" else "校方行事曆",
-            style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+        Surface(
+            shape = MaterialTheme.shapes.extraLarge,
+            color = if (isPersonal) colors.tertiaryContainer else colors.secondaryContainer,
+            contentColor = if (isPersonal) colors.onTertiaryContainer else colors.onSecondaryContainer,
+        ) {
+            Text(
+                if (isPersonal) "來源：個人" else "來源：學校",
+                Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
         HorizontalDivider(color = colors.outlineVariant)
         actions()
     }
@@ -1080,6 +1089,7 @@ private fun CalendarExpandedPanelPreview() = CalendarPreview(dayPanelExpanded = 
 private fun CalendarListPreview() = CalendarPreview(listMode = true)
 
 @Preview(name = "行事曆 · 行程詳情", widthDp = 390, heightDp = 460)
+@Preview(name = "行事曆 · 個人詳情深色大字體", widthDp = 320, heightDp = 640, uiMode = 32, fontScale = 1.5f)
 @Composable
 private fun CalendarDetailPreview() {
     val day = LocalDate.of(2026, 11, 27)
@@ -1099,6 +1109,22 @@ private fun CalendarDetailPreview() {
                             PocketOverflowMenuItem(text = { Text("刪除行程") }, onClick = closeMenu)
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Preview(name = "行事曆 · 學校行程詳情", widthDp = 390, heightDp = 360, uiMode = 32)
+@Composable
+private fun CalendarSchoolDetailPreview() {
+    val day = LocalDate.of(2026, 11, 27)
+    val event = SchoolCalendarEvent("preview-school", "校園閱讀週", day.atStartOfDay(), day.plusDays(1).atStartOfDay(), true)
+    ScoreTheme {
+        Surface {
+            Box(Modifier.padding(24.dp)) {
+                CalendarDetailContent(CalendarEntry(event)) {
+                    Button(onClick = {}) { Text("加入首頁倒數元件") }
                 }
             }
         }

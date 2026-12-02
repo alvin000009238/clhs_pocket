@@ -356,10 +356,13 @@ private fun CalendarDay(
                 .padding(top = 2.dp, bottom = 1.dp).clearAndSetSemantics {},
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(Modifier.height(dayLabelHeight), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.fillMaxWidth().height(dayLabelHeight).drawBehind {
+                    if (today) drawCircle(scheme.primary, radius = size.minDimension / 2)
+                },
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(date.dayOfMonth.toString(),
-                    modifier = if (today) Modifier.background(scheme.primary, MaterialTheme.shapes.extraSmall)
-                        .padding(horizontal = 4.dp) else Modifier,
                     style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                     color = when {
                         today -> scheme.onPrimary
