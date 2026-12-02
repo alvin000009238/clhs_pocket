@@ -109,10 +109,12 @@ struct PocketIconTile: View {
 }
 
 struct PocketRowDivider: View {
+    @Environment(\.displayScale) private var scale
+
     var body: some View {
         Rectangle()
             .fill(PocketColor.outline.opacity(0.45))
-            .frame(height: 1 / UIScreen.main.scale)
+            .frame(height: 1 / scale)
     }
 }
 
@@ -139,7 +141,8 @@ extension View {
     }
 }
 
-/// One column on compact widths, two balanced columns on regular widths.
+/// One column on compact widths, two balanced columns on regular widths. On a partly folded
+/// iPhone Duo the gap between the columns widens to cover the fold.
 struct PocketColumns<Leading: View, Trailing: View>: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     var spacing: CGFloat = PocketMetrics.sectionSpacing
@@ -148,11 +151,10 @@ struct PocketColumns<Leading: View, Trailing: View>: View {
 
     var body: some View {
         if sizeClass == .regular {
-            HStack(alignment: .top, spacing: 20) {
+            PocketFoldRow(spacing: 20) {
                 VStack(alignment: .leading, spacing: spacing) { leading }
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
+            } trailing: {
                 VStack(alignment: .leading, spacing: spacing) { trailing }
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         } else {
             VStack(alignment: .leading, spacing: spacing) {
@@ -160,6 +162,32 @@ struct PocketColumns<Leading: View, Trailing: View>: View {
                 trailing
             }
         }
+    }
+}
+
+/// Two side-by-side views; with an active fold the leading one ends before it
+/// and the trailing one starts after it. One structure for both states, so a
+/// fold change keeps the views' state.
+struct PocketFoldRow<Leading: View, Trailing: View>: View {
+    @State private var fold: ClosedRange<CGFloat>?
+    var spacing: CGFloat
+    @ViewBuilder var leading: Leading
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        let foldMargin: CGFloat = 8
+        let leadingWidth = fold.map { max(0, $0.lowerBound - foldMargin) }
+        HStack(alignment: .top, spacing: 0) {
+            leading
+                .frame(minWidth: leadingWidth, maxWidth: leadingWidth ?? .infinity, alignment: .topLeading)
+            Color.clear
+                .frame(width: fold.map { $0.upperBound - $0.lowerBound + 2 * foldMargin } ?? spacing, height: 0)
+            trailing
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .onGeometryChange(for: ClosedRange<CGFloat>?.self) {
+            $0.pocketFold
+        } action: { fold = $0 }
     }
 }
 
@@ -234,16 +262,13 @@ private struct PocketScrollEdge: ViewModifier {
     /// Tallest collapsed bar; keeps the cover off the content while a large title is expanded.
     private static let collapsedBar: CGFloat = 54
 
-    private static var statusBarHeight: CGFloat {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        return scenes.first?.keyWindow?.safeAreaInsets.top ?? 0
-    }
+    @Environment(\.pocketStatusBarInset) private var statusBarHeight
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .top) {
             GeometryReader { proxy in
                 let inset = proxy.safeAreaInsets.top
-                let bar = min(inset, Self.statusBarHeight + Self.collapsedBar)
+                let bar = min(inset, statusBarHeight + Self.collapsedBar)
                 let height = bar + Self.fade
                 PocketColor.background
                     .mask(
@@ -268,4 +293,41 @@ private struct PocketScrollEdge: ViewModifier {
 
 extension View {
     func pocketScrollEdge() -> some View { modifier(PocketScrollEdge()) }
+}
+
+extension EnvironmentValues {
+    /// The window's top safe-area inset, re-read whenever the window resizes or rotates.
+    @Entry var pocketStatusBarInset: CGFloat = 0
+}
+
+private struct PocketStatusBarInsetReader: ViewModifier {
+    @State private var inset: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.pocketStatusBarInset, inset)
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { inset = $0 }
+    }
+}
+
+extension View {
+    /// Publishes the root's top safe-area inset; apply once at the window root.
+    func pocketStatusBarInset() -> some View { modifier(PocketStatusBarInsetReader()) }
+}
+
+extension GeometryProxy {
+    /// The active vertical fold of a partly open iPhone Duo, in this view's coordinates, when it
+    /// crosses the view. Needs the iOS 27.1 SDK and runtime; otherwise nil.
+    var pocketFold: ClosedRange<CGFloat>? {
+        #if canImport(SwiftUICore, _version: 8.0.85)
+        if #available(iOS 27.1, *) {
+            let width = size.width
+            return reservedRegions(kind: .division)
+                .first { $0.isActive && $0.frame.height > $0.frame.width }
+                .map { $0.frame.minX...$0.frame.maxX }
+                .flatMap { $0.lowerBound > 0 && $0.upperBound < width ? $0 : nil }
+        }
+        #endif
+        return nil
+    }
 }

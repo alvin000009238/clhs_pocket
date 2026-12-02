@@ -15,9 +15,12 @@ import com.clhs.score.data.occurrenceOn
 import com.clhs.score.data.resolveCourses
 import com.clhs.score.shared.time.compareTo
 import com.clhs.score.shared.time.datePart
+import com.clhs.score.shared.time.dayOfWeekOf
 import com.clhs.score.shared.time.daysUntil
 import com.clhs.score.shared.time.epochMillis
 import com.clhs.score.shared.time.isoNumber
+import com.clhs.score.shared.time.nextOrSame
+import com.clhs.score.shared.time.parseLocalDateOrNull
 import com.clhs.score.shared.time.schoolDateTimeAt
 import com.clhs.score.shared.time.shiftDays
 import com.clhs.score.shared.time.weekday
@@ -258,6 +261,9 @@ internal object DemoSchedule {
     /** This week's timetable changes followed by the latest grade publication. */
     fun alerts(clock: PocketClock): List<PocketAlertRow> {
         val week = schedule(PocketScheduleScope.CURRENT_WEEK, clock)
+        // The lesson's own date: a school week listed from Sunday must give the same id on Sunday and Monday.
+        val weekStart = report(ScheduleScope.CURRENT_WEEK, clock)?.weekStartDate?.let(::parseLocalDateOrNull)
+            ?: clock.date().shiftDays(-(clock.dayOfWeek - 1L))
         val changes = week.cells.filter { it.change != PocketCellChange.NONE }.map { cell ->
             val day = week.days.first { it.dayOfWeek == cell.dayOfWeek }
             val verb = when (cell.change) {
@@ -265,16 +271,20 @@ internal object DemoSchedule {
                 PocketCellChange.ADDED -> "加課"
                 else -> "調課"
             }
+            val date = weekStart.nextOrSame(dayOfWeekOf(cell.dayOfWeek))
+            // Like Android's ScheduleChange ids: the date keeps a change in the same slot next week apart.
             PocketAlertRow(
-                id = "change-${cell.id}",
+                id = "schedule-change-$date-${cell.period}-${cell.change}",
                 title = "${cell.subject} $verb",
-                detail = "週${day.label} ${day.dateText} 第 ${cell.period} 節" + if (cell.changeNote.isNotBlank()) " · ${cell.changeNote}" else "",
+                detail = "週${day.label} ${date.shortText()} 第 ${cell.period} 節" + if (cell.changeNote.isNotBlank()) " · ${cell.changeNote}" else "",
                 symbol = if (cell.change == PocketCellChange.CANCELLED) "calendar.badge.minus" else "arrow.triangle.2.circlepath",
+                destination = PocketAlertRow.SCHEDULE,
+                date = date.toString(),
             )
         }
         val grade = DemoGrades.report(DemoGrades.DEFAULT_EXAM)
         if (!grade.isLoaded) return changes
-        return changes + PocketAlertRow("grade-${grade.examValue}", "${grade.examTitle}成績已公布", grade.termTitle, "chart.bar.fill")
+        return changes + PocketAlertRow("grade-${grade.examValue}", "${grade.examTitle}成績已公布", grade.termTitle, "chart.bar.fill", PocketAlertRow.GRADES)
     }
 
     private fun place(item: ScheduleItem): String =

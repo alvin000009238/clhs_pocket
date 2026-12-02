@@ -119,6 +119,12 @@ struct ScheduleView: View {
         }
         .task(id: "\(yearValue)|\(classValue)|\(weekOffset)|\(showsSemester)") { await loadWeek() }
         .sensoryFeedback(.selection, trigger: weekOffset)
+        .onChange(of: model.scheduleFocus, initial: true) {
+            // One-shot, so a later 重新選擇 is not pulled back to this week.
+            guard let date = model.takeScheduleFocus(), let offset = Self.weekOffset(from: model.clock, to: date) else { return }
+            showsSemester = false
+            weekOffset = offset
+        }
         .sensoryFeedback(.selection, trigger: showsSemester)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -391,6 +397,20 @@ struct ScheduleView: View {
         // A class of the previous term is not offered by this one.
         let classes = PocketScheduleStore.shared.classes().map(\.id)
         if !draftClass.isEmpty, !classes.contains(draftClass) { draftClass = "" }
+    }
+
+    /// Weeks from the clock's week to the week of an ISO date, Monday first.
+    private static func weekOffset(from clock: PocketClock, to iso: String) -> Int? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        calendar.firstWeekday = 2
+        let format = Date.ISO8601FormatStyle(timeZone: .gmt).year().month().day()
+        let today = DateComponents(year: Int(clock.year), month: Int(clock.month), day: Int(clock.day))
+        guard let target = try? format.parse(iso), let now = calendar.date(from: today),
+              let start = calendar.dateInterval(of: .weekOfYear, for: now)?.start,
+              let end = calendar.dateInterval(of: .weekOfYear, for: target)?.start,
+              let days = calendar.dateComponents([.day], from: start, to: end).day else { return nil }
+        return days / 7
     }
 
     private func confirmChoice() {
