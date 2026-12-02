@@ -7,21 +7,30 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
 import androidx.compose.foundation.gestures.animateTo
 import androidx.compose.foundation.gestures.anchoredDraggable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
@@ -36,6 +45,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -45,8 +55,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
@@ -294,45 +306,63 @@ fun SchoolCalendarScreen(
     FloatingSubpageLayout(
         onBack = if (searchOpen) collapseSearch else onBack,
         snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = if (showDateAction) 88.dp else 0.dp)) },
+        toolbarHorizontalPadding = 12.dp,
         toolbar = {
-            PocketSearchToolbar(
-                expanded = searchOpen,
-                onExpandedChange = { if (it) searchOpen = true else collapseSearch() },
-                query = searchText,
-                onQueryChange = { searchText = it; onSearch(it) },
-                maxLength = SCHOOL_CALENDAR_SEARCH_MAX_LENGTH,
-                searchLabel = "搜尋行事曆",
-                collapsedWidth = 144.dp,
-            ) {
-                IconButton(onClick = hapticClick {
-                    if (searchText.isNotEmpty()) closeSearch()
-                    dayNumber = today.toEpochDay()
-                    if (listMode) agendaJump = today.toEpochDay()
-                    else resetDayScroll(today)
-                }) {
-                    Box(
-                        Modifier.size(28.dp).semantics { contentDescription = "回到今天，${today.dayOfMonth} 日" },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        OutlinedRoundedSymbol("calendar_today", size = 28.dp, contentDescription = null)
-                        val digitSize = with(LocalDensity.current) { 13.dp.toSp() }
-                        Text(today.dayOfMonth.toString(), Modifier.offset(y = 4.dp).clearAndSetSemantics {},
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = digitSize, lineHeight = digitSize),
-                            maxLines = 1)
+            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                val actionsWidth = 96.dp
+                val available = (maxWidth - actionsWidth - 4.dp).coerceAtLeast(0.dp)
+                val switchWidth = available.coerceAtMost(164.dp)
+                // The back button and its gap occupy 60 dp outside this slot.
+                val start = ((maxWidth - 60.dp - switchWidth) / 2).coerceIn(0.dp, available - switchWidth)
+                AnimatedVisibility(
+                    visible = !searchOpen && !(agendaMode && listState.isScrollInProgress),
+                    modifier = Modifier.padding(start = start),
+                    enter = fadeIn(tween(durationMillis = 320)),
+                    exit = fadeOut(tween(durationMillis = 320)),
+                ) {
+                    CalendarModeSwitch(listMode, switchWidth) { showAgenda ->
+                        if (searchText.isNotEmpty()) closeSearch()
+                        if (listMode != showAgenda) {
+                            listMode = showAgenda
+                            if (showAgenda) {
+                                dayNumber = today.toEpochDay()
+                                agendaJump = today.toEpochDay()
+                            } else {
+                                resetDayScroll(selected)
+                            }
+                        }
                     }
                 }
-                IconButton(onClick = hapticClick {
-                    if (searchText.isNotEmpty()) closeSearch()
-                    listMode = !listMode
-                    if (listMode) {
+                PocketSearchToolbar(
+                    expanded = searchOpen,
+                    onExpandedChange = { if (it) searchOpen = true else collapseSearch() },
+                    query = searchText,
+                    onQueryChange = { searchText = it; onSearch(it) },
+                    maxLength = SCHOOL_CALENDAR_SEARCH_MAX_LENGTH,
+                    searchLabel = "搜尋行事曆",
+                    collapsedWidth = actionsWidth,
+                ) {
+                    IconButton(onClick = hapticClick {
+                        if (searchText.isNotEmpty()) closeSearch()
                         dayNumber = today.toEpochDay()
-                        agendaJump = today.toEpochDay()
-                    } else {
-                        resetDayScroll(selected)
+                        if (listMode) agendaJump = today.toEpochDay()
+                        else resetDayScroll(today)
+                    }) {
+                        Box(
+                            Modifier.size(21.dp).border(1.5.dp, LocalContentColor.current, RoundedCornerShape(5.dp))
+                                .semantics { contentDescription = "回到今天，${today.dayOfMonth} 日" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val digitSize = with(LocalDensity.current) { 13.dp.toSp() }
+                            Text(
+                                today.dayOfMonth.toString(),
+                                Modifier.clearAndSetSemantics {},
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = digitSize, lineHeight = digitSize),
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                        }
                     }
-                }) {
-                    OutlinedRoundedSymbol(if (listMode) "calendar_today" else "calendar_view_week",
-                        contentDescription = if (listMode) "切換至月曆" else "切換至行程清單")
                 }
             }
         },
@@ -763,6 +793,72 @@ private fun CalendarSelectedDayHeading(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+@Composable
+private fun CalendarModeSwitch(listMode: Boolean, width: Dp, onSelect: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val label = if (width < 148.dp) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
+    val select by rememberUpdatedState(onSelect)
+    val direction = LocalLayoutDirection.current
+    val selectedPosition = if (listMode) 1f else 0f
+    var dragPosition by remember(listMode) { mutableStateOf<Float?>(null) }
+    val position by animateFloatAsState(
+        dragPosition ?: selectedPosition,
+        if (dragPosition == null) PocketMotion.microVisualState() else snap(),
+        label = "行事曆檢視選取",
+    )
+    Surface(
+        Modifier.width(width).height(48.dp).pocketFloatingShadow(CircleShape),
+        shape = CircleShape,
+        color = colors.surfaceContainer,
+    ) {
+        BoxWithConstraints(Modifier.fillMaxSize().pointerInput(listMode, direction) {
+            detectHorizontalDragGestures(
+                onDragStart = { dragPosition = selectedPosition },
+                onDragCancel = { dragPosition = null },
+                onDragEnd = {
+                    val showAgenda = (dragPosition ?: selectedPosition) >= 0.5f
+                    dragPosition = null
+                    if (showAgenda != listMode) select(showAgenda)
+                },
+            ) { _, amount ->
+                val signedAmount = if (direction == LayoutDirection.Ltr) amount else -amount
+                val travel = (size.width / 2f).coerceAtLeast(1f)
+                dragPosition = ((dragPosition ?: selectedPosition) + signedAmount / travel).coerceIn(0f, 1f)
+            }
+        }) {
+            val segmentWidth = maxWidth / 2
+            Box(
+                Modifier.offset(x = segmentWidth * position).width(segmentWidth)
+                    .fillMaxHeight().padding(horizontal = 5.dp, vertical = 6.dp)
+                    .background(colors.primaryContainer, CircleShape),
+            )
+            Row(Modifier.fillMaxSize().selectableGroup()) {
+                for (showAgenda in listOf(false, true)) {
+                    val selected = listMode == showAgenda
+                    Box(
+                        Modifier.weight(1f).fillMaxHeight()
+                            .selectable(
+                                selected = selected,
+                                interactionSource = null,
+                                indication = null,
+                                role = Role.Tab,
+                                onClick = hapticClick { onSelect(showAgenda) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (showAgenda) "日曆" else "月曆",
+                            style = label,
+                            color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
         }
     }
 }

@@ -202,7 +202,8 @@ class ArchitectureBoundaryTest {
         assertFalse(source.contains("更新於"))
         assertFalse(source.contains("回到頂端"))
         assertTrue(source.contains("回到今天"))
-        assertTrue(source.contains("切換至行程清單"))
+        assertTrue(source.contains("CalendarModeSwitch("))
+        assertTrue(source.contains("Role.Tab"))
         assertTrue(source.contains("Text(\"Google 行事曆\")"))
     }
 
