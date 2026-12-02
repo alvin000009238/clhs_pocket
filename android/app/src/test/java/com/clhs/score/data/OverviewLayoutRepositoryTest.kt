@@ -31,6 +31,35 @@ import java.io.IOException
 class OverviewLayoutRepositoryTest {
     @get:Rule val folder = TemporaryFolder()
 
+    @Test fun restoringDifferentVersionsOfTheSameCountdownKeepsEachTargetAndFullTitle() = runTest {
+        val personal = PersonalCalendarRepository(PreferenceDataStoreFactory.create(scope = backgroundScope) {
+            folder.root.resolve("calendar.preferences_pb")
+        })
+        val title = "報名截止".repeat(30) + "第二組"
+        val first = OverviewWidgetInstance.create("countdown", OverviewWidgetConfig.CustomCountdown(title, "2026-05-10"))
+        val second = first.withConfig(OverviewWidgetConfig.CustomCountdown(title, "2026-05-17"))
+        val dao = OverviewTestLayoutDao(listOf(first), OverviewLayoutMetadata(formatVersion = 2))
+        val layout = OverviewLayoutRepository(dao, SettingsRepository(OverviewTestSettingsStore()), personal)
+
+        suspend fun migrateAndRead(): PersonalCalendarEvent {
+            layout.migrateLegacyCountdowns()
+            val reference = layout.observe().first().single().config() as OverviewWidgetConfig.PersonalEvent
+            return personal.events.first().single { it.id == reference.eventId }
+        }
+
+        val original = migrateAndRead()
+        assertEquals(title, original.title)
+        val edited = original.copy(location = "圖書館")
+        personal.save(edited, isNew = false)
+        layout.restore(OverviewLayoutSnapshot(listOf(second), legacyOrder = false))
+        val updated = migrateAndRead()
+        assertEquals(title, updated.title)
+        assertEquals(PersonalCalendarTime.AllDay("2026-05-17", "2026-05-18"), updated.time)
+        assertEquals(setOf(edited, updated), personal.events.first().toSet())
+        layout.restore(OverviewLayoutSnapshot(listOf(first), legacyOrder = false))
+        assertEquals(edited, migrateAndRead())
+    }
+
     @Test fun legacyCountdownMigrationPreservesLayoutAndDoesNotRecreateDeletedEventsOnRetry() = runTest {
         val personal = PersonalCalendarRepository(PreferenceDataStoreFactory.create(scope = backgroundScope) {
             folder.root.resolve("calendar.preferences_pb")

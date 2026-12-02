@@ -55,9 +55,9 @@ data class PersonalCalendarEvent(
         return SchoolCalendarEvent(id, title, start, end, time is PersonalCalendarTime.AllDay, location.ifBlank { null })
     }
 
-    internal fun validate() {
+    internal fun validate(titleLimit: Int = TITLE_LIMIT) {
         require(UUID.fromString(id).toString() == id)
-        require(title.isNotBlank() && title.length <= TITLE_LIMIT)
+        require(title.isNotBlank() && title.length <= titleLimit)
         require(location.length <= LOCATION_LIMIT && note.length <= NOTE_LIMIT)
         val (start, end) = time.bounds()
         require(end.isAfter(start))
@@ -80,7 +80,7 @@ class PersonalCalendarRepository internal constructor(private val store: DataSto
 
     internal suspend fun importLegacyCountdowns(imports: List<PersonalCalendarEvent>) {
         if (imports.isEmpty()) return
-        imports.forEach(PersonalCalendarEvent::validate)
+        imports.forEach { it.validate(titleLimit = Int.MAX_VALUE) }
         store.edit { preferences ->
             val events = read(preferences)
             val imported = preferences[importedCountdownIdsKey].orEmpty()
@@ -94,12 +94,12 @@ class PersonalCalendarRepository internal constructor(private val store: DataSto
     }
 
     suspend fun save(event: PersonalCalendarEvent, isNew: Boolean) {
-        event.validate()
         store.edit { preferences ->
             val events = read(preferences)
             val existing = events.firstOrNull { it.id == event.id }
             if (isNew && existing == event) return@edit
             if (isNew == (existing != null)) throw IOException("Personal calendar event changed")
+            event.validate(titleLimit = maxOf(PersonalCalendarEvent.TITLE_LIMIT, existing?.title?.length ?: 0))
             preferences[calendarKey] = encode(events.filterNot { it.id == event.id } + event)
         }
     }
@@ -123,7 +123,10 @@ class PersonalCalendarRepository internal constructor(private val store: DataSto
         return try {
             val file = calendarJson.decodeFromString<PersonalCalendarFile>(encoded)
             require(file.version == 1)
-            file.events.forEach(PersonalCalendarEvent::validate)
+            val imported = preferences[importedCountdownIdsKey].orEmpty()
+            file.events.forEach { event ->
+                event.validate(titleLimit = if (event.id in imported) Int.MAX_VALUE else PersonalCalendarEvent.TITLE_LIMIT)
+            }
             require(file.events.distinctBy { it.id }.size == file.events.size)
             file.events
         } catch (_: SerializationException) {

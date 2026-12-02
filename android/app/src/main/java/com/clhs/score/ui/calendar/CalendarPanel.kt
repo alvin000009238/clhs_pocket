@@ -8,6 +8,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
@@ -25,6 +27,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -107,14 +113,23 @@ internal fun rememberCalendarPanel(collapseDistance: Float, initiallyExpanded: B
 internal fun rememberCalendarPanelScroll(
     state: AnchoredDraggableState<Boolean>,
     list: LazyListState,
-): NestedScrollConnection {
+): Modifier {
     val flingThreshold = with(LocalDensity.current) { 125.dp.toPx() }
-    return remember(state, list, flingThreshold) {
+    val connection = remember(state, list, flingThreshold) {
         object : NestedScrollConnection {
             private var panelOwnsDrag: Boolean? = null
+            var touchActive = false
+                private set
+
+            fun beginTouch(type: PointerType) {
+                panelOwnsDrag = null
+                touchActive = type == PointerType.Touch || type == PointerType.Stylus
+            }
+
+            fun endTouch() { touchActive = false }
 
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
+                if (!touchActive || source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
                 if (panelOwnsDrag == null) {
                     val offset = state.offset
                     panelOwnsDrag = !offset.isNaN() && !state.isAnimationRunning && if (available.y < 0f) {
@@ -131,7 +146,7 @@ internal fun rememberCalendarPanelScroll(
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 // Reaching the top of the list should neither restore the month nor refresh it.
-                return if (source == NestedScrollSource.UserInput && available.y > 0f && state.offset < 0f) {
+                return if (touchActive && source == NestedScrollSource.UserInput && available.y > 0f && state.offset < 0f) {
                     Offset(0f, available.y)
                 } else Offset.Zero
             }
@@ -152,6 +167,19 @@ internal fun rememberCalendarPanelScroll(
                     }
                 }
                 return Velocity(0f, available.y)
+            }
+        }
+    }
+    return Modifier.nestedScroll(connection).pointerInput(connection) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            connection.beginTouch(down.type)
+            try {
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                } while (event.changes.any { it.pressed })
+            } finally {
+                connection.endTouch()
             }
         }
     }

@@ -29,7 +29,8 @@ class OverviewWidgetLayoutTest {
             .copy(configuration = """{"type":"custom_countdown","title":"報名截止","date":"2026-10-05"}""")
 
         val event = checkNotNull(widget.legacyPersonalCalendarEvent()).asCalendarEvent()
-        assertEquals(legacyCountdownPersonalEventId(widget.id), event.id)
+        assertEquals(event.id, widget.withConfig(OverviewWidgetConfig.CustomCountdown("報名截止", "2026-10-05"))
+            .legacyPersonalCalendarEvent()?.id)
         assertEquals("2026-10-05T00:00", event.start.toString())
         assertEquals("2026-10-06T00:00", event.endExclusive.toString())
         assertEquals(true, event.isAllDay)

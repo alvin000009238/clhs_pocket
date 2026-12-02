@@ -254,7 +254,7 @@ object OverviewLayoutEngine {
     }
 }
 
-internal fun legacyCountdownPersonalEventId(widgetId: String): String =
+internal fun previousLegacyCountdownPersonalEventId(widgetId: String): String =
     UUID.nameUUIDFromBytes("clhs-pocket:legacy-countdown:$widgetId".toByteArray(Charsets.UTF_8)).toString()
 
 internal fun OverviewWidgetInstance.legacyPersonalCalendarEvent(): PersonalCalendarEvent? {
@@ -271,7 +271,9 @@ internal fun OverviewWidgetInstance.legacyPersonalCalendarEvent(): PersonalCalen
         val endMillis = endLocal.atZone(SCHOOL_COURSE_ZONE).toInstant().toEpochMilli()
         PersonalCalendarTime.Timed(startMillis, maxOf(endMillis, startMillis + 1))
     }
-    return PersonalCalendarEvent(legacyCountdownPersonalEventId(id), config.title.trim().take(PersonalCalendarEvent.TITLE_LIMIT), time)
+    val identity = OverviewLayoutJson.encodeToString(config.copy(date = date.toString(), time = config.time?.let { LocalTime.parse(it).toString() }))
+    val eventId = UUID.nameUUIDFromBytes("clhs-pocket:legacy-countdown-v2:${id.length}:$id:$identity".toByteArray(Charsets.UTF_8))
+    return PersonalCalendarEvent(eventId.toString(), config.title, time)
 }
 
 fun OverviewWidgetInstance.countdownItem(state: OverviewState): OverviewItem? = when (val config = config()) {

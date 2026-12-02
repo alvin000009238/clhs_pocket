@@ -69,7 +69,7 @@ import com.clhs.score.ui.hapticClick
 import com.clhs.score.ui.calendar.CalendarEventEditor
 import com.clhs.score.viewmodel.calendarSearchMatches
 import com.clhs.score.viewmodel.calendarSearchTerms
-import com.clhs.score.domain.overview.legacyCountdownPersonalEventId
+import com.clhs.score.domain.overview.legacyPersonalCalendarEvent
 import java.time.format.DateTimeFormatter
 import java.time.LocalDateTime
 import kotlinx.coroutines.CancellationException
@@ -115,7 +115,7 @@ fun OverviewWidgetConfigSheet(
     var selectedCountdownJson by rememberSaveable(widget.id) {
         val config = when (initial) {
             is OverviewWidgetConfig.SchoolEvent, is OverviewWidgetConfig.PersonalEvent -> initial
-            is OverviewWidgetConfig.CustomCountdown -> OverviewWidgetConfig.PersonalEvent(legacyCountdownPersonalEventId(widget.id))
+            is OverviewWidgetConfig.CustomCountdown -> widget.legacyPersonalCalendarEvent()?.let { OverviewWidgetConfig.PersonalEvent(it.id) }
             else -> null
         }
         mutableStateOf(config?.let { OverviewLayoutJson.encodeToString<OverviewWidgetConfig>(it) })

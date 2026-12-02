@@ -152,7 +152,7 @@ private fun EditorContent(
                             checkNotNull(endInstant).toEpochMilli(),
                         )
                     }
-                    val event = PersonalCalendarEvent(eventId, title.trim(), time, location.trim(), note.trim())
+                    val event = PersonalCalendarEvent(eventId, if (title == original?.title) title else title.trim(), time, location.trim(), note.trim())
                     saving = true
                     saveFailed = false
                     scope.launch {
@@ -177,7 +177,7 @@ private fun EditorContent(
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = colors.error)
             }
             TextField(
-                title, { title = it.take(PersonalCalendarEvent.TITLE_LIMIT) }, Modifier.fillMaxWidth(),
+                title, { title = it.take(maxOf(PersonalCalendarEvent.TITLE_LIMIT, original?.title?.length ?: 0)) }, Modifier.fillMaxWidth(),
                 label = { Text("行程名稱") }, singleLine = true, enabled = !saving,
                 textStyle = MaterialTheme.typography.titleLarge,
                 shape = MaterialTheme.shapes.large, colors = fieldColors,

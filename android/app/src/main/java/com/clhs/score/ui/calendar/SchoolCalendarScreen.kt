@@ -36,7 +36,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -486,7 +485,7 @@ fun SchoolCalendarScreen(
                         CalendarDayPager(dayPager, selected, { dayNumber = it.toEpochDay() }, modifier) { date ->
                             val dayEntries = remember(orderedEntries, date) { orderedEntries.eventsOn(date) }
                             val dayList = rememberLazyListState()
-                            val panelScroll = if (swipeToExpand) rememberCalendarPanelScroll(panel, dayList) else null
+                            val panelScroll = if (swipeToExpand) rememberCalendarPanelScroll(panel, dayList) else Modifier
                             val resetRequest = dayScrollReset.takeIf { dayListResetDate == date }
                             LaunchedEffect(resetRequest) {
                                 if (resetRequest != null) {
@@ -511,7 +510,7 @@ fun SchoolCalendarScreen(
                                 LazyColumn(
                                     state = dayList,
                                     modifier = Modifier.fillMaxWidth().weight(1f)
-                                        .then(if (panelScroll != null) Modifier.nestedScroll(panelScroll) else Modifier),
+                                        .then(panelScroll),
                                     contentPadding = PaddingValues(bottom = if (sideBySide) 76.dp else listBottomPadding),
                                 ) { listContent(date, dayEntries) }
                             }

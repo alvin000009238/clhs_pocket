@@ -19,7 +19,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import com.clhs.score.domain.overview.OverviewWidgetConfig
-import com.clhs.score.domain.overview.legacyCountdownPersonalEventId
+import com.clhs.score.domain.overview.legacyPersonalCalendarEvent
+import com.clhs.score.domain.overview.previousLegacyCountdownPersonalEventId
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -819,7 +820,11 @@ fun AppShell(
                         targetEventId = route.eventId,
                         stayOnCalendarAfterDetail = route.stayOnCalendarAfterDetail || route.countdownId != null,
                         personalLaunch = route.personal ?: route.countdownId?.let {
-                            PersonalCalendarLaunch.Detail(legacyCountdownPersonalEventId(it))
+                            val widget = overviewEditor.committed?.firstOrNull { widget -> widget.id == it }
+                            val eventId = (widget?.config() as? OverviewWidgetConfig.PersonalEvent)?.eventId
+                                ?: widget?.legacyPersonalCalendarEvent()?.id
+                                ?: previousLegacyCountdownPersonalEventId(it)
+                            PersonalCalendarLaunch.Detail(eventId)
                         },
                         countdownPersonalIds = countdownPersonalIds,
                         onSavePersonal = viewModel::savePersonal,
