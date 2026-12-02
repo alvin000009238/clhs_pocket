@@ -422,10 +422,10 @@ fun GradesScreen(
                                 )
                             }
                         }
-                        PocketOverflowDropdownMenu(state = overflowMenu,
+                        PocketOverflowDropdownMenu(
+                            state = overflowMenu,
                             expanded = showMoreMenu,
                             onDismissRequest = { showMoreMenu = false },
-                            offset = DpOffset(x = 0.dp, y = 10.dp),
                         ) {
                             GradeCreditSettingsMenuItem(
                                 needsAttention = summaryDisplay.needsCreditAttention,
@@ -437,6 +437,7 @@ fun GradesScreen(
                             )
                             PocketOverflowMenuItem(
                                 text = { Text("段考更新提醒") },
+                                leadingIcon = { OutlinedRoundedSymbol("notifications", contentDescription = null) },
                                 onClick = {
                                     showMoreMenu = false
                                     showGradeReminderDetails = true
@@ -444,6 +445,7 @@ fun GradesScreen(
                             )
                             PocketOverflowMenuItem(
                                 text = { Text("匯出成績") },
+                                leadingIcon = { OutlinedRoundedSymbol("download", contentDescription = null) },
                                 enabled = !state.isExporting,
                                 onClick = {
                                     showMoreMenu = false
@@ -1429,6 +1431,7 @@ internal fun GradeCreditSettingsMenuItem(
                 }
             }
         },
+        leadingIcon = { OutlinedRoundedSymbol("settings", contentDescription = null) },
         enabled = enabled,
         onClick = onClick,
     )
