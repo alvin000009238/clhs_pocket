@@ -312,8 +312,10 @@ fun SchoolCalendarScreen(
             BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                 val actionsWidth = 96.dp
                 val available = (maxWidth - actionsWidth - 4.dp).coerceAtLeast(0.dp)
-                val switchWidth = available.coerceAtMost(164.dp)
                 // The back button and its gap occupy 60 dp outside this slot.
+                val centeredWidth = available * 2 - maxWidth + 60.dp
+                val preferredWidth = (maxWidth * 0.5f).coerceIn(112.dp, 188.dp)
+                val switchWidth = minOf(preferredWidth, centeredWidth.coerceAtLeast(112.dp), available)
                 val start = ((maxWidth - 60.dp - switchWidth) / 2).coerceIn(0.dp, available - switchWidth)
                 AnimatedVisibility(
                     visible = !searchOpen && search.isEmpty() && !(agendaMode && listState.isScrollInProgress),
@@ -803,7 +805,14 @@ private fun CalendarSelectedDayHeading(
 @Composable
 private fun CalendarModeSwitch(listMode: Boolean, width: Dp, onSelect: (Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val label = if (width < 148.dp) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
+    val typography = MaterialTheme.typography
+    val largeText = LocalDensity.current.fontScale >= 1.5f
+    val label = when {
+        width < 112.dp || (largeText && width < 136.dp) -> typography.labelSmall
+        width < 148.dp || largeText -> typography.labelMedium
+        else -> typography.labelLarge
+    }
+    val thumbInset = if (width < 112.dp) 3.dp else 5.dp
     val select by rememberUpdatedState(onSelect)
     val direction = LocalLayoutDirection.current
     val selectedPosition = if (listMode) 1f else 0f
@@ -836,7 +845,7 @@ private fun CalendarModeSwitch(listMode: Boolean, width: Dp, onSelect: (Boolean)
             val segmentWidth = maxWidth / 2
             Box(
                 Modifier.offset(x = segmentWidth * position).width(segmentWidth)
-                    .fillMaxHeight().padding(horizontal = 5.dp, vertical = 6.dp)
+                    .fillMaxHeight().padding(horizontal = thumbInset, vertical = 6.dp)
                     .background(colors.primaryContainer, CircleShape),
             )
             Row(Modifier.fillMaxSize().selectableGroup()) {
@@ -1171,6 +1180,8 @@ private fun dateHeading(date: LocalDate, today: LocalDate): String =
 @Preview(name = "行事曆", widthDp = 390, heightDp = 844)
 @Preview(name = "行事曆 · 深色", widthDp = 390, heightDp = 844, uiMode = 32)
 @Preview(name = "行事曆 · 大字體", widthDp = 320, heightDp = 1000, fontScale = 2f)
+@Preview(name = "行事曆 · 窄視窗大字體", widthDp = 280, heightDp = 700, fontScale = 2f)
+@Preview(name = "行事曆 · 平板", widthDp = 840, heightDp = 1000)
 @Preview(name = "行事曆 · 手機橫向", widthDp = 780, heightDp = 380)
 @Preview(name = "行事曆 · 短視窗", widthDp = 540, heightDp = 300)
 @Preview(name = "行事曆 · 月格大字體", widthDp = 400, heightDp = 1000, fontScale = 2f)
