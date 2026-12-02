@@ -10,6 +10,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
@@ -17,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -29,6 +32,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -89,6 +93,7 @@ internal fun MonthCalendar(
     onPickDate: () -> Unit,
     collapseFraction: () -> Float,
     modifier: Modifier = Modifier,
+    selectionRevealRequest: Int? = null,
 ) {
     val month = remember(selected.year, selected.monthValue) { YearMonth.from(selected) }
     val currentMonth = remember(today.year, today.monthValue) { YearMonth.from(today) }
@@ -208,8 +213,17 @@ internal fun MonthCalendar(
                         grid.placeRelative(0, -hideAbove)
                     }
                 }.then(gridSemantics)) {
-                    weeksWithTracks.forEach { (week, tracks) ->
-                        Box(Modifier.fillMaxWidth().height(weekHeight).padding(bottom = 3.dp)) {
+                    weeksWithTracks.forEachIndexed { weekIndex, (week, tracks) ->
+                        val revealWeek = if (selectionRevealRequest != null && page == month && weekIndex == focusWeek) {
+                            val requester = remember(week.first()) { BringIntoViewRequester() }
+                            val placed = remember(requester) { mutableStateOf(false) }
+                            LaunchedEffect(requester, selected, selectionRevealRequest) {
+                                snapshotFlow { placed.value && pager.settledPage == index }.first { it }
+                                requester.bringIntoView()
+                            }
+                            Modifier.bringIntoViewRequester(requester).onPlaced { placed.value = true }
+                        } else Modifier
+                        Box(Modifier.fillMaxWidth().height(weekHeight).then(revealWeek).padding(bottom = 3.dp)) {
                             Row(Modifier.fillMaxSize()) {
                                 week.forEachIndexed { column, date ->
                                     CalendarDay(

@@ -473,6 +473,7 @@ fun SchoolCalendarScreen(
                             onSelect = { dayNumber = it.toEpochDay() },
                             onPickDate = { pickDay = true },
                             modifier = modifier,
+                            selectionRevealRequest = dayScrollReset.takeIf { compactStack || sideBySide },
                             collapseFraction = {
                                 when {
                                     sideBySide -> 0f
@@ -566,6 +567,7 @@ fun SchoolCalendarScreen(
     if (pickDay) CalendarDatePicker(selected, onDismiss = { pickDay = false }, onSelect = {
         dayNumber = it.toEpochDay()
         if (agendaMode) agendaJump = it.toEpochDay()
+        else if (monthMode) dayScrollReset++
         pickDay = false
     })
 
