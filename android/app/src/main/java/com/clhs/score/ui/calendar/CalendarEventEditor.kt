@@ -1,5 +1,6 @@
 package com.clhs.score.ui.calendar
 
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -9,8 +10,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -102,11 +105,11 @@ private fun EditorContent(
 
     val colors = MaterialTheme.colorScheme
     val fieldColors = TextFieldDefaults.colors(
-        focusedContainerColor = Color.Transparent,
-        unfocusedContainerColor = Color.Transparent,
-        disabledContainerColor = Color.Transparent,
+        focusedContainerColor = colors.surfaceContainerHigh,
+        unfocusedContainerColor = colors.surfaceContainerLow,
+        disabledContainerColor = colors.surfaceContainerLow,
         focusedIndicatorColor = colors.primary,
-        unfocusedIndicatorColor = colors.outlineVariant,
+        unfocusedIndicatorColor = Color.Transparent,
         disabledIndicatorColor = Color.Transparent,
     )
     Column(
@@ -123,8 +126,9 @@ private fun EditorContent(
             }
             Text(if (original == null) "新增行程" else "編輯行程",
                 Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-            TextButton(
+            Button(
                 enabled = !saving && title.isNotBlank() && !invalidEnd,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 onClick = {
                     val time = if (allDay) {
                         PersonalCalendarTime.AllDay(startDate.toString(), endDate.plusDays(1).toString())
@@ -150,54 +154,70 @@ private fun EditorContent(
             ) { Text(if (saving) "儲存中" else "儲存") }
         }
         Column(
-            Modifier.widthIn(max = 540.dp).fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            Modifier.widthIn(max = 540.dp).fillMaxWidth().weight(1f)
+                .verticalScroll(rememberScrollState()).padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
+            if (saveFailed) {
+                Text("無法儲存行程，請再試一次。",
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = colors.error)
+            }
             TextField(
                 title, { title = it.take(PersonalCalendarEvent.TITLE_LIMIT) }, Modifier.fillMaxWidth(),
                 label = { Text("行程名稱") }, singleLine = true, enabled = !saving,
                 textStyle = MaterialTheme.typography.titleLarge,
                 shape = MaterialTheme.shapes.large, colors = fieldColors,
             )
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text("全天", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Switch(
-                    checked = allDay,
-                    onCheckedChange = { allDay = it },
-                    enabled = !saving,
-                    modifier = Modifier.semantics { contentDescription = "全天行程" },
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("日期與時間", Modifier.padding(start = 4.dp).semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = colors.surfaceContainerLow,
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text("全天", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                            Switch(
+                                checked = allDay,
+                                onCheckedChange = { allDay = it },
+                                enabled = !saving,
+                                modifier = Modifier.semantics { contentDescription = "全天行程" },
+                            )
+                        }
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp), color = colors.outlineVariant)
+                        EditorDateRow("開始", startDate, if (allDay) null else startTime, !saving,
+                            onDate = { picker = EditorPicker.StartDate }, onTime = { picker = EditorPicker.StartTime })
+                        Spacer(Modifier.height(8.dp))
+                        EditorDateRow("結束", endDate, if (allDay) null else endTime, !saving,
+                            onDate = { picker = EditorPicker.EndDate }, onTime = { picker = EditorPicker.EndTime })
+                        if (invalidEnd) Text(
+                            if (allDay) "結束日期不得早於開始日期" else "結束時間必須晚於開始時間",
+                            Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.error,
+                        )
+                    }
+                }
             }
-            HorizontalDivider(color = colors.outlineVariant)
-            EditorDateRow("開始", startDate, if (allDay) null else startTime, !saving,
-                onDate = { picker = EditorPicker.StartDate }, onTime = { picker = EditorPicker.StartTime })
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            EditorDateRow("結束", endDate, if (allDay) null else endTime, !saving,
-                onDate = { picker = EditorPicker.EndDate }, onTime = { picker = EditorPicker.EndTime })
-            if (invalidEnd) Text(
-                if (allDay) "結束日期不得早於開始日期" else "結束時間必須晚於開始時間",
-                Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-            TextField(
-                location, { location = it.take(PersonalCalendarEvent.LOCATION_LIMIT) }, Modifier.fillMaxWidth(),
-                label = { Text("地點（選填）") }, singleLine = true, enabled = !saving,
-                shape = MaterialTheme.shapes.medium, colors = fieldColors,
-            )
-            TextField(
-                note, { note = it.take(PersonalCalendarEvent.NOTE_LIMIT) }, Modifier.fillMaxWidth(),
-                label = { Text("備註（選填）") }, minLines = 2, maxLines = 6, enabled = !saving,
-                shape = MaterialTheme.shapes.medium, colors = fieldColors,
-            )
-            Text("行程儲存在這部裝置，訪客與登入時皆可查看。解除安裝後會刪除。",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (saveFailed) {
-                Text("無法儲存行程，請再試一次。", color = MaterialTheme.colorScheme.error)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("行程細節", Modifier.padding(start = 4.dp).semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium)
+                TextField(
+                    location, { location = it.take(PersonalCalendarEvent.LOCATION_LIMIT) }, Modifier.fillMaxWidth(),
+                    label = { Text("地點（選填）") }, singleLine = true, enabled = !saving,
+                    shape = MaterialTheme.shapes.large, colors = fieldColors,
+                )
+                TextField(
+                    note, { note = it.take(PersonalCalendarEvent.NOTE_LIMIT) }, Modifier.fillMaxWidth(),
+                    label = { Text("備註（選填）") }, minLines = 2, maxLines = 6, enabled = !saving,
+                    shape = MaterialTheme.shapes.large, colors = fieldColors,
+                )
             }
         }
     }
@@ -241,18 +261,28 @@ private fun EditorDateRow(
     onDate: () -> Unit,
     onTime: () -> Unit,
 ) {
-    Column(Modifier.padding(horizontal = 4.dp)) {
-        Text(label, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TextButton(onClick = onDate, enabled = enabled, modifier = Modifier.semantics {
-                contentDescription = "$label 日期 ${date.format(editorDateFormat)}"
+    val dateLabel = date.format(editorDateFormat)
+    val pickerPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+    Column {
+        Text(label, style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FilledTonalButton(onClick = onDate, enabled = enabled, contentPadding = pickerPadding, modifier = Modifier.semantics {
+                contentDescription = "$label 日期 $dateLabel"
             }) {
-                Text(date.format(editorDateFormat))
+                OutlinedRoundedSymbol("event", size = 18.dp, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(dateLabel)
             }
             if (time != null) {
-                TextButton(onClick = onTime, enabled = enabled, modifier = Modifier.semantics {
-                    contentDescription = "$label 時間 ${time.format(editorTimeFormat)}"
-                }) { Text(time.format(editorTimeFormat)) }
+                val timeLabel = time.format(editorTimeFormat)
+                FilledTonalButton(onClick = onTime, enabled = enabled, contentPadding = pickerPadding, modifier = Modifier.semantics {
+                    contentDescription = "$label 時間 $timeLabel"
+                }) {
+                    OutlinedRoundedSymbol("schedule", size = 18.dp, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(timeLabel)
+                }
             }
         }
     }
@@ -283,6 +313,26 @@ private fun CalendarEditorPreview() {
     ScoreTheme {
         Surface {
             EditorContent(null, LocalDate.of(2026, 11, 27), {}, { _, _ -> })
+        }
+    }
+}
+
+@Preview(name = "編輯定時行程 · 深色大字體", widthDp = 320, heightDp = 900, fontScale = 1.5f,
+    uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun CalendarTimedEditorPreview() {
+    val date = LocalDate.of(2026, 11, 27)
+    val start = date.atTime(16, 30).atZone(SCHOOL_COURSE_ZONE).toInstant()
+    val event = PersonalCalendarEvent(
+        id = "preview",
+        title = "社團期末彩排",
+        time = PersonalCalendarTime.Timed(start.toEpochMilli(), start.plusSeconds(5400).toEpochMilli()),
+        location = "活動中心",
+        note = "帶樂譜和水壺",
+    )
+    ScoreTheme {
+        Surface {
+            EditorContent(event, date, {}, { _, _ -> })
         }
     }
 }

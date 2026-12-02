@@ -601,7 +601,6 @@ internal fun calendarOverviewItems(
                 title = event.title,
                 supportingText = listOfNotNull(
                     calendarTimeText(event, now),
-                    "個人".takeIf { personal },
                     event.location?.takeIf(String::isNotBlank),
                 ).joinToString(" · "),
                 label = when {

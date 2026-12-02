@@ -78,7 +78,6 @@ private data class CalendarEntry(
 ) {
     val local: Boolean get() = personal != null || countdown
     val key: String get() = when { countdown -> "countdown-${event.id}"; local -> "personal-${event.id}"; else -> "school-${event.id}" }
-    val source: String get() = when { countdown -> "倒數"; local -> "個人"; else -> "校方" }
 }
 
 private val entryOrder = compareByDescending<CalendarEntry> { it.event.isAllDay }
@@ -128,7 +127,7 @@ fun SchoolCalendarScreen(
     val snackbar = remember { SnackbarHostState() }
     val pullToRefresh = rememberPullToRefreshState()
     val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
+    val agendaListState = rememberLazyListState()
     val focus = LocalFocusManager.current
     var searchText by rememberSaveable { mutableStateOf(uiState.searchQuery) }
     var searchOpen by rememberSaveable { mutableStateOf(uiState.searchQuery.isNotEmpty()) }
@@ -157,6 +156,8 @@ fun SchoolCalendarScreen(
     }
     val search = searchText.trim()
     val agendaMode = listMode && search.isEmpty()
+    val monthMode = !listMode && search.isEmpty()
+    val listState = if (monthMode) key(selected) { rememberLazyListState() } else agendaListState
     var agendaJump by rememberSaveable { mutableStateOf(today.toEpochDay().takeIf { initialListMode }) }
     var previousSearch by rememberSaveable { mutableStateOf(search) }
     val monthEntries = remember(entries, month) {
@@ -191,7 +192,7 @@ fun SchoolCalendarScreen(
                 } ?: selected
         }
     }
-    val headerItems = (if (agendaMode) 1 else 2) + listOf(uiState.personalReadFailed, uiState.errorMessage != null, uiState.isInitialLoading).count { it }
+    val headerItems = (if (monthMode) 0 else 1) + listOf(uiState.personalReadFailed, uiState.errorMessage != null, uiState.isInitialLoading).count { it }
     LaunchedEffect(agendaJump, agendaDays, headerItems) {
         val requested = agendaJump?.let(LocalDate::ofEpochDay) ?: return@LaunchedEffect
         if (!agendaMode || requested !in agendaDays) return@LaunchedEffect
@@ -208,13 +209,8 @@ fun SchoolCalendarScreen(
             dayNumber = targetDate.toEpochDay()
             return@LaunchedEffect
         }
-        val index = calendarEventListIndex(
-            mapOf(selected to dayEntries.map { it.event }),
-            schoolTarget.id,
-            hasRecurringWarning = false,
-            includeDateHeading = true,
-        ) ?: return@LaunchedEffect
-        listState.scrollToItem(headerItems + index)
+        if (dayEntries.none { it.event.id == schoolTarget.id }) return@LaunchedEffect
+        listState.scrollToItem(headerItems)
         targetPositioned = true
     }
     val targetCountdown = countdowns.firstOrNull { it.id == targetCountdownId }
@@ -317,29 +313,11 @@ fun SchoolCalendarScreen(
                 val navigationPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 val agendaViewport = (maxHeight - listTopPadding - listBottomPadding - navigationPadding)
                     .coerceAtLeast(0.dp)
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize().navigationBarsPadding().imePadding(),
-                    contentPadding = readingContentPadding(PaddingValues(
-                        start = 12.dp, end = 12.dp, top = listTopPadding,
-                        bottom = listBottomPadding,
-                    )),
-                ) {
-                    item("calendar-header") {
-                        Column(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (!searchOpen && search.isNotEmpty()) {
-                                InputChip(
-                                    selected = false,
-                                    onClick = closeSearch,
-                                    label = { Text("搜尋「$search」", maxLines = 2) },
-                                    trailingIcon = { OutlinedRoundedSymbol("close", size = 18.dp, contentDescription = null) },
-                                    modifier = Modifier.semantics { contentDescription = "清除搜尋「$search」" },
-                                )
-                            }
-                        }
-                    }
-                    if (search.isEmpty() && !agendaMode) {
-                        item("calendar-month") {
+                Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
+                    if (monthMode) {
+                        Column(Modifier.padding(readingContentPadding(PaddingValues(
+                            start = 12.dp, end = 12.dp, top = padding.calculateTopPadding(),
+                        )))) {
                             MonthCalendar(
                                 selected = selected,
                                 today = today,
@@ -349,98 +327,120 @@ fun SchoolCalendarScreen(
                                 onSelect = { dayNumber = it.toEpochDay() },
                                 onPickDate = { pickDay = true },
                             )
+                            CalendarSelectedDayHeading(selected, today)
                         }
                     }
-                    if (uiState.personalReadFailed) item("personal-error") {
-                        CalendarStatus("暫時無法讀取個人行程", "重試", onRetryPersonal)
-                    }
-                    if (uiState.errorMessage != null) item("school-error") {
-                        CalendarMessageState(
-                            title = "暫時無法取得行事曆",
-                            message = "無法同步校方行程，請檢查網路後再試。",
-                            actionLabel = "重新整理",
-                            onAction = onRefresh,
-                            onOpenGoogleCalendar = onOpenGoogleCalendar,
-                        )
-                    }
-                    if (uiState.isInitialLoading) item("school-loading") {
-                        CalendarLoadingList()
-                    }
-
-                    val groups = when {
-                        agendaMode -> emptyList()
-                        search.isNotEmpty() -> {
-                            val matches = entries.filter { entry ->
-                                calendarSearchMatches(search, entry.event.title, entry.event.location, entry.personal?.note)
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        contentPadding = readingContentPadding(PaddingValues(
+                            start = 12.dp, end = 12.dp, top = if (monthMode) 0.dp else listTopPadding,
+                            bottom = listBottomPadding,
+                        )),
+                    ) {
+                        if (!monthMode) item("calendar-header") {
+                            Column(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!searchOpen && search.isNotEmpty()) {
+                                    InputChip(
+                                        selected = false,
+                                        onClick = closeSearch,
+                                        label = { Text("搜尋「$search」", maxLines = 2) },
+                                        trailingIcon = { OutlinedRoundedSymbol("close", size = 18.dp, contentDescription = null) },
+                                        modifier = Modifier.semantics { contentDescription = "清除搜尋「$search」" },
+                                    )
+                                }
                             }
-                            val (upcoming, past) = matches.partition { it.event.endExclusive.isAfter(now) }
-                            listOf(
-                                "即將到來與進行中" to upcoming.sortedWith(compareBy<CalendarEntry> { it.event.start }.then(entryOrder)),
-                                "過往行程" to past.sortedWith(compareByDescending<CalendarEntry> { it.event.start }.then(entryOrder)),
-                            ).filter { it.second.isNotEmpty() }
                         }
-                        else -> listOf(dateHeading(selected, today) to dayEntries)
-                    }
-                    agendaDays.entries.forEachIndexed { index, (date, events) ->
-                        val dateKey = "agenda:${date.toEpochDay()}"
-                        item(dateKey) {
-                            if (index > 0) HorizontalDivider(
-                                Modifier.padding(top = 10.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant,
+                        if (uiState.personalReadFailed) item("personal-error") {
+                            CalendarStatus("暫時無法讀取個人行程", "重試", onRetryPersonal)
+                        }
+                        if (uiState.errorMessage != null) item("school-error") {
+                            CalendarMessageState(
+                                title = "暫時無法取得行事曆",
+                                message = "無法同步校方行程，請檢查網路後再試。",
+                                actionLabel = "重新整理",
+                                onAction = onRefresh,
+                                onOpenGoogleCalendar = onOpenGoogleCalendar,
                             )
-                            CalendarHeading(dateHeading(date, today))
-                            if (events.isEmpty() && !uiState.isInitialLoading && !uiState.personalLoading &&
-                                !uiState.personalReadFailed
-                            ) {
-                                CalendarStatus("這天沒有行程")
+                        }
+                        if (uiState.isInitialLoading) item("school-loading") {
+                            CalendarLoadingList()
+                        }
+
+                        val groups = when {
+                            agendaMode -> emptyList()
+                            search.isNotEmpty() -> {
+                                val matches = entries.filter { entry ->
+                                    calendarSearchMatches(search, entry.event.title, entry.event.location, entry.personal?.note)
+                                }
+                                val (upcoming, past) = matches.partition { it.event.endExclusive.isAfter(now) }
+                                listOf(
+                                    "即將到來與進行中" to upcoming.sortedWith(compareBy<CalendarEntry> { it.event.start }.then(entryOrder)),
+                                    "過往行程" to past.sortedWith(compareByDescending<CalendarEntry> { it.event.start }.then(entryOrder)),
+                                ).filter { it.second.isNotEmpty() }
+                            }
+                            else -> listOf(dateHeading(selected, today) to dayEntries)
+                        }
+                        agendaDays.entries.forEachIndexed { index, (date, events) ->
+                            val dateKey = "agenda:${date.toEpochDay()}"
+                            item(dateKey) {
+                                if (index > 0) HorizontalDivider(
+                                    Modifier.padding(top = 10.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                )
+                                CalendarHeading(dateHeading(date, today))
+                                if (events.isEmpty() && !uiState.isInitialLoading && !uiState.personalLoading &&
+                                    !uiState.personalReadFailed
+                                ) {
+                                    CalendarStatus("這天沒有行程")
+                                }
+                            }
+                            itemsIndexed(events, key = { _, entry -> "$dateKey:${entry.key}" }) { eventIndex, entry ->
+                                CalendarAgendaRow(entry.event, date, entry.local, entry.countdown, eventIndex > 0) {
+                                    focus.clearFocus()
+                                    detailKey = entry.key
+                                }
                             }
                         }
-                        itemsIndexed(events, key = { _, entry -> "$dateKey:${entry.key}" }) { eventIndex, entry ->
-                            CalendarAgendaRow(entry.event, date, entry.local, entry.countdown, eventIndex > 0) {
-                                focus.clearFocus()
-                                detailKey = entry.key
+                        if (agendaDays.isNotEmpty()) {
+                            val (lastDate, lastEvents) = agendaDays.entries.last()
+                            val lastDayMinimum = 48.dp * (1 + lastEvents.size)
+                            item("agenda:${lastDate.toEpochDay()}:end-space") {
+                                Spacer(Modifier.height((agendaViewport - lastDayMinimum).coerceAtLeast(0.dp)))
                             }
                         }
-                    }
-                    if (agendaDays.isNotEmpty()) {
-                        val (lastDate, lastEvents) = agendaDays.entries.last()
-                        val lastDayMinimum = 48.dp * (1 + lastEvents.size)
-                        item("agenda:${lastDate.toEpochDay()}:end-space") {
-                            Spacer(Modifier.height((agendaViewport - lastDayMinimum).coerceAtLeast(0.dp)))
-                        }
-                    }
-                    groups.forEach { (heading, events) ->
-                        item("heading-$heading") {
-                            if (search.isEmpty()) CalendarSelectedDayHeading(selected, today)
-                            else CalendarHeading(heading)
-                        }
-                        itemsIndexed(events, key = { _, entry -> entry.key }) { index, entry ->
-                            val openDetails = {
-                                focus.clearFocus()
-                                detailKey = entry.key
+                        groups.forEach { (heading, events) ->
+                            if (!monthMode) item("heading-$heading") {
+                                CalendarHeading(heading)
                             }
-                            if (search.isEmpty()) {
-                                CalendarAgendaRow(entry.event, selected, entry.local, entry.countdown, index > 0, openDetails)
-                            } else {
-                                CalendarSearchEventRow(entry, first = index == 0, onClick = openDetails)
+                            itemsIndexed(events, key = { _, entry -> entry.key }) { index, entry ->
+                                val openDetails = {
+                                    focus.clearFocus()
+                                    detailKey = entry.key
+                                }
+                                if (search.isEmpty()) {
+                                    CalendarAgendaRow(entry.event, selected, entry.local, entry.countdown, index > 0, openDetails)
+                                } else {
+                                    CalendarSearchEventRow(entry, first = index == 0, onClick = openDetails)
+                                }
                             }
                         }
-                    }
-                    if (agendaDays.isEmpty() && groups.none { it.second.isNotEmpty() } &&
-                        !uiState.isInitialLoading && !uiState.personalLoading && !uiState.personalReadFailed) {
-                        item("calendar-empty") {
-                            when {
-                                search.isNotEmpty() -> CalendarStatus("找不到符合「$search」的行程", "清除搜尋", closeSearch)
-                                selected == today && entries.none { it.event.endExclusive.isAfter(now) } ->
-                                    CalendarStatus("目前沒有接下來的活動")
-                                else -> CalendarStatus("這天沒有行程")
+                        if (agendaDays.isEmpty() && groups.none { it.second.isNotEmpty() } &&
+                            !uiState.isInitialLoading && !uiState.personalLoading && !uiState.personalReadFailed) {
+                            item("calendar-empty") {
+                                when {
+                                    search.isNotEmpty() -> CalendarStatus("找不到符合「$search」的行程", "清除搜尋", closeSearch)
+                                    selected == today && entries.none { it.event.endExclusive.isAfter(now) } ->
+                                        CalendarStatus("目前沒有接下來的活動")
+                                    else -> CalendarStatus("這天沒有行程")
+                                }
                             }
                         }
-                    }
-                    if (uiState.skippedRecurringEvents > 0) {
-                        item("calendar-source") {
-                            TextButton(onClick = onOpenGoogleCalendar, modifier = Modifier.padding(top = 8.dp)) {
-                                Text("部分重複活動請在 Google 行事曆查看")
+                        if (uiState.skippedRecurringEvents > 0) {
+                            item("calendar-source") {
+                                TextButton(onClick = onOpenGoogleCalendar, modifier = Modifier.padding(top = 8.dp)) {
+                                    Text("部分重複活動請在 Google 行事曆查看")
+                                }
                             }
                         }
                     }
@@ -690,11 +690,10 @@ private fun CalendarSearchEventRow(entry: CalendarEntry, first: Boolean, onClick
                             contentDescription = timeDescription
                         } else Modifier,
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        if (entry.local) Text(entry.source, color = colors.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelMedium)
-                        event.location?.let { Text(if (entry.local) "· $it" else it, style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    val metadata = listOfNotNull("倒數".takeIf { entry.countdown }, event.location)
+                    if (metadata.isNotEmpty()) {
+                        Text(metadata.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -916,23 +915,6 @@ private fun dateHeading(date: LocalDate, today: LocalDate): String =
         date.year != today.year -> date.format(yearHeadingFormatter)
         else -> date.format(dateHeadingFormatter)
     }
-
-/** Locates an event or its date heading after the optional recurrence warning. */
-internal fun calendarEventListIndex(
-    groups: Map<LocalDate, List<SchoolCalendarEvent>>,
-    eventId: String,
-    hasRecurringWarning: Boolean,
-    includeDateHeading: Boolean = false,
-): Int? {
-    var index = if (hasRecurringWarning) 1 else 0
-    for (events in groups.values) {
-        index += 1
-        val eventIndex = events.indexOfFirst { it.id == eventId }
-        if (eventIndex >= 0) return if (includeDateHeading) index - 1 else index + eventIndex
-        index += events.size
-    }
-    return null
-}
 
 @Preview(name = "行事曆", widthDp = 390, heightDp = 844)
 @Preview(name = "行事曆 · 深色", widthDp = 390, heightDp = 844, uiMode = 32)

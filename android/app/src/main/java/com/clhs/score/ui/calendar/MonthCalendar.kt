@@ -46,7 +46,7 @@ import kotlinx.coroutines.flow.dropWhile
 private val spokenDate = DateTimeFormatter.ofPattern("yyyy 年 M 月 d 日 EEEE", Locale.TAIWAN)
 private val weekdays = listOf("日", "一", "二", "三", "四", "五", "六")
 private const val MONTH_TRACK_COUNT = 3
-private val monthTrackHeight = 15.dp
+private val monthTrackHeight = 11.dp
 
 @Composable
 internal fun MonthCalendar(
@@ -60,7 +60,7 @@ internal fun MonthCalendar(
 ) {
     val month = YearMonth.from(selected)
     val colors = MaterialTheme.colorScheme
-    val dayLabelHeight = with(LocalDensity.current) { MaterialTheme.typography.bodyLarge.lineHeight.toDp() } + 2.dp
+    val dayLabelHeight = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
     val selectMonth: (YearMonth) -> Unit = { target ->
         onSelect(if (target == YearMonth.from(today)) today else target.atDay(1))
     }
@@ -87,7 +87,7 @@ internal fun MonthCalendar(
                 OutlinedRoundedSymbol("arrow_forward", contentDescription = "下一個月")
             }
         }
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (maxWidth >= 336.dp) {
                 val pageIndex = (month.year + 10000) * 12 + month.monthValue - 1
                 val pager = rememberPagerState(initialPage = pageIndex) { 240000 }
@@ -105,7 +105,7 @@ internal fun MonthCalendar(
                 Column {
                     Row(Modifier.fillMaxWidth().clearAndSetSemantics {}) {
                         weekdays.forEach { weekday ->
-                            Text(weekday, Modifier.weight(1f).padding(vertical = 6.dp),
+                            Text(weekday, Modifier.weight(1f).padding(vertical = 3.dp),
                                 textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium,
                                 color = colors.onSurfaceVariant)
                         }
@@ -153,7 +153,7 @@ internal fun MonthCalendar(
                                             )
                                         }
                                     }
-                                    MonthTracks(tracks.spans, Modifier.align(Alignment.TopStart).padding(top = dayLabelHeight + 8.dp))
+                                    MonthTracks(tracks.spans, Modifier.align(Alignment.TopStart).padding(top = dayLabelHeight + 4.dp))
                                 }
                             }
                         }
@@ -208,7 +208,7 @@ private fun MonthTracks(spans: List<MonthTrackSpan>, modifier: Modifier) {
             val start = if (layoutDirection == LayoutDirection.Rtl) 6 - span.end else span.start
             drawRoundRect(
                 color = accent.copy(alpha = if (span.allDay) 0.72f else 0.48f),
-                topLeft = Offset(start * columnWidth + inset, span.lane * 5.dp.toPx()),
+                topLeft = Offset(start * columnWidth + inset, span.lane * 4.dp.toPx()),
                 size = Size((span.end - span.start + 1) * columnWidth - inset * 2, 3.dp.toPx()),
                 cornerRadius = CornerRadius(radius),
             )
@@ -261,14 +261,14 @@ private fun CalendarDay(
                 .clip(shape)
                 .background(if (selected) scheme.primaryContainer else if (inMonth) scheme.surfaceContainerLow else scheme.surface)
                 .then(if (selected) Modifier.border(1.dp, scheme.primary, shape) else Modifier)
-                .heightIn(min = 48.dp).padding(top = 4.dp, bottom = 3.dp).clearAndSetSemantics {},
+                .heightIn(min = 48.dp).padding(top = 2.dp, bottom = 1.dp).clearAndSetSemantics {},
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(Modifier.height(dayLabelHeight), contentAlignment = Alignment.Center) {
                 Text(date.dayOfMonth.toString(),
                     modifier = if (today) Modifier.background(scheme.primary, MaterialTheme.shapes.extraSmall)
                         .padding(horizontal = 4.dp) else Modifier,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                     color = when {
                         today -> scheme.onPrimary
                         selected -> scheme.onPrimaryContainer
@@ -278,7 +278,7 @@ private fun CalendarDay(
                         else -> scheme.onSurface
                     })
             }
-            Spacer(Modifier.height(4.dp + monthTrackHeight))
+            Spacer(Modifier.height(2.dp + monthTrackHeight))
             Text(if (hiddenCount > 0) "+$hiddenCount" else " ", style = MaterialTheme.typography.labelSmall,
                 color = scheme.onSurfaceVariant, maxLines = 1)
         }
