@@ -269,6 +269,7 @@ fun GeneralSettingsScreen(
                                     value = "v${updateState.release.versionName}",
                                     iconBadge = true,
                                     compact = true,
+                                    iconTone = PocketOptionIconTone.Blue,
                                     onClick = onCheckUpdate,
                                 )
                             }
@@ -288,6 +289,7 @@ fun GeneralSettingsScreen(
                                     checked = settings.dynamicColor,
                                     onCheckedChange = onSetDynamicColor,
                                     compact = true,
+                                    iconTone = PocketOptionIconTone.Purple,
                                 )
                             }
                             SettingsSwitchRow(
@@ -297,6 +299,7 @@ fun GeneralSettingsScreen(
                                 checked = settings.amoledBlack,
                                 onCheckedChange = onSetAmoledBlack,
                                 compact = true,
+                                iconTone = PocketOptionIconTone.Indigo,
                                 enabled = settings.themeMode == ThemeMode.DARK ||
                                     (settings.themeMode == ThemeMode.SYSTEM && isSystemInDarkTheme()),
                             )
@@ -314,6 +317,7 @@ fun GeneralSettingsScreen(
                                 checked = settings.startOnSchedule,
                                 onCheckedChange = onSetStartOnSchedule,
                                 compact = true,
+                                iconTone = PocketOptionIconTone.Teal,
                             )
                         }
                     }
@@ -329,6 +333,7 @@ fun GeneralSettingsScreen(
                                 checked = settings.notificationsEnabled,
                                 onCheckedChange = ::setNotifications,
                                 compact = true,
+                                iconTone = PocketOptionIconTone.Amber,
                             )
                             SettingsRow(
                                 icon = "schedule",
@@ -338,6 +343,7 @@ fun GeneralSettingsScreen(
                                 } else "未啟用",
                                 onClick = onOpenBackgroundPauseSettings,
                                 compact = true,
+                                iconTone = PocketOptionIconTone.Rose,
                             )
                             Surface(
                                 onClick = hapticClick { advancedBackgroundExpanded = !advancedBackgroundExpanded },
@@ -352,7 +358,7 @@ fun GeneralSettingsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                                 ) {
-                                    PocketOptionIcon("settings")
+                                    PocketOptionIcon("settings", tone = PocketOptionIconTone.Slate)
                                     Text("進階背景設定", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMediumEmphasized)
                                     OutlinedRoundedSymbol(if (advancedBackgroundExpanded) "keyboard_arrow_up" else "keyboard_arrow_down", tint = MaterialTheme.colorScheme.onSurfaceVariant, contentDescription = null)
                                 }
@@ -363,6 +369,7 @@ fun GeneralSettingsScreen(
                                     title = "執行資訊",
                                     supportingText = "背景工作狀態",
                                     compact = true,
+                                    iconTone = PocketOptionIconTone.Sky,
                                     onClick = onOpenWorkManagerInfo,
                                 )
                                 SettingsRow(
@@ -370,6 +377,7 @@ fun GeneralSettingsScreen(
                                     title = "排程可靠性",
                                     supportingText = "課程通知與小工具排程",
                                     compact = true,
+                                    iconTone = PocketOptionIconTone.Green,
                                     onClick = onOpenScheduleReliabilitySettings,
                                 )
                             }
@@ -385,6 +393,7 @@ fun GeneralSettingsScreen(
                                 title = "使用統計",
                                 supportingText = "各功能使用次數",
                                 compact = true,
+                                iconTone = PocketOptionIconTone.Teal,
                                 onClick = onOpenUsageStatistics,
                             )
                             if (BiometricHelper.canAuthenticate(context)) {
@@ -399,6 +408,7 @@ fun GeneralSettingsScreen(
                                             supportingText = "正在確認登入狀態",
                                             enabled = false,
                                             compact = true,
+                                            iconTone = PocketOptionIconTone.Green,
                                             onClick = {},
                                         )
                                     },
@@ -410,6 +420,7 @@ fun GeneralSettingsScreen(
                                             value = if (authState is AuthState.Authenticating) "確認中" else "登入",
                                             enabled = authState is AuthState.Guest,
                                             compact = true,
+                                            iconTone = PocketOptionIconTone.Green,
                                             onClick = onRequestLogin,
                                         )
                                     },
@@ -424,6 +435,7 @@ fun GeneralSettingsScreen(
                                             else onSetBiometricEnabled(false, null)
                                         },
                                         compact = true,
+                                        iconTone = PocketOptionIconTone.Green,
                                     )
                                 }
                             }
@@ -451,18 +463,21 @@ fun GeneralSettingsScreen(
                                 loading = uiState.isCheckingUpdate,
                                 enabled = !uiState.isCheckingUpdate,
                                 iconBadge = updateState is UpdateState.UpdateAvailable,
+                                iconTone = PocketOptionIconTone.Blue,
                                 onClick = onCheckUpdate,
                             )
                             SettingsRow(
                                 icon = "code",
                                 title = "原始碼",
                                 value = "GitHub",
+                                iconTone = PocketOptionIconTone.Indigo,
                                 onClick = { openProfileUrl(context, ProfileSourceCodeUrl) },
                             )
                             SettingsRow(
                                 icon = "license",
                                 title = "開源授權",
                                 value = "MIT License",
+                                iconTone = PocketOptionIconTone.Amber,
                                 onClick = onOpenSourceLicenses,
                             )
                             if (remoteConfig != null) {
@@ -471,6 +486,7 @@ fun GeneralSettingsScreen(
                                     title = "意見回饋",
                                     loading = isFetchingFeedback,
                                     enabled = !isFetchingFeedback,
+                                    iconTone = PocketOptionIconTone.Rose,
                                     onClick = {
                                         isFetchingFeedback = true
                                         remoteConfig.fetchAndActivate().addOnCompleteListener {
@@ -493,7 +509,6 @@ fun GeneralSettingsScreen(
                                 SettingsRow(
                                     icon = "science",
                                     title = "開發者選項",
-                                    supportingText = "更多進階設定",
                                     onClick = onOpenDeveloperSettings,
                                 )
                             }
@@ -774,6 +789,7 @@ internal fun SettingsRow(
     enabled: Boolean = true,
     iconBadge: Boolean = false,
     compact: Boolean = false,
+    iconTone: PocketOptionIconTone? = null,
 ) {
     Surface(
         onClick = hapticClick(onClick),
@@ -793,7 +809,7 @@ internal fun SettingsRow(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Box {
-                PocketOptionIcon(icon, enabled = enabled)
+                PocketOptionIcon(icon, enabled = enabled, tone = iconTone)
                 if (iconBadge) Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(MaterialTheme.colorScheme.error, CircleShape))
             }
             OptionRowText(title, supportingText, enabled, Modifier.weight(1f), value)
@@ -812,6 +828,7 @@ internal fun SettingsSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true,
     compact: Boolean = false,
+    iconTone: PocketOptionIconTone? = null,
 ) {
     Row(
         modifier = Modifier
@@ -828,7 +845,7 @@ internal fun SettingsSwitchRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        PocketOptionIcon(icon, enabled = enabled)
+        PocketOptionIcon(icon, enabled = enabled, tone = iconTone)
         OptionRowText(title, supportingText, enabled, Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
