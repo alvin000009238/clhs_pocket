@@ -116,6 +116,7 @@ internal fun OverviewWidgetContent(
     onRetryWeather: () -> Unit = onRetry,
     bookmarksUiState: AnnouncementBookmarksUiState = AnnouncementBookmarksUiState(isLoading = false),
     onRetryBookmarks: () -> Unit = {},
+    onRetryPersonalCalendar: () -> Unit = {},
 ) {
     val config = remember(widget.configuration, widget.configVersion, widget.type) { widget.config() }
     val visibleItems = remember(state.items, isLoggedIn) {
@@ -222,12 +223,23 @@ internal fun OverviewWidgetContent(
         }
         "countdown" -> {
             val item = widget.countdownItem(state)
-            if (item != null) CountdownCards(listOf(item), open, modifier = modifier, singleInstance = true,
+            if (config is OverviewWidgetConfig.PersonalEvent && state.personalCalendarFailed) {
+                Column(modifier.fillMaxWidth()) {
+                    Text("個人行程暫時無法讀取", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!editing) TextButton(onClick = onRetryPersonalCalendar) { Text("重試") }
+                }
+            } else if (item != null) CountdownCards(listOf(item), open, modifier = modifier, singleInstance = true,
                 showDate = widget.size.rows > 1)
-            else if (config is OverviewWidgetConfig.SchoolEvent && state.calendarLoading && !state.calendarFailed)
+            else if ((config is OverviewWidgetConfig.SchoolEvent && state.calendarLoading && !state.calendarFailed) ||
+                (config is OverviewWidgetConfig.PersonalEvent && state.personalCalendarLoading))
                 CountdownLoadingSkeleton(modifier, showDate = widget.size.rows > 1)
             else Box(modifier.fillMaxWidth()) {
-                Text("事件暫時無法取得，可在自訂首頁重新選擇。", style = MaterialTheme.typography.bodySmall,
+                val message = when {
+                    config is OverviewWidgetConfig.PersonalEvent -> "找不到個人行程，請在編輯首頁重新選擇。"
+                    else -> "事件暫時無法取得，可在自訂首頁重新選擇。"
+                }
+                Text(message, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

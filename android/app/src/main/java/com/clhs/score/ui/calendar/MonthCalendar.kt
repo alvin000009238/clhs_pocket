@@ -88,7 +88,6 @@ internal fun MonthCalendar(
     today: LocalDate,
     schoolEvents: List<SchoolCalendarEvent>,
     personalEvents: List<SchoolCalendarEvent>,
-    countdowns: List<SchoolCalendarEvent>,
     onSelect: (LocalDate) -> Unit,
     onPickDate: () -> Unit,
     collapseFraction: () -> Float,
@@ -180,19 +179,18 @@ internal fun MonthCalendar(
                     val weeks = page.calendarWeekCount()
                     List(weeks * 7) { first.plusDays((it - firstOffset).toLong()) }
                 }
-                val (counts, weeksWithTracks) = remember(dates, schoolEvents, personalEvents, countdowns) {
+                val (counts, weeksWithTracks) = remember(dates, schoolEvents, personalEvents) {
                     val start = dates.first().atStartOfDay()
                     val end = dates.last().plusDays(1).atStartOfDay()
                     val school = schoolEvents.filter { it.overlaps(start, end) }
                     val personal = personalEvents.filter { it.overlaps(start, end) }
-                    val reminders = countdowns.filter { it.overlaps(start, end) }
-                    val events = (school.map { it to false } + (personal + reminders).map { it to true })
+                    val events = (school.map { it to false } + personal.map { it to true })
                         .sortedWith(compareBy<Pair<SchoolCalendarEvent, Boolean>> { it.first.start }
                             .thenByDescending { it.first.endExclusive })
-                    Triple(calendarDayCounts(school, dates), calendarDayCounts(personal, dates), calendarDayCounts(reminders, dates)) to
+                    (calendarDayCounts(school, dates) to calendarDayCounts(personal, dates)) to
                         dates.chunked(7).map { week -> week to calendarWeekTracks(week.first(), events) }
                 }
-                val (schoolCounts, personalCounts, countdownCounts) = counts
+                val (schoolCounts, personalCounts) = counts
                 val focusDay = when (page) {
                     month -> selected.dayOfMonth
                     currentMonth -> today.dayOfMonth
@@ -231,7 +229,6 @@ internal fun MonthCalendar(
                                         inMonth = YearMonth.from(date) == page, past = date < today,
                                         schoolCount = schoolCounts.getValue(date),
                                         personalCount = personalCounts.getValue(date),
-                                        countdownCount = countdownCounts.getValue(date),
                                         hiddenCount = tracks.hiddenByDay[column],
                                         dayLabelHeight = dayLabelHeight, modifier = Modifier.weight(1f).fillMaxHeight(),
                                         onClick = { if (index == pager.currentPage) onSelect(date) },
@@ -326,7 +323,6 @@ private fun CalendarDay(
     past: Boolean,
     schoolCount: Int,
     personalCount: Int,
-    countdownCount: Int,
     hiddenCount: Int,
     dayLabelHeight: Dp,
     modifier: Modifier,
@@ -334,13 +330,12 @@ private fun CalendarDay(
 ) {
     val scheme = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.extraSmall
-    val label = remember(date, today, schoolCount, personalCount, countdownCount) { buildList {
+    val label = remember(date, today, schoolCount, personalCount) { buildList {
         add(date.format(spokenDate))
         if (today) add("今天")
         if (schoolCount > 0) add("${schoolCount} 筆校方行程")
         if (personalCount > 0) add("${personalCount} 筆個人行程")
-        if (countdownCount > 0) add("${countdownCount} 筆首頁倒數")
-        if (schoolCount + personalCount + countdownCount == 0) add("沒有行程")
+        if (schoolCount + personalCount == 0) add("沒有行程")
     }.joinToString("，") }
     val selectionColor = animateColorAsState(
         if (selected) scheme.primaryContainer else Color.Transparent,

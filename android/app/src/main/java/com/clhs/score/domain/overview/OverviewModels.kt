@@ -43,9 +43,8 @@ internal fun OverviewItemKind.isPrivate(): Boolean = when (this) {
 sealed interface OverviewDestination {
     data object Schedule : OverviewDestination
     data object Calendar : OverviewDestination
-    data class CustomCountdown(val id: String) : OverviewDestination
     data class CalendarEvent(val id: String, val fromCountdown: Boolean = false) : OverviewDestination
-    data class PersonalCalendarEvent(val id: String) : OverviewDestination
+    data class PersonalCalendarEvent(val id: String, val fromCountdown: Boolean = false) : OverviewDestination
     data object NewPersonalCalendarEvent : OverviewDestination
     data object Announcements : OverviewDestination
     data class GradeExam(val yearValue: String, val examValue: String) : OverviewDestination
@@ -80,6 +79,7 @@ data class OverviewState(
     val calendarEvents: List<SchoolCalendarEvent> = emptyList(),
     val personalCalendarEvents: List<SchoolCalendarEvent> = emptyList(),
     val personalCalendarFailed: Boolean = false,
+    val personalCalendarLoading: Boolean = false,
     val announcements: List<SchoolAnnouncement> = emptyList(),
     val now: LocalDateTime = LocalDateTime.now(SCHOOL_ZONE),
     val countdowns: List<OverviewItem> = emptyList(),

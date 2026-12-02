@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.clhs.score.data.NetworkSchoolCalendarRepository
 import com.clhs.score.data.PersonalCalendarEvent
 import com.clhs.score.data.PersonalCalendarRepository
+import com.clhs.score.data.OverviewLayoutRepository
 import com.clhs.score.data.SchoolCalendarEvent
 import com.clhs.score.data.SchoolCalendarSnapshot
 import com.clhs.score.data.SCHOOL_CALENDAR_SEARCH_MAX_LENGTH
@@ -61,6 +62,7 @@ class SchoolCalendarViewModel(
     private val targetEventId: String? = null,
     private val includeHistory: Boolean = false,
     private val personalRepository: PersonalCalendarRepository? = null,
+    private val migrateLegacyCountdowns: suspend () -> Unit = {},
 ) : ViewModel() {
     private var loadJob: Job? = null
     private var personalJob: Job? = null
@@ -78,6 +80,7 @@ class SchoolCalendarViewModel(
         _uiState.update { it.copy(personalLoading = true, personalReadFailed = false) }
         personalJob = viewModelScope.launch {
             try {
+                migrateLegacyCountdowns()
                 repository.events.collect { events ->
                     _uiState.update { it.copy(personalEvents = events, personalLoading = false, personalReadFailed = false) }
                 }
@@ -203,6 +206,14 @@ class SchoolCalendarViewModel(
                     targetEventId = targetEventId,
                     includeHistory = fullCalendar,
                     personalRepository = if (fullCalendar) PersonalCalendarRepository(context) else null,
+                    migrateLegacyCountdowns = {
+                        // A layout read failure should not keep existing personal events out of the calendar.
+                        try {
+                            OverviewLayoutRepository.get(context).migrateLegacyCountdowns()
+                        } catch (error: Exception) {
+                            if (error is CancellationException) throw error
+                        }
+                    },
                     loadCached = repository::loadCached,
                     loadSnapshot = repository::load,
                 ) as T

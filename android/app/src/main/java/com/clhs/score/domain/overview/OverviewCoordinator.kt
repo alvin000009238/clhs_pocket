@@ -85,10 +85,12 @@ class OverviewCoordinator(
         widgets: Flow<List<OverviewWidgetInstance>>? = null,
         weatherRefreshes: Flow<Unit> = emptyFlow(),
         announcementRefreshes: Flow<Unit> = emptyFlow(),
+        personalCalendarRefreshes: Flow<Unit> = emptyFlow(),
     ): Flow<OverviewState> {
         if (widgets == null) return observeLegacy(
             refreshes, session, clockEnabled, youBikeEnabled, youBikeRefreshes,
             announcementRefreshes = announcementRefreshes,
+            personalCalendarRefreshes = personalCalendarRefreshes,
         )
         val weatherStates = widgets.map { instances -> instances.filter { it.enabled }.mapNotNull { it.config() as? OverviewWidgetConfig.Weather }.distinct() }
             .distinctUntilChanged().flatMapLatest { configurations ->
@@ -142,6 +144,7 @@ class OverviewCoordinator(
         val baseStates = observeLegacy(
             refreshes, session, clockEnabled, youBikeEnabled, youBikeRefreshes,
             legacyPublic = false, announcementRefreshes = announcementRefreshes,
+            personalCalendarRefreshes = personalCalendarRefreshes,
         )
         return combine(baseStates, widgets, weatherStates, bikeStates) { base, layout, weather, bikes ->
             base.copy(widgets = layout, weatherLocations = weather.first, manuallyRefreshingWeatherKeys = weather.second, youBikeStations = bikes,
@@ -162,16 +165,19 @@ class OverviewCoordinator(
         youBikeRefreshes: Flow<Unit> = flowOf(Unit),
         legacyPublic: Boolean = true,
         announcementRefreshes: Flow<Unit>,
+        personalCalendarRefreshes: Flow<Unit>,
     ): Flow<OverviewState> = merge(
         refreshes.flatMapLatest {
             merge(
                 if (session != null) scheduleUpdates(session) else flowOf(OverviewUpdate.Schedule(null, false, false)),
                 calendarUpdates(),
-                personalEvents.map<List<PersonalCalendarEvent>, OverviewUpdate> { events ->
-                    OverviewUpdate.PersonalCalendar(events.map(PersonalCalendarEvent::asCalendarEvent), failed = false)
-                }.catch { error ->
-                    if (error !is java.io.IOException) throw error
-                    emit(OverviewUpdate.PersonalCalendar(null, failed = true))
+                personalCalendarRefreshes.onStart { emit(Unit) }.flatMapLatest {
+                    personalEvents.map<List<PersonalCalendarEvent>, OverviewUpdate> { events ->
+                        OverviewUpdate.PersonalCalendar(events.map(PersonalCalendarEvent::asCalendarEvent), failed = false)
+                    }.catch { error ->
+                        if (error !is IOException) throw error
+                        emit(OverviewUpdate.PersonalCalendar(null, failed = true))
+                    }
                 },
                 announcementRefreshes.onStart { emit(Unit) }.flatMapLatest { announcementUpdates() },
                 if (legacyPublic) weatherUpdates() else emptyFlow(),
@@ -364,6 +370,7 @@ class OverviewCoordinator(
             calendarEvents = accumulator.calendarEvents,
             personalCalendarEvents = accumulator.personalCalendarEvents,
             personalCalendarFailed = accumulator.personalCalendarFailed,
+            personalCalendarLoading = accumulator.personalCalendarLoading,
             announcements = accumulator.announcements,
             now = now,
             context = overviewContext(accumulator.schedule, now),
@@ -685,6 +692,7 @@ private data class OverviewAccumulator(
     val calendarEvents: List<SchoolCalendarEvent> = emptyList(),
     val personalCalendarEvents: List<SchoolCalendarEvent> = emptyList(),
     val personalCalendarFailed: Boolean = false,
+    val personalCalendarLoading: Boolean = true,
     val announcementItems: List<OverviewItem> = emptyList(),
     val announcements: List<SchoolAnnouncement> = emptyList(),
     val gradeItems: List<OverviewItem> = emptyList(),
@@ -716,6 +724,7 @@ private data class OverviewAccumulator(
                 compareBy(SchoolCalendarEvent::start, SchoolCalendarEvent::endExclusive, SchoolCalendarEvent::id),
             ) ?: personalCalendarEvents,
             personalCalendarFailed = update.failed,
+            personalCalendarLoading = false,
         )
         is OverviewUpdate.Announcements -> sourceResult(
             source = OverviewSource.Announcements,

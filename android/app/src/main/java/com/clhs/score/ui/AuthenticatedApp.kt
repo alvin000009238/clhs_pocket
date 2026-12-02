@@ -18,12 +18,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import com.clhs.score.domain.overview.customCountdownCalendarEvent
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
+import com.clhs.score.domain.overview.OverviewWidgetConfig
+import com.clhs.score.domain.overview.legacyCountdownPersonalEventId
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -479,6 +476,8 @@ fun AppShell(
                             overviewViewModel::searchLocations, overviewViewModel::searchStations, overviewViewModel::retryLayout,
                             overviewViewModel::markYouBikeWidgetSeen,
                             overviewViewModel::prepareLayoutOrder,
+                            createPersonalEvent = overviewViewModel::createPersonalCalendarEvent,
+                            retryPersonalCalendar = overviewViewModel::retryPersonalCalendar,
                         ) },
                         cwaKeyConfigured = settingsUiState.cwaKeyConfigured,
                         cwaKeySaving = settingsUiState.isSavingCwaKey,
@@ -497,8 +496,6 @@ fun AppShell(
                             when (destination) {
                                 OverviewDestination.Schedule ->
                                     navigator.selectTopLevel(TopLevelDestination.Schedule)
-                                is OverviewDestination.CustomCountdown ->
-                                    navigator.navigate(SchoolCalendarRoute(countdownId = destination.id))
                                 is OverviewDestination.CalendarEvent ->
                                     navigator.navigate(
                                         SchoolCalendarRoute(
@@ -507,7 +504,10 @@ fun AppShell(
                                         ),
                                     )
                                 is OverviewDestination.PersonalCalendarEvent ->
-                                    navigator.navigate(SchoolCalendarRoute(personal = PersonalCalendarLaunch.Detail(destination.id)))
+                                    navigator.navigate(SchoolCalendarRoute(
+                                        personal = PersonalCalendarLaunch.Detail(destination.id),
+                                        stayOnCalendarAfterDetail = destination.fromCountdown,
+                                    ))
                                 OverviewDestination.NewPersonalCalendarEvent ->
                                     navigator.navigate(SchoolCalendarRoute(personal = PersonalCalendarLaunch.Create))
                                 OverviewDestination.Calendar ->
@@ -809,32 +809,19 @@ fun AppShell(
                         factory = SchoolCalendarViewModel.factory(context, route.eventId, fullCalendar = true),
                     )
                     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-                    val countdowns = remember(overviewEditor.committed) {
-                        overviewEditor.committed.orEmpty().mapNotNull { it.customCountdownCalendarEvent() }
+                    val countdownPersonalIds = remember(overviewEditor.committed) {
+                        overviewEditor.committed.orEmpty().mapNotNull {
+                            (it.config() as? OverviewWidgetConfig.PersonalEvent)?.eventId
+                        }.toSet()
                     }
-                    var editingCountdownId by rememberSaveable { mutableStateOf<String?>(null) }
-                    var countdownEditGeneration by remember { mutableIntStateOf(0) }
-                    val countdownScope = rememberCoroutineScope()
                     com.clhs.score.ui.calendar.SchoolCalendarScreen(
                         uiState = uiState,
                         targetEventId = route.eventId,
-                        targetCountdownId = route.countdownId,
-                        stayOnCalendarAfterDetail = route.stayOnCalendarAfterDetail,
-                        countdowns = countdowns,
-                        countdownsLoading = overviewEditor.loading,
-                        onEditCountdown = { id ->
-                            if (overviewEditor.editing) {
-                                android.widget.Toast.makeText(
-                                    context,
-                                    "請先回首頁儲存或取消編輯，再修改倒數",
-                                    android.widget.Toast.LENGTH_LONG,
-                                ).show()
-                            } else {
-                                countdownEditGeneration++
-                                editingCountdownId = id
-                            }
+                        stayOnCalendarAfterDetail = route.stayOnCalendarAfterDetail || route.countdownId != null,
+                        personalLaunch = route.personal ?: route.countdownId?.let {
+                            PersonalCalendarLaunch.Detail(legacyCountdownPersonalEventId(it))
                         },
-                        personalLaunch = route.personal,
+                        countdownPersonalIds = countdownPersonalIds,
                         onSavePersonal = viewModel::savePersonal,
                         onDeletePersonal = viewModel::deletePersonal,
                         onClearPersonal = viewModel::clearPersonal,
@@ -843,8 +830,10 @@ fun AppShell(
                         onRefresh = viewModel::refresh,
                         onSearch = viewModel::search,
                         onClearSearch = viewModel::clearSearch,
-                        onAddToHome = { event ->
-                            if (overviewViewModel.addCalendarCountdown(event.id, event.title)) {
+                        onAddToHome = { event, personal ->
+                            val added = if (personal) overviewViewModel.addPersonalCalendarCountdown(event.id)
+                                else overviewViewModel.addCalendarCountdown(event.id, event.title)
+                            if (added) {
                                 navigator.navigate(OverviewRoute)
                             } else {
                                 android.widget.Toast.makeText(
@@ -872,33 +861,6 @@ fun AppShell(
                         },
                         onNoticeShown = viewModel::consumeNotice,
                     )
-                    val countdownToEdit = overviewEditor.committed.orEmpty().firstOrNull {
-                        it.id == editingCountdownId && it.customCountdownCalendarEvent() != null
-                    }
-                    if (countdownToEdit != null) {
-                        val editGeneration = countdownEditGeneration
-                        com.clhs.score.ui.overview.OverviewWidgetConfigSheet(
-                            widget = countdownToEdit,
-                            customCountdownOnly = true,
-                            state = overviewState,
-                            onSearchLocations = overviewViewModel::searchLocations,
-                            onSearchStations = overviewViewModel::searchStations,
-                            onDismiss = { editingCountdownId = null },
-                            onConfirm = { updated ->
-                                if (!overviewEditor.saving) countdownScope.launch {
-                                    try {
-                                        overviewViewModel.updateCustomCountdown(countdownToEdit, updated)
-                                        if (countdownEditGeneration == editGeneration) editingCountdownId = null
-                                    } catch (error: CancellationException) {
-                                        throw error
-                                    } catch (_: Exception) {
-                                        android.widget.Toast.makeText(context, "倒數未能儲存，請再試一次",
-                                            android.widget.Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            },
-                        )
-                    }
                 }
                 entry<SchoolAnnouncementsRoute> {
                     val context = LocalContext.current

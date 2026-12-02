@@ -18,10 +18,15 @@ import com.clhs.score.domain.overview.OverviewWidgetInstance
 import com.clhs.score.domain.overview.OverviewWidgetSize
 import com.clhs.score.domain.overview.defaultOverviewWidgets
 import com.clhs.score.domain.overview.importOverviewWidgets
+import com.clhs.score.domain.overview.legacyPersonalCalendarEvent
+import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Entity(tableName = "overview_layout_metadata")
 data class OverviewLayoutMetadata(@PrimaryKey val id: Int = 1, val formatVersion: Int = 1, val importedLegacy: Boolean = false)
@@ -83,7 +88,9 @@ abstract class OverviewLayoutDao {
 abstract class OverviewLayoutDatabase : RoomDatabase() { abstract fun layoutDao(): OverviewLayoutDao }
 
 class OverviewLayoutRepository internal constructor(private val dao: OverviewLayoutDao, private val settings: SettingsRepository,
+    private val personalCalendar: PersonalCalendarRepository? = null,
     private val legacyEvents: suspend () -> List<SchoolCalendarEvent> = { emptyList() }) {
+    private val countdownMigration = Mutex()
     fun observe(): Flow<List<OverviewWidgetInstance>> = observeLayout().map { it.widgets }
 
     fun observeLayout(): Flow<OverviewLayoutSnapshot> = flow {
@@ -103,19 +110,31 @@ class OverviewLayoutRepository internal constructor(private val dao: OverviewLay
         })
     }
 
-    internal suspend fun restore(snapshot: OverviewLayoutSnapshot) {
+    internal suspend fun restore(snapshot: OverviewLayoutSnapshot) = countdownMigration.withLock {
         validate(snapshot.widgets)
         dao.restore(snapshot.widgets.entities(), snapshot.legacyOrder)
     }
 
-    internal suspend fun updateCustomCountdown(original: OverviewWidgetInstance, updated: OverviewWidgetInstance) {
-        require(original.id == updated.id &&
-            original.config() is OverviewWidgetConfig.CustomCountdown &&
-            updated.config() is OverviewWidgetConfig.CustomCountdown)
-        check(dao.updateCountdown(original.id, original.configuration, updated.configuration) == 1)
+    internal suspend fun migrateLegacyCountdowns() {
+        val personal = personalCalendar ?: return
+        countdownMigration.withLock {
+            val pending = observe().first().mapNotNull { widget ->
+                widget.legacyPersonalCalendarEvent()?.let { widget to it }
+            }
+            try {
+                personal.importLegacyCountdowns(pending.map { it.second })
+            } catch (_: IOException) {
+                // Keep the original widget configuration until the personal store can be read.
+                return@withLock
+            }
+            pending.forEach { (widget, event) ->
+                val migrated = widget.withConfig(OverviewWidgetConfig.PersonalEvent(event.id))
+                dao.updateCountdown(widget.id, widget.configuration, migrated.configuration)
+            }
+        }
     }
 
-    suspend fun save(widgets: List<OverviewWidgetInstance>) {
+    suspend fun save(widgets: List<OverviewWidgetInstance>) = countdownMigration.withLock {
         validate(widgets)
         dao.replace(widgets.entities())
     }
@@ -134,7 +153,7 @@ class OverviewLayoutRepository internal constructor(private val dao: OverviewLay
         fun get(context: Context): OverviewLayoutRepository = instance ?: synchronized(this) {
             instance ?: context.applicationContext.let { app ->
                 val database = Room.databaseBuilder(app, OverviewLayoutDatabase::class.java, "overview_layout.db").build()
-                OverviewLayoutRepository(database.layoutDao(), SettingsRepository(app)) {
+                OverviewLayoutRepository(database.layoutDao(), SettingsRepository(app), PersonalCalendarRepository(app)) {
                     NetworkSchoolCalendarRepository(app.cacheDir).loadCached()?.feed?.events.orEmpty()
                 }.also { instance = it }
             }

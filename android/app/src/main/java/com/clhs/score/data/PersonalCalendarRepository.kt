@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -19,6 +20,7 @@ import java.util.UUID
 
 private val Context.personalCalendarDataStore by preferencesDataStore("personal_calendar")
 private val calendarKey = stringPreferencesKey("calendar")
+private val importedCountdownIdsKey = stringSetPreferencesKey("imported_countdown_ids")
 private val calendarJson = Json { encodeDefaults = true }
 
 @Serializable
@@ -75,6 +77,21 @@ class PersonalCalendarRepository internal constructor(private val store: DataSto
     constructor(context: Context) : this(context.applicationContext.personalCalendarDataStore)
 
     val events: Flow<List<PersonalCalendarEvent>> = store.data.map(::read)
+
+    internal suspend fun importLegacyCountdowns(imports: List<PersonalCalendarEvent>) {
+        if (imports.isEmpty()) return
+        imports.forEach(PersonalCalendarEvent::validate)
+        store.edit { preferences ->
+            val events = read(preferences)
+            val imported = preferences[importedCountdownIdsKey].orEmpty()
+            val pending = imports.distinctBy { it.id }.filterNot { it.id in imported }
+            if (pending.isEmpty()) return@edit
+            val existingIds = events.mapTo(mutableSetOf()) { it.id }
+            val added = pending.filterNot { it.id in existingIds }
+            if (added.isNotEmpty()) preferences[calendarKey] = encode(events + added)
+            preferences[importedCountdownIdsKey] = imported + pending.map { it.id }
+        }
+    }
 
     suspend fun save(event: PersonalCalendarEvent, isNew: Boolean) {
         event.validate()

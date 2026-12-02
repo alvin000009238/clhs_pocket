@@ -71,13 +71,11 @@ internal fun CalendarAgendaRow(
     event: SchoolCalendarEvent,
     date: LocalDate,
     personal: Boolean,
-    countdown: Boolean,
     showDivider: Boolean,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val accent = if (personal) colors.tertiary else colors.primary
-    val source = "倒數".takeIf { countdown }
     if (showDivider && !event.isAllDay) {
         HorizontalDivider(Modifier.padding(start = 42.dp, end = 14.dp),
             color = colors.outlineVariant.copy(alpha = 0.55f))
@@ -92,7 +90,7 @@ internal fun CalendarAgendaRow(
         val nextMidnight = midnight.plusDays(1)
         val start = maxOf(event.start, midnight).format(agendaTime)
         val end = if (event.endExclusive >= nextMidnight) "24:00" else event.endExclusive.format(agendaTime)
-        if (countdown || event.endExclusive == event.start) start else "$start – $end"
+        if (event.endExclusive == event.start) start else "$start – $end"
     }
     val titleStyle = MaterialTheme.typography.titleMedium
     val firstLineHeight = with(LocalDensity.current) { titleStyle.lineHeight.toDp() }
@@ -116,7 +114,7 @@ internal fun CalendarAgendaRow(
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(event.title, style = titleStyle)
-                AgendaSupportingText(listOfNotNull(schedule, source, event.location).joinToString(" · "))
+                AgendaSupportingText(listOfNotNull(schedule, event.location).joinToString(" · "))
             }
         }
     }
