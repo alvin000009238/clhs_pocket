@@ -683,7 +683,7 @@ class ArchitectureBoundaryTest {
         assertTrue(announcementsSource.contains("more_vert"))
         assertTrue(announcementsSource.contains("PocketOverflowMenuItem("))
         assertTrue(announcementsSource.contains("text = { Text(\"公告更新提醒\") }"))
-        assertFalse(reminderMenu.contains("leadingIcon"))
+        assertTrue(reminderMenu.contains("leadingIcon"))
         assertTrue(announcementsSource.contains("onOpenAnnouncementReminder()"))
         assertFalse(generalSettingsSource.contains("公告更新提醒"))
         assertFalse(generalSettingsSource.contains("onOpenAnnouncementReminder"))

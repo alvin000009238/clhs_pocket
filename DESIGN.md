@@ -80,7 +80,7 @@ App 頂層依序為「首頁、課表、成績、校園」。手機直向使用 
 
 所有子頁共用無文字標題的浮動返回列。返回按鈕左距 20dp，位於狀態列下 8dp，觸控範圍為 48dp。返回鍵下方內容與首頁工具膠囊至時間卡片的起始間距一致，為 16dp。`PocketBackButton` 使用 `PocketCircleIconButton`，以 48dp 圓形承載 24dp 圖示，底色使用 `surfaceContainerHigh`，圖示色使用 `onSurfaceVariant`。
 
-浮出式選單與工具膠囊保留 10dp 間距。公告詳情載入骨架與完成內容使用相同的頂部避讓。浮動導覽與子頁浮動控制項使用單層靜態陰影，模糊半徑 8dp、垂直偏移 2dp、scrim alpha 16%。
+一般選擇下拉選單與工具膠囊保留間距；三點操作選單則從觸發按鈕右上角展開並覆蓋膠囊，容器使用 `MaterialTheme.shapes.large`（24dp）圓角與 `surfaceContainerHigh` 底色，內部項目採 8dp 水平內縮與 16dp 同心圓角。公告詳情載入骨架與完成內容使用相同的頂部避讓。浮動導覽與子頁浮動控制項使用單層靜態陰影，模糊半徑 8dp、垂直偏移 2dp、scrim alpha 16%。
 
 ### 寬度與系統 inset
 

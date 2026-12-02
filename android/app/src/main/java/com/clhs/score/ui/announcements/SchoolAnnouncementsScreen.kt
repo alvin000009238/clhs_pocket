@@ -336,6 +336,7 @@ fun SchoolAnnouncementsScreen(
                 maxLength = SCHOOL_ANNOUNCEMENT_SEARCH_MAX_LENGTH,
                 searchLabel = "搜尋公告", collapsedWidth = 96.dp,
             ) {
+            Box {
             IconButton(
                 modifier = Modifier.pocketOverflowMenuAnchor(overflowMenu),
                 onClick = { showMoreMenu = true },
@@ -343,7 +344,8 @@ fun SchoolAnnouncementsScreen(
             ) {
                 OutlinedRoundedSymbol(icon = "more_vert", contentDescription = "更多選項")
             }
-            PocketOverflowDropdownMenu(state = overflowMenu, offset = androidx.compose.ui.unit.DpOffset(0.dp, 10.dp),
+            PocketOverflowDropdownMenu(
+                state = overflowMenu,
                 expanded = showMoreMenu,
                 onDismissRequest = { showMoreMenu = false },
             ) {
@@ -368,12 +370,14 @@ fun SchoolAnnouncementsScreen(
                 )
                 PocketOverflowMenuItem(
                     text = { Text("公告更新提醒") },
+                    leadingIcon = { OutlinedRoundedSymbol("notifications", contentDescription = null) },
                     onClick = {
                         showMoreMenu = false
                         clearFocusAndHideKeyboard()
                         onOpenAnnouncementReminder()
                     },
                 )
+            }
             }
             }
         },
