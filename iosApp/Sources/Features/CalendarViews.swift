@@ -1,0 +1,808 @@
+import SwiftUI
+@preconcurrency import PocketShared
+
+// MARK: - Calendar
+
+/// Android PR #279's calendar: a month grid with event bars, the selected day, a continuous agenda,
+/// search over school and personal events, and personal events added on this device.
+struct CalendarListView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var pageWidth: CGFloat = 0
+    @Environment(\.openURL) private var openURL
+    @State private var mode = 0
+    @State private var selected: Date?
+    @State private var shownMonth: Date?
+    @State private var query = ""
+    @State private var detail: CalendarItem?
+    @State private var editor: PersonalEventEditor.Request?
+    @State private var jumping = false
+    @State private var agendaTarget: Date?
+
+    private var today: Date { SchoolCalendar.startOfDay(model.now) }
+    private var selectedDay: Date { selected ?? today }
+    private var month: Date { shownMonth ?? monthStart(selectedDay) }
+
+    private func monthStart(_ date: Date) -> Date {
+        let parts = SchoolCalendar.components(date)
+        return SchoolCalendar.date(year: parts.year, month: parts.month, day: 1)
+    }
+
+    private func select(_ day: Date) {
+        selected = SchoolCalendar.startOfDay(day)
+        shownMonth = monthStart(day)
+        agendaTarget = selected
+    }
+
+    /// Pages the month and keeps the selected day number inside it.
+    private func step(_ delta: Int) {
+        guard let next = SchoolCalendar.calendar.date(byAdding: .month, value: delta, to: month) else { return }
+        let parts = SchoolCalendar.components(next)
+        let days = SchoolCalendar.calendar.range(of: .day, in: .month, for: next)?.count ?? 28
+        let day = min(SchoolCalendar.components(selectedDay).day, days)
+        select(SchoolCalendar.date(year: parts.year, month: parts.month, day: day))
+    }
+
+    var body: some View {
+        let items = model.calendarItems
+        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        Group {
+            if !search.isEmpty {
+                ScrollView { searchResults(items, query: search).pocketPage() }
+            } else if (sizeClass == .regular || pageWidth >= 700) && mode == 0 {
+                sideBySide(items)
+            } else if mode == 1 {
+                VStack(spacing: 0) {
+                    modePicker.padding(.horizontal, 16).padding(.top, 8)
+                    readFailure.padding(.horizontal, 16)
+                    agendaList(items)
+                }
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        modePicker
+                        readFailure
+                        monthCard(items)
+                        dayList(items)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .pocketPage()
+                }
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
+        .background(PocketColor.background.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom) {
+            if search.isEmpty && !model.personalCalendar.readFailed { addButton }
+        }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜尋行事曆")
+        .navigationTitle("行事曆")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu("更多", systemImage: "ellipsis") {
+                    Button("回到今天", systemImage: "calendar.badge.clock") { select(today) }
+                    Button("Google 行事曆", systemImage: "safari") {
+                        if let url = URL(string: PocketAnnouncementFeed.shared.SCHOOL_CALENDAR_URL) { openURL(url) }
+                    }
+                    .accessibilityIdentifier("calendar-google")
+                }
+                .accessibilityIdentifier("calendar-menu")
+            }
+        }
+        .sheet(item: $detail) { item in
+            CalendarItemSheet(item: item) { event in
+                detail = nil
+                editor = .init(event: event, day: selectedDay)
+            }
+        }
+        .sheet(item: $editor) { PersonalEventEditor(request: $0) }
+        .sheet(isPresented: $jumping) { jumpSheet }
+        .sensoryFeedback(.selection, trigger: selected)
+        .sensoryFeedback(.selection, trigger: mode)
+    }
+
+    private var modePicker: some View {
+        Picker("檢視方式", selection: $mode) {
+            Text("月曆").tag(0)
+            Text("列表").tag(1)
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("calendar-mode")
+    }
+
+    @ViewBuilder
+    private var readFailure: some View {
+        if model.personalCalendar.readFailed {
+            HStack(spacing: 12) {
+                Text("暫時無法讀取個人行程")
+                    .font(.subheadline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("重試") { model.personalCalendar.reload() }
+                    .buttonStyle(.bordered)
+            }
+            .foregroundStyle(PocketColor.onSurface)
+            .padding(14)
+            .background(PocketColor.surface, in: .rect(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private var addButton: some View {
+        let parts = SchoolCalendar.components(selectedDay)
+        return Button {
+            editor = .init(event: nil, day: selectedDay)
+        } label: {
+            Label("於 \(parts.month)月\(parts.day)日新增", systemImage: "plus")
+                .font(.body.weight(.semibold))
+                .padding(.horizontal, 20)
+                .padding(.vertical, 14)
+                .foregroundStyle(PocketColor.onPrimaryContainer)
+                .background(PocketColor.primaryContainer, in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 8)
+        .accessibilityIdentifier("calendar-add")
+    }
+
+    // MARK: Month
+
+    private func monthCard(_ items: [CalendarItem]) -> some View {
+        let parts = SchoolCalendar.components(month)
+        let days = CalendarAgenda.monthDays(year: parts.year, month: parts.month)
+        let weeks = days.count / 7
+        return PocketCard(padding: 12) {
+            VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Button { jumping = true } label: {
+                        HStack(spacing: 4) {
+                            Text("\(String(parts.year)) 年 \(parts.month) 月")
+                                .font(PocketFont.cardTitle)
+                                .monospacedDigit()
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.6)
+                                .contentTransition(.numericText())
+                            Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).accessibilityHidden(true)
+                        }
+                        .foregroundStyle(PocketColor.onSurface)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(String(parts.year)) 年 \(parts.month) 月")
+                    .accessibilityHint("選擇日期")
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("calendar-title")
+                    Spacer(minLength: 4)
+                    if selectedDay != today {
+                        Button("回到今天") { select(today) }
+                            .font(.subheadline.weight(.medium))
+                            .accessibilityIdentifier("calendar-today")
+                    }
+                    Group {
+                        Button("上個月", systemImage: "chevron.left") { step(-1) }
+                            .accessibilityIdentifier("calendar-previous")
+                        Button("下個月", systemImage: "chevron.right") { step(1) }
+                            .accessibilityIdentifier("calendar-next")
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.circle)
+                }
+                HStack(spacing: 0) {
+                    ForEach(CalendarAgenda.weekdayNames, id: \.self) { name in
+                        Text(name)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(PocketColor.onSurfaceVariant)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .accessibilityHidden(true)
+                VStack(spacing: 2) {
+                    ForEach(0..<weeks, id: \.self) { week in
+                        weekRow(Array(days[week * 7..<week * 7 + 7]), month: parts.month, items: items)
+                    }
+                }
+                .contentShape(.rect)
+                .gesture(
+                    DragGesture(minimumDistance: 30).onEnded { value in
+                        guard abs(value.translation.width) > abs(value.translation.height) * 1.5,
+                              abs(value.translation.width) > 50 else { return }
+                        withAnimation(.snappy) { step(value.translation.width < 0 ? 1 : -1) }
+                    }
+                )
+            }
+        }
+    }
+
+    private func weekRow(_ days: [Date], month: Int, items: [CalendarItem]) -> some View {
+        let weekItems = items.filter { $0.overlaps(days[0], SchoolCalendar.adding(days: 7, to: days[0])) }
+        let layout = CalendarAgenda.tracks(weekStart: days[0], items: weekItems)
+        let showsOverflow = layout.hidden.contains { $0 > 0 }
+        return ZStack(alignment: .topLeading) {
+            HStack(spacing: 0) {
+                ForEach(Array(days.enumerated()), id: \.offset) { column, day in
+                    dayCell(day, inMonth: SchoolCalendar.components(day).month == month,
+                            items: CalendarAgenda.items(weekItems, on: day),
+                            hidden: layout.hidden[column], showsOverflow: showsOverflow)
+                }
+            }
+            MonthTracks(tracks: layout.tracks)
+                .padding(.top, 42)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func dayCell(_ day: Date, inMonth: Bool, items: [CalendarItem], hidden: Int, showsOverflow: Bool) -> some View {
+        let isSelected = day == selectedDay
+        let isToday = day == today
+        return Button { select(day) } label: {
+            VStack(spacing: 0) {
+                Text("\(SchoolCalendar.components(day).day)")
+                    .font(.subheadline.weight(isToday || isSelected ? .bold : .regular))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                    .foregroundStyle(
+                        isSelected ? PocketColor.onPrimary
+                            : isToday ? PocketColor.onPrimaryContainer
+                            : inMonth ? (day < today ? PocketColor.onSurfaceVariant : PocketColor.onSurface) : PocketColor.outline
+                    )
+                    .frame(width: 34, height: 34)
+                    .background(
+                        isSelected ? PocketColor.primary : isToday ? PocketColor.primaryContainer : .clear, in: .circle
+                    )
+                    .padding(.top, 4)
+                Spacer(minLength: CGFloat(CalendarAgenda.trackCount) * 5 + 4)
+                if showsOverflow {
+                    Text(hidden > 0 ? "+\(hidden)" : " ")
+                        .font(.caption2.weight(.semibold))
+                        .monospacedDigit()
+                        .dynamicTypeSize(...DynamicTypeSize.large)
+                        .foregroundStyle(PocketColor.onSurfaceVariant)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: showsOverflow ? 70 : 58, alignment: .top)
+            .background(isSelected ? PocketColor.surfaceHigh.opacity(0.6) : .clear, in: .rect(cornerRadius: 10, style: .continuous))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(CalendarAgenda.spokenLabel(day, isToday: isToday, items: items))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("day-\(SchoolCalendar.key(day))")
+    }
+
+    // MARK: Lists
+
+    private func dayList(_ items: [CalendarItem]) -> some View {
+        let dayItems = CalendarAgenda.items(items, on: selectedDay)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(CalendarAgenda.header(selectedDay))
+                .font(PocketFont.cardTitle)
+                .foregroundStyle(PocketColor.onSurface)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("calendar-day-header")
+                .padding(.horizontal, 4)
+            CalendarItemRows(items: dayItems, day: selectedDay) { detail = $0 }
+        }
+    }
+
+    /// Month and agenda side by side; on iOS 27.1 an ArrangementView keeps both off the fold.
+    @ViewBuilder
+    private func sideBySide(_ items: [CalendarItem]) -> some View {
+        let month = ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                modePicker
+                readFailure
+                monthCard(items)
+                dayList(items)
+            }
+            .padding(.vertical, 16)
+        }
+        #if canImport(SwiftUICore, _version: 8.0.85)
+        if #available(iOS 27.1, *) {
+            ArrangementView {
+                month.padding(.horizontal, 20)
+            } secondary: {
+                agendaList(items).padding(.horizontal, 20)
+            }
+            .arrangementViewStyle(.split.axes(.horizontal))
+        } else {
+            columns(month, items)
+        }
+        #else
+        columns(month, items)
+        #endif
+    }
+
+    private func columns(_ month: some View, _ items: [CalendarItem]) -> some View {
+        HStack(alignment: .top, spacing: 20) {
+            month.frame(maxWidth: 520)
+            agendaList(items).frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private func agendaList(_ items: [CalendarItem]) -> some View {
+        let days = CalendarAgenda.agenda(items, including: today)
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12, pinnedViews: .sectionHeaders) {
+                    ForEach(days, id: \.day) { entry in
+                        Section {
+                            CalendarItemRows(items: entry.items, day: entry.day) { detail = $0 }
+                        } header: {
+                            HStack(spacing: 8) {
+                                Text(CalendarAgenda.header(entry.day))
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(entry.day == today ? PocketColor.primary : PocketColor.onSurface)
+                                if entry.day == today {
+                                    Text("今天").font(.caption.weight(.semibold)).foregroundStyle(PocketColor.primary)
+                                }
+                                Spacer()
+                            }
+                            .padding(.vertical, 6)
+                            .padding(.horizontal, 4)
+                            .background(PocketColor.background)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityAddTraits(.isHeader)
+                        }
+                        .id(SchoolCalendar.key(entry.day))
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+            .accessibilityIdentifier("calendar-agenda")
+            .onAppear { proxy.scrollTo(SchoolCalendar.key(agendaTarget ?? today), anchor: .top) }
+            .onChange(of: agendaTarget) { _, target in
+                guard let target else { return }
+                let key = days.first { $0.day >= target }.map { SchoolCalendar.key($0.day) }
+                if let key { withAnimation(.snappy) { proxy.scrollTo(key, anchor: .top) } }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func searchResults(_ items: [CalendarItem], query: String) -> some View {
+        let results = CalendarAgenda.search(items, query: query, now: model.now)
+        VStack(alignment: .leading, spacing: 12) {
+            if results.upcoming.isEmpty && results.past.isEmpty {
+                ContentUnavailableView.search(text: query)
+            }
+            if !results.upcoming.isEmpty {
+                Text("即將到來").font(.subheadline.weight(.semibold)).padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
+                CalendarItemRows(items: results.upcoming, day: nil) { detail = $0 }
+            }
+            if !results.past.isEmpty {
+                Text("已結束").font(.subheadline.weight(.semibold)).padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
+                CalendarItemRows(items: results.past, day: nil) { detail = $0 }
+            }
+        }
+        .foregroundStyle(PocketColor.onSurface)
+    }
+
+    private var jumpSheet: some View {
+        NavigationStack {
+            DatePicker("日期", selection: Binding(get: { selectedDay }, set: { select($0) }), displayedComponents: .date)
+                .datePickerStyle(.graphical)
+                .environment(\.timeZone, SchoolCalendar.timeZone)
+                .environment(\.calendar, SchoolCalendar.calendar)
+                .padding()
+                .navigationTitle("選擇日期")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("回到今天") { select(today); jumping = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) { Button("完成") { jumping = false } }
+                }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// Continuous bars of one week, school in primary and personal in tertiary like Android.
+private struct MonthTracks: View {
+    let tracks: [CalendarAgenda.Track]
+    @Environment(\.layoutDirection) private var direction
+
+    var body: some View {
+        Canvas { context, size in
+            let column = size.width / 7
+            for track in tracks {
+                let start = direction == .rightToLeft ? 6 - track.end : track.start
+                let rect = CGRect(x: CGFloat(start) * column + 3, y: CGFloat(track.lane) * 5,
+                                  width: CGFloat(track.end - track.start + 1) * column - 6, height: 3)
+                let color: Color = switch track.source {
+                case .school: PocketColor.primary
+                case .personal: PocketColor.tertiary
+                case .countdown: PocketColor.onSecondaryContainer
+                }
+                context.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(color.opacity(track.isAllDay ? 0.8 : 0.5)))
+            }
+        }
+        .frame(height: CGFloat(CalendarAgenda.trackCount) * 5)
+    }
+}
+
+struct CalendarItemRows: View {
+    let items: [CalendarItem]
+    /// The agenda day the rows are shown under; nil in search, which shows each event's own days.
+    let day: Date?
+    let onSelect: (CalendarItem) -> Void
+
+    var body: some View {
+        VStack(spacing: 2) {
+            if items.isEmpty {
+                Text("沒有行程")
+                    .font(.subheadline)
+                    .foregroundStyle(PocketColor.onSurfaceVariant)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background(PocketColor.surfaceLow, in: .rect(cornerRadius: 16, style: .continuous))
+            }
+            ForEach(items) { item in
+                Button { onSelect(item) } label: { row(item) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("event-\(item.id)")
+            }
+        }
+    }
+
+    private func accent(_ source: CalendarItem.Source) -> Color {
+        switch source {
+        case .school: PocketColor.primary
+        case .personal: PocketColor.tertiary
+        case .countdown: PocketColor.onSecondaryContainer
+        }
+    }
+
+    private func row(_ item: CalendarItem) -> some View {
+        let supporting = day.map { CalendarAgenda.supporting(item, on: $0) }
+            ?? ([CalendarAgenda.shortDate(item.firstDay, year: true), CalendarAgenda.supporting(item, on: item.firstDay)]
+                .joined(separator: " · "))
+        return HStack(spacing: 12) {
+            Capsule()
+                .fill(accent(item.source))
+                .frame(width: 4)
+                .frame(minHeight: 36)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.title)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(PocketColor.onSurface)
+                    .multilineTextAlignment(.leading)
+                Text(supporting)
+                    .font(.footnote)
+                    .monospacedDigit()
+                    .foregroundStyle(PocketColor.onSurfaceVariant)
+            }
+            Spacer(minLength: 8)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PocketColor.surfaceLow, in: .rect(cornerRadius: 16, style: .continuous))
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Event detail
+
+/// Detail of any calendar item. Personal events can be edited or deleted; custom countdowns edited.
+struct CalendarItemSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    let item: CalendarItem
+    let onEdit: (PersonalCalendarEvent) -> Void
+    @State private var added = false
+    @State private var confirmingDelete = false
+    @State private var failure: String?
+    @State private var editingCountdown = false
+
+    private var dateText: String {
+        let first = CalendarAgenda.spokenDate(item.firstDay)
+        return item.firstDay == item.lastDay ? first : "\(first) – \(CalendarAgenda.spokenDate(item.lastDay))"
+    }
+
+    private var timeText: String {
+        if item.isAllDay { return "全天" }
+        if item.end == item.start { return SchoolCalendar.time(item.start) }
+        return "\(SchoolCalendar.time(item.start)) – \(SchoolCalendar.time(item.end))"
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text(item.title)
+                        .font(.title3.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("event-title")
+                    LabeledContent("日期", value: dateText)
+                    LabeledContent("時間", value: timeText)
+                    if let location = item.location, !location.isEmpty { LabeledContent("地點", value: location) }
+                    if !item.note.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("備註").font(.footnote).foregroundStyle(PocketColor.onSurfaceVariant)
+                            Text(item.note).textSelection(.enabled)
+                        }
+                    }
+                    LabeledContent("來源", value: item.source == .school ? "學校行事曆" : item.source == .personal ? "個人行程" : "首頁倒數")
+                }
+                Section {
+                    switch item.source {
+                    case .countdown:
+                        Button("編輯首頁倒數", systemImage: "timer") { editingCountdown = true }
+                            .accessibilityIdentifier("event-edit-countdown")
+                    case .school, .personal:
+                        Button(added ? "已加入首頁倒數元件" : "加入首頁倒數元件", systemImage: added ? "checkmark.circle.fill" : "timer") {
+                            addCountdown()
+                        }
+                        .disabled(added)
+                        .accessibilityLabel(added ? "已將「\(item.title)」加入首頁倒數元件" : "將「\(item.title)」加入首頁倒數元件")
+                        .accessibilityIdentifier("event-add-countdown")
+                    }
+                    if item.source == .school {
+                        Button("在 Google 行事曆查看", systemImage: "safari") {
+                            if let url = URL(string: PocketAnnouncementFeed.shared.SCHOOL_CALENDAR_URL) { openURL(url) }
+                        }
+                    }
+                }
+                if item.source == .personal, let event = model.personalCalendar.event(id: item.sourceId) {
+                    Section {
+                        Button("編輯行程", systemImage: "pencil") { onEdit(event) }
+                            .accessibilityIdentifier("event-edit")
+                        Button("刪除行程", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                            .accessibilityIdentifier("event-delete")
+                    }
+                }
+            }
+            .navigationTitle("行程")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+            .confirmationDialog("刪除這筆行程？", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                Button("刪除行程", role: .destructive) { delete() }
+                    .accessibilityIdentifier("event-delete-confirm")
+            }
+            .alert("無法完成", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+                Button("好") {}
+            } message: {
+                Text(failure ?? "")
+            }
+            .sheet(isPresented: $editingCountdown) { CountdownEditor(item: item) }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func addCountdown() {
+        if item.source == .school {
+            model.editDashboard { _, layout in
+                PocketAnnouncementFeed.shared.addEventCountdown(layout: layout, eventId: item.sourceId, clock: model.clock)
+            }
+        } else {
+            model.addCustomCountdown(title: item.title, date: SchoolCalendar.key(item.start),
+                                     time: item.isAllDay ? "" : SchoolCalendar.time(item.start))
+        }
+        added = true
+    }
+
+    private func delete() {
+        do {
+            try model.personalCalendar.delete(id: item.sourceId)
+            dismiss()
+        } catch {
+            failure = "無法刪除行程，請再試一次。"
+        }
+    }
+}
+
+/// Edits the title and moment of a home custom countdown.
+private struct CountdownEditor: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let item: CalendarItem
+    @State private var title = ""
+    @State private var date = Date.now
+    @State private var allDay = true
+    @State private var loaded = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("名稱", text: $title)
+                Toggle("全天", isOn: $allDay)
+                DatePicker("日期", selection: $date, displayedComponents: allDay ? .date : [.date, .hourAndMinute])
+            }
+            .environment(\.timeZone, SchoolCalendar.timeZone)
+            .navigationTitle("編輯首頁倒數")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("儲存") {
+                        model.updateCustomCountdown(widgetId: item.sourceId, title: title, date: SchoolCalendar.key(date),
+                                                    time: allDay ? "" : SchoolCalendar.time(date))
+                        dismiss()
+                    }
+                    .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear {
+                guard !loaded else { return }
+                loaded = true
+                title = item.title
+                date = item.start
+                allDay = item.isAllDay
+            }
+        }
+    }
+}
+
+// MARK: - Personal event editor
+
+struct PersonalEventEditor: View {
+    struct Request: Identifiable {
+        let id = UUID()
+        let event: PersonalCalendarEvent?
+        let day: Date
+    }
+
+    private typealias Draft = PersonalEventDraft
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let request: Request
+    @State private var draft = Draft()
+    @State private var initial = Draft()
+    @State private var loaded = false
+    @State private var confirmingDiscard = false
+    @State private var failure: String?
+
+    private var isDirty: Bool { loaded && draft != initial }
+
+    private var bounds: (start: Date, end: Date) { draft.bounds }
+
+    private var rangeError: String? {
+        bounds.end > bounds.start ? nil : draft.allDay ? "結束日期不可早於開始日期" : "結束時間需晚於開始時間"
+    }
+
+    private var canSave: Bool {
+        !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && rangeError == nil
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("行程名稱", text: limited(\.title, PersonalCalendarEvent.titleLimit))
+                        .accessibilityIdentifier("editor-title")
+                }
+                Section {
+                    Toggle("全天", isOn: $draft.allDay)
+                        .accessibilityIdentifier("editor-all-day")
+                    DatePicker("開始", selection: Binding(get: { draft.start }, set: { draft.moveStart(to: $0) }), displayedComponents: draft.allDay ? .date : [.date, .hourAndMinute])
+                        .accessibilityIdentifier("editor-start")
+                    DatePicker("結束", selection: $draft.end, displayedComponents: draft.allDay ? .date : [.date, .hourAndMinute])
+                        .accessibilityIdentifier("editor-end")
+                } footer: {
+                    if let rangeError {
+                        Text(rangeError).foregroundStyle(PocketColor.negative).accessibilityIdentifier("editor-error")
+                    }
+                }
+                Section {
+                    TextField("地點（選填）", text: limited(\.location, PersonalCalendarEvent.locationLimit))
+                        .accessibilityIdentifier("editor-location")
+                    TextField("備註（選填）", text: limited(\.note, PersonalCalendarEvent.noteLimit), axis: .vertical)
+                        .lineLimit(3...8)
+                        .accessibilityIdentifier("editor-note")
+                }
+            }
+            .environment(\.timeZone, SchoolCalendar.timeZone)
+            .environment(\.calendar, SchoolCalendar.calendar)
+            .navigationTitle(request.event == nil ? "新增行程" : "編輯行程")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { if isDirty { confirmingDiscard = true } else { dismiss() } }
+                        .accessibilityIdentifier("editor-cancel")
+                        .confirmationDialog("捨棄這些變更？", isPresented: $confirmingDiscard, titleVisibility: .visible) {
+                            Button("捨棄變更", role: .destructive) { dismiss() }
+                                .accessibilityIdentifier("editor-discard")
+                            Button("繼續編輯", role: .cancel) {}
+                        }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("儲存") { save() }
+                        .disabled(!canSave)
+                        .accessibilityIdentifier("editor-save")
+                }
+            }
+            .interactiveDismissDisabled(isDirty)
+            .alert("無法儲存", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+                Button("好") {}
+            } message: {
+                Text(failure ?? "")
+            }
+            .onAppear(perform: load)
+        }
+    }
+
+    private func limited(_ path: WritableKeyPath<Draft, String>, _ limit: Int) -> Binding<String> {
+        Binding(get: { draft[keyPath: path] }, set: { draft[keyPath: path] = String($0.prefix(limit)) })
+    }
+
+    private func load() {
+        guard !loaded else { return }
+        let next = request.event.flatMap(Draft.init(event:)) ?? Draft(day: request.day)
+        draft = next
+        initial = next
+        loaded = true
+    }
+
+    private func save() {
+        let event = draft.event(id: request.event?.id ?? PersonalCalendarEvent.newID())
+        do {
+            try model.personalCalendar.save(event, isNew: request.event == nil)
+            dismiss()
+        } catch PersonalCalendarStore.StoreError.missing {
+            failure = "這筆行程已移除或目前未收錄。"
+        } catch {
+            failure = "無法儲存行程，請再試一次。"
+        }
+    }
+}
+
+/// The editable form of a personal event; an all-day draft keeps an inclusive last day.
+struct PersonalEventDraft: Equatable {
+    var title = ""
+    var allDay = true
+    var start = Date.now
+    var end = Date.now
+    var location = ""
+    var note = ""
+
+    init() {}
+
+    /// A new 09:00–10:00 event on [day].
+    init(day: Date) {
+        let day = SchoolCalendar.startOfDay(day)
+        start = day.addingTimeInterval(9 * 3600)
+        end = day.addingTimeInterval(10 * 3600)
+    }
+
+    init?(event: PersonalCalendarEvent) {
+        guard let bounds = event.bounds else { return nil }
+        title = event.title
+        allDay = event.isAllDay
+        start = bounds.start
+        end = event.isAllDay ? SchoolCalendar.adding(days: -1, to: bounds.end) : bounds.end
+        location = event.location
+        note = event.note
+    }
+
+    /// The saved range: whole days end at the next midnight, timed events at their end time.
+    var bounds: (start: Date, end: Date) {
+        allDay ? (SchoolCalendar.startOfDay(start), SchoolCalendar.adding(days: 1, to: end)) : (start, end)
+    }
+
+    /// Moving the start keeps the event's length, like Android.
+    mutating func moveStart(to date: Date) {
+        let length = end.timeIntervalSince(start)
+        start = date
+        if length >= 0 { end = date.addingTimeInterval(length) }
+    }
+
+    func event(id: String) -> PersonalCalendarEvent {
+        let bounds = bounds
+        let time: PersonalCalendarEvent.Time = allDay
+            ? .allDay(startDate: SchoolCalendar.key(bounds.start), endDateExclusive: SchoolCalendar.key(bounds.end))
+            : .timed(startMillis: Int64((start.timeIntervalSince1970 * 1000).rounded()),
+                     endMillis: Int64((end.timeIntervalSince1970 * 1000).rounded()))
+        return PersonalCalendarEvent(id: id, title: title, time: time, location: location, note: note)
+    }
+}

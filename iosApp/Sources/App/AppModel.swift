@@ -80,6 +80,7 @@ final class AppModel {
         static let scheduleYear = "scheduleYear"
         static let unread = "unreadAnnouncementIds"
         static let bookmarks = "bookmarkedAnnouncementIds"
+        static let campusPin = "campusPinnedAnnouncementId"
         static let lessonAlerts = "notifyLessons"
         static let gradeAlerts = "notifyGrades"
         static let announcementAlerts = "notifyAnnouncements"
@@ -96,6 +97,8 @@ final class AppModel {
     let live: LiveDataController?
     /// Face ID / Touch ID / passcode lock over the whole window.
     let lock: AppLockController
+    /// Personal calendar events, kept on this device only.
+    let personalCalendar: PersonalCalendarStore
     /// Message of an account action that failed (for example an incomplete logout cleanup).
     var accountError: String?
 
@@ -266,9 +269,32 @@ final class AppModel {
     var bookmarkedAnnouncementIds: Set<String> {
         didSet {
             defaults.set(Array(bookmarkedAnnouncementIds), forKey: Key.bookmarks)
+            // A pin belongs to a bookmark: removing the bookmark removes the pin with it.
+            if campusPinnedAnnouncementId != nil {
+                campusPinnedAnnouncementId = CampusPinRule.kept(campusPinnedAnnouncementId, bookmarks: bookmarkedAnnouncementIds)
+            }
             guard oldValue != bookmarkedAnnouncementIds, !resettingPreferences, usesLiveData else { return }
             live?.syncBookmarks(bookmarkedAnnouncementIds)
         }
+    }
+
+    /// The bookmarked announcement shown on the campus hub instead of the school's pinned one.
+    private(set) var campusPinnedAnnouncementId: String? = nil {
+        didSet { defaults.set(campusPinnedAnnouncementId, forKey: Key.campusPin) }
+    }
+
+    /// Pins a bookmarked announcement to the campus hub, replacing any earlier pin.
+    /// Returns false, changing nothing, when the announcement is not bookmarked.
+    @discardableResult
+    func pinToCampus(_ id: String) -> Bool {
+        guard let pin = CampusPinRule.pin(id, bookmarks: bookmarkedAnnouncementIds) else { return false }
+        campusPinnedAnnouncementId = pin
+        return true
+    }
+
+    /// Unpins [id] if it is the current pin; the bookmark stays.
+    func removeCampusPin(_ id: String) {
+        campusPinnedAnnouncementId = CampusPinRule.unpinned(campusPinnedAnnouncementId, id: id)
     }
 
     // Notification and quiet-hours preferences live in `PlatformSettings`, which the platform
@@ -343,6 +369,9 @@ final class AppModel {
             defaults.removePersistentDomain(forName: domain)
             lockSetting.set(false)
         }
+        let calendarURL = PersonalCalendarStore.standardURL()
+        if PocketLaunch.resetsLocalState { try? FileManager.default.removeItem(at: calendarURL) }
+        personalCalendar = PersonalCalendarStore(url: calendarURL)
         hasCompletedOnboarding = defaults.bool(forKey: Key.onboarding)
         let scope = defaults.string(forKey: Key.alertScope) ?? UUID().uuidString
         defaults.set(scope, forKey: Key.alertScope)
@@ -356,7 +385,9 @@ final class AppModel {
         weatherSource = defaults.string(forKey: Key.weatherSource) ?? "open-meteo"
         let lockEnabled = lockSetting.isEnabled
         appLockEnabled = lockEnabled
-        bookmarkedAnnouncementIds = Set(defaults.stringArray(forKey: Key.bookmarks) ?? [])
+        let bookmarks = Set(defaults.stringArray(forKey: Key.bookmarks) ?? [])
+        bookmarkedAnnouncementIds = bookmarks
+        campusPinnedAnnouncementId = defaults.string(forKey: Key.campusPin).flatMap { CampusPinRule.kept($0, bookmarks: bookmarks) }
         let opensSchedule = defaults.bool(forKey: Key.startOnSchedule)
         startOnSchedule = opensSchedule
         developerEnabled = defaults.bool(forKey: Key.developer)
@@ -397,6 +428,7 @@ final class AppModel {
         accountError = storageFailure
         usage.record(.appOpen)
         usage.record(UsageMetric(tab: selectedTab))
+        if PocketLaunch.demoPersonalEvents, personalCalendar.events.isEmpty { seedDemoPersonalEvents() }
     }
 
     var sharedWeatherSource: WeatherSource { weatherSource == "cwa" ? .cwa : .openMeteo }
@@ -495,6 +527,51 @@ final class AppModel {
             layout: dashboardDraft ?? dashboardLayout, columns: Int32(columns), clock: clock, signedIn: isSignedIn,
             unreadIds: unreadAnnouncementIds, bookmarkedIds: bookmarkedAnnouncementIds
         )
+    }
+
+    /// The current time on the school's clock.
+    var now: Date {
+        SchoolCalendar.date(year: Int(clock.year), month: Int(clock.month), day: Int(clock.day), minute: Int(clock.minuteOfDay))
+    }
+
+    /// School events, personal events and home custom countdowns.
+    var calendarItems: [CalendarItem] {
+        PocketCampusStore.shared.calendarEntries(clock: clock).compactMap(CalendarItem.init(school:))
+            + personalCalendar.events.compactMap(CalendarItem.init(personal:))
+            + HomeCountdown.all(in: dashboardLayout).compactMap(\.item)
+    }
+
+    /// Adds a home countdown widget counting down to [date] (`yyyy-MM-dd`) and [time] (`HH:mm` or empty).
+    func addCustomCountdown(title: String, date: String, time: String) {
+        let clock = clock
+        editDashboard { dashboard, layout in
+            let before = Set(dashboard.instances(layout: layout).map(\.id))
+            let added = dashboard.add(layout: layout, type: "countdown", clock: clock)
+            guard let id = dashboard.instances(layout: added).first(where: { !before.contains($0.id) })?.id else { return layout }
+            return dashboard.setCustomCountdown(layout: added, id: id, title: title, date: date, time: time)
+        }
+    }
+
+    func updateCustomCountdown(widgetId: String, title: String, date: String, time: String) {
+        editDashboard { $0.setCustomCountdown(layout: $1, id: widgetId, title: title, date: date, time: time) }
+    }
+
+    private func seedDemoPersonalEvents() {
+        let today = SchoolCalendar.date(year: Int(storedClock.year), month: Int(storedClock.month), day: Int(storedClock.day))
+        func day(_ offset: Int) -> String { SchoolCalendar.key(SchoolCalendar.adding(days: offset, to: today)) }
+        func millis(_ offset: Int, _ hour: Int, _ minute: Int = 0) -> Int64 {
+            Int64(SchoolCalendar.adding(days: offset, to: today).addingTimeInterval(TimeInterval(hour * 3600 + minute * 60))
+                .timeIntervalSince1970 * 1000)
+        }
+        let events = [
+            PersonalCalendarEvent(id: "8d0f7a52-3c1e-4b8e-9a51-0b2f6c1d9e01", title: "社團成果發表彩排",
+                                  time: .timed(startMillis: millis(1, 16), endMillis: millis(1, 18)), location: "活動中心"),
+            PersonalCalendarEvent(id: "8d0f7a52-3c1e-4b8e-9a51-0b2f6c1d9e02", title: "英文檢定報名截止",
+                                  time: .allDay(startDate: day(4), endDateExclusive: day(5)), note: "記得帶照片"),
+            PersonalCalendarEvent(id: "8d0f7a52-3c1e-4b8e-9a51-0b2f6c1d9e03", title: "家族旅行",
+                                  time: .allDay(startDate: day(9), endDateExclusive: day(12)), location: "花蓮"),
+        ]
+        for event in events { try? personalCalendar.save(event, isNew: true) }
     }
 
     func editDashboard(_ change: (PocketDashboard, String) -> String) {
@@ -795,6 +872,12 @@ final class AppModel {
             accountError = Self.cleanupMessage(PocketError(error))
             succeeded = false
         }
+        do {
+            try personalCalendar.clear()
+        } catch {
+            if succeeded { accountError = "無法刪除個人行程，請再試一次。" }
+            succeeded = false
+        }
         // Returning the preferences to their defaults must not write anything back: no read-state
         // file, no refetched public data, no republished widget.
         resettingPreferences = true
@@ -809,6 +892,7 @@ final class AppModel {
         // The demo's unread markers belong to the demo's own announcements only.
         unreadAnnouncementIds = live == nil ? PocketCampusStore.shared.defaultUnreadIds() : []
         bookmarkedAnnouncementIds = []
+        campusPinnedAnnouncementId = nil
         weatherSource = "open-meteo"
         startOnSchedule = false
         developerEnabled = false
@@ -877,4 +961,14 @@ extension PocketAlertRow: @retroactive Identifiable {}
 extension PocketChoice: @retroactive Identifiable {}
 extension PocketWidgetType: @retroactive Identifiable {
     public var id: String { type }
+}
+
+/// Android `AnnouncementBookmarkRepository` campus pin rules: one pin, always a bookmarked announcement.
+enum CampusPinRule {
+    /// The new pin for [id], replacing any other; nil when [id] is not bookmarked.
+    static func pin(_ id: String, bookmarks: Set<String>) -> String? { bookmarks.contains(id) ? id : nil }
+    /// The pin that survives a bookmark change.
+    static func kept(_ pin: String?, bookmarks: Set<String>) -> String? { pin.flatMap { bookmarks.contains($0) ? $0 : nil } }
+    /// Unpinning [id] only clears the pin when it is the pinned one; the bookmark stays.
+    static func unpinned(_ pin: String?, id: String) -> String? { pin == id ? nil : pin }
 }

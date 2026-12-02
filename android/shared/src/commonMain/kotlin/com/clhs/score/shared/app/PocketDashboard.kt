@@ -73,6 +73,8 @@ data class PocketWidget(
     val priorities: List<PocketChoice> = emptyList(),
     /** Calendar: events longer than this many days are hidden; 0 shows every event. */
     val maxEventDurationDays: Int = 0,
+    /** List rows the widget shows: one at a single-row size, otherwise [limit]. */
+    val shown: Int = 0,
 )
 
 /** One weather reading the live data owner should load: the location and source a widget chose. */
@@ -275,6 +277,7 @@ object PocketDashboard {
                     PocketChoice(it.name, it.title, "")
                 } else emptyList(),
                 maxEventDurationDays = list?.maxEventDurationDays ?: 0,
+                shown = shown,
             )
         }
     }

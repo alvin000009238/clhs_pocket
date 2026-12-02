@@ -232,4 +232,24 @@ class PocketScheduleStoreTest {
         assertEquals(listOf("數學"), PocketScheduleStore.overrides(imported).map { it.original })
         PocketScheduleStore.schedule(PocketScheduleScope.CURRENT_WEEK, PocketClock(2026, 11, 18, 3, 635), "", 0, imported)
     }
+
+    @Test
+    fun personalHomeEventsFollowTheSchoolWindowLengthLimitAndCount() {
+        fun entry(id: String, start: String, end: String, allDay: Boolean = true) =
+            PocketCalendarEntry(id, id, start, end, allDay, null)
+        val extra = listOf(
+            entry("p-soon", "2026-11-18T16:00", "2026-11-18T18:00", allDay = false),
+            entry("p-long", "2026-11-19T00:00", "2026-11-29T00:00"),
+            entry("p-late", "2026-12-10T00:00", "2026-12-11T00:00"),
+            entry("p-past", "2026-11-17T00:00", "2026-11-18T00:00"),
+            entry("p-bad", "2026-11-19", "2026-11-20"),
+        )
+        val all = PocketCampusStore.homeEvents(clock, 20, 0, extra).map { it.id }
+        assertTrue("p-soon" in all && "p-long" in all, all.toString())
+        assertFalse("p-late" in all, "only events starting within 14 days are listed")
+        assertFalse("p-past" in all, "an event that ended is not listed")
+        assertFalse("p-bad" in all)
+        assertFalse("p-long" in PocketCampusStore.homeEvents(clock, 20, 7, extra).map { it.id }, "隱藏長行程 applies too")
+        assertEquals(1, PocketCampusStore.homeEvents(clock, 1, 0, extra).size)
+    }
 }

@@ -327,6 +327,7 @@ struct DataSettingsView: View {
     @State private var exporting = false
     @State private var exported: PocketSettingsFile?
     @State private var confirmingDelete = false
+    @State private var confirmingClearEvents = false
     @State private var message: String?
     @State private var pendingImport: PendingImport?
     @State private var settingsDamaged = false
@@ -381,6 +382,24 @@ struct DataSettingsView: View {
                         .accessibilityIdentifier("data-reset-settings")
                     }
                 }
+            }
+            Section {
+                Button("刪除所有個人行程", systemImage: "calendar.badge.minus", role: .destructive) { confirmingClearEvents = true }
+                    .disabled(model.personalCalendar.events.isEmpty && !model.personalCalendar.readFailed)
+                    .accessibilityIdentifier("data-clear-personal-events")
+                    .confirmationDialog("刪除所有個人行程？", isPresented: $confirmingClearEvents, titleVisibility: .visible) {
+                        Button("全部刪除", role: .destructive) {
+                            do {
+                                try model.personalCalendar.clear()
+                                message = "已刪除所有個人行程。"
+                            } catch {
+                                message = "無法刪除行程，請再試一次。"
+                            }
+                        }
+                        Button("取消", role: .cancel) {}
+                    } message: {
+                        Text("這會清除這部裝置上的所有個人行程。")
+                    }
             }
             Section {
                 Button("刪除這台裝置上的資料", systemImage: "trash", role: .destructive) { confirmingDelete = true }

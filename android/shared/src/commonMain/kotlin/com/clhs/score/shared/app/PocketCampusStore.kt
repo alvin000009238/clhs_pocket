@@ -6,7 +6,9 @@ import com.clhs.score.data.RecordCategoryCount
 
 import com.clhs.score.data.MeritRecord
 
+import com.clhs.score.data.FakeData
 import com.clhs.score.data.FakeRecordData
+import com.clhs.score.shared.time.at
 import com.clhs.score.shared.time.compareTo
 import com.clhs.score.shared.time.datePart
 import com.clhs.score.shared.time.epochDay
@@ -37,6 +39,11 @@ data class PocketAnnouncementDetail(
     val images: List<PocketAnnouncementImage> = emptyList(),
     /** The page a link announcement points to; null for an ordinary one. */
     val externalUrl: String? = null,
+    val issuer: String = "",
+    /** The school's body has tables the native renderer leaves out; the reader opens the original. */
+    val containsTables: Boolean = false,
+    /** Only the list summary is known (no body yet), so opening it does not count as read. */
+    val isSummaryOnly: Boolean = false,
 )
 
 /** [canPreview] is false for images outside the school site, which are opened on request only, as on Android. */
@@ -58,6 +65,16 @@ data class PocketCalendarMonth(
     val weekdays: List<String>,
     val days: List<PocketCalendarDay>,
     val events: List<PocketEventRow>,
+)
+
+/** A school calendar event for iOS; [start] and [endExclusive] are local `yyyy-MM-ddTHH:mm` texts. */
+data class PocketCalendarEntry(
+    val id: String,
+    val title: String,
+    val start: String,
+    val endExclusive: String,
+    val isAllDay: Boolean,
+    val location: String?,
 )
 
 data class PocketRecordCount(val category: String, val count: Int, val isConcern: Boolean)
@@ -160,6 +177,9 @@ object PocketCampusStore {
                 html = formattingHtml(live.htmlContent),
                 images = live.images.map { PocketAnnouncementImage(it.url, it.description, it.canPreview) },
                 externalUrl = live.externalUrl,
+                issuer = live.issuer,
+                containsTables = live.containsTables,
+                isSummaryOnly = live.isSummaryOnly,
             )
         }
         item ?: return null
@@ -170,18 +190,26 @@ object PocketCampusStore {
             unit = item.unit,
             category = item.category,
             isPinned = item.isPinned,
+            issuer = item.issuer,
             paragraphs = listOf(
                 "各位同學好：",
                 "「${item.title}」相關事項已公告，請同學留意時程並依規定辦理。若有疑問，請於上班時間洽${item.unit}。",
                 "此為示範資料，內容為虛構，僅用於展示公告內文的排版。",
             ),
-            attachments = if (item.isPinned || item.category == "活動") {
+            attachments = if (item.isPinned) {
+                FakeData.examAnnouncementDetail.attachments.map { file ->
+                    PocketAttachment(file.name, file.sizeBytes?.let { "${(it + 1023) / 1024} KB" }.orEmpty(), file.url)
+                }
+            } else if (item.category == "活動") {
                 listOf(PocketAttachment("實施計畫.pdf", "248 KB"), PocketAttachment("報名表.docx", "36 KB"))
             } else emptyList(),
             officialUrl = "https://www.clhs.tyc.edu.tw/ischool/public/news_view/show.php?nid=${item.id}",
-            html = "<p>各位同學好：</p>" +
+            // The pinned sample stands for a school page with a schedule table the app leaves out.
+            containsTables = item.isPinned,
+            html = if (item.isPinned) formattingHtml(FakeData.examAnnouncementDetail.htmlContent) else "<p>各位同學好：</p>" +
                 "<p>「${item.title}」相關事項已公告，請同學留意時程並<b>依規定辦理</b>。</p>" +
-                "<ul><li>請於期限內完成，<u>逾期不受理</u>。</li><li>若有疑問，請於上班時間洽${item.unit}。</li></ul>" +
+                "<ul><li>請於期限內完成，<u>逾期不受理</u>。<ul><li>以學校最新公告為準。</li></ul></li>" +
+                "<li>若有疑問，請於上班時間洽${item.unit}。</li></ul>" +
                 "<p>詳細說明請見<a href=\"https://www.clhs.tyc.edu.tw/\">學校網站</a>。</p>" +
                 "<p>此為示範資料，內容為虛構，僅用於展示公告內文的排版。</p>",
         )
@@ -256,6 +284,37 @@ object PocketCampusStore {
     private fun overlapsMonth(event: com.clhs.score.data.SchoolCalendarEvent, year: Int, month: Int): Boolean {
         val next = if (month == 12) localDateOf(year + 1, 1, 1) else localDateOf(year, month + 1, 1)
         return event.start.datePart() < next && DemoCampus.lastDay(event) >= localDateOf(year, month, 1)
+    }
+
+    fun calendarEntries(clock: PocketClock): List<PocketCalendarEntry> = DemoCampus.sharedEvents(clock).map {
+        PocketCalendarEntry(it.id, it.title, it.start.toString(), it.endExclusive.toString(), it.isAllDay, it.location)
+    }
+
+    /**
+     * The home 「近期行程」 rows with [extra] events the app does not own, such as personal ones, chosen by the
+     * same rules as school events: starting within 14 days, at most [maxEventDurationDays] long (0 keeps
+     * every length) and [limit] rows. Entries with unreadable times are left out.
+     */
+    fun homeEvents(
+        clock: PocketClock, limit: Int, maxEventDurationDays: Int, extra: List<PocketCalendarEntry>,
+    ): List<PocketEventRow> {
+        val config = com.clhs.score.domain.overview.OverviewWidgetConfig.ListItems(
+            limit.coerceIn(1, 20), maxEventDurationDays = maxEventDurationDays.takeIf { it > 0 },
+        )
+        return DemoCampus.events(clock, config, config.limit, extra.mapNotNull { it.toEvent() })
+    }
+
+    private fun PocketCalendarEntry.toEvent(): com.clhs.score.data.SchoolCalendarEvent? {
+        fun parse(text: String): com.clhs.score.shared.time.LocalDateTime? {
+            if (text.length < 16 || text[10] != 'T') return null
+            val date = com.clhs.score.shared.time.parseLocalDateOrNull(text.take(10)) ?: return null
+            val hour = text.substring(11, 13).toIntOrNull()?.takeIf { it in 0..23 } ?: return null
+            val minute = text.substring(14, 16).toIntOrNull()?.takeIf { it in 0..59 } ?: return null
+            return date.at(com.clhs.score.shared.time.localTimeOf(hour, minute))
+        }
+        val start = parse(start) ?: return null
+        val end = parse(endExclusive) ?: return null
+        return com.clhs.score.data.SchoolCalendarEvent(id, title, start, end, isAllDay, location)
     }
 
     fun eventsOn(clock: PocketClock, dayKey: String): List<PocketEventRow> {

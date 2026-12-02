@@ -103,9 +103,9 @@ internal object DemoCampus {
     }
 
     /** The public half of the shared overview state for [clock]. */
-    fun overview(clock: PocketClock): OverviewState {
+    fun overview(clock: PocketClock, extra: List<SchoolCalendarEvent> = emptyList()): OverviewState {
         val now = clock.dateTime()
-        val events = sharedEvents(clock)
+        val events = sharedEvents(clock) + extra
         return OverviewState(
             calendarEvents = events,
             announcements = sharedAnnouncements(clock),
@@ -207,9 +207,10 @@ internal object DemoCampus {
 
     fun events(
         clock: PocketClock, config: OverviewWidgetConfig.ListItems = OverviewWidgetConfig.ListItems(20), shown: Int = config.limit,
+        extra: List<SchoolCalendarEvent> = emptyList(),
     ): List<PocketEventRow> {
-        val byId = sharedEvents(clock).associateBy { it.id }
-        return overview(clock).recentEvents(config.copy(limit = shown.coerceIn(1, 20)))
+        val byId = (sharedEvents(clock) + extra).associateBy { it.id }
+        return overview(clock, extra).recentEvents(config.copy(limit = shown.coerceIn(1, 20)))
             .mapNotNull { byId[(it.destination as? OverviewDestination.CalendarEvent)?.id] }
             .map { eventRow(it, clock.date(), clock.dateTime()) }
     }

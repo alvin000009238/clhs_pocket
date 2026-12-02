@@ -1,0 +1,205 @@
+import Foundation
+import Observation
+
+/// Dates and times of the school calendar, always in the school's time zone.
+enum SchoolCalendar {
+    static let timeZone = TimeZone(identifier: "Asia/Taipei")!
+    static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        calendar.locale = Locale(identifier: "zh_Hant_TW")
+        calendar.firstWeekday = 1
+        return calendar
+    }()
+
+    private static func formatter(_ format: String) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = format
+        return formatter
+    }
+
+    private static let dayFormat = formatter("yyyy-MM-dd")
+    private static let dateTimeFormat = formatter("yyyy-MM-dd'T'HH:mm")
+    private static let timeFormat = formatter("HH:mm")
+
+    /// Start of the `yyyy-MM-dd` day.
+    static func day(_ text: String) -> Date? {
+        guard text.count == 10 else { return nil }
+        return dayFormat.date(from: text)
+    }
+
+    /// A local `yyyy-MM-ddTHH:mm[:ss]` text from the shared calendar.
+    static func dateTime(_ text: String) -> Date? {
+        guard text.count >= 16 else { return nil }
+        return dateTimeFormat.date(from: String(text.prefix(16)))
+    }
+
+    static func key(_ date: Date) -> String { dayFormat.string(from: date) }
+    static func time(_ date: Date) -> String { timeFormat.string(from: date) }
+    static func startOfDay(_ date: Date) -> Date { calendar.startOfDay(for: date) }
+    static func adding(days: Int, to date: Date) -> Date {
+        calendar.date(byAdding: .day, value: days, to: startOfDay(date)) ?? date
+    }
+
+    static func components(_ date: Date) -> (year: Int, month: Int, day: Int, weekday: Int) {
+        let parts = calendar.dateComponents([.year, .month, .day, .weekday], from: date)
+        return (parts.year ?? 0, parts.month ?? 0, parts.day ?? 0, parts.weekday ?? 1)
+    }
+
+    static func date(year: Int, month: Int, day: Int, minute: Int = 0) -> Date {
+        let start = calendar.date(from: DateComponents(year: year, month: month, day: day)) ?? .now
+        return start.addingTimeInterval(TimeInterval(minute * 60))
+    }
+}
+
+/// Android `PersonalCalendarEvent`: an event the student keeps on this device only.
+struct PersonalCalendarEvent: Codable, Hashable, Identifiable, Sendable {
+    enum Time: Codable, Hashable, Sendable {
+        /// `yyyy-MM-dd` days; the end day is exclusive.
+        case allDay(startDate: String, endDateExclusive: String)
+        case timed(startMillis: Int64, endMillis: Int64)
+    }
+
+    static let titleLimit = 100
+    static let locationLimit = 150
+    static let noteLimit = 2000
+
+    var id: String
+    var title: String
+    var time: Time
+    var location = ""
+    var note = ""
+
+    static func newID() -> String { UUID().uuidString.lowercased() }
+
+    var isAllDay: Bool { if case .allDay = time { true } else { false } }
+
+    /// Start and exclusive end.
+    var bounds: (start: Date, end: Date)? {
+        switch time {
+        case let .allDay(start, end):
+            guard let start = SchoolCalendar.day(start), let end = SchoolCalendar.day(end) else { return nil }
+            return (start, end)
+        case let .timed(start, end):
+            return (Date(timeIntervalSince1970: Double(start) / 1000), Date(timeIntervalSince1970: Double(end) / 1000))
+        }
+    }
+
+    var isValid: Bool {
+        guard UUID(uuidString: id) != nil, id == id.lowercased(),
+              !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, title.count <= Self.titleLimit,
+              location.count <= Self.locationLimit, note.count <= Self.noteLimit,
+              let bounds else { return false }
+        return bounds.end > bounds.start
+    }
+}
+
+/// Versioned JSON file of the personal events, like Android's `PersonalCalendarRepository`.
+///
+/// The file stays on this device: it is excluded from device backups, settings export and the
+/// widget snapshot. A file that cannot be read is never overwritten; writes fail until it is read.
+@MainActor
+@Observable
+final class PersonalCalendarStore {
+    enum StoreError: Error, Equatable {
+        case unreadable, invalid, conflict, missing, io
+    }
+
+    private struct File: Codable {
+        var version: Int
+        var events: [PersonalCalendarEvent]
+    }
+
+    static let version = 1
+
+    private(set) var events: [PersonalCalendarEvent] = []
+    private(set) var readFailed = false
+    @ObservationIgnored private let url: URL
+
+    init(url: URL) {
+        self.url = url
+        reload()
+    }
+
+    static func standardURL() -> URL {
+        let base = (try? FileManager.default.url(
+            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+        )) ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("PocketData", isDirectory: true)
+            .appendingPathComponent("personal_calendar.json")
+    }
+
+    func reload() {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            events = []
+            readFailed = false
+            return
+        }
+        do {
+            let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
+            guard file.version == Self.version, file.events.allSatisfy(\.isValid),
+                  Set(file.events.map(\.id)).count == file.events.count else { throw StoreError.unreadable }
+            events = file.events
+            readFailed = false
+        } catch {
+            events = []
+            readFailed = true
+        }
+    }
+
+    func event(id: String) -> PersonalCalendarEvent? { events.first { $0.id == id } }
+
+    func save(_ event: PersonalCalendarEvent, isNew: Bool) throws {
+        guard !readFailed else { throw StoreError.unreadable }
+        var event = event
+        event.title = event.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        event.location = event.location.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard event.isValid else { throw StoreError.invalid }
+        var next = events
+        if let index = next.firstIndex(where: { $0.id == event.id }) {
+            guard !isNew else { throw StoreError.conflict }
+            next[index] = event
+        } else {
+            guard isNew else { throw StoreError.missing }
+            next.append(event)
+        }
+        try write(next)
+        events = next
+    }
+
+    func delete(id: String) throws {
+        guard !readFailed else { throw StoreError.unreadable }
+        let next = events.filter { $0.id != id }
+        guard next.count != events.count else { return }
+        try write(next)
+        events = next
+    }
+
+    /// Removes every personal event, including an unreadable file.
+    func clear() throws {
+        if FileManager.default.fileExists(atPath: url.path) {
+            do { try FileManager.default.removeItem(at: url) } catch { throw StoreError.io }
+        }
+        events = []
+        readFailed = false
+    }
+
+    private func write(_ events: [PersonalCalendarEvent]) throws {
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            let data = try encoder.encode(File(version: Self.version, events: events))
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            var target = url
+            try target.setResourceValues(values)
+        } catch {
+            throw StoreError.io
+        }
+    }
+}
