@@ -38,7 +38,7 @@ AMOLED 模式將 background、surface、surfaceDim 與 surfaceContainerLowest �
 | warning | `#946C00` | `#FDE293` |
 | neutral | `#6B7280` | `#9CA3AF` |
 
-以 primary 表達選取與主要操作，以 surface container 層級區分內容群組。課表差異使用 tertiary container；科目色沿用課表配色與使用者偏好。首頁天氣、成績摘要與校園公告主卡可使用 `ui/theme/PocketMeshBackground.kt` 的靜態 `MeshGradientPainter`；密集資料列使用純色表面。Mesh gradient 使用低強度 primary／tertiary container 混色，隨主題更新並快取，不加常駐動畫，也不改變元件尺寸。
+以 primary 表達選取與主要操作，以 surface container 層級區分內容群組。課表差異使用 tertiary container；科目色沿用課表配色與使用者偏好。選項圖示容器例外由 `ui/PocketOptionIcon.kt` 集中維護依圖示語意對應的 `PocketOptionIconTone` 淺／深色固定 tonal 色票（未指定或未對應時回退至 `primaryContainer`／`onPrimaryContainer`），畫面端不另行複製色碼。首頁天氣、成績摘要與校園公告主卡可使用 `ui/theme/PocketMeshBackground.kt` 的靜態 `MeshGradientPainter`；密集資料列使用純色表面。Mesh gradient 使用低強度 primary／tertiary container 混色，隨主題更新並快取，不加常駐動畫，也不改變元件尺寸。
 
 ## 字型、間距與圖示
 
@@ -132,7 +132,7 @@ YouBike 由使用者新增並選站。2×1 顯示總量與一般／電輔數量�
 
 `ui/GeneralSettingsScreen.kt` 對 Guest 開放，使用 `SettingsSection`、`SettingsGroup`、`SettingsRow` 與 `SettingsSwitchRow`，集中外觀、啟動、通知與排程暫停、使用統計、關於。執行資訊與排程可靠性收合在「進階背景設定」。共用元件是否使用緊湊模式由呼叫端決定。整列保留觸控回饋及右側值；更新狀態放在箭頭左側。開發者選項與桌面課表 Widget 設定沿用同一選項列樣式，保留原有控制與選取語意。
 
-設定與功能入口的選項列共用 `PocketOptionIcon`：44dp medium 圓角主題色容器內放置 24dp 圖示，圖示與文字間距 16dp。主文字使用 `titleMediumEmphasized`，說明使用 `bodySmall` 並保留 4dp 行距；列高隨換行增加，不截斷說明。右側值在文字區有足夠空間時與標題同行，空間不足時換行，不擠壓標題或截斷版本資訊；箭頭與載入指示仍留在列尾。停用時，主文字、說明與圖示一致降低強調，開關保留停用與選取語意。設定列及開關列的水平內距皆為 16dp，避免不同 Material 元件預設縮排造成錯位。開關、勾選與箭頭保留各自語意。資料紀錄、搜尋結果、篩選籤與導覽列使用自己的資訊結構。
+設定與功能入口的選項列共用 `PocketOptionIcon`：44dp medium 圓角語意 tonal 容器（依圖示自動對應 `PocketOptionIconTone`，未對應者回退至 `primaryContainer`）內放置 24dp 圖示，圖示與文字間距 16dp。主文字使用 `titleMediumEmphasized`，說明使用 `bodySmall` 並保留 4dp 行距；列高隨換行增加，不截斷說明。右側值在文字區有足夠空間時與標題同行，空間不足時換行，不擠壓標題或截斷版本資訊；箭頭與載入指示仍留在列尾。停用時，主文字、說明與圖示一致降低強調，開關保留停用與選取語意。設定列及開關列的水平內距皆為 16dp，避免不同 Material 元件預設縮排造成錯位。開關、勾選與箭頭保留各自語意。資料紀錄、搜尋結果、篩選籤與導覽列使用自己的資訊結構。
 
 個人與設定頁、在校紀錄子頁使用 `FloatingSubpageLayout`。返回按鈕浮在捲動內容上方。在校紀錄學期膠囊與內容右緣共用 20dp 內距。下拉更新使用 Expressive `LoadingIndicator`，並提供無障礙自訂動作。
 

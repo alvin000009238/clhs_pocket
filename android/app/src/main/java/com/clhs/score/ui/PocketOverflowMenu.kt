@@ -137,8 +137,8 @@ internal fun Modifier.pocketOverflowMenuAnchor(
                     event.changes.forEach { it.consume() }
                     if (consumed) break
                     if (!change.pressed) {
-                        val keepOpen = !hasDragged && anchorRect.contains(change.position)
-                        state.finish(execute = true, keepOpen = keepOpen)
+                        val overAnchor = anchorRect.contains(change.position)
+                        state.finish(execute = true, keepOpen = overAnchor)
                         break
                     }
                 }
