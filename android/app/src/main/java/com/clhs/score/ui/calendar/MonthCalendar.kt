@@ -88,6 +88,7 @@ internal fun MonthCalendar(
     onSelect: (LocalDate) -> Unit,
     onPickDate: () -> Unit,
     collapseFraction: () -> Float,
+    modifier: Modifier = Modifier,
 ) {
     val month = remember(selected.year, selected.monthValue) { YearMonth.from(selected) }
     val currentMonth = remember(today.year, today.monthValue) { YearMonth.from(today) }
@@ -119,7 +120,7 @@ internal fun MonthCalendar(
             }
         }
     }
-    Column(Modifier.fillMaxWidth()) {
+    Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(
                 onClick = hapticClick(onPickDate),

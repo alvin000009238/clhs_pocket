@@ -69,6 +69,7 @@ data class SchoolCalendarRoute(
     val eventId: String? = null,
     val personal: PersonalCalendarLaunch? = null,
     val countdownId: String? = null,
+    val stayOnCalendarAfterDetail: Boolean = false,
 ) : AppRoute
 @Serializable data object SchoolAnnouncementsRoute : AppRoute
 @Serializable data class SchoolAnnouncementDetailRoute(val id: String, val category: String = "") : AppRoute

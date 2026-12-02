@@ -39,7 +39,10 @@ class OverviewCoordinatorTest {
         )
         assertEquals(listOf("即將開始", "較晚活動", "已結束活動"), result.countdowns.map { it.title })
         assertEquals(listOf("1 分鐘", "10 天", "已結束"), result.countdowns.map { it.label })
-        assertEquals(listOf("soon", "later", "ended").map { OverviewDestination.CalendarEvent(it) }, result.countdowns.map { it.destination })
+        assertEquals(
+            listOf("soon", "later", "ended").map { OverviewDestination.CalendarEvent(it, fromCountdown = true) },
+            result.countdowns.map { it.destination },
+        )
         assertEquals(listOf("8/24 08:30 開始", "9/3 開始", "8/23 結束"), result.countdowns.map { it.supportingText })
     }
 

@@ -1,38 +1,88 @@
 package com.clhs.score.ui.calendar
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
 import kotlin.math.abs
+import kotlinx.coroutines.flow.first
 
 internal val calendarPanelSpring = spring<Float>(Spring.DampingRatioNoBouncy, stiffness = 900f, visibilityThreshold = 0.5f)
 
-internal fun Modifier.calendarDaySwipe(onChangeDay: (Long) -> Unit): Modifier = pointerInput(onChangeDay) {
-    val threshold = 40.dp.toPx()
-    var distance = 0f
-    detectHorizontalDragGestures(
-        onDragStart = { distance = 0f },
-        onHorizontalDrag = { _, delta -> distance += delta },
-        onDragEnd = {
-            if (abs(distance) >= threshold) onChangeDay(if (distance < 0f) 1L else -1L)
-        },
-    )
+private val firstCalendarDay = LocalDate.of(-10000, 1, 1).toEpochDay()
+private val calendarDayCount = (LocalDate.of(10000, 1, 1).toEpochDay() - firstCalendarDay).toInt()
+private val calendarDaySnap = tween<Float>(durationMillis = 140, easing = FastOutSlowInEasing)
+
+private fun LocalDate.calendarDayPage() = (toEpochDay() - firstCalendarDay).toInt()
+private fun calendarDayAtPage(page: Int) = LocalDate.ofEpochDay(firstCalendarDay + page)
+
+@Composable
+internal fun rememberCalendarDayPagerState(selected: LocalDate): PagerState =
+    rememberPagerState(initialPage = selected.calendarDayPage()) { calendarDayCount }
+
+internal fun PagerState.visibleCalendarDay(): LocalDate = calendarDayAtPage(currentPage)
+
+@Composable
+internal fun CalendarDayPager(
+    pager: PagerState,
+    selected: LocalDate,
+    onSelect: (LocalDate) -> Unit,
+    modifier: Modifier,
+    content: @Composable (LocalDate) -> Unit,
+) {
+    val selectedPage = selected.calendarDayPage()
+    val selectDate = rememberUpdatedState(onSelect)
+    val reportedPage = remember(pager) { mutableIntStateOf(-1) }
+    LaunchedEffect(pager, selectedPage) {
+        val fromPager = reportedPage.intValue == selectedPage
+        reportedPage.intValue = -1
+        // A selection echoed by the screen must not interrupt the next drag.
+        if (!fromPager && (pager.settledPage != selectedPage || pager.currentPage != selectedPage ||
+                pager.currentPageOffsetFraction != 0f)) {
+            pager.requestScrollToPage(selectedPage)
+            snapshotFlow { pager.settledPage }.first { it == selectedPage }
+        }
+        snapshotFlow { pager.settledPage }.collect { page ->
+            if (page != selectedPage) {
+                reportedPage.intValue = page
+                selectDate.value(calendarDayAtPage(page))
+            }
+        }
+    }
+    HorizontalPager(
+        state = pager,
+        modifier = modifier,
+        beyondViewportPageCount = 1,
+        flingBehavior = PagerDefaults.flingBehavior(
+            pager, snapAnimationSpec = calendarDaySnap, snapPositionalThreshold = 0.35f,
+        ),
+    ) { page ->
+        content(calendarDayAtPage(page))
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)

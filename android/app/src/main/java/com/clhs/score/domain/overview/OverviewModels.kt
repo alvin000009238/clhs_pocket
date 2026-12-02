@@ -44,7 +44,7 @@ sealed interface OverviewDestination {
     data object Schedule : OverviewDestination
     data object Calendar : OverviewDestination
     data class CustomCountdown(val id: String) : OverviewDestination
-    data class CalendarEvent(val id: String) : OverviewDestination
+    data class CalendarEvent(val id: String, val fromCountdown: Boolean = false) : OverviewDestination
     data class PersonalCalendarEvent(val id: String) : OverviewDestination
     data object NewPersonalCalendarEvent : OverviewDestination
     data object Announcements : OverviewDestination
@@ -180,7 +180,7 @@ internal fun OverviewState.withPreferences(value: OverviewPreferences): Overview
                     (if (displayTarget.year != now.year) "yyyy/M/d" else "M/d") + if (it.isAllDay) "" else " HH:mm",
                 )) + if (ongoing || ended) " 結束" else " 開始",
                 label = label, icon = "calendar_today",
-                destination = OverviewDestination.CalendarEvent(it.id), eventTime = it.start,
+                destination = OverviewDestination.CalendarEvent(it.id, fromCountdown = true), eventTime = it.start,
                 displayDate = displayTarget.toLocalDate(),
             )
         }

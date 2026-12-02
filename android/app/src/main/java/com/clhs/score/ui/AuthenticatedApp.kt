@@ -499,7 +499,12 @@ fun AppShell(
                                 is OverviewDestination.CustomCountdown ->
                                     navigator.navigate(SchoolCalendarRoute(countdownId = destination.id))
                                 is OverviewDestination.CalendarEvent ->
-                                    navigator.navigate(SchoolCalendarRoute(destination.id))
+                                    navigator.navigate(
+                                        SchoolCalendarRoute(
+                                            eventId = destination.id,
+                                            stayOnCalendarAfterDetail = destination.fromCountdown,
+                                        ),
+                                    )
                                 is OverviewDestination.PersonalCalendarEvent ->
                                     navigator.navigate(SchoolCalendarRoute(personal = PersonalCalendarLaunch.Detail(destination.id)))
                                 OverviewDestination.NewPersonalCalendarEvent ->
@@ -812,6 +817,7 @@ fun AppShell(
                         uiState = uiState,
                         targetEventId = route.eventId,
                         targetCountdownId = route.countdownId,
+                        stayOnCalendarAfterDetail = route.stayOnCalendarAfterDetail,
                         countdowns = countdowns,
                         countdownsLoading = overviewEditor.loading,
                         onEditCountdown = { id ->
