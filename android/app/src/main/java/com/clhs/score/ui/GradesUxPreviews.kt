@@ -144,20 +144,33 @@ private fun GradesAnalysisTabPreview() = GradesAnalysisPreviewContent()
 
 @Preview(name = "Grades analysis class ranks only", widthDp = 390, heightDp = 844)
 @Composable
-private fun GradesAnalysisRankOnlyPreview() = GradesAnalysisPreviewContent(rankOnly = true)
+private fun GradesAnalysisRankOnlyPreview() {
+    val reports = FakeData.trendReports().map { (name, exam) ->
+        name to exam.copy(examSummary = exam.examSummary?.copy(averageScoreDisplay = "--"))
+    }
+    GradesAnalysisPreviewContent(reports)
+}
+
+@Preview(name = "Grades analysis mixed availability", widthDp = 390, heightDp = 844)
+@Composable
+private fun GradesAnalysisMixedAvailabilityPreview() {
+    val reports = FakeData.trendReports().map { (name, exam) ->
+        name to when (name) {
+            "第一次段考" -> exam.copy(examSummary = exam.examSummary?.copy(averageScoreDisplay = "--"))
+            "第二次段考" -> exam.copy(examSummary = exam.examSummary?.copy(classRank = null))
+            else -> exam
+        }
+    }
+    GradesAnalysisPreviewContent(reports)
+}
 
 @Composable
-private fun GradesAnalysisPreviewContent(rankOnly: Boolean = false) {
+private fun GradesAnalysisPreviewContent(
+    reports: List<Pair<String, com.clhs.score.data.GradeReport>> = FakeData.trendReports(),
+) {
     val report = FakeData.latestReport()
     val analysis = buildGradeAnalysis(report, FakeData.previousReport(), "第二次段考")
     val credits = com.clhs.score.data.SimulatorCredits.defaultCredits(report.subjects).orEmpty()
-    val reports = FakeData.trendReports().map { (name, exam) ->
-        name to if (rankOnly) {
-            exam.copy(examSummary = exam.examSummary?.copy(averageScoreDisplay = "--"))
-        } else {
-            exam
-        }
-    }
     val trend = com.clhs.score.data.buildGradeTrend(reports)
     ScoreTheme {
         Surface {

@@ -505,11 +505,12 @@ class GradeAnalysisTest {
         val summary = requireNotNull(report.examSummary)
         val trend = buildGradeTrend(listOf(
             "第一次段考" to report.copy(examSummary = summary.copy(averageScoreDisplay = "--", classRank = 14.0)),
-            "第二次段考" to report.copy(examSummary = summary.copy(averageScoreDisplay = "82", classRank = 7.0)),
+            "第二次段考" to report.copy(examSummary = summary.copy(averageScoreDisplay = "82", classRank = null)),
+            "期末考" to report.copy(examSummary = summary.copy(averageScoreDisplay = "86", classRank = 7.0)),
         ))
 
-        assertEquals(listOf(null, 82.0), trend.points.map { it.weightedAverage })
-        assertEquals("第 14 名 → 第 7 名", trend.classRankLine)
+        assertEquals(listOf("第二次段考", "期末考"), trend.points.filter { it.weightedAverage != null }.map { it.examName })
+        assertEquals("第一次段考 第 14 名 → 期末考 第 7 名", trend.classRankLine)
     }
 
     @Test
