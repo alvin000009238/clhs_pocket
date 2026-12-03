@@ -229,7 +229,7 @@ internal fun OverviewWidgetContent(
         "countdown" -> {
             val item = widget.countdownItem(state)
             if (item != null) CountdownCards(listOf(item), open, modifier = modifier, singleInstance = true,
-                showDate = widget.size.rows > 1, wide = widget.size.columns == 4)
+                showDate = widget.size.rows > 1)
             else if (config is OverviewWidgetConfig.SchoolEvent && state.calendarLoading && !state.calendarFailed)
                 CountdownLoadingSkeleton(modifier, showDate = widget.size.rows > 1)
             else Box(modifier.fillMaxWidth()) {

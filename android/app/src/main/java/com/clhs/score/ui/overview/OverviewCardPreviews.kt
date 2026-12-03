@@ -64,6 +64,9 @@ private fun OverviewMetricCardsPreview() {
                 }
                 PreviewWidget("youbike", OverviewWidgetConfig.YouBike(), OverviewWidgetSize(4, 1), state,
                     Modifier.fillMaxWidth().height(rowHeight))
+                PreviewWidget("countdown", OverviewWidgetConfig.CustomCountdown("元旦", "2027-01-01"),
+                    OverviewWidgetSize(4, 1), state.copy(now = LocalDateTime.of(2026, 12, 2, 9, 22)),
+                    Modifier.fillMaxWidth().height(rowHeight))
             }
         }
     }

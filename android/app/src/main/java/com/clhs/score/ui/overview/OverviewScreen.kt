@@ -792,11 +792,10 @@ private fun SchoolCalendarEvent.overviewDateRange(today: LocalDate): String {
 internal fun CountdownCards(
     items: List<OverviewItem>, onOpenDestination: (OverviewDestination) -> Unit,
     modifier: Modifier = Modifier, singleInstance: Boolean = false, showDate: Boolean = false,
-    wide: Boolean = false,
 ) {
     // A grid widget fills its cell and may grow past it; the list form pairs cards per row.
     if (singleInstance) {
-        items.firstOrNull()?.let { CountdownTile(it, onOpenDestination, showDate, wide, modifier.fillMaxSize()) }
+        items.firstOrNull()?.let { CountdownTile(it, onOpenDestination, showDate, modifier.fillMaxSize()) }
         return
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
@@ -806,7 +805,7 @@ internal fun CountdownCards(
             items.chunked(columns).forEach { rowItems ->
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     rowItems.forEach { item ->
-                        CountdownTile(item, onOpenDestination, showDate, wide = false,
+                        CountdownTile(item, onOpenDestination, showDate,
                             Modifier.weight(1f).fillMaxHeight())
                     }
                     if (rowItems.size < columns) Spacer(Modifier.weight(1f))
@@ -819,7 +818,7 @@ internal fun CountdownCards(
 @Composable
 private fun CountdownTile(
     item: OverviewItem, onOpenDestination: (OverviewDestination) -> Unit,
-    showDate: Boolean, wide: Boolean, modifier: Modifier,
+    showDate: Boolean, modifier: Modifier,
 ) {
     val countdown = item.countdownText()
     val date = item.displayDate?.format(DateTimeFormatter.ofPattern("M 月 d 日"))
@@ -832,17 +831,10 @@ private fun CountdownTile(
         color = MaterialTheme.colorScheme.tertiaryContainer,
         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
     ) {
-        if (wide && !showDate) {
-            // One row: the count on the left, the event beside it; taller sizes add the date.
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                CountdownValue(countdown, expanded = false)
-                Text(item.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        } else Column(
+        Column(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(if (showDate) 8.dp else 4.dp),
+            verticalArrangement = if (showDate) Arrangement.spacedBy(8.dp)
+                else Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
         ) {
             CountdownValue(countdown, showDate)
             if (showDate) Spacer(Modifier.weight(1f))
