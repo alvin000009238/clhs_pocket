@@ -2,29 +2,30 @@
 
 package com.clhs.score.ui
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
@@ -32,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +44,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +53,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.clhs.score.data.ExamDifficultySummary
 import com.clhs.score.data.GradeAnalysis
-import com.clhs.score.data.GradeReport
 import com.clhs.score.data.GradeSummaryDisplay
 import com.clhs.score.data.GradeTrend
 import com.clhs.score.data.ImprovementImpactItem
@@ -60,13 +62,13 @@ import com.clhs.score.data.buildImprovementImpacts
 import com.clhs.score.data.buildSubjectStrengthMetrics
 import com.clhs.score.data.cleanSubjectName
 import com.clhs.score.data.shortenSubjectName
+import com.clhs.score.ui.theme.PocketMotion
 import com.clhs.score.ui.theme.ScoreTheme
 import kotlin.math.abs
 import kotlin.math.max
 
 @Composable
 internal fun GradesAnalysisTab(
-    report: GradeReport,
     analysis: GradeAnalysis,
     summaryDisplay: GradeSummaryDisplay,
     appliedCredits: Map<String, Int>,
@@ -86,36 +88,16 @@ internal fun GradesAnalysisTab(
         buildImprovementImpacts(analysis, appliedCredits, limit = 3)
     }
 
-    val leftCards: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            TrendOverviewCard(
-                isLoadingTrend = isLoadingTrend,
-                trendError = trendError,
-                trend = trend,
-                onOpenTrend = onOpenSubjectTrend,
-            )
-            if (difficultySummary != null) {
-                ExamDifficultyCard(summary = difficultySummary)
-            }
-            AnalysisToolsGroup(
-                report = report,
-                summaryDisplay = summaryDisplay,
-                canOpenComparison = canOpenComparison,
-                previousExamName = analysis.comparison?.previousExamName,
-                onOpenScoreSimulator = { onOpenScoreSimulator(null) },
-                onOpenExamComparison = onOpenExamComparison,
-                onOpenSubjectTrend = onOpenSubjectTrend,
-            )
+    val trendAndTools: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            TrendOverviewCard(isLoadingTrend, trendError, trend, onOpenSubjectTrend)
+            AnalysisToolsGroup(canOpenComparison, onOpenScoreSimulator, onOpenExamComparison)
         }
     }
-
-    val rightCards: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    val examAnalysis: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
             if (strengthMetrics.isNotEmpty()) {
-                SubjectStrengthDiagnosisCard(
-                    metrics = strengthMetrics,
-                    onSelectSubject = onSelectSubject,
-                )
+                SubjectStrengthDiagnosisCard(strengthMetrics, onSelectSubject)
             }
             ImprovementImpactCard(
                 impacts = improvementImpacts,
@@ -124,59 +106,22 @@ internal fun GradesAnalysisTab(
                 onOpenSimulatorForSubject = { onOpenScoreSimulator(it) },
                 onOpenCreditSettings = onOpenCreditSettings,
             )
+            if (difficultySummary != null) {
+                ExamDifficultySection(difficultySummary)
+            }
         }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        if (maxWidth >= 720.dp) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Box(modifier = Modifier.weight(1f)) { leftCards() }
-                Box(modifier = Modifier.weight(1f)) { rightCards() }
+        if (maxWidth >= 720.dp * LocalDensity.current.fontScale) {
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                Box(Modifier.weight(1f)) { trendAndTools() }
+                Box(Modifier.weight(1f)) { examAnalysis() }
             }
         } else {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                TrendOverviewCard(
-                    isLoadingTrend = isLoadingTrend,
-                    trendError = trendError,
-                    trend = trend,
-                    onOpenTrend = onOpenSubjectTrend,
-                )
-
-                if (strengthMetrics.isNotEmpty()) {
-                    SubjectStrengthDiagnosisCard(
-                        metrics = strengthMetrics,
-                        onSelectSubject = onSelectSubject,
-                    )
-                }
-
-                if (difficultySummary != null) {
-                    ExamDifficultyCard(summary = difficultySummary)
-                }
-
-                ImprovementImpactCard(
-                    impacts = improvementImpacts,
-                    hasValidCredits = appliedCredits.isNotEmpty(),
-                    needsCreditAttention = summaryDisplay.needsCreditAttention,
-                    onOpenSimulatorForSubject = { onOpenScoreSimulator(it) },
-                    onOpenCreditSettings = onOpenCreditSettings,
-                )
-
-                AnalysisToolsGroup(
-                    report = report,
-                    summaryDisplay = summaryDisplay,
-                    canOpenComparison = canOpenComparison,
-                    previousExamName = analysis.comparison?.previousExamName,
-                    onOpenScoreSimulator = { onOpenScoreSimulator(null) },
-                    onOpenExamComparison = onOpenExamComparison,
-                    onOpenSubjectTrend = onOpenSubjectTrend,
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                trendAndTools()
+                examAnalysis()
             }
         }
     }
@@ -189,46 +134,54 @@ private fun TrendOverviewCard(
     trend: GradeTrend?,
     onOpenTrend: () -> Unit,
 ) {
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val corner by animateDpAsState(
+        targetValue = if (pressed) 12.dp else 28.dp,
+        animationSpec = PocketMotion.selection(),
+        label = "Trend card corner",
+    )
+    val colors = MaterialTheme.colorScheme
     Card(
         onClick = hapticClick(onOpenTrend),
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        shape = RoundedCornerShape(topStart = corner, topEnd = corner, bottomEnd = 12.dp, bottomStart = corner),
+        interactionSource = interactions,
+        colors = CardDefaults.cardColors(containerColor = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                OutlinedRoundedSymbol(
-                    icon = "trending_up",
-                    size = 20.dp,
-                    tint = MaterialTheme.colorScheme.primary,
-                    contentDescription = null,
-                )
                 Text(
-                    text = "本學期走勢",
-                    modifier = Modifier.weight(1f),
+                    text = "本學期加權平均",
+                    modifier = Modifier.padding(end = 8.dp),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Text(
-                    text = "完整圖表",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Medium,
-                )
-                OutlinedRoundedSymbol(
-                    icon = "keyboard_arrow_right",
-                    size = 18.dp,
-                    tint = MaterialTheme.colorScheme.primary,
-                    contentDescription = null,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "歷次走勢",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onTertiaryContainer,
+                    )
+                    OutlinedRoundedSymbol(
+                        icon = "keyboard_arrow_right",
+                        size = 18.dp,
+                        tint = colors.onTertiaryContainer,
+                        contentDescription = null,
+                    )
+                }
             }
 
             when {
@@ -237,144 +190,141 @@ private fun TrendOverviewCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(72.dp)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.shapes.medium),
+                            .background(colors.onTertiaryContainer.copy(alpha = 0.10f), MaterialTheme.shapes.medium),
                     )
                     Text(
                         text = "正在載入歷次趨勢…",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = colors.onTertiaryContainer,
                     )
                 }
 
                 trend != null && trend.points.size >= 2 -> {
                     val points = trend.points
-                    val lineColor = MaterialTheme.colorScheme.primary
-                    val dotInner = MaterialTheme.colorScheme.surfaceContainer
-                    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    val lineColor = colors.onTertiaryContainer
+                    val dotInner = colors.tertiaryContainer
+                    val gridColor = colors.onTertiaryContainer.copy(alpha = 0.22f)
                     val summaryDescription = points.joinToString("，") {
                         "${it.examName} 平均 ${"%.1f".format(it.weightedAverage)}"
-                    }
-
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(76.dp)
-                            .semantics { contentDescription = "本學期加權平均折線圖：$summaryDescription" },
-                    ) {
-                        val values = points.map { it.weightedAverage }
-                        val minVal = (values.min() - 4.0).coerceAtLeast(0.0)
-                        val maxVal = (values.max() + 4.0).coerceAtMost(100.0)
-                        val range = (maxVal - minVal).coerceAtLeast(1.0)
-                        val padX = 24.dp.toPx()
-                        val padY = 12.dp.toPx()
-                        val plotW = (size.width - padX * 2).coerceAtLeast(1f)
-                        val plotH = (size.height - padY * 2).coerceAtLeast(1f)
-                        val stepX = if (points.size > 1) plotW / (points.size - 1) else 0f
-
-                        // Subtle horizontal baseline
-                        drawLine(
-                            color = gridColor,
-                            start = Offset(padX, size.height - padY),
-                            end = Offset(size.width - padX, size.height - padY),
-                            strokeWidth = 1.dp.toPx(),
-                        )
-
-                        val coords = points.mapIndexed { idx, pt ->
-                            val x = padX + stepX * idx
-                            val frac = ((pt.weightedAverage - minVal) / range).toFloat().coerceIn(0f, 1f)
-                            val y = padY + plotH * (1f - frac)
-                            Offset(x, y)
-                        }
-
-                        val path = Path().apply {
-                            coords.forEachIndexed { idx, pos ->
-                                if (idx == 0) moveTo(pos.x, pos.y) else lineTo(pos.x, pos.y)
-                            }
-                        }
-                        drawPath(
-                            path = path,
-                            color = lineColor,
-                            style = Stroke(
-                                width = 3.dp.toPx(),
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round,
-                            ),
-                        )
-                        coords.forEachIndexed { idx, pos ->
-                            val isLatest = idx == coords.lastIndex
-                            drawCircle(
-                                color = lineColor,
-                                radius = if (isLatest) 5.5.dp.toPx() else 4.dp.toPx(),
-                                center = pos,
-                            )
-                            drawCircle(
-                                color = dotInner,
-                                radius = if (isLatest) 2.5.dp.toPx() else 1.8.dp.toPx(),
-                                center = pos,
-                            )
-                        }
                     }
 
                     val density = LocalDensity.current
                     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                         val stackPoints = maxWidth < 280.dp * density.fontScale ||
                             (points.size > 3 && maxWidth < (points.size * 72).dp * density.fontScale)
-                        if (stackPoints) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                points.forEachIndexed { idx, pt ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = pt.examName,
-                                            modifier = Modifier.weight(1f),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = "%.1f".format(pt.weightedAverage),
-                                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                                            color = if (idx == points.lastIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(76.dp)
+                                    .semantics { contentDescription = "本學期加權平均折線圖：$summaryDescription" },
+                            ) {
+                                val values = points.map { it.weightedAverage }
+                                val minVal = (values.min() - 4.0).coerceAtLeast(0.0)
+                                val maxVal = (values.max() + 4.0).coerceAtMost(100.0)
+                                val range = (maxVal - minVal).coerceAtLeast(1.0)
+                                val padX = if (stackPoints) 16.dp.toPx() else size.width / (2 * points.size)
+                                val padY = 12.dp.toPx()
+                                val plotW = (size.width - padX * 2).coerceAtLeast(1f)
+                                val plotH = (size.height - padY * 2).coerceAtLeast(1f)
+                                val stepX = if (points.size > 1) plotW / (points.size - 1) else 0f
+
+                                // Subtle horizontal baseline
+                                drawLine(
+                                    color = gridColor,
+                                    start = Offset(padX, size.height - padY),
+                                    end = Offset(size.width - padX, size.height - padY),
+                                    strokeWidth = 1.dp.toPx(),
+                                )
+
+                                val coords = points.mapIndexed { idx, pt ->
+                                    val x = padX + stepX * idx
+                                    val frac = ((pt.weightedAverage - minVal) / range).toFloat().coerceIn(0f, 1f)
+                                    val y = padY + plotH * (1f - frac)
+                                    Offset(x, y)
+                                }
+
+                                val path = Path().apply {
+                                    coords.forEachIndexed { idx, pos ->
+                                        if (idx == 0) moveTo(pos.x, pos.y) else lineTo(pos.x, pos.y)
                                     }
                                 }
+                                drawPath(
+                                    path = path,
+                                    color = lineColor,
+                                    style = Stroke(
+                                        width = 3.dp.toPx(),
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round,
+                                    ),
+                                )
+                                coords.forEachIndexed { idx, pos ->
+                                    val isLatest = idx == coords.lastIndex
+                                    drawCircle(
+                                        color = lineColor,
+                                        radius = if (isLatest) 5.5.dp.toPx() else 4.dp.toPx(),
+                                        center = pos,
+                                    )
+                                    drawCircle(
+                                        color = dotInner,
+                                        radius = if (isLatest) 2.5.dp.toPx() else 1.8.dp.toPx(),
+                                        center = pos,
+                                    )
+                                }
                             }
-                        } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                points.forEachIndexed { idx, pt ->
-                                    Column(
-                                        horizontalAlignment = when (idx) {
-                                            0 -> Alignment.Start
-                                            points.lastIndex -> Alignment.End
-                                            else -> Alignment.CenterHorizontally
-                                        },
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        Text(
-                                            text = "%.1f".format(pt.weightedAverage),
-                                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                                            color = if (idx == points.lastIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                        Text(
-                                            text = pt.examName,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                            if (stackPoints) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    points.forEachIndexed { idx, pt ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = pt.examName,
+                                                modifier = Modifier.weight(1f),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.onTertiaryContainer,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = "%.1f".format(pt.weightedAverage),
+                                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                                color = colors.onTertiaryContainer,
+                                                fontWeight = if (idx == points.lastIndex) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    points.forEachIndexed { idx, pt ->
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = "%.1f".format(pt.weightedAverage),
+                                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                                color = colors.onTertiaryContainer,
+                                                fontWeight = if (idx == points.lastIndex) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                            Text(
+                                                text = pt.examName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.onTertiaryContainer,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -387,7 +337,7 @@ private fun TrendOverviewCard(
                         Text(
                             text = "班排變化：$rankLine",
                             style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = colors.onTertiaryContainer,
                         )
                     }
                 }
@@ -395,7 +345,7 @@ private fun TrendOverviewCard(
                 else -> Text(
                     text = trendError ?: "需至少 2 次段考紀錄",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = colors.onTertiaryContainer,
                 )
             }
         }
@@ -407,6 +357,7 @@ private fun SubjectStrengthDiagnosisCard(
     metrics: List<SubjectStrengthMetric>,
     onSelectSubject: (String) -> Unit,
 ) {
+    val density = LocalDensity.current
     val usesZScore = metrics.firstOrNull()?.usesZScore == true
     val maxAbs = remember(metrics) {
         max(
@@ -415,164 +366,137 @@ private fun SubjectStrengthDiagnosisCard(
         )
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedRoundedSymbol(
-                    icon = "insights",
-                    size = 20.dp,
-                    tint = MaterialTheme.colorScheme.primary,
-                    contentDescription = null,
-                )
-                Text(
-                    text = "強弱科",
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                SubjectMetaPill(
-                    text = if (usesZScore) "Z 分數" else "班均差",
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            val density = LocalDensity.current
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val compactBarLayout = maxWidth < 290.dp * density.fontScale
-                Column(verticalArrangement = Arrangement.spacedBy(if (compactBarLayout) 8.dp else 6.dp)) {
-                    metrics.forEach { item ->
-                        val frac = (abs(item.value) / maxAbs).toFloat().coerceIn(0.04f, 1f)
-                        val isPositive = item.value >= 0.0
-                        val barColor = when {
-                            item.value > (if (usesZScore) 0.1 else 0.5) -> ScoreTheme.semanticColors.positive
-                            item.value < (if (usesZScore) -0.1 else -0.5) -> ScoreTheme.semanticColors.negative
-                            else -> ScoreTheme.semanticColors.neutral
-                        }
-                        val valueText = if (usesZScore) {
-                            "${if (item.value >= 0) "+" else ""}${"%.2f".format(item.value)}"
-                        } else {
-                            "${if (item.value >= 0) "+" else ""}${"%.1f".format(item.value)}"
-                        }
-                        val divergingBar: @Composable (Modifier) -> Unit = { barMod ->
-                            Row(
-                                modifier = barMod.height(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        AnalysisSectionTitle("各科相對表現")
+        Text(
+            text = if (usesZScore) "Z 分數 · 0 代表班級平均" else "分數減去班級平均",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val compactBarLayout = maxWidth < 290.dp * density.fontScale
+            Column(verticalArrangement = Arrangement.spacedBy(if (compactBarLayout) 8.dp else 6.dp)) {
+                metrics.forEach { item ->
+                    val frac = (abs(item.value) / maxAbs).toFloat().coerceIn(0f, 1f)
+                    val isPositive = item.value >= 0.0
+                    val barColor = when {
+                        item.value > (if (usesZScore) 0.1 else 0.5) -> MaterialTheme.colorScheme.primary
+                        item.value < (if (usesZScore) -0.1 else -0.5) -> MaterialTheme.colorScheme.onSurfaceVariant
+                        else -> ScoreTheme.semanticColors.neutral
+                    }
+                    val valueText = if (usesZScore) {
+                        "${if (item.value >= 0) "+" else ""}${"%.2f".format(item.value)}"
+                    } else {
+                        "${if (item.value >= 0) "+" else ""}${"%.1f".format(item.value)}"
+                    }
+                    val divergingBar: @Composable (Modifier) -> Unit = { barMod ->
+                        Row(
+                            modifier = barMod.height(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                                contentAlignment = Alignment.CenterEnd,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(),
-                                    contentAlignment = Alignment.CenterEnd,
-                                ) {
-                                    if (!isPositive) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(frac)
-                                                .height(10.dp)
-                                                .background(barColor, RoundedCornerShape(topStart = 99.dp, bottomStart = 99.dp)),
-                                        )
-                                    }
+                                if (!isPositive) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(frac)
+                                            .height(10.dp)
+                                            .background(barColor, RoundedCornerShape(topStart = 99.dp, bottomStart = 99.dp)),
+                                    )
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .width(1.5.dp)
-                                        .height(16.dp)
-                                        .background(MaterialTheme.colorScheme.outlineVariant),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(),
-                                    contentAlignment = Alignment.CenterStart,
-                                ) {
-                                    if (isPositive) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(frac)
-                                                .height(10.dp)
-                                                .background(barColor, RoundedCornerShape(topEnd = 99.dp, bottomEnd = 99.dp)),
-                                        )
-                                    }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(1.5.dp)
+                                    .height(16.dp)
+                                    .background(MaterialTheme.colorScheme.outlineVariant),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (isPositive) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(frac)
+                                            .height(10.dp)
+                                            .background(barColor, RoundedCornerShape(topEnd = 99.dp, bottomEnd = 99.dp)),
+                                    )
                                 }
                             }
                         }
+                    }
 
-                        if (compactBarLayout) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(MaterialTheme.shapes.small)
-                                    .clickable(onClick = hapticClick { onSelectSubject(item.subject.subjectName) })
-                                    .padding(vertical = 6.dp, horizontal = 4.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = shortenSubjectName(item.subject.subjectName),
-                                        modifier = Modifier.weight(1f),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = valueText,
-                                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                                        color = barColor,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                                divergingBar(Modifier.fillMaxWidth())
-                            }
-                        } else {
+                    if (compactBarLayout) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable(onClick = hapticClick { onSelectSubject(item.subject.subjectName) })
+                                .heightIn(min = 48.dp)
+                                .padding(vertical = 6.dp, horizontal = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(MaterialTheme.shapes.small)
-                                    .clickable(onClick = hapticClick { onSelectSubject(item.subject.subjectName) })
-                                    .padding(vertical = 6.dp, horizontal = 4.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
                                     text = shortenSubjectName(item.subject.subjectName),
-                                    modifier = Modifier.width(72.dp),
+                                    modifier = Modifier.weight(1f),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                divergingBar(Modifier.weight(1f))
                                 Text(
                                     text = valueText,
-                                    modifier = Modifier.widthIn(min = 52.dp),
                                     style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                                     color = barColor,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     softWrap = false,
-                                    textAlign = TextAlign.End,
                                 )
                             }
+                            divergingBar(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable(onClick = hapticClick { onSelectSubject(item.subject.subjectName) })
+                                .heightIn(min = 48.dp)
+                                .padding(vertical = 6.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = shortenSubjectName(item.subject.subjectName),
+                                modifier = Modifier.width(72.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            divergingBar(Modifier.weight(1f))
+                            Text(
+                                text = valueText,
+                                modifier = Modifier.widthIn(min = 52.dp),
+                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                color = barColor,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                textAlign = TextAlign.End,
+                            )
                         }
                     }
                 }
@@ -582,223 +506,113 @@ private fun SubjectStrengthDiagnosisCard(
 }
 
 @Composable
-private fun ExamDifficultyCard(summary: ExamDifficultySummary) {
-    val density = LocalDensity.current
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = "考卷難度",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val stack = maxWidth < 300.dp * density.fontScale
-                val items: @Composable (Modifier) -> Unit = { mod ->
-                    summary.hardestSubject?.let { s ->
-                        DifficultyTile(
-                            modifier = mod,
-                            label = "最難科目",
-                            subject = shortenSubjectName(s.subjectName),
-                            detail = "班均 ${"%.1f".format(s.classAverageValue)}",
-                            accent = ScoreTheme.semanticColors.negative,
-                        )
-                    }
-                    if (summary.highestSpreadSubject != null && summary.highestSpread != null) {
-                        DifficultyTile(
-                            modifier = mod,
-                            label = "拉分關鍵",
-                            subject = shortenSubjectName(summary.highestSpreadSubject.subjectName),
-                            detail = "標準差 ${"%.1f".format(summary.highestSpread)}",
-                            accent = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    summary.easiestSubject?.let { s ->
-                        DifficultyTile(
-                            modifier = mod,
-                            label = "均分最高",
-                            subject = shortenSubjectName(s.subjectName),
-                            detail = "班均 ${"%.1f".format(s.classAverageValue)}",
-                            accent = ScoreTheme.semanticColors.positive,
-                        )
-                    }
-                }
-                if (stack) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(Modifier.fillMaxWidth())
-                    }
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(Modifier.weight(1f))
-                    }
-                }
-            }
+private fun ExamDifficultySection(summary: ExamDifficultySummary) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        AnalysisSectionTitle("考卷難度")
+        summary.hardestSubject?.let {
+            DifficultyCard("班均最低", it.subjectName, "%.1f 分".format(it.classAverageValue))
+        }
+        if (summary.highestSpreadSubject != null && summary.highestSpread != null) {
+            DifficultyCard("標準差最大", summary.highestSpreadSubject.subjectName, "%.1f 分".format(summary.highestSpread))
+        }
+        summary.easiestSubject?.let {
+            DifficultyCard("班均最高", it.subjectName, "%.1f 分".format(it.classAverageValue))
         }
     }
 }
 
 @Composable
-private fun DifficultyTile(
-    modifier: Modifier,
-    label: String,
-    subject: String,
-    detail: String,
-    accent: androidx.compose.ui.graphics.Color,
-) {
-    Column(
-        modifier = modifier
-            .background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.medium)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+private fun DifficultyCard(label: String, subject: String, value: String) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = colors.tertiaryContainer,
+        contentColor = colors.onTertiaryContainer,
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = accent,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-            text = subject,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = detail,
-            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(label, style = MaterialTheme.typography.bodySmall)
+                Text(cleanSubjectName(subject), style = MaterialTheme.typography.titleSmall)
+            }
+            Text(value, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"))
+        }
     }
 }
 
 @Composable
-private fun ImprovementImpactCard(
+internal fun ImprovementImpactCard(
     impacts: List<ImprovementImpactItem>,
     hasValidCredits: Boolean,
     needsCreditAttention: Boolean,
     onOpenSimulatorForSubject: (String) -> Unit,
     onOpenCreditSettings: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "提分效益",
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                if (needsCreditAttention) {
-                    TextButton(onClick = hapticClick(onOpenCreditSettings), shapes = ButtonDefaults.shapes()) {
-                        Text("確認學分")
-                    }
+            AnalysisSectionTitle("提分試算")
+            if (needsCreditAttention) {
+                TextButton(onClick = hapticClick(onOpenCreditSettings), shapes = ButtonDefaults.shapes()) {
+                    Text("確認學分")
                 }
             }
-
-            when {
-                !hasValidCredits -> Text(
-                    text = "尚未載入有效學分設定",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                impacts.isEmpty() -> Text(
-                    text = "各科皆已達標",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    impacts.forEachIndexed { idx, item ->
-                        val subjectName = cleanSubjectName(item.subject.subjectName)
-                        Surface(
-                            onClick = hapticClick { onOpenSimulatorForSubject(subjectName) },
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        }
+        when {
+            !hasValidCredits -> Text(
+                "尚未載入有效學分設定",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            impacts.isEmpty() -> Text(
+                "各科皆已達標",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            else -> Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                impacts.forEachIndexed { index, item ->
+                    val subjectName = cleanSubjectName(item.subject.subjectName)
+                    SegmentedListItem(
+                        onClick = hapticClick { onOpenSimulatorForSubject(subjectName) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        shapes = ListItemDefaults.segmentedShapes(index = index, count = impacts.size),
+                        colors = ListItemDefaults.segmentedColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        trailingContent = {
+                            OutlinedRoundedSymbol("keyboard_arrow_right", size = 18.dp, contentDescription = null)
+                        },
+                    ) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            Column(
+                                modifier = Modifier.padding(end = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    modifier = Modifier.size(28.dp),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = "${idx + 1}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                    }
-                                }
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Text(
-                                            text = shortenSubjectName(subjectName),
-                                            modifier = Modifier.weight(1f, fill = false),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        SubjectMetaPill(
-                                            text = "${item.credit}學分",
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    Text(
-                                        text = "距${item.targetLabel} 差 ${"%.1f".format(item.gapToTarget)} 分 · 每 +10 分總均 +${"%.2f".format(item.averageGainPer10Points)}",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = "+${"%.2f".format(item.potentialAverageGain)}",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                                        color = ScoreTheme.semanticColors.positive,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                    Text(
-                                        text = "達標拉升",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                                Text(subjectName, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "目標 ${item.targetLabel}",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                )
                             }
+                            Text(
+                                text = "平均 +%.2f".format(item.potentialAverageGain),
+                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                            )
                         }
                     }
                 }
@@ -809,98 +623,39 @@ private fun ImprovementImpactCard(
 
 @Composable
 private fun AnalysisToolsGroup(
-    report: GradeReport,
-    summaryDisplay: GradeSummaryDisplay,
     canOpenComparison: Boolean,
-    previousExamName: String?,
-    onOpenScoreSimulator: () -> Unit,
+    onOpenScoreSimulator: (String?) -> Unit,
     onOpenExamComparison: () -> Unit,
-    onOpenSubjectTrend: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = "進階工具",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-            AnalysisToolRow(
-                icon = "calculate",
-                title = "成績模擬器",
-                subtitle = "目前平均 ${summaryDisplay.averageText} · ${report.subjects.size} 科",
-                index = 0,
-                count = 3,
-                enabled = true,
-                onClick = onOpenScoreSimulator,
-            )
-            AnalysisToolRow(
-                icon = "compare_arrows",
-                title = "兩次段考對比",
-                subtitle = if (previousExamName != null) {
-                    "對比 $previousExamName"
-                } else {
-                    "任選兩次段考"
-                },
-                index = 1,
-                count = 3,
-                enabled = canOpenComparison,
-                onClick = onOpenExamComparison,
-            )
-            AnalysisToolRow(
-                icon = "trending_up",
-                title = "歷次走勢圖",
-                subtitle = "跨學期成績與排名",
-                index = 2,
-                count = 3,
-                enabled = true,
-                onClick = onOpenSubjectTrend,
-            )
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        AnalysisToolRow("成績模擬器", "calculate", index = 0, enabled = true) { onOpenScoreSimulator(null) }
+        AnalysisToolRow("兩次段考對比", "compare_arrows", index = 1, enabled = canOpenComparison, onClick = onOpenExamComparison)
     }
 }
 
 @Composable
-private fun AnalysisToolRow(
-    icon: String,
-    title: String,
-    subtitle: String,
-    index: Int,
-    count: Int,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
+private fun AnalysisToolRow(title: String, icon: String, index: Int, enabled: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val tint = if (enabled) colors.onSecondaryContainer else colors.onSurfaceVariant.copy(alpha = 0.38f)
     SegmentedListItem(
         onClick = hapticClick(onClick),
         enabled = enabled,
-        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = 2),
         colors = ListItemDefaults.segmentedColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = colors.secondaryContainer,
+            contentColor = colors.onSecondaryContainer,
+            disabledContainerColor = colors.surfaceContainerLow,
         ),
-        leadingContent = { PocketOptionIcon(icon = icon, enabled = enabled) },
-        supportingContent = {
-            Text(
-                text = subtitle,
-                modifier = Modifier.padding(top = 4.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        },
-        trailingContent = {
-            OutlinedRoundedSymbol(
-                icon = "keyboard_arrow_right",
-                size = 24.dp,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                contentDescription = null,
-            )
-        },
-        verticalAlignment = Alignment.CenterVertically,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        leadingContent = { OutlinedRoundedSymbol(icon, size = 20.dp, tint = tint, contentDescription = null) },
+        trailingContent = { OutlinedRoundedSymbol("keyboard_arrow_right", size = 18.dp, tint = tint, contentDescription = null) },
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMediumEmphasized,
-        )
+        Text(title, style = MaterialTheme.typography.titleSmall)
     }
+}
+
+@Composable
+private fun AnalysisSectionTitle(title: String) {
+    Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,11 +19,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -33,7 +34,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -43,7 +43,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
@@ -55,7 +54,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -69,7 +70,6 @@ import com.clhs.score.data.YearTermOption
 import com.clhs.score.data.parseYearTerm
 import com.clhs.score.data.rankDeltaText
 import com.clhs.score.ui.navigation.navigationContentPadding
-import com.clhs.score.ui.theme.ScoreTheme
 import com.clhs.score.viewmodel.ExamComparisonUiState
 import com.clhs.score.viewmodel.ScoreViewModel
 import com.clhs.score.viewmodel.formatExamRefLabel
@@ -169,6 +169,7 @@ internal fun ExamComparisonContent(
                         baseLabel = state.baseRef?.let(::formatExamRefLabel) ?: "選擇基準",
                         targetLabel = state.targetRef?.let(::formatExamRefLabel) ?: "選擇對照",
                         enabled = structure.isNotEmpty() && !state.isLoading,
+                        comparison = state.comparison.takeUnless { state.isLoading || state.errorMessage != null },
                         onPickBase = { pickingTarget = false },
                         onPickTarget = { pickingTarget = true },
                         onSwap = onSwap,
@@ -210,9 +211,6 @@ internal fun ExamComparisonContent(
                     }
 
                     state.comparison != null -> {
-                        val comparison = state.comparison
-                        item { ExamPairSummaryCard(comparison) }
-
                         item {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -308,39 +306,99 @@ private fun ExamPairPickerRow(
     baseLabel: String,
     targetLabel: String,
     enabled: Boolean,
+    comparison: ExamPairComparison?,
     onPickBase: () -> Unit,
     onPickTarget: () -> Unit,
     onSwap: () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val stack = maxWidth < 310.dp * density.fontScale
-        if (stack) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ExamSlotButton("基準", baseLabel, enabled, onPickBase, Modifier.fillMaxWidth())
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    FilledTonalIconButton(onClick = hapticClick(onSwap), enabled = enabled, shapes = IconButtonDefaults.shapes()) {
-                        OutlinedRoundedSymbol(icon = "swap_vert", size = 20.dp, contentDescription = "對調兩次段考")
-                    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (comparison != null) {
+                Text(
+                    text = "加權平均",
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                comparison.averageDelta?.let { delta ->
+                    Text(
+                        text = when {
+                            delta > 0.005 -> "增加 %.2f 分".format(delta)
+                            delta < -0.005 -> "減少 %.2f 分".format(abs(delta))
+                            else -> "持平"
+                        },
+                        modifier = Modifier.padding(start = 8.dp),
+                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                        color = semanticDiffColor(delta),
+                    )
                 }
-                ExamSlotButton("對照", targetLabel, enabled, onPickTarget, Modifier.fillMaxWidth())
             }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            IconButton(
+                onClick = hapticClick(onSwap),
+                enabled = enabled,
+                shapes = IconButtonDefaults.shapes(),
             ) {
-                ExamSlotButton("基準", baseLabel, enabled, onPickBase, Modifier.weight(1f))
-                FilledTonalIconButton(
-                    onClick = hapticClick(onSwap),
-                    enabled = enabled,
-                    modifier = Modifier.size(44.dp),
-                    shapes = IconButtonDefaults.shapes(),
-                ) {
-                    OutlinedRoundedSymbol(icon = "swap_horiz", size = 20.dp, contentDescription = "對調兩次段考")
+                OutlinedRoundedSymbol("swap_horiz", size = 22.dp, contentDescription = "對調兩次段考")
+            }
+        }
+
+        val base: @Composable (Modifier) -> Unit = { modifier ->
+            ExamSlotButton(
+                caption = "基準",
+                label = baseLabel,
+                score = comparison?.let { it.baseAverage?.let { score -> "%.2f".format(score) } ?: "--" },
+                enabled = enabled,
+                background = colors.tertiaryContainer,
+                foreground = colors.onTertiaryContainer,
+                onClick = onPickBase,
+                modifier = modifier,
+            )
+        }
+        val target: @Composable (Modifier) -> Unit = { modifier ->
+            ExamSlotButton(
+                caption = "對照",
+                label = targetLabel,
+                score = comparison?.let { it.targetAverage?.let { score -> "%.2f".format(score) } ?: "--" },
+                enabled = enabled,
+                background = colors.primaryContainer,
+                foreground = colors.onPrimaryContainer,
+                onClick = onPickTarget,
+                modifier = modifier,
+            )
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth < 290.dp * density.fontScale) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    base(Modifier.fillMaxWidth())
+                    target(Modifier.fillMaxWidth())
                 }
-                ExamSlotButton("對照", targetLabel, enabled, onPickTarget, Modifier.weight(1f))
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    base(Modifier.weight(1f).fillMaxHeight())
+                    target(Modifier.weight(1f).fillMaxHeight())
+                }
+            }
+        }
+        if (comparison != null) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                comparison.classRankDelta?.let { delta ->
+                    ExamRankChange("班排", delta, comparison.baseClassRank, comparison.targetClassRank)
+                }
+                comparison.categoryRankDelta?.let { delta ->
+                    ExamRankChange("類排", delta, comparison.baseCategoryRank, comparison.targetCategoryRank)
+                }
             }
         }
     }
@@ -350,7 +408,10 @@ private fun ExamPairPickerRow(
 private fun ExamSlotButton(
     caption: String,
     label: String,
+    score: String?,
     enabled: Boolean,
+    background: Color,
+    foreground: Color,
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
@@ -358,88 +419,48 @@ private fun ExamSlotButton(
         onClick = hapticClick(onClick),
         enabled = enabled,
         modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        colors = ButtonDefaults.filledTonalButtonColors(containerColor = background, contentColor = foreground),
+        shapes = ButtonDefaults.shapes(
+            shape = MaterialTheme.shapes.large,
+            pressedShape = MaterialTheme.shapes.small,
+        ),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(caption, style = MaterialTheme.typography.labelSmall)
-            Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(caption, style = MaterialTheme.typography.labelMedium)
+                OutlinedRoundedSymbol("keyboard_arrow_down", size = 18.dp, contentDescription = null)
+            }
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            if (score != null) {
+                Text(
+                    score,
+                    style = MaterialTheme.typography.headlineMediumEmphasized.copy(fontFeatureSettings = "tnum"),
+                )
+            }
         }
-        OutlinedRoundedSymbol(icon = "keyboard_arrow_down", size = 18.dp, contentDescription = null)
     }
 }
 
 @Composable
-private fun ExamPairSummaryCard(comparison: ExamPairComparison) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+private fun ExamRankChange(label: String, delta: Int, base: Int?, target: Int?) {
+    val hasRanks = base != null && target != null
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (hasRanks) {
             Text(
-                text = "${comparison.baseLabel} → ${comparison.targetLabel}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                text = "$label $base → $target",
+                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "加權平均變化",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
-                    )
-                    Text(
-                        text = if (comparison.baseAverage != null && comparison.targetAverage != null) {
-                            "${"%.2f".format(comparison.baseAverage)} → ${"%.2f".format(comparison.targetAverage)}"
-                        } else "--",
-                        style = MaterialTheme.typography.headlineSmallEmphasized.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
-                comparison.averageDelta?.let { delta ->
-                    val color = semanticDiffColor(delta)
-                    Surface(shape = CircleShape, color = color.copy(alpha = 0.16f)) {
-                        Text(
-                            text = "${if (delta > 0.05) "+" else ""}${"%.2f".format(delta)}",
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                            color = color,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
-            }
-            val rankTexts = listOfNotNull(
-                comparison.classRankDelta?.let { d ->
-                    val detail = if (comparison.baseClassRank != null && comparison.targetClassRank != null) {
-                        "（${comparison.baseClassRank} → ${comparison.targetClassRank}）"
-                    } else ""
-                    "${rankDeltaText("班排", d)}$detail"
-                },
-                comparison.categoryRankDelta?.let { d ->
-                    val detail = if (comparison.baseCategoryRank != null && comparison.targetCategoryRank != null) {
-                        "（${comparison.baseCategoryRank} → ${comparison.targetCategoryRank}）"
-                    } else ""
-                    "${rankDeltaText("類排", d)}$detail"
-                },
-            )
-            if (rankTexts.isNotEmpty()) {
-                Text(
-                    text = rankTexts.joinToString(" ・ "),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f),
-                )
-            }
         }
+        Text(
+            text = rankDeltaText(if (hasRanks) "" else label, delta),
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -489,28 +510,12 @@ private fun ExamPairSubjectRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (diff.baseSubjectName != null || diff.relativeInsight != null) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        diff.baseSubjectName?.let { oldName ->
-                            SubjectMetaPill(
-                                text = "對照 $oldName",
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (diff.relativeInsight != null) {
-                            val isGood = (diff.diffDelta ?: 0.0) > 0
-                            val color = if (isGood) ScoreTheme.semanticColors.positive else ScoreTheme.semanticColors.warning
-                            SubjectMetaPill(
-                                text = diff.relativeInsight,
-                                containerColor = color.copy(alpha = 0.14f),
-                                contentColor = color,
-                            )
-                        }
-                    }
+                diff.baseSubjectName?.let { oldName ->
+                    Text(
+                        text = "基準科名 $oldName",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         },
@@ -596,7 +601,7 @@ private fun ExamRefSelectionSheet(
             }
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
             ) {
                 orderedTerms.forEach { yearTerm ->
                     if (yearTerm.exams.isEmpty()) return@forEach
@@ -606,7 +611,12 @@ private fun ExamRefSelectionSheet(
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 4.dp),
+                            modifier = Modifier.padding(
+                                start = 4.dp,
+                                top = if (yearTerm == orderedTerms.firstOrNull()) 0.dp else 12.dp,
+                                end = 4.dp,
+                                bottom = 4.dp,
+                            ),
                         )
                     }
                     val reversed = yearTerm.exams.asReversed()
@@ -628,8 +638,8 @@ private fun ExamRefSelectionSheet(
                                     FilledRoundedSymbol("check", tint = MaterialTheme.colorScheme.primary, contentDescription = null)
                                 }
                             },
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { selected = isSelected },
                         ) {
                             Text(exam.text, fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal)
                         }

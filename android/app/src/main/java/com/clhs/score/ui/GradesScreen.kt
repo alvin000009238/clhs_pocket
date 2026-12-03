@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,20 +37,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
@@ -60,7 +55,6 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -78,19 +72,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -98,15 +91,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.clhs.score.data.ExamSelection
-import com.clhs.score.data.ExamSummary
 import com.clhs.score.data.GradeAnalysis
 import com.clhs.score.data.GradeChangeSet
 import com.clhs.score.data.GradeReminderState
 import com.clhs.score.data.GradeReminderText
 import com.clhs.score.data.GradeReport
 import com.clhs.score.data.GradeSummaryDisplay
-import com.clhs.score.data.GradeTrend
-import com.clhs.score.data.StudentInfo
 import com.clhs.score.data.YearTermOption
 import com.clhs.score.data.adjacentExams
 import com.clhs.score.data.cleanSubjectName
@@ -119,9 +109,6 @@ import com.clhs.score.notifications.openNotificationChannelSettings
 import com.clhs.score.notifications.shouldShowPostNotificationsRationale
 import com.clhs.score.reminders.BatteryOptimizationHelper
 import com.clhs.score.ui.navigation.navigationContentPadding
-import com.clhs.score.ui.theme.PocketVisual
-import com.clhs.score.ui.theme.ScoreTheme
-import com.clhs.score.ui.theme.pocketMeshBackground
 import com.clhs.score.viewmodel.GradesUiState
 import com.clhs.score.viewmodel.SimulatorCreditUiState
 import com.clhs.score.viewmodel.simulatorCreditIdentity
@@ -131,7 +118,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
-import kotlin.math.abs
 
 internal enum class GradesAdaptiveLayout {
     SingleColumn,
@@ -413,13 +399,11 @@ fun GradesScreen(
                     },
                     shapes = IconButtonDefaults.shapes(pressedShape = IconButtonDefaults.standardShape),
                 ) {
-                    BadgedBox(badge = { if (summaryDisplay.needsCreditAttention) Badge() }) {
-                        OutlinedRoundedSymbol(
-                            icon = "more_vert",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            contentDescription = "更多選項",
-                        )
-                    }
+                    OutlinedRoundedSymbol(
+                        icon = "more_vert",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        contentDescription = "更多選項",
+                    )
                 }
                 PocketOverflowDropdownMenu(
                     state = overflowMenu,
@@ -487,7 +471,7 @@ fun GradesScreen(
                         )
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column {
                         GradeExamSwitcherBar(
                             state = state,
                             onOpenPicker = { showExamPickerSheet = true },
@@ -566,7 +550,6 @@ fun GradesScreen(
                                     report = report,
                                     analysis = analysis,
                                     summaryDisplay = summaryDisplay,
-                                    appliedCredits = validAppliedCredits,
                                     canOpenComparison = state.structure.sumOf { it.exams.size } >= 2,
                                     onSelectSubject = { openSubjectDetail(it.subject.subjectName) },
                                     onOpenCreditSettings = onOpenCreditSettings,
@@ -574,7 +557,6 @@ fun GradesScreen(
                                 )
 
                                 GradesDestination.Analysis.ordinal -> GradesAnalysisTab(
-                                    report = report,
                                     analysis = analysis,
                                     summaryDisplay = summaryDisplay,
                                     appliedCredits = validAppliedCredits,
@@ -612,42 +594,20 @@ private fun GradesTopTabBar(
     onSelectTab: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier
-            .testTag("gradesPageNavigation"),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    PrimaryTabRow(
+        selectedTabIndex = selectedTabIndex,
+        modifier = modifier.testTag("gradesPageNavigation"),
+        containerColor = Color.Transparent,
+        divider = {},
     ) {
-        PrimaryTabRow(
-            selectedTabIndex = selectedTabIndex,
-            containerColor = Color.Transparent,
-            divider = {},
-            indicator = {
-                TabRowDefaults.PrimaryIndicator(
-                    modifier = Modifier.tabIndicatorOffset(selectedTabIndex, matchContentSize = false),
-                    width = 48.dp,
-                    shape = CircleShape,
-                )
-            },
-        ) {
-            GradesDestination.entries.forEach { destination ->
-                val isSelected = selectedTabIndex == destination.ordinal
-                Tab(
-                    selected = isSelected,
-                    onClick = hapticClick { onSelectTab(destination.ordinal) },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(CircleShape),
-                    text = {
-                        Text(
-                            text = destination.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1,
-                        )
-                    },
-                )
-            }
+        GradesDestination.entries.forEach { destination ->
+            Tab(
+                selected = selectedTabIndex == destination.ordinal,
+                onClick = hapticClick { onSelectTab(destination.ordinal) },
+                modifier = Modifier.heightIn(min = 48.dp),
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = { Text(destination.label, style = MaterialTheme.typography.titleSmall) },
+            )
         }
     }
 }
@@ -708,7 +668,7 @@ private fun GradeExamSwitcherBar(
 
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val stackButtons = maxWidth < 260.dp * density.fontScale
+        val stackButtons = maxWidth < 232.dp * density.fontScale
         val pickerButton: @Composable (Modifier) -> Unit = { mod ->
             FilledTonalButton(
                 onClick = hapticClick(onOpenPicker),
@@ -720,16 +680,17 @@ private fun GradeExamSwitcherBar(
                         contentDescription = "選擇學期與考試"
                         stateDescription = summaryLabel
                     },
-                shape = MaterialTheme.shapes.medium,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                shapes = ButtonDefaults.shapes(
+                    shape = MaterialTheme.shapes.large,
+                    pressedShape = MaterialTheme.shapes.small,
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
             ) {
                 Text(
                     text = summaryLabel,
                     modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.width(4.dp))
                 OutlinedRoundedSymbol(icon = "keyboard_arrow_down", size = 20.dp, contentDescription = null)
@@ -737,7 +698,7 @@ private fun GradeExamSwitcherBar(
         }
         val stepButtons: @Composable () -> Unit = {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilledTonalIconButton(
+                IconButton(
                     onClick = hapticClick {
                         adjacent.previous?.let { onSelectExamInYear(it.yearValue, it.examValue) }
                     },
@@ -751,7 +712,7 @@ private fun GradeExamSwitcherBar(
                         contentDescription = "上一次段考",
                     )
                 }
-                FilledTonalIconButton(
+                IconButton(
                     onClick = hapticClick {
                         adjacent.next?.let { onSelectExamInYear(it.yearValue, it.examValue) }
                     },
@@ -842,7 +803,7 @@ private fun ExamPickerBottomSheet(
             }
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
             ) {
                 orderedTerms.forEach { yearTerm ->
                     item(key = "header_${yearTerm.value}") {
@@ -851,7 +812,12 @@ private fun ExamPickerBottomSheet(
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 4.dp),
+                            modifier = Modifier.padding(
+                                start = 4.dp,
+                                top = if (yearTerm == orderedTerms.firstOrNull()) 0.dp else 12.dp,
+                                end = 4.dp,
+                                bottom = 4.dp,
+                            ),
                         )
                     }
                     if (yearTerm.exams.isEmpty()) {
@@ -862,8 +828,8 @@ private fun ExamPickerBottomSheet(
                                 colors = ListItemDefaults.segmentedColors(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
                                 ),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             ) {
                                 Text("此學期尚無可查詢考試", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -900,9 +866,10 @@ private fun ExamPickerBottomSheet(
                                         )
                                     }
                                 },
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .semantics { selected = isSelected },
                             ) {
                                 Text(
@@ -937,68 +904,26 @@ private fun GradesReportTab(
     report: GradeReport,
     analysis: GradeAnalysis,
     summaryDisplay: GradeSummaryDisplay,
-    appliedCredits: Map<String, Int>,
     canOpenComparison: Boolean,
     onSelectSubject: (com.clhs.score.data.SubjectAnalysis) -> Unit,
     onOpenCreditSettings: () -> Unit,
     onOpenExamComparison: () -> Unit,
 ) {
     val summaryBlock: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            HeroCard(
-                report = report,
-                analysis = analysis,
-                summaryDisplay = summaryDisplay,
-                onOpenCreditSettings = onOpenCreditSettings,
-            )
-
-            val comparison = analysis.comparison.takeIf { summaryDisplay.hasOfficialAverage }
-            if (comparison != null) {
-                Surface(
-                    onClick = hapticClick { if (canOpenComparison) onOpenExamComparison() },
-                    enabled = canOpenComparison,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        OutlinedRoundedSymbol(
-                            icon = "compare_arrows",
-                            size = 20.dp,
-                            tint = MaterialTheme.colorScheme.primary,
-                            contentDescription = null,
-                        )
-                        Text(
-                            text = "較${comparison.previousExamName}：${comparison.summaryText}",
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (canOpenComparison) {
-                            OutlinedRoundedSymbol(
-                                icon = "keyboard_arrow_right",
-                                size = 20.dp,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                contentDescription = "查看段考對比",
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        ExamReportSummary(
+            report = report,
+            analysis = analysis,
+            summaryDisplay = summaryDisplay,
+            canOpenComparison = canOpenComparison,
+            onOpenCreditSettings = onOpenCreditSettings,
+            onOpenExamComparison = onOpenExamComparison,
+        )
     }
 
     val subjectsBlock: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             CompactSubjectsList(
                 analyses = analysis.subjects,
-                appliedCredits = appliedCredits,
                 onSelectSubject = onSelectSubject,
             )
 
@@ -1035,232 +960,162 @@ private fun GradesReportTab(
 }
 
 @Composable
-private fun HeroCard(
+private fun ExamReportSummary(
     report: GradeReport,
     analysis: GradeAnalysis,
     summaryDisplay: GradeSummaryDisplay,
+    canOpenComparison: Boolean,
     onOpenCreditSettings: () -> Unit,
+    onOpenExamComparison: () -> Unit,
 ) {
-    val student = report.studentInfo
+    val colors = MaterialTheme.colorScheme
     val summary = report.examSummary
-    val rankLine = heroRankLine(summary, student)
+    val student = report.studentInfo
     val flunkCount = maxOf(summary?.flunkCount ?: 0, report.subjects.count { it.isFailing() })
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = PocketVisual.heroShape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .pocketMeshBackground(MaterialTheme.colorScheme.primaryContainer)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+    val comparison = analysis.comparison.takeIf { summaryDisplay.hasOfficialAverage }
+    val average: @Composable (Modifier) -> Unit = { modifier ->
+        Surface(
+            modifier = modifier,
+            shape = MaterialTheme.shapes.extraLarge,
+            color = colors.primary,
+            contentColor = colors.onPrimary,
         ) {
-            Column {
-                Text(
-                    text = "加權平均",
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = summaryDisplay.averageText,
-                        modifier = Modifier.semantics {
-                            if (summaryDisplay.isAverageEstimated) stateDescription = "非官方試算平均"
-                        },
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        style = MaterialTheme.typography.displayMediumEmphasized.copy(fontFeatureSettings = "tnum"),
-                    )
-                    val deltaText = if (summaryDisplay.hasOfficialAverage) heroAverageDeltaTextShort(analysis) else null
-                    if (deltaText != null) {
-                        val deltaColor = semanticDiffColor(analysis.comparison?.averageDelta ?: 0.0)
-                        Surface(
-                            shape = CircleShape,
-                            color = deltaColor.copy(alpha = 0.16f),
-                            modifier = Modifier.padding(bottom = 6.dp),
-                        ) {
-                            Text(
-                                text = deltaText,
-                                color = deltaColor,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.Center,
             ) {
+                Text("加權平均", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    text = summaryDisplay.averageText,
+                    style = MaterialTheme.typography.displayMediumEmphasized.copy(fontFeatureSettings = "tnum"),
+                )
                 Text(
                     text = "總分 ${summaryDisplay.totalText}",
-                    modifier = Modifier.semantics {
-                        if (summaryDisplay.isTotalEstimated) stateDescription = "非官方試算總分"
-                    },
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                 )
                 if (summaryDisplay.isTotalEstimated || summaryDisplay.isAverageEstimated) {
-                    Text(
-                        text = "* 非官方試算",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                    Text("* 非官方試算", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+    val ranks: @Composable (Modifier, Boolean) -> Unit = { modifier, isStacked ->
+        Surface(
+            modifier = modifier,
+            shape = MaterialTheme.shapes.extraLarge,
+            color = colors.tertiaryContainer,
+            contentColor = colors.onTertiaryContainer,
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.Center) {
+                FlowRow(
+                    maxItemsInEachRow = if (isStacked) 2 else 1,
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ExamRankMetric(
+                        label = "班排",
+                        value = if (student.showClassRank) {
+                            formatRank(summary?.classRank, summary?.classCount, student.showClassRankCount)
+                        } else "--",
+                        percentile = analysis.classPercentile?.topPercent
+                            ?.takeIf { student.showClassRank }?.let { "班級前 $it%" },
+                    )
+                    ExamRankMetric(
+                        label = "類排",
+                        value = if (student.showCategoryRank) {
+                            formatRank(summary?.categoryRank, summary?.categoryRankCount, student.showCategoryRankCount)
+                        } else "--",
+                        percentile = analysis.categoryPercentile?.topPercent
+                            ?.takeIf { student.showCategoryRank }?.let { "類組前 $it%" },
                     )
                 }
             }
+        }
+    }
 
-            Text(
-                text = rankLine,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-            )
-
-            HeroChipFlow(
-                analysis = analysis,
-                hasSubjects = report.subjects.isNotEmpty(),
-                flunkCount = flunkCount,
-            )
-
-            if (summaryDisplay.needsCreditAttention) {
-                Surface(
-                    onClick = hapticClick(onOpenCreditSettings),
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f),
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 312.dp * LocalDensity.current.fontScale) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedRoundedSymbol(
-                            icon = "warning",
-                            size = 18.dp,
-                            tint = ScoreTheme.semanticColors.warning,
-                            contentDescription = null,
-                        )
-                        Text(
-                            text = "學分待確認",
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        OutlinedRoundedSymbol(
-                            icon = "keyboard_arrow_right",
-                            size = 18.dp,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            contentDescription = null,
-                        )
-                    }
+                    average(Modifier.weight(1.12f).fillMaxHeight())
+                    ranks(Modifier.weight(1f).fillMaxHeight(), false)
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    average(Modifier.fillMaxWidth())
+                    ranks(Modifier.fillMaxWidth(), true)
                 }
             }
         }
+        if (flunkCount > 0) {
+            Text(
+                text = "$flunkCount 科未及格",
+                modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+        }
+        if (comparison != null) {
+            ExamSummaryNote(
+                text = "較${comparison.previousExamName} · ${comparison.summaryText}",
+                onClick = onOpenExamComparison.takeIf { canOpenComparison },
+                actionLabel = "查看段考對比",
+            )
+        }
+        if (summaryDisplay.needsCreditAttention) {
+            ExamSummaryNote("學分待確認", onOpenCreditSettings, "開啟學分設定")
+        }
     }
 }
 
 @Composable
-private fun HeroChip(
-    text: String,
-    containerColor: Color,
-    contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    icon: String? = null,
-) {
-    Surface(
-        shape = CircleShape,
-        color = containerColor,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+private fun ExamRankMetric(label: String, value: String, percentile: String?) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = "$label $value",
+            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+        )
+        if (percentile != null) {
+            Text(percentile, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
+        }
+    }
+}
+
+@Composable
+private fun ExamSummaryNote(text: String, onClick: (() -> Unit)?, actionLabel: String) {
+    if (onClick == null) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
-            if (icon != null) {
-                OutlinedRoundedSymbol(icon = icon, size = 14.dp, tint = contentColor, contentDescription = null)
-            }
             Text(
                 text = text,
-                style = MaterialTheme.typography.labelMedium,
-                color = contentColor,
-                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
             )
         }
-    }
-}
-
-@Composable
-private fun HeroChipFlow(
-    analysis: GradeAnalysis,
-    hasSubjects: Boolean,
-    flunkCount: Int,
-) {
-    val classPercent = analysis.classPercentile?.topPercent
-    val categoryPercent = analysis.categoryPercentile?.topPercent
-    val chipContainerColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.11f)
-    val chipContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (classPercent != null) {
-            HeroChip(
-                text = "班級前 $classPercent%",
-                containerColor = chipContainerColor,
-                contentColor = chipContentColor,
+    } else {
+        FilledTonalButton(
+            onClick = hapticClick(onClick),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .semantics { this.onClick(label = actionLabel, action = null) },
+            shapes = ButtonDefaults.shapes(
+                shape = MaterialTheme.shapes.large,
+                pressedShape = MaterialTheme.shapes.small,
+            ),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        ) {
+            Text(
+                text = text,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
             )
+            OutlinedRoundedSymbol("keyboard_arrow_right", size = 18.dp, contentDescription = null)
         }
-        if (categoryPercent != null) {
-            HeroChip(
-                text = "類組前 $categoryPercent%",
-                containerColor = chipContainerColor,
-                contentColor = chipContentColor,
-            )
-        }
-        if (hasSubjects) {
-            if (flunkCount > 0) {
-                HeroChip(
-                    text = "$flunkCount 科未及格",
-                    containerColor = ScoreTheme.semanticColors.negative.copy(alpha = 0.18f),
-                    contentColor = ScoreTheme.semanticColors.negative,
-                    icon = "warning",
-                )
-            } else {
-                HeroChip(
-                    text = "全科及格",
-                    containerColor = ScoreTheme.semanticColors.positive.copy(alpha = 0.16f),
-                    contentColor = ScoreTheme.semanticColors.positive,
-                    icon = "check_circle",
-                )
-            }
-        }
-    }
-}
-
-private fun heroRankLine(summary: ExamSummary?, student: StudentInfo): String {
-    val classRank = formatRank(summary?.classRank, summary?.classCount, student.showClassRankCount)
-    val categoryRank = formatRank(summary?.categoryRank, summary?.categoryRankCount, student.showCategoryRankCount)
-    return "班排 ${if (student.showClassRank) classRank else "--"} ・ 類排 ${if (student.showCategoryRank) categoryRank else "--"}"
-}
-
-private fun heroAverageDeltaTextShort(analysis: GradeAnalysis): String? {
-    val delta = analysis.comparison?.averageDelta ?: return null
-    return when {
-        delta > 0.05 -> "↑ +${"%.1f".format(delta)}"
-        delta < -0.05 -> "↓ ${"%.1f".format(delta)}"
-        else -> "→ 持平"
     }
 }
 
@@ -1524,13 +1379,6 @@ internal fun GradeCreditSettingsMenuItem(
         enabled = enabled,
         onClick = onClick,
     )
-}
-
-@Suppress("unused")
-private fun diffSentence(diff: Double): String = when {
-    diff > 0.05 -> "高於平均 ${"%.1f".format(abs(diff))}"
-    diff < -0.05 -> "低於平均 ${"%.1f".format(abs(diff))}"
-    else -> "接近班級平均"
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

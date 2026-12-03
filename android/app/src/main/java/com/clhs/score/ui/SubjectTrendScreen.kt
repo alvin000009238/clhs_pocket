@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,6 +53,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -107,7 +107,7 @@ fun SubjectTrendScreen(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
-private fun SubjectTrendContent(
+internal fun SubjectTrendContent(
     state: SubjectTrendUiState,
     structure: List<YearTermOption>,
     onBack: () -> Unit,
@@ -285,8 +285,9 @@ private fun SubjectTrendContent(
 
     val legendSection = @Composable {
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(0.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             groupedLegend.forEach { (baseName, pair) ->
                 val (firstKey, keys) = pair
@@ -297,6 +298,7 @@ private fun SubjectTrendContent(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
+                        .clip(CircleShape)
                         .semantics { selected = isSelected }
                         .toggleable(
                             value = isSelected,
@@ -306,11 +308,11 @@ private fun SubjectTrendContent(
                             },
                         )
                         .background(
-                            color = if (isSelected) color.copy(alpha = 0.1f) else Color.Transparent,
-                            shape = RoundedCornerShape(4.dp),
+                            color = if (isSelected) color.copy(alpha = 0.18f)
+                            else MaterialTheme.colorScheme.surfaceContainerLow,
                         )
                         .minimumInteractiveComponentSize()
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                 ) {
                     Box(
                         modifier = Modifier

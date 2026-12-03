@@ -13,9 +13,13 @@ import androidx.compose.ui.unit.dp
 import com.clhs.score.data.FakeData
 import com.clhs.score.data.MockGradeSystem
 import com.clhs.score.data.buildGradeAnalysis
+import com.clhs.score.data.buildImprovementImpacts
 import com.clhs.score.ui.theme.ScoreTheme
 import com.clhs.score.viewmodel.GradesUiState
 import com.clhs.score.viewmodel.SimulatorCreditUiState
+import com.clhs.score.viewmodel.SubjectTrendUiState
+import com.clhs.score.viewmodel.TrendMetric
+import com.clhs.score.viewmodel.buildSubjectFamilyOptions
 
 @Preview(name = "Grade load failure after Snackbar", widthDp = 390, heightDp = 844)
 @Preview(name = "Grade load failure dark", widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
@@ -99,13 +103,11 @@ private fun CreditSettingsStatePreview(state: SimulatorCreditUiState) {
 private fun GradeSubjectsBrowsingPreview() {
     val report = FakeData.latestReport()
     val analysis = buildGradeAnalysis(report, FakeData.previousReport(), "第二次段考")
-    val credits = com.clhs.score.data.SimulatorCredits.defaultCredits(report.subjects).orEmpty()
     ScoreTheme {
         Surface {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                 CompactSubjectsList(
                     analyses = analysis.subjects,
-                    appliedCredits = credits,
                     onSelectSubject = {},
                 )
             }
@@ -133,9 +135,9 @@ private fun SubjectDetailSheetPreview() {
     }
 }
 
-@Preview(name = "Grades analysis light", widthDp = 390, heightDp = 1200)
-@Preview(name = "Grades analysis dark", widthDp = 390, heightDp = 1200, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Preview(name = "Grades analysis large text", widthDp = 320, heightDp = 1400, fontScale = 2f)
+@Preview(name = "Grades analysis light", widthDp = 390, heightDp = 1500)
+@Preview(name = "Grades analysis dark", widthDp = 390, heightDp = 1500, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Grades analysis large text", widthDp = 320, heightDp = 2350, fontScale = 2f)
 @Preview(name = "Grades analysis tablet", widthDp = 960, heightDp = 820)
 @Composable
 private fun GradesAnalysisTabPreview() {
@@ -147,7 +149,6 @@ private fun GradesAnalysisTabPreview() {
         Surface {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                 GradesAnalysisTab(
-                    report = report,
                     analysis = analysis,
                     summaryDisplay = com.clhs.score.data.gradeSummaryDisplay(report, credits, true),
                     appliedCredits = credits,
@@ -166,6 +167,65 @@ private fun GradesAnalysisTabPreview() {
     }
 }
 
+@Preview(name = "Grade improvement narrow", widthDp = 340)
+@Preview(name = "Grade improvement large text", widthDp = 320, fontScale = 2f, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun GradeImprovementCardsPreview() {
+    val report = FakeData.latestReport()
+    val analysis = buildGradeAnalysis(report)
+    val credits = com.clhs.score.data.SimulatorCredits.defaultCredits(report.subjects).orEmpty()
+    val impacts = buildImprovementImpacts(analysis, credits).mapIndexed { index, item ->
+        if (index == 0) item.copy(subject = item.subject.copy(subjectName = "選修物理-波動、光及聲音"))
+        else item
+    }
+    ScoreTheme {
+        Surface {
+            Column(Modifier.padding(16.dp)) {
+                ImprovementImpactCard(
+                    impacts = impacts,
+                    hasValidCredits = true,
+                    needsCreditAttention = true,
+                    onOpenSimulatorForSubject = {},
+                    onOpenCreditSettings = {},
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "Subject trend legend light", widthDp = 390, heightDp = 844)
+@Preview(name = "Subject trend legend dark", widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Subject trend legend large text", widthDp = 320, heightDp = 1000, fontScale = 2f)
+@Preview(name = "Subject trend legend tablet", widthDp = 960, heightDp = 820)
+@Composable
+private fun SubjectTrendLegendPreview() {
+    val reports = FakeData.trendReports().map { it.second }
+    val families = buildSubjectFamilyOptions(reports)
+    val selectedNames = setOf("國文", "英文", "數學")
+    ScoreTheme {
+        Surface {
+            SubjectTrendContent(
+                state = SubjectTrendUiState(
+                    selectedYearValues = setOf(FakeData.CURRENT_YEAR_VALUE),
+                    selectedSubjectKeys = families.filter { it.baseName in selectedNames }.flatMap { it.memberKeys }.toSet(),
+                    metric = TrendMetric.RAW_SCORE,
+                    reports = reports,
+                ),
+                structure = FakeData.structure,
+                onBack = {},
+                onToggleSubject = {},
+                onToggleFamily = {},
+                onSetYears = {},
+                onSetMetric = {},
+                onSetShowClassAverageOverlay = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Grades report light", widthDp = 390, heightDp = 844)
+@Preview(name = "Grades report dark", widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Grades report large text", widthDp = 320, heightDp = 1000, fontScale = 2f)
 @Preview(name = "Grades report tablet", widthDp = 960, heightDp = 760)
 @Preview(name = "Grades report small phone", widthDp = 320, heightDp = 760)
 @Composable
@@ -262,6 +322,7 @@ private fun ScoreSimulatorEdgeCasePreview() {
 
 @Preview(name = "Exam comparison light", widthDp = 390, heightDp = 844)
 @Preview(name = "Exam comparison dark", widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Exam comparison large text", widthDp = 320, heightDp = 1000, fontScale = 2f)
 @Preview(name = "Exam comparison tablet", widthDp = 960, heightDp = 760)
 @Composable
 private fun ExamComparisonPreview() {

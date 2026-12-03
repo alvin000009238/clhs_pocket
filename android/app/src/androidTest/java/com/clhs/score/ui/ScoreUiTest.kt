@@ -184,7 +184,8 @@ class ScoreUiTest {
         androidx.test.espresso.Espresso.pressBack()
         settleUi()
         composeRule.onAllNodesWithText("加權平均").assertCountEquals(1)
-        composeRule.onAllNodesWithText("班排 15/38 ・ 類排 88/226").assertCountEquals(1)
+        composeRule.onAllNodesWithText("班排 15/38").assertCountEquals(1)
+        composeRule.onAllNodesWithText("類排 88/226").assertCountEquals(1)
         composeRule.onNodeWithText("各科成績").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("國文").performScrollTo().assertIsDisplayed()
     }
@@ -263,15 +264,15 @@ class ScoreUiTest {
         }
 
         settleUi()
-        composeRule.onAllNodesWithText("五標與相對落點").assertCountEquals(0)
+        composeRule.onAllNodesWithText("五標與分布").assertCountEquals(0)
         composeRule.onNode(hasText("國文") and hasClickAction()).performScrollTo().performClick()
         settleUi()
-        composeRule.onNodeWithText("五標與相對落點").assertIsDisplayed()
-        composeRule.onNodeWithText("看此科走勢").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("模擬這科分數").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("五標與分布").assertIsDisplayed()
+        composeRule.onNodeWithText("看走勢").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("模擬分數").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithContentDescription("關閉單科詳情").performClick()
         settleUi()
-        composeRule.onAllNodesWithText("五標與相對落點").assertCountEquals(0)
+        composeRule.onAllNodesWithText("五標與分布").assertCountEquals(0)
     }
 
     @Test
@@ -287,7 +288,7 @@ class ScoreUiTest {
         composeRule.onAllNodes(hasText("分析") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
             .onFirst().performClick()
         settleUi()
-        composeRule.onNodeWithText("強弱科診斷").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("各科相對表現").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("成績模擬器").performScrollTo().assertIsDisplayed()
     }
 

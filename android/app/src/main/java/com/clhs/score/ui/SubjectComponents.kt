@@ -465,15 +465,27 @@ private fun ProportionalStandardMarks(marks: List<StandardMarkSpec>, low: Double
             measurable.measure(constraints.copy(minWidth = 0))
         }
         val width = constraints.maxWidth
-        val height = placeables.maxOfOrNull { it.height } ?: 0
-        layout(width, height) {
+        val rowHeight = placeables.maxOfOrNull { it.height } ?: 0
+        val gap = 6.dp.roundToPx()
+        val positions = placeables.mapIndexed { index, placeable ->
+            val fraction = ((marks[index].value - low) / range).coerceIn(0.0, 1.0)
+            (fraction * width - placeable.width / 2.0)
+                .roundToInt()
+                .coerceIn(0, (width - placeable.width).coerceAtLeast(0))
+        }
+        val rowEnds = mutableListOf<Int>()
+        val rows = IntArray(placeables.size)
+        positions.indices.sortedBy { positions[it] }.forEach { index ->
+            val x = positions[index]
+            val row = rowEnds.indexOfFirst { end -> end + gap <= x }
+                .takeIf { it >= 0 } ?: rowEnds.size
+            val end = x + placeables[index].width
+            if (row == rowEnds.size) rowEnds.add(end) else rowEnds[row] = end
+            rows[index] = row
+        }
+        layout(width, rowHeight * rowEnds.size) {
             placeables.forEachIndexed { index, placeable ->
-                val mark = marks[index]
-                val fraction = ((mark.value - low) / range).coerceIn(0.0, 1.0)
-                val x = (fraction * width - placeable.width / 2.0)
-                    .roundToInt()
-                    .coerceIn(0, (width - placeable.width).coerceAtLeast(0))
-                placeable.placeRelative(x, 0)
+                placeable.placeRelative(positions[index], rows[index] * rowHeight)
             }
         }
     }

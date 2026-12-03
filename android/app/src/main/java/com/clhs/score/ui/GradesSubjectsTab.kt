@@ -9,10 +9,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
@@ -26,10 +27,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.clhs.score.data.SubjectAnalysis
 import com.clhs.score.data.cleanSubjectName
@@ -37,7 +38,6 @@ import com.clhs.score.data.hasValidClassAverage
 import com.clhs.score.data.hasValidScore
 import com.clhs.score.data.isFailing
 import com.clhs.score.ui.theme.ScoreTheme
-import kotlin.math.abs
 
 internal enum class GradeSubjectSort(val label: String) {
     SchoolOrder("預設"),
@@ -113,79 +113,88 @@ internal fun gradeSubjectsForDisplay(
 @Composable
 internal fun CompactSubjectsList(
     analyses: List<SubjectAnalysis>,
-    appliedCredits: Map<String, Int>,
     onSelectSubject: (SubjectAnalysis) -> Unit,
 ) {
     var sort by rememberSaveable { mutableStateOf(GradeSubjectSort.SchoolOrder) }
     var filter by rememberSaveable { mutableStateOf(GradeSubjectFilter.All) }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showFilterMenu by remember { mutableStateOf(false) }
 
     val visibleSubjects = remember(analyses, sort, filter) {
         gradeSubjectsForDisplay(analyses, sort, filter)
     }
-    val flunkedCount = remember(analyses) { analyses.count { it.subject.isFailing() } }
-    val belowAvgCount = remember(analyses) {
-        analyses.count { it.subject.hasValidScore() && it.subject.hasValidClassAverage() && it.subject.diffValue < -0.05 }
+    val filterCounts = remember(analyses) {
+        GradeSubjectFilter.entries.associateWith {
+            gradeSubjectsForDisplay(analyses, GradeSubjectSort.SchoolOrder, it).size
+        }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
+    Column {
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = "各科成績",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.semantics { heading() }.padding(end = 8.dp),
+                style = MaterialTheme.typography.titleLarge,
             )
-            Box {
-                TextButton(onClick = hapticClick { showSortMenu = true }) {
-                    OutlinedRoundedSymbol(icon = "swap_vert", size = 18.dp, contentDescription = null)
-                    Text(
-                        text = sort.label,
-                        modifier = Modifier.padding(start = 4.dp),
-                        maxLines = 1,
-                    )
-                    OutlinedRoundedSymbol(icon = "keyboard_arrow_down", size = 18.dp, contentDescription = "科目排序")
+            Row {
+                Box {
+                    TextButton(onClick = hapticClick { showFilterMenu = true }, shapes = ButtonDefaults.shapes()) {
+                        Text("篩選")
+                        OutlinedRoundedSymbol("keyboard_arrow_down", size = 16.dp, contentDescription = null)
+                    }
+                    DropdownMenu(expanded = showFilterMenu, onDismissRequest = { showFilterMenu = false }) {
+                        GradeSubjectFilter.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text("${option.label} ${filterCounts.getValue(option)}") },
+                                modifier = Modifier.semantics { selected = filter == option },
+                                trailingIcon = {
+                                    if (filter == option) FilledRoundedSymbol("check", contentDescription = null)
+                                },
+                                onClick = hapticClick {
+                                    filter = option
+                                    showFilterMenu = false
+                                },
+                            )
+                        }
+                    }
                 }
-                DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
-                    GradeSubjectSort.entries.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option.label) },
-                            modifier = Modifier.semantics { selected = sort == option },
-                            trailingIcon = {
-                                if (sort == option) FilledRoundedSymbol(icon = "check", contentDescription = null)
-                            },
-                            onClick = {
-                                sort = option
-                                showSortMenu = false
-                            },
-                        )
+                Box {
+                    TextButton(onClick = hapticClick { showSortMenu = true }, shapes = ButtonDefaults.shapes()) {
+                        Text("排序")
+                        OutlinedRoundedSymbol("keyboard_arrow_down", size = 16.dp, contentDescription = null)
+                    }
+                    DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                        GradeSubjectSort.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.label) },
+                                modifier = Modifier.semantics { selected = sort == option },
+                                trailingIcon = {
+                                    if (sort == option) FilledRoundedSymbol("check", contentDescription = null)
+                                },
+                                onClick = hapticClick {
+                                    sort = option
+                                    showSortMenu = false
+                                },
+                            )
+                        }
                     }
                 }
             }
         }
-
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            FilterChip(
-                selected = filter == GradeSubjectFilter.All,
-                onClick = hapticClick { filter = GradeSubjectFilter.All },
-                label = { Text("全部 ${analyses.size}") },
+        if (filter != GradeSubjectFilter.All || sort != GradeSubjectSort.SchoolOrder) {
+            val activeOptions = listOfNotNull(
+                "${filter.label} ${visibleSubjects.size} 科".takeIf { filter != GradeSubjectFilter.All },
+                sort.label.takeIf { sort != GradeSubjectSort.SchoolOrder },
             )
-            FilterChip(
-                selected = filter == GradeSubjectFilter.Flunked,
-                onClick = hapticClick { filter = GradeSubjectFilter.Flunked },
-                label = { Text("未及格 $flunkedCount") },
-            )
-            FilterChip(
-                selected = filter == GradeSubjectFilter.BelowAverage,
-                onClick = hapticClick { filter = GradeSubjectFilter.BelowAverage },
-                label = { Text("低於班均 $belowAvgCount") },
+            Text(
+                text = activeOptions.joinToString(" · "),
+                modifier = Modifier.padding(bottom = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
@@ -196,17 +205,16 @@ internal fun CompactSubjectsList(
                     filter == GradeSubjectFilter.BelowAverage && analyses.isNotEmpty() -> "沒有低於班均的科目"
                     else -> "尚無科目成績"
                 },
-                modifier = Modifier.padding(vertical = 20.dp, horizontal = 4.dp),
-                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(vertical = 16.dp),
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                 visibleSubjects.forEachIndexed { index, analysis ->
-                    val subjectKey = cleanSubjectName(analysis.subject.subjectName)
                     CompactSubjectRow(
                         analysis = analysis,
-                        credit = appliedCredits[subjectKey],
+                        sort = sort,
                         index = index,
                         count = visibleSubjects.size,
                         onClick = { onSelectSubject(analysis) },
@@ -220,134 +228,78 @@ internal fun CompactSubjectsList(
 @Composable
 private fun CompactSubjectRow(
     analysis: SubjectAnalysis,
-    credit: Int?,
+    sort: GradeSubjectSort,
     index: Int,
     count: Int,
     onClick: () -> Unit,
 ) {
     val subject = analysis.subject
-    val subjectName = cleanSubjectName(subject.subjectName)
-    val validScore = subject.hasValidScore()
-    val validAvg = subject.hasValidClassAverage()
+    val status = when {
+        subject.absent -> "缺考"
+        subject.cheating -> "作弊"
+        subject.isFailing() -> "未及格"
+        else -> null
+    }
+    val colors = MaterialTheme.colorScheme
+    val color = colors.onSurfaceVariant
 
     SegmentedListItem(
         onClick = hapticClick(onClick),
         shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
         colors = ListItemDefaults.segmentedColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = lerp(colors.surfaceContainerLow, colors.secondaryContainer, 0.42f),
         ),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        modifier = Modifier.fillMaxWidth(),
-        supportingContent = {
-            Column(
-                modifier = Modifier.padding(top = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                val metaParts = buildList {
-                    if (validAvg) add("班均 ${subject.classAverageDisplay.ifBlank { "%.1f".format(subject.classAverageValue) }}")
-                    subject.classRank?.let { r ->
-                        add("班排 ${formatRank(r.toDouble(), subject.classRankCount, true)}")
-                    }
-                    analysis.comparison?.let { comp ->
-                        val sign = if (comp.scoreDelta > 0.05) "+" else ""
-                        add("較上次 $sign${"%.1f".format(comp.scoreDelta)}")
-                    }
-                }
-                if (metaParts.isNotEmpty()) {
-                    Text(
-                        text = metaParts.joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                val isFailing = subject.isFailing()
-                val badgeText = when {
-                    subject.absent -> "缺考"
-                    subject.cheating -> "作弊"
-                    isFailing -> "未及格"
-                    else -> analysis.level?.removeSuffix("以上")
-                }
-                if (badgeText != null || credit != null) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (badgeText != null) {
-                            val isAlert = subject.absent || subject.cheating || isFailing
-                            SubjectMetaPill(
-                                text = badgeText,
-                                containerColor = if (isAlert) {
-                                    ScoreTheme.semanticColors.negative.copy(alpha = 0.14f)
-                                } else {
-                                    levelPillContainerColor(analysis.level ?: "")
-                                },
-                                contentColor = if (isAlert) {
-                                    ScoreTheme.semanticColors.negative
-                                } else {
-                                    levelPillContentColor(analysis.level ?: "")
-                                },
-                            )
-                        }
-                        if (credit != null) {
-                            SubjectMetaPill(
-                                text = "${credit}學分",
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-        },
         trailingContent = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = subject.scoreDisplay.ifBlank { "%.1f".format(subject.scoreValue) },
-                        color = subjectScoreTint(subject, analysis.level),
-                        style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                        color = subjectScoreTint(subject),
                         maxLines = 1,
                         softWrap = false,
                     )
-                    if (validScore && validAvg) {
-                        val diff = subject.diffValue
-                        val arrow = when {
-                            diff > 0.05 -> "↑"
-                            diff < -0.05 -> "↓"
-                            else -> "→"
-                        }
+                    val isSortedByDifference = sort == GradeSubjectSort.DiffAscending || sort == GradeSubjectSort.DiffDescending
+                    val classContext = when {
+                        !subject.hasValidClassAverage() -> null
+                        isSortedByDifference && subject.hasValidScore() -> "班均差 %+.1f".format(subject.diffValue)
+                        else -> "班均 ${subject.classAverageDisplay.ifBlank { "%.1f".format(subject.classAverageValue) }}"
+                    }
+                    if (classContext != null) {
                         Text(
-                            text = "$arrow ${"%.1f".format(abs(diff))}",
-                            color = semanticDiffColor(diff),
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
+                            text = classContext,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = color,
                         )
                     }
                 }
-                OutlinedRoundedSymbol(
-                    icon = "keyboard_arrow_right",
-                    size = 20.dp,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    contentDescription = null,
-                )
+                OutlinedRoundedSymbol("keyboard_arrow_right", size = 16.dp, tint = color, contentDescription = null)
             }
         },
     ) {
-        Text(
-            text = subjectName,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = cleanSubjectName(subject.subjectName),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            if (status != null) {
+                Text(status, style = MaterialTheme.typography.bodySmall, color = ScoreTheme.semanticColors.negative)
+            }
+            if (sort == GradeSubjectSort.DeltaDescending) {
+                analysis.comparison?.let {
+                    Text(
+                        text = "較上次 %+.1f".format(it.scoreDelta),
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = color,
+                    )
+                }
+            }
+        }
     }
 }

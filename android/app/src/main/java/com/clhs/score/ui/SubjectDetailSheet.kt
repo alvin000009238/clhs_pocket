@@ -1,7 +1,6 @@
 package com.clhs.score.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,7 +23,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -35,7 +33,6 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -51,6 +48,7 @@ import com.clhs.score.data.hasValidClassAverage
 import com.clhs.score.data.hasValidScore
 import com.clhs.score.data.isFailing
 import com.clhs.score.data.scoreDistributions
+import com.clhs.score.ui.theme.PocketVisual
 import com.clhs.score.ui.theme.ScoreTheme
 import kotlin.math.abs
 
@@ -102,6 +100,13 @@ internal fun SubjectDetailContent(
     val subjectName = cleanSubjectName(subject.subjectName)
     val validScore = subject.hasValidScore()
     val validAvg = subject.hasValidClassAverage()
+    val status = when {
+        subject.absent -> "缺考"
+        subject.cheating -> "作弊"
+        subject.isFailing() -> "未及格"
+        else -> null
+    }
+    val metadata = listOfNotNull(credit?.let { "$it 學分" }, status ?: analysis.level)
     val density = LocalDensity.current
 
     Column(
@@ -112,7 +117,6 @@ internal fun SubjectDetailContent(
             .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Header row: subject title, credit pill, close button
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -124,39 +128,12 @@ internal fun SubjectDetailContent(
                     style = MaterialTheme.typography.headlineSmallEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (credit != null) {
-                        SubjectMetaPill(
-                            text = "$credit 學分",
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    when {
-                        subject.absent -> SubjectMetaPill(
-                            text = "缺考",
-                            containerColor = ScoreTheme.semanticColors.negative.copy(alpha = 0.14f),
-                            contentColor = ScoreTheme.semanticColors.negative,
-                        )
-                        subject.cheating -> SubjectMetaPill(
-                            text = "作弊",
-                            containerColor = ScoreTheme.semanticColors.negative.copy(alpha = 0.14f),
-                            contentColor = ScoreTheme.semanticColors.negative,
-                        )
-                        subject.isFailing() -> SubjectMetaPill(
-                            text = "未及格",
-                            containerColor = ScoreTheme.semanticColors.negative.copy(alpha = 0.14f),
-                            contentColor = ScoreTheme.semanticColors.negative,
-                        )
-                        analysis.level != null -> SubjectMetaPill(
-                            text = analysis.level,
-                            containerColor = levelPillContainerColor(analysis.level),
-                            contentColor = levelPillContentColor(analysis.level),
-                        )
-                    }
+                if (metadata.isNotEmpty()) {
+                    Text(
+                        text = metadata.joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             IconButton(onClick = onClose) {
@@ -167,8 +144,9 @@ internal fun SubjectDetailContent(
         // Score & Class Average highlight block
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = PocketVisual.metricShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -181,12 +159,12 @@ internal fun SubjectDetailContent(
                             Text(
                                 text = "本次成績",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                             Text(
                                 text = subject.scoreDisplay.ifBlank { "%.1f".format(subject.scoreValue) },
                                 style = MaterialTheme.typography.displaySmallEmphasized.copy(fontFeatureSettings = "tnum"),
-                                color = subjectScoreTint(subject, analysis.level),
+                                color = if (status != null) ScoreTheme.semanticColors.negative else MaterialTheme.colorScheme.onPrimaryContainer,
                                 maxLines = 1,
                                 softWrap = false,
                             )
@@ -196,23 +174,15 @@ internal fun SubjectDetailContent(
                         if (validScore && validAvg) {
                             Column(horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 val diff = subject.diffValue
-                                val diffColor = semanticDiffColor(diff)
-                                Surface(
-                                    shape = CircleShape,
-                                    color = diffColor.copy(alpha = 0.14f),
-                                ) {
-                                    Text(
-                                        text = "${if (diff > 0.05) "高於班均 +" else if (diff < -0.05) "低於班均 -" else "同班均 "}${"%.1f".format(abs(diff))}",
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                        color = diffColor,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
+                                Text(
+                                    text = subjectClassAverageDifference(diff),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
                                 Text(
                                     text = "班級平均 ${subject.classAverageDisplay.ifBlank { "--" }}",
                                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
                             }
                         }
@@ -237,11 +207,10 @@ internal fun SubjectDetailContent(
                     }
                 }
 
-                // Class & Year rank boxes
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val stack = maxWidth < 260.dp * density.fontScale
-                    val rankCards: @Composable (Modifier) -> Unit = { mod ->
-                        DetailRankBox(
+                    val rankMetrics: @Composable (Modifier) -> Unit = { mod ->
+                        SubjectRankMetric(
                             modifier = mod,
                             label = "班級排名",
                             rank = subject.classRank,
@@ -249,7 +218,7 @@ internal fun SubjectDetailContent(
                             scope = "班級",
                         )
                         if (subject.yearRank != null) {
-                            DetailRankBox(
+                            SubjectRankMetric(
                                 modifier = mod,
                                 label = "年級排名",
                                 rank = subject.yearRank,
@@ -260,11 +229,11 @@ internal fun SubjectDetailContent(
                     }
                     if (stack) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            rankCards(Modifier.fillMaxWidth())
+                            rankMetrics(Modifier.fillMaxWidth())
                         }
                     } else {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            rankCards(Modifier.weight(1f))
+                            rankMetrics(Modifier.weight(1f))
                         }
                     }
                 }
@@ -303,23 +272,15 @@ internal fun SubjectDetailContent(
                             }
                         }
                         analysis.zScore?.let { z ->
-                            val zColor = semanticDiffColor(z)
-                            Surface(
-                                shape = CircleShape,
-                                color = zColor.copy(alpha = 0.14f),
-                            ) {
-                                Text(
-                                    text = "Z ${if (z >= 0) "+" else ""}${"%.2f".format(z)}",
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                    color = zColor,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
+                            Text(
+                                text = "Z %+.2f".format(z),
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                     StandardPositionBar(score = subject.scoreValue, standard = standard)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Spacer(Modifier.height(4.dp))
                     CompactDistributionHistogram(score = subject.scoreValue, standard = standard)
                 } else {
                     Text(
@@ -451,13 +412,14 @@ internal fun CompactDistributionHistogram(
             .semantics { contentDescription = "分數分布直方圖。$summary" },
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 text = "分數分布（共 $total 人）",
+                modifier = Modifier.padding(end = 8.dp),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -470,61 +432,74 @@ internal fun CompactDistributionHistogram(
                 )
             }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            distributions.forEach { item ->
-                val heightFraction = if (item.count == 0) 0.04f else (item.count.toFloat() / maxCount).coerceIn(0.10f, 1f)
-                val barColor = if (item.isMine) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    distributionColor(item.label).copy(alpha = 0.55f)
-                }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(MaterialTheme.shapes.small)
-                        .then(
-                            if (item.isMine) {
-                                Modifier
-                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
-                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), MaterialTheme.shapes.small)
-                            } else Modifier,
+        val density = LocalDensity.current
+        BoxWithConstraints {
+            if (maxWidth < 240.dp * density.fontScale) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    distributions.forEach { item ->
+                        val color = if (item.isMine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        Text(
+                            text = "${item.label} · ${item.count} 人",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = color,
                         )
-                        .padding(vertical = 6.dp, horizontal = 2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = "${item.count}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = if (item.isMine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = if (item.isMine) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.65f)
-                            .height(72.dp),
-                        contentAlignment = Alignment.BottomCenter,
-                    ) {
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height((72f * heightFraction).dp)
-                                .background(barColor, RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 2.dp, bottomEnd = 2.dp)),
+                            Modifier.fillMaxWidth(item.count.toFloat() / maxCount)
+                                .height(4.dp)
+                                .background(color, MaterialTheme.shapes.extraSmall),
                         )
                     }
-                    Text(
-                        text = item.label.replace("90-100", "90+").replace("0-49", "<50"),
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = if (item.isMine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = if (item.isMine) FontWeight.SemiBold else FontWeight.Normal,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    distributions.forEach { item ->
+                        val heightFraction = if (item.count == 0) 0.04f else (item.count.toFloat() / maxCount).coerceIn(0.10f, 1f)
+                        val barColor = if (item.isMine) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(vertical = 6.dp, horizontal = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "${item.count}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = if (item.isMine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (item.isMine) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.65f)
+                                    .height(72.dp),
+                                contentAlignment = Alignment.BottomCenter,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height((72f * heightFraction).dp)
+                                        .background(barColor, RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 2.dp, bottomEnd = 2.dp)),
+                                )
+                            }
+                            Text(
+                                text = item.label.replace("90-100", "90+").replace("0-49", "<50"),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = if (item.isMine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (item.isMine) FontWeight.SemiBold else FontWeight.Normal,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -532,7 +507,7 @@ internal fun CompactDistributionHistogram(
 }
 
 @Composable
-private fun DetailRankBox(
+private fun SubjectRankMetric(
     modifier: Modifier,
     label: String,
     rank: Int?,
@@ -542,9 +517,7 @@ private fun DetailRankBox(
     val rankLabel = formatRank(rank?.toDouble(), count, true)
     val percentile = subjectPercentLabel(rank, count, scope)
     Column(
-        modifier = modifier
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.medium)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -588,13 +561,17 @@ internal fun SubjectMetaPill(
     }
 }
 
+internal fun subjectClassAverageDifference(diff: Double): String = when {
+    diff > 0.05 -> "高於班均 %.1f 分".format(diff)
+    diff < -0.05 -> "低於班均 %.1f 分".format(abs(diff))
+    else -> "與班均相同"
+}
+
 @Composable
 internal fun subjectScoreTint(
     subject: com.clhs.score.data.SubjectScore,
-    level: String?,
 ): Color = when {
     subject.isFailing() || subject.absent || subject.cheating -> ScoreTheme.semanticColors.negative
-    level == "頂標以上" -> MaterialTheme.colorScheme.primary
     else -> MaterialTheme.colorScheme.onSurface
 }
 
@@ -603,22 +580,4 @@ internal fun semanticDiffColor(diff: Double): Color = when {
     diff > 0.05 -> ScoreTheme.semanticColors.positive
     diff < -0.05 -> ScoreTheme.semanticColors.negative
     else -> ScoreTheme.semanticColors.neutral
-}
-
-@Composable
-internal fun levelPillContainerColor(level: String): Color = when (level) {
-    "頂標以上" -> MaterialTheme.colorScheme.primaryContainer
-    "前標以上" -> ScoreTheme.semanticColors.positive.copy(alpha = 0.14f)
-    "均標以上" -> MaterialTheme.colorScheme.surfaceContainerHighest
-    "後標以上" -> ScoreTheme.semanticColors.warning.copy(alpha = 0.16f)
-    else -> ScoreTheme.semanticColors.negative.copy(alpha = 0.14f)
-}
-
-@Composable
-internal fun levelPillContentColor(level: String): Color = when (level) {
-    "頂標以上" -> MaterialTheme.colorScheme.onPrimaryContainer
-    "前標以上" -> ScoreTheme.semanticColors.positive
-    "均標以上" -> MaterialTheme.colorScheme.onSurfaceVariant
-    "後標以上" -> ScoreTheme.semanticColors.warning
-    else -> ScoreTheme.semanticColors.negative
 }
