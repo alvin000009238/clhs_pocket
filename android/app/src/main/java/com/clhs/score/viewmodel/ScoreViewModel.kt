@@ -47,7 +47,6 @@ import com.clhs.score.data.latestYearTerm
 import com.clhs.score.data.identity
 import com.clhs.score.data.sameTermHistorySource
 import com.clhs.score.data.sameTermTrendSource
-import com.clhs.score.data.simulationHistorySource
 import com.clhs.score.reminders.GradeReminderScheduler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -94,9 +93,6 @@ data class GradesUiState(
     val trendError: String? = null,
     val trendHistoryLabel: String? = null,
     val trend: GradeTrend? = null,
-    val isLoadingSimulatorHistory: Boolean = false,
-    val simulatorHistoryReports: List<GradeReport> = emptyList(),
-    val simulatorHistoryLabel: String? = null,
     val analysis: GradeAnalysis? = null,
     val expandedSubjectKeys: Set<String> = emptySet(),
     val errorMessage: String? = null,
@@ -274,13 +270,10 @@ class ScoreViewModel(
                     comparisonExamName = null,
                     comparisonError = null,
                     isLoadingTrend = false,
-                    isLoadingSimulatorHistory = false,
                     trendReports = emptyList(),
                     trendError = null,
                     trendHistoryLabel = null,
                     trend = null,
-                    simulatorHistoryReports = emptyList(),
-                    simulatorHistoryLabel = null,
                     report = null,
                     analysis = null,
                     expandedSubjectKeys = emptySet(),
@@ -294,7 +287,6 @@ class ScoreViewModel(
         _gradesState.update {
             it.copy(
                 isLoadingTrend = false,
-                isLoadingSimulatorHistory = false,
                 expandedSubjectKeys = emptySet(),
                 errorMessage = null,
                 gradeReminderChangeSet = null,
@@ -309,7 +301,6 @@ class ScoreViewModel(
         _gradesState.update {
             it.copy(
                 isLoadingTrend = false,
-                isLoadingSimulatorHistory = false,
                 expandedSubjectKeys = emptySet(),
                 errorMessage = null,
                 gradeReminderChangeSet = null,
@@ -330,7 +321,6 @@ class ScoreViewModel(
         _gradesState.update {
             it.copy(
                 isLoadingTrend = false,
-                isLoadingSimulatorHistory = false,
                 expandedSubjectKeys = emptySet(),
                 errorMessage = null,
                 gradeReminderChangeSet = null,
@@ -784,13 +774,10 @@ class ScoreViewModel(
                     comparisonExamName = null,
                     comparisonError = null,
                     isLoadingTrend = false,
-                    isLoadingSimulatorHistory = false,
                     trendReports = emptyList(),
                     trendError = null,
                     trendHistoryLabel = null,
                     trend = null,
-                    simulatorHistoryReports = emptyList(),
-                    simulatorHistoryLabel = null,
                     expandedSubjectKeys = emptySet(),
                     errorMessage = null,
                 )
@@ -994,7 +981,6 @@ class ScoreViewModel(
                     isLoadingGrades = true,
                     isLoadingComparison = false,
                     isLoadingTrend = false,
-                    isLoadingSimulatorHistory = false,
                     errorMessage = null,
                     loadErrorMessage = null,
                 )
@@ -1031,7 +1017,6 @@ class ScoreViewModel(
                             isLoadingGrades = false,
                             isLoadingComparison = false,
                             isLoadingTrend = false,
-                            isLoadingSimulatorHistory = false,
                             errorMessage = error.message ?: "查詢成績失敗",
                             loadErrorMessage = "成績載入失敗，請稍後再試。",
                         )
@@ -1079,8 +1064,6 @@ class ScoreViewModel(
                 trendError = null,
                 trendHistoryLabel = null,
                 trend = null,
-                simulatorHistoryReports = emptyList(),
-                simulatorHistoryLabel = null,
                 analysis = analysis,
                 errorMessage = null,
                 loadErrorMessage = null,
@@ -1106,20 +1089,16 @@ class ScoreViewModel(
         val structure = _gradesState.value.structure
         val comparisonSource = structure.sameTermHistorySource(yearValue, examValue)
         val trendSource = structure.sameTermTrendSource(yearValue)
-        val simulatorSource = structure.simulationHistorySource(yearValue, examValue)
-        if (comparisonSource == null && trendSource == null && simulatorSource == null) {
+        if (comparisonSource == null && trendSource == null) {
             _gradesState.update {
                 if (requestId != gradeRequestId) it else it.copy(
                     isLoadingComparison = false,
                     isLoadingTrend = false,
-                    isLoadingSimulatorHistory = false,
                     comparisonError = "尚無上一考可比較",
                     trendReports = emptyList(),
                     trend = null,
                     trendError = "尚無當學期歷次趨勢可比較",
                     trendHistoryLabel = null,
-                    simulatorHistoryReports = emptyList(),
-                    simulatorHistoryLabel = null,
                 )
             }
             return
@@ -1131,13 +1110,12 @@ class ScoreViewModel(
                 if (requestId != gradeRequestId) it else it.copy(
                     isLoadingComparison = comparisonSource != null,
                     isLoadingTrend = trendSource != null,
-                    isLoadingSimulatorHistory = simulatorSource != null,
                     comparisonError = null,
                     trendError = if (trendSource == null) "尚無當學期歷次趨勢可比較" else null,
                 )
             }
             runCatching {
-                val requests = historicalRequests(comparisonSource, trendSource, simulatorSource)
+                val requests = historicalRequests(comparisonSource, trendSource)
                     .filterNot { it.yearValue == yearValue && it.examValue == examValue }
                 val results = supervisorScope {
                     requests.map { request ->
@@ -1174,10 +1152,6 @@ class ScoreViewModel(
                     }
                     trendReport?.let { historyExam.examName to it }
                 }
-                val simulatorReports = simulatorSource?.historyExams.orEmpty().mapNotNull { historyExam ->
-                    val request = HistoricalExamRequest(historyExam.yearValue, historyExam.examValue, historyExam.examName)
-                    reportsByRequest[request]
-                }
                 val comparison = comparisonPairs.lastOrNull()
                 val (trend, analysis) = withContext(analysisDispatcher) {
                     val trend = trendPairs.takeIf { it.size >= 2 }?.let(::buildGradeTrend)
@@ -1197,7 +1171,6 @@ class ScoreViewModel(
                     it.copy(
                         isLoadingComparison = false,
                         isLoadingTrend = false,
-                        isLoadingSimulatorHistory = false,
                         comparisonReport = comparison?.second,
                         comparisonExamName = comparison?.first,
                         comparisonError = when {
@@ -1213,8 +1186,6 @@ class ScoreViewModel(
                         },
                         trendHistoryLabel = trendSource?.label,
                         trend = trend,
-                        simulatorHistoryReports = simulatorReports,
-                        simulatorHistoryLabel = simulatorSource?.label,
                         analysis = analysis,
                     )
                 }
@@ -1225,14 +1196,11 @@ class ScoreViewModel(
                     it.copy(
                         isLoadingComparison = false,
                         isLoadingTrend = false,
-                        isLoadingSimulatorHistory = false,
                         comparisonError = "歷次資料載入失敗",
                         trendReports = emptyList(),
                         trend = null,
                         trendError = "歷次趨勢載入失敗",
                         trendHistoryLabel = null,
-                        simulatorHistoryReports = emptyList(),
-                        simulatorHistoryLabel = null,
                     )
                 }
             }

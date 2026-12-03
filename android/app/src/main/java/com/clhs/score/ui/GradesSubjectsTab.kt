@@ -113,6 +113,7 @@ internal fun gradeSubjectsForDisplay(
 @Composable
 internal fun CompactSubjectsList(
     analyses: List<SubjectAnalysis>,
+    reportedFlunkCount: Int = 0,
     onSelectSubject: (SubjectAnalysis) -> Unit,
 ) {
     var sort by rememberSaveable { mutableStateOf(GradeSubjectSort.SchoolOrder) }
@@ -128,6 +129,8 @@ internal fun CompactSubjectsList(
             gradeSubjectsForDisplay(analyses, GradeSubjectSort.SchoolOrder, it).size
         }
     }
+    val flunkCount = maxOf(reportedFlunkCount, filterCounts.getValue(GradeSubjectFilter.Flunked))
+    val countShownByFilter = filter == GradeSubjectFilter.Flunked && visibleSubjects.size == flunkCount
 
     Column {
         FlowRow(
@@ -135,11 +138,23 @@ internal fun CompactSubjectsList(
             horizontalArrangement = Arrangement.SpaceBetween,
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "各科成績",
-                modifier = Modifier.semantics { heading() }.padding(end = 8.dp),
-                style = MaterialTheme.typography.titleLarge,
-            )
+            Column(
+                modifier = Modifier.padding(end = 8.dp, bottom = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "各科成績",
+                    modifier = Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                if (flunkCount > 0 && !countShownByFilter) {
+                    Text(
+                        text = "$flunkCount 科未及格",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             Row {
                 Box {
                     TextButton(onClick = hapticClick { showFilterMenu = true }, shapes = ButtonDefaults.shapes()) {

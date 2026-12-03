@@ -100,7 +100,6 @@ import com.clhs.score.data.GradeSummaryDisplay
 import com.clhs.score.data.YearTermOption
 import com.clhs.score.data.adjacentExams
 import com.clhs.score.data.cleanSubjectName
-import com.clhs.score.data.isFailing
 import com.clhs.score.data.parseYearTerm
 import com.clhs.score.notifications.NotificationChannels
 import com.clhs.score.notifications.canPostNotifications
@@ -924,6 +923,7 @@ private fun GradesReportTab(
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             CompactSubjectsList(
                 analyses = analysis.subjects,
+                reportedFlunkCount = report.examSummary?.flunkCount ?: 0,
                 onSelectSubject = onSelectSubject,
             )
 
@@ -971,7 +971,6 @@ private fun ExamReportSummary(
     val colors = MaterialTheme.colorScheme
     val summary = report.examSummary
     val student = report.studentInfo
-    val flunkCount = maxOf(summary?.flunkCount ?: 0, report.subjects.count { it.isFailing() })
     val comparison = analysis.comparison.takeIf { summaryDisplay.hasOfficialAverage }
     val average: @Composable (Modifier) -> Unit = { modifier ->
         Surface(
@@ -1049,14 +1048,6 @@ private fun ExamReportSummary(
                     ranks(Modifier.fillMaxWidth(), true)
                 }
             }
-        }
-        if (flunkCount > 0) {
-            Text(
-                text = "$flunkCount 科未及格",
-                modifier = Modifier.padding(top = 8.dp, start = 4.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
         }
         if (comparison != null) {
             ExamSummaryNote(

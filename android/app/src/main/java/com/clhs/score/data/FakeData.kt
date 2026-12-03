@@ -394,12 +394,6 @@ object FakeData {
         "第二次段考" to reportFor("114_1", "114_1_E2"),
         "期末考" to reportFor("114_1", "114_1_E4"),
     )
-
-    fun simulatorHistoryReports(): List<GradeReport> = listOf(
-        reportFor("114_1", "114_1_E1"),
-        reportFor("114_1", "114_1_E2"),
-        reportFor("114_1", "114_1_E4"),
-    )
 }
 
 class FakeGradeRepository(

@@ -242,23 +242,6 @@ internal fun ScoreSimulatorScreen(
     val calculationAvailable = credits.isNotEmpty() &&
         currentCalculation.issue == null && adjustedCalculation.issue == null
 
-    // Maintain exact cleaned subject name matching contract for historical personal-best record.
-    val historyMaxMin = remember(state.simulatorHistoryReports, report) {
-        val reportSubjectKeys = report.subjects.mapTo(mutableSetOf()) { cleanSubjectName(it.subjectName) }
-        val map = mutableMapOf<String, Pair<Double, Double>>()
-        state.simulatorHistoryReports.forEach { historyReport ->
-            historyReport.subjects.forEach { subject ->
-                val key = cleanSubjectName(subject.subjectName)
-                if (key in reportSubjectKeys) {
-                    val score = subject.scoreValue
-                    val range = map[key]
-                    map[key] = if (range == null) score to score else minOf(range.first, score) to maxOf(range.second, score)
-                }
-            }
-        }
-        map
-    }
-
     val listState = rememberLazyListState()
     val focusedKey = remember(focusSubject) { focusSubject?.let(::cleanSubjectName) }
 
@@ -599,7 +582,6 @@ internal fun ScoreSimulatorScreen(
                                                 )
                                             },
                                             showLock = isTargetReversalEnabled,
-                                            historyMax = historyMaxMin[subjectKey]?.second,
                                             onValueChange = { score ->
                                                 editorState = editorState.copy(adjustedScores = adjustedScores + (subjectKey to score))
                                             },
@@ -702,7 +684,6 @@ private fun SimulatorSummaryCard(
     val containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val contentColor = MaterialTheme.colorScheme.onSurface
     val changedValueColor = MaterialTheme.colorScheme.primary
-    val totalContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val secondaryContentColor = MaterialTheme.colorScheme.onSurfaceVariant
     val delta = adjustedAverage - currentAverage
     val isAdjusted = abs(delta) > 0.005 || adjustedTotal != currentTotal
@@ -729,21 +710,16 @@ private fun SimulatorSummaryCard(
                     average = currentAverage,
                     total = currentTotal,
                     valueColor = contentColor,
-                    pillContainerColor = totalContainerColor,
-                    pillContentColor = secondaryContentColor,
+                    totalColor = secondaryContentColor,
                 )
 
                 if (available && abs(delta) > 0.005) {
-                    val deltaColor = semanticDiffColor(delta)
-                    Surface(shape = CircleShape, color = deltaColor.copy(alpha = 0.14f)) {
-                        Text(
-                            text = "${if (delta > 0) "+" else ""}${"%.2f".format(delta)}",
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                            color = deltaColor,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
+                    Text(
+                        text = "%+.2f".format(delta),
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        color = semanticDiffColor(delta),
+                        fontWeight = FontWeight.Bold,
+                    )
                 } else {
                     Box(
                         modifier = Modifier
@@ -766,8 +742,7 @@ private fun SimulatorSummaryCard(
                     average = adjustedAverage,
                     total = adjustedTotal,
                     valueColor = if (isAdjusted) changedValueColor else contentColor,
-                    pillContainerColor = if (isAdjusted) changedValueColor.copy(alpha = 0.12f) else totalContainerColor,
-                    pillContentColor = if (isAdjusted) changedValueColor else secondaryContentColor,
+                    totalColor = if (isAdjusted) changedValueColor else secondaryContentColor,
                 )
             }
 
@@ -804,8 +779,7 @@ private fun SummaryMetricColumn(
     average: Double,
     total: String,
     valueColor: Color,
-    pillContainerColor: Color,
-    pillContentColor: Color,
+    totalColor: Color,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -825,12 +799,9 @@ private fun SummaryMetricColumn(
             color = valueColor,
         )
         Text(
-            modifier = Modifier
-                .background(pillContainerColor, CircleShape)
-                .padding(horizontal = 10.dp, vertical = 3.dp),
             text = "總分 ${if (available) total else "--"}",
             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-            color = pillContentColor,
+            color = totalColor,
         )
     }
 }
@@ -866,7 +837,6 @@ private fun SubjectScoreSlider(
     isLocked: Boolean = false,
     onLockedChange: (Boolean) -> Unit = {},
     showLock: Boolean = false,
-    historyMax: Double? = null,
     onValueChange: (Double) -> Unit,
     onClickScore: () -> Unit,
     onResetSubject: () -> Unit,
@@ -916,7 +886,6 @@ private fun SubjectScoreSlider(
                 Spacer(modifier = Modifier.width(4.dp))
             }
             val isFailingNow = value < 60.0
-            val isPersonalBest = historyMax != null && value > historyMax
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = subjectName,
@@ -925,47 +894,6 @@ private fun SubjectScoreSlider(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (isFailingNow || isPersonalBest) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (isFailingNow) {
-                            SubjectMetaPill(
-                                text = "未及格",
-                                containerColor = ScoreTheme.semanticColors.negative.copy(alpha = 0.14f),
-                                contentColor = ScoreTheme.semanticColors.negative,
-                            )
-                        }
-                        if (isPersonalBest) {
-                            Surface(
-                                shape = CircleShape,
-                                color = ScoreTheme.semanticColors.positive.copy(alpha = 0.14f),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    OutlinedRoundedSymbol(
-                                        icon = "workspace_premium",
-                                        size = 12.dp,
-                                        tint = ScoreTheme.semanticColors.positive,
-                                        contentDescription = null,
-                                    )
-                                    Text(
-                                        text = "破紀錄 · 前高 ${"%.0f".format(historyMax)}",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                        color = ScoreTheme.semanticColors.positive,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
                 Text(
                     text = buildString {
                         append("$credit 學分")
@@ -987,6 +915,7 @@ private fun SubjectScoreSlider(
             TextButton(
                 modifier = Modifier.semantics {
                     contentDescription = "目前調整分數 ${formatSimulatorScore(value)}，點擊輸入分數"
+                    if (isFailingNow) stateDescription = "未及格"
                 },
                 onClick = hapticClick(onClickScore),
                 shapes = ButtonDefaults.shapes(),

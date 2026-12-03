@@ -438,8 +438,6 @@ private fun fakeGradesState(
         trendReports = FakeData.trendReports().map { it.second },
         trendHistoryLabel = "近 3 次段考",
         trend = trend,
-        simulatorHistoryReports = FakeData.simulatorHistoryReports(),
-        simulatorHistoryLabel = "近 3 次段考",
         analysis = analysis,
         expandedSubjectKeys = expandedSubjectKeys,
     )

@@ -128,16 +128,9 @@ data class HistoryExamRef(
 data class SimulationHistorySource(
     val yearTerm: YearTermOption,
     val exams: List<ExamOption>,
-    val usesPreviousTerm: Boolean,
-    val examRefs: List<HistoryExamRef>? = null,
 ) {
-    val historyExams: List<HistoryExamRef> = examRefs ?: exams.map { HistoryExamRef(yearTerm, it) }
-
-    val label: String = if (usesPreviousTerm) {
-        "近 ${historyExams.size} 次段考"
-    } else {
-        "同學期前 ${exams.size} 次考試"
-    }
+    val historyExams: List<HistoryExamRef> = exams.map { HistoryExamRef(yearTerm, it) }
+    val label: String = "同學期前 ${exams.size} 次考試"
 }
 
 data class GradeComparison(
@@ -300,7 +293,6 @@ fun List<YearTermOption>.sameTermHistorySource(
     return SimulationHistorySource(
         yearTerm = current,
         exams = sameTermExams,
-        usesPreviousTerm = false,
     )
 }
 
@@ -313,31 +305,6 @@ fun List<YearTermOption>.sameTermTrendSource(
     return SimulationHistorySource(
         yearTerm = current,
         exams = current.exams,
-        usesPreviousTerm = false,
-    )
-}
-
-fun List<YearTermOption>.simulationHistorySource(
-    yearValue: String?,
-    examValue: String?,
-): SimulationHistorySource? {
-    if (yearValue.isNullOrBlank() || examValue.isNullOrBlank()) return null
-    val orderedExams = sortedWith(
-        compareBy({ it.sortKey().first }, { it.sortKey().second }),
-    ).flatMap { yearTerm ->
-        yearTerm.exams.map { exam -> HistoryExamRef(yearTerm, exam) }
-    }
-    val currentIndex = orderedExams.indexOfFirst {
-        it.yearValue == yearValue && it.examValue == examValue
-    }
-    if (currentIndex <= 0) return null
-    val historyExams = orderedExams.subList(0, currentIndex)
-    if (historyExams.isEmpty()) return null
-    return SimulationHistorySource(
-        yearTerm = historyExams.first().yearTerm,
-        exams = historyExams.map { it.exam },
-        usesPreviousTerm = historyExams.any { it.yearValue != yearValue },
-        examRefs = historyExams,
     )
 }
 

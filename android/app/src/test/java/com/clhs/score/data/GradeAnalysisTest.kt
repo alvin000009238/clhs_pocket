@@ -66,84 +66,7 @@ class GradeAnalysisTest {
     }
 
     @Test
-    fun simulatorHistoryUsesAllPreviousExamsInSameTerm() {
-        val structure = listOf(
-            YearTermOption(
-                text = "114上",
-                value = "114_1",
-                exams = listOf(
-                    ExamOption("第一次段考", "E1"),
-                    ExamOption("第二次段考", "E2"),
-                    ExamOption("第三次段考", "E3"),
-                    ExamOption("第四次段考", "E4"),
-                    ExamOption("期末考", "E5"),
-                ),
-            ),
-        )
-
-        val source = structure.simulationHistorySource("114_1", "E5")
-
-        assertEquals(false, source?.usesPreviousTerm)
-        assertEquals(listOf("E1", "E2", "E3", "E4"), source?.exams?.map { it.value })
-    }
-
-    @Test
-    fun simulatorHistoryCanUsePreviousTermWhenSameTermIsEmpty() {
-        val structure = listOf(
-            YearTermOption(
-                text = "113下",
-                value = "113_2",
-                exams = listOf(
-                    ExamOption("第一次段考", "P1"),
-                    ExamOption("期末考", "P2"),
-                ),
-            ),
-            YearTermOption(
-                text = "114上",
-                value = "114_1",
-                exams = listOf(ExamOption("第一次段考", "E1")),
-            ),
-        )
-
-        val source = structure.simulationHistorySource("114_1", "E1")
-
-        assertEquals(true, source?.usesPreviousTerm)
-        assertEquals("113_2", source?.yearTerm?.value)
-        assertEquals(listOf("P1", "P2"), source?.exams?.map { it.value })
-    }
-
-    @Test
-    fun simulatorHistoryUsesAllPreviousExamsAcrossTerms() {
-        val structure = listOf(
-            YearTermOption(
-                text = "113上",
-                value = "113_1",
-                exams = listOf(ExamOption("期末考", "A3")),
-            ),
-            YearTermOption(
-                text = "113下",
-                value = "113_2",
-                exams = listOf(
-                    ExamOption("第一次段考", "P1"),
-                    ExamOption("期末考", "P2"),
-                ),
-            ),
-            YearTermOption(
-                text = "114上",
-                value = "114_1",
-                exams = listOf(ExamOption("第一次段考", "E1")),
-            ),
-        )
-
-        val source = structure.simulationHistorySource("114_1", "E1")
-
-        assertEquals(true, source?.usesPreviousTerm)
-        assertEquals(listOf("113_1", "113_2", "113_2"), source?.historyExams?.map { it.yearValue })
-        assertEquals(listOf("A3", "P1", "P2"), source?.historyExams?.map { it.examValue })
-    }
-
-    @Test
-    fun simulatorHistoryMatchesDisplayedSubjectName() {
+    fun shortenSubjectNameOmitsCourseSuffix() {
         assertEquals("化學", shortenSubjectName("化學"))
         assertEquals("選修物理", shortenSubjectName("選修物理-力學"))
         assertEquals("選修物理", shortenSubjectName("選修物理-電磁學"))
@@ -168,7 +91,6 @@ class GradeAnalysisTest {
         )
 
         assertNull(structure.sameTermHistorySource("114_1", "E1"))
-        assertEquals("113_2", structure.simulationHistorySource("114_1", "E1")?.yearTerm?.value)
     }
 
     @Test
@@ -187,7 +109,6 @@ class GradeAnalysisTest {
 
         val source = structure.sameTermTrendSource("114_1")
 
-        assertEquals(false, source?.usesPreviousTerm)
         assertEquals(listOf("E1", "E2", "E3"), source?.historyExams?.map { it.examValue })
     }
 

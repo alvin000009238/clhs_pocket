@@ -282,20 +282,14 @@ private fun ScoreSimulatorEdgeCasePreview() {
         score = 59.0,
         flunk = false,
     )
-    val longBestSubject = baseReport.subjects[1].copy(
+    val longPassingSubject = baseReport.subjects[1].copy(
         subjectName = "選修物理-力學二與熱學",
         scoreDisplay = "86.00",
         score = 86.0,
         flunk = false,
     )
     val report = baseReport.copy(
-        subjects = listOf(longFailSubject, longBestSubject) + baseReport.subjects.drop(2),
-    )
-    val historyReport = baseReport.copy(
-        subjects = listOf(
-            longFailSubject.copy(scoreDisplay = "55.00", score = 55.0),
-            longBestSubject.copy(scoreDisplay = "77.00", score = 77.0),
-        ),
+        subjects = listOf(longFailSubject, longPassingSubject) + baseReport.subjects.drop(2),
     )
     val credits = report.subjects.associate { com.clhs.score.data.cleanSubjectName(it.subjectName) to 2 }
     ScoreTheme {
@@ -305,7 +299,6 @@ private fun ScoreSimulatorEdgeCasePreview() {
                 selectedYearValue = FakeData.CURRENT_YEAR_VALUE,
                 selectedExamValue = FakeData.CURRENT_EXAM_VALUE,
                 report = report,
-                simulatorHistoryReports = listOf(historyReport),
             ),
             creditState = SimulatorCreditUiState(
                 identity = com.clhs.score.viewmodel.simulatorCreditIdentity(

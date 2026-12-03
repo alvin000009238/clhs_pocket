@@ -461,7 +461,6 @@ class ScoreViewModelTest {
         runCurrent()
         repository.completeFetch("114_1_E1", FakeData.reportFor("114_1", "114_1_E1"))
         repository.completeFetch("114_1_E2", FakeData.previousReport())
-        repository.completeFetch("113_2_E3", FakeData.reportFor("113_2", "113_2_E3"))
         runCurrent()
 
         repository.fetchCalls.clear()
@@ -471,7 +470,7 @@ class ScoreViewModelTest {
         val selectedCalls = repository.fetchCalls.filter { it.second == "114_1_E4" }
         val historicalCalls = repository.fetchCalls.filterNot { it.second == "114_1_E4" }
         assertEquals(listOf(true), selectedCalls.map { it.third })
-        assertFalse(historicalCalls.isEmpty())
+        assertEquals(setOf("114_1_E1", "114_1_E2"), historicalCalls.map { it.second }.toSet())
         assertEquals(setOf(false), historicalCalls.map { it.third }.toSet())
     }
 
