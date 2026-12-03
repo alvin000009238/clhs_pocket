@@ -15,6 +15,8 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withTranslation
 import com.clhs.score.data.PERIOD_TIMES
 import com.clhs.score.data.ScheduleChangeType
 import com.clhs.score.data.ScheduleReport
@@ -104,7 +106,7 @@ internal fun renderScheduleImage(report: ScheduleReport, palette: ScheduleImageP
     val width = (margin * 2 + panelWidth).roundToInt()
     val height = (margin * 2 + titleHeight + panelHeight).roundToInt()
 
-    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(width, height)
     val canvas = Canvas(bitmap)
     canvas.drawColor(palette.background)
     val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -186,10 +188,10 @@ internal fun renderScheduleImage(report: ScheduleReport, palette: ScheduleImageP
             fill.color = (subjectColors[item.subjectName] ?: 0L).toInt()
             canvas.drawRoundRect(RectF(left + dayWidth / 2 - dp(9f), y, left + dayWidth / 2 + dp(9f), y + markerHeight), dp(2f), dp(2f), fill)
             y += markerHeight + spacing
-            canvas.save(); canvas.translate(left + dp(6f), y); subject.draw(canvas); canvas.restore()
+            canvas.withTranslation(left + dp(6f), y) { subject.draw(this) }
             if (room != null) {
                 y += subject.height + spacing
-                canvas.save(); canvas.translate(left + dp(6f), y); room.draw(canvas); canvas.restore()
+                canvas.withTranslation(left + dp(6f), y) { room.draw(this) }
             }
         }
     }
