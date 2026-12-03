@@ -258,25 +258,6 @@ fun GeneralSettingsScreen(
                     )
                 }
 
-                if (updateState is UpdateState.UpdateAvailable) {
-                    item {
-                        Box(Modifier.widthIn(max = ProfileMaxWidth).fillMaxWidth()) {
-                            SettingsGroup {
-                                SettingsRow(
-                                    icon = "system_update",
-                                    title = "有新版本",
-                                    supportingText = "查看更新內容",
-                                    value = "v${updateState.release.versionName}",
-                                    iconBadge = true,
-                                    compact = true,
-                                    iconTone = PocketOptionIconTone.Blue,
-                                    onClick = onCheckUpdate,
-                                )
-                            }
-                        }
-                    }
-                }
-
                 item {
                     SettingsSection("外觀") {
                         SettingsGroup {
