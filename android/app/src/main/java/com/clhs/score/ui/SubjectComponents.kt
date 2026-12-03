@@ -44,6 +44,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.clhs.score.data.GradeStandard
+import com.clhs.score.data.SubjectScore
+import com.clhs.score.data.hasValidScore
 import com.clhs.score.data.SubjectAnalysis
 import com.clhs.score.data.cleanSubjectName
 import com.clhs.score.data.deltaText
@@ -403,7 +405,7 @@ private fun DistributionRow(item: com.clhs.score.data.ScoreDistribution, total: 
 }
 
 @Composable
-internal fun StandardPositionBar(score: Double, standard: GradeStandard) {
+internal fun StandardPositionBar(score: Double?, standard: GradeStandard) {
     val marks = listOfNotNull(
         standard.bottom?.let { StandardMarkSpec("底", it) },
         standard.back?.let { StandardMarkSpec("後", it) },
@@ -413,28 +415,35 @@ internal fun StandardPositionBar(score: Double, standard: GradeStandard) {
     )
     val low = marks.minOfOrNull { it.value } ?: 0.0
     val high = marks.maxOfOrNull { it.value }?.coerceAtLeast(low + 1.0) ?: 100.0
-    val fraction = ((score - low) / (high - low)).coerceIn(0.0, 1.0).toFloat()
+    val fraction = score?.let { ((it - low) / (high - low)).coerceIn(0.0, 1.0).toFloat() }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("班級五標", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (fraction == null) {
             Box(
-                modifier = Modifier
-                    .weight(fraction.coerceAtLeast(0.001f))
-                    .height(6.dp)
-                    .background(MaterialTheme.colorScheme.secondary, RoundedCornerShape(999.dp)),
-            )
-            Box(
-                modifier = Modifier
-                    .width(12.dp)
-                    .height(20.dp)
-                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(999.dp)),
-            )
-            Box(
-                modifier = Modifier
-                    .weight((1f - fraction).coerceAtLeast(0.001f))
-                    .height(6.dp)
+                Modifier.fillMaxWidth().height(6.dp)
                     .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(999.dp)),
             )
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .weight(fraction.coerceAtLeast(0.001f))
+                        .height(6.dp)
+                        .background(MaterialTheme.colorScheme.secondary, RoundedCornerShape(999.dp)),
+                )
+                Box(
+                    modifier = Modifier
+                        .width(12.dp)
+                        .height(20.dp)
+                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(999.dp)),
+                )
+                Box(
+                    modifier = Modifier
+                        .weight((1f - fraction).coerceAtLeast(0.001f))
+                        .height(6.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(999.dp)),
+                )
+            }
         }
         ProportionalStandardMarks(marks = marks, low = low, high = high)
         Text(
@@ -562,3 +571,6 @@ private fun scoreColor(score: Double): Color = when {
 }
 
 private fun Double?.formatCompactScore(): String = this?.let { "%.0f".format(it) } ?: "--"
+
+internal fun SubjectScore.scoreDisplayText(): String =
+    scoreDisplay.ifBlank { if (hasValidScore()) "%.1f".format(scoreValue) else "--" }

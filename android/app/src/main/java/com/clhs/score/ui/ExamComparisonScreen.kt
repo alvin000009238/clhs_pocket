@@ -471,7 +471,6 @@ private fun ExamPairSubjectRow(
     count: Int,
 ) {
     SegmentedListItem(
-        onClick = {},
         shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
         colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),

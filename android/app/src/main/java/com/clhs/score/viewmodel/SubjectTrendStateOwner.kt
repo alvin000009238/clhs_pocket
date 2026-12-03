@@ -160,23 +160,22 @@ internal fun buildSubjectTrendSeries(
     val families = selectedSubjectKeys.groupBy { getSubjectBaseName(it).ifBlank { it } }
     return families.mapValues { (_, keys) ->
         reports.mapIndexedNotNull { examIndex, report ->
-            val index = report.subjects.indexOfFirst {
-                cleanSubjectName(it.subjectName).substringBefore("-").trim() in keys
-            }
-            if (index < 0) return@mapIndexedNotNull null
-            val subject = report.subjects[index]
-            val value = when (metric) {
-                TrendMetric.RAW_SCORE -> subject.takeIf { it.hasValidScore() }?.scoreValue
-                TrendMetric.CLASS_AVG_DIFF ->
-                    subject.takeIf { it.hasValidScore() && it.hasValidClassAverage() }?.diffValue
-                TrendMetric.Z_SCORE -> subjectZScore(subject, report.standardFor(subject, index))
-                TrendMetric.CLASS_PERCENTILE ->
-                    percentile(subject.classRank?.toDouble(), subject.classRankCount)?.topPercent?.toDouble()
-                TrendMetric.YEAR_PERCENTILE ->
-                    percentile(subject.yearRank?.toDouble(), subject.yearRankCount)?.topPercent?.toDouble()
-                TrendMetric.OVERALL_SUMMARY -> null
-            } ?: return@mapIndexedNotNull null
-            SubjectTrendPoint(examIndex, subject, value)
+            report.subjects.asSequence().withIndex()
+                .filter { (_, subject) -> cleanSubjectName(subject.subjectName).substringBefore("-").trim() in keys }
+                .mapNotNull { (index, subject) ->
+                    val value = when (metric) {
+                        TrendMetric.RAW_SCORE -> subject.takeIf { it.hasValidScore() }?.scoreValue
+                        TrendMetric.CLASS_AVG_DIFF ->
+                            subject.takeIf { it.hasValidScore() && it.hasValidClassAverage() }?.diffValue
+                        TrendMetric.Z_SCORE -> subjectZScore(subject, report.standardFor(subject, index))
+                        TrendMetric.CLASS_PERCENTILE ->
+                            percentile(subject.classRank?.toDouble(), subject.classRankCount)?.topPercent?.toDouble()
+                        TrendMetric.YEAR_PERCENTILE ->
+                            percentile(subject.yearRank?.toDouble(), subject.yearRankCount)?.topPercent?.toDouble()
+                        TrendMetric.OVERALL_SUMMARY -> null
+                    }
+                    value?.takeIf { it.isFinite() }?.let { SubjectTrendPoint(examIndex, subject, it) }
+                }.firstOrNull()
         }
     }
 }
@@ -191,6 +190,7 @@ internal class SubjectTrendStateOwner(
     private var loadJob: Job? = null
     private var isInitialized = false
     private var pendingSubjectBaseName: String? = null
+    private var pendingDefaultSelection = false
     private val _state = MutableStateFlow(SubjectTrendUiState())
 
     val state: StateFlow<SubjectTrendUiState> = _state
@@ -230,6 +230,7 @@ internal class SubjectTrendStateOwner(
         }
 
         pendingSubjectBaseName = getSubjectBaseName(cleaned).ifBlank { cleaned }
+        pendingDefaultSelection = false
         val current = _state.value
         val sourceYear = sourceYearValue?.takeIf { value -> structure.any { it.value == value } }
         val years = when {
@@ -257,16 +258,20 @@ internal class SubjectTrendStateOwner(
     }
 
     fun setMetric(metric: TrendMetric) {
-        _state.update { current ->
-            val nextSubjects = if (metric != TrendMetric.OVERALL_SUMMARY && current.selectedSubjectKeys.isEmpty()) {
-                val families = buildSubjectFamilyOptions(current.reports)
-                families.take(3).flatMap { it.memberKeys }.toSet()
-            } else {
-                current.selectedSubjectKeys
-            }
-            current.copy(metric = metric, selectedSubjectKeys = nextSubjects, unavailableSubjectName = null)
+        val current = _state.value
+        val needsDefault = metric != TrendMetric.OVERALL_SUMMARY &&
+            current.selectedSubjectKeys.isEmpty() && pendingSubjectBaseName == null
+        pendingDefaultSelection = needsDefault && current.isLoading
+        val nextSubjects = if (needsDefault && !current.isLoading) {
+            defaultSubjectKeys(current.reports)
+        } else {
+            current.selectedSubjectKeys
         }
+        _state.update { it.copy(metric = metric, selectedSubjectKeys = nextSubjects, unavailableSubjectName = null) }
     }
+
+    private fun defaultSubjectKeys(reports: List<GradeReport>): Set<String> =
+        buildSubjectFamilyOptions(reports).take(3).flatMap { it.memberKeys }.toSet()
 
     fun setShowClassAverageOverlay(show: Boolean) {
         _state.update { it.copy(showClassAverageOverlay = show) }
@@ -278,11 +283,13 @@ internal class SubjectTrendStateOwner(
         session: AuthenticatedSession?,
     ) {
         if (yearValues == _state.value.selectedYearValues) return
-        _state.update { it.copy(selectedYearValues = yearValues) }
+        _state.update { it.copy(selectedYearValues = yearValues, reports = emptyList()) }
         load(structure, session)
     }
 
     fun toggleSubject(subjectKey: String) {
+        pendingSubjectBaseName = null
+        pendingDefaultSelection = false
         _state.update { state ->
             val selectedSubjects = if (subjectKey in state.selectedSubjectKeys) {
                 state.selectedSubjectKeys - subjectKey
@@ -294,6 +301,8 @@ internal class SubjectTrendStateOwner(
     }
 
     fun toggleSubjectFamily(family: SubjectFamilyOption) {
+        pendingSubjectBaseName = null
+        pendingDefaultSelection = false
         _state.update { state ->
             val allSelected = family.memberKeys.all { it in state.selectedSubjectKeys }
             val next = if (allSelected) {
@@ -311,6 +320,7 @@ internal class SubjectTrendStateOwner(
         jobToJoin?.cancel()
         isInitialized = false
         pendingSubjectBaseName = null
+        pendingDefaultSelection = false
         _state.value = SubjectTrendUiState()
         return jobToJoin
     }
@@ -359,10 +369,8 @@ internal class SubjectTrendStateOwner(
             return
         }
 
+        _state.update { it.copy(isLoading = true, errorMessage = null) }
         loadJob = scope.launch {
-            _state.update {
-                if (currentRequestId != requestId) it else it.copy(isLoading = true, errorMessage = null)
-            }
             runCatching {
                 supervisorScope {
                     requests.map { request ->
@@ -400,6 +408,10 @@ internal class SubjectTrendStateOwner(
                     )
                 }
                 if (reports.isNotEmpty()) {
+                    if (pendingDefaultSelection) {
+                        pendingDefaultSelection = false
+                        _state.update { it.copy(selectedSubjectKeys = defaultSubjectKeys(reports)) }
+                    }
                     applyPendingSubject(reports)
                 }
             }.onFailure { error ->

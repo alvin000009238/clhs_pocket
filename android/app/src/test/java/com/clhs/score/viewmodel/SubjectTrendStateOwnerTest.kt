@@ -143,6 +143,43 @@ class SubjectTrendStateOwnerTest {
         assertEquals(emptyList<SubjectTrendSummary>(), buildTrendSummaries(reports, TrendMetric.Z_SCORE, subjects))
     }
 
+    @Test
+    fun metricPreselectionWaitsForNewTermAndManualSelectionCancelsPendingShortcut() = runTest {
+        val owner = SubjectTrendStateOwner(RecordingGradeRepository(), NoOpAnalyticsLogger, this)
+        owner.initialize(FakeData.structure, SESSION)
+        runCurrent()
+
+        val latest = FakeData.structure.last().value
+        owner.setYears(setOf(latest), FakeData.structure, SESSION)
+        owner.setMetric(TrendMetric.RAW_SCORE)
+        assertEquals(emptySet<String>(), owner.state.value.selectedSubjectKeys)
+        runCurrent()
+        assertEquals(
+            buildSubjectFamilyOptions(owner.state.value.reports).take(3).flatMap { it.memberKeys }.toSet(),
+            owner.state.value.selectedSubjectKeys,
+        )
+
+        val older = FakeData.structure.first().value
+        owner.setYears(setOf(older), FakeData.structure, SESSION)
+        owner.openForSubject("數學", FakeData.structure, SESSION, older)
+        owner.toggleSubject("英文")
+        runCurrent()
+        assertEquals(setOf("英文"), owner.state.value.selectedSubjectKeys)
+    }
+
+    @Test
+    fun familySeriesUsesTheFirstMemberWithAValidMetricInEachExam() {
+        val report = FakeData.latestReport()
+        val first = report.subjects.first().copy(subjectName = "數學", score = null, scoreDisplay = "")
+        val second = first.copy(subjectName = "數學A", score = 82.0, scoreDisplay = "82")
+        val series = buildSubjectTrendSeries(
+            listOf(report.copy(subjects = listOf(first, second))),
+            TrendMetric.RAW_SCORE,
+            setOf("數學", "數學A"),
+        )
+        assertEquals(82.0, series.getValue("數學").single().value, 0.001)
+    }
+
     private class RecordingGradeRepository : GradeRepository {
         val fetchCalls = mutableListOf<Pair<String, String>>()
 

@@ -1247,17 +1247,28 @@ class ScoreViewModel(
         subjectTrendOwner.setShowClassAverageOverlay(show)
     }
 
-    fun openExamComparison() {
+    fun openExamComparison(
+        baseYearValue: String? = null,
+        baseExamValue: String? = null,
+        targetYearValue: String? = null,
+        targetExamValue: String? = null,
+    ) {
         val state = _gradesState.value
+        val yearValue = targetYearValue ?: state.selectedYearValue
+        val examValue = targetExamValue ?: state.selectedExamValue
+        val preferredBase = if (baseYearValue != null && baseExamValue != null) baseYearValue to baseExamValue else null
         examComparisonOwner.open(
             structure = state.structure,
-            currentYearValue = state.selectedYearValue,
-            currentExamValue = state.selectedExamValue,
-            currentReport = state.report,
+            currentYearValue = yearValue,
+            currentExamValue = examValue,
+            currentReport = state.report.takeIf {
+                yearValue == state.selectedYearValue && examValue == state.selectedExamValue
+            },
             cachedPreviousReport = state.comparisonRef?.let { ref ->
                 state.comparisonReport?.let { ref to it }
             },
             session = session,
+            preferredBase = preferredBase,
         )
     }
 

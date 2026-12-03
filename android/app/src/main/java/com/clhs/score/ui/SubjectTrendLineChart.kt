@@ -29,7 +29,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -91,11 +94,17 @@ private data class MultiMetricChartData(
 internal fun buildSubjectTrendChartDescription(
     exams: List<Pair<String, String>>,
     subjectPoints: Map<String, List<Double?>>,
+    metric: TrendMetric = TrendMetric.RAW_SCORE,
 ): String {
     val points = exams.flatMapIndexed { index, exam ->
         subjectPoints.mapNotNull { (subject, scores) ->
             scores.getOrNull(index)?.let { score ->
-                "${exam.second}，${shortenSubjectName(subject)} ${"%.0f".format(score)} 分"
+                val value = formatMetricValue(score, metric)
+                val unit = when (metric) {
+                    TrendMetric.RAW_SCORE, TrendMetric.OVERALL_SUMMARY, TrendMetric.CLASS_AVG_DIFF -> " 分"
+                    else -> ""
+                }
+                "${exam.second}，${shortenSubjectName(subject)} $value$unit"
             }
         }
     }
@@ -142,13 +151,36 @@ fun SubjectTrendLineChart(
         )
     }
 
-    val chartSummary = remember(chartData) {
+    val chartSummary = remember(chartData, metric) {
         val map = chartData.series.associate { s ->
             s.label to List(chartData.exams.size) { idx ->
                 s.points.firstOrNull { it.examIndex == idx }?.value
             }
         }
-        buildSubjectTrendChartDescription(chartData.exams, map)
+        buildSubjectTrendChartDescription(chartData.exams, map, metric)
+    }
+
+    val pointOrder = remember(chartData) {
+        chartData.series.flatMap { series -> series.points.indices.map { series to it } }
+            .sortedBy { (series, index) -> series.points[index].examIndex }
+    }
+    fun selectPoint(series: ChartSeries, index: Int) {
+        val point = series.points[index]
+        val exam = chartData.exams[point.examIndex]
+        activePointKey = series.id to point.examIndex
+        if (metric != TrendMetric.OVERALL_SUMMARY) onBaseNameSelected(series.id)
+        onPointSelected(
+            TrendPointDetail(
+                examTerm = exam.first,
+                examName = exam.second,
+                seriesLabel = series.label,
+                value = point.value,
+                deltaFromPrevious = series.points.getOrNull(index - 1)?.let { point.value - it.value },
+                classAverage = point.classAverage,
+                classRankLabel = point.classRankLabel,
+                color = series.color,
+            ),
+        )
     }
 
     val scrollState = rememberScrollState()
@@ -215,7 +247,31 @@ fun SubjectTrendLineChart(
                     modifier = Modifier
                         .width(requiredWidth)
                         .fillMaxHeight()
-                        .semantics { contentDescription = chartSummary }
+                        .semantics {
+                            contentDescription = chartSummary
+                            val activeIndex = pointOrder.indexOfFirst { (series, index) ->
+                                activePointKey == (series.id to series.points[index].examIndex)
+                            }
+                            pointOrder.getOrNull(activeIndex)?.let { (series, index) ->
+                                val point = series.points[index]
+                                val exam = chartData.exams[point.examIndex]
+                                stateDescription = "${exam.first} ${exam.second} ${series.label} ${formatMetricValue(point.value, metric)}"
+                            }
+                            customActions = buildList {
+                                pointOrder.getOrNull(activeIndex + 1)?.let { (series, index) ->
+                                    add(CustomAccessibilityAction(if (activeIndex < 0) "查看第一筆資料" else "查看下一筆資料") {
+                                        selectPoint(series, index)
+                                        true
+                                    })
+                                }
+                                pointOrder.getOrNull(activeIndex - 1)?.let { (series, index) ->
+                                    add(CustomAccessibilityAction("查看上一筆資料") {
+                                        selectPoint(series, index)
+                                        true
+                                    })
+                                }
+                            }
+                        }
                         .pointerInput(chartData, selectedBaseName) {
                             detectTapGestures { offset ->
                                 val padLeft = 26.dp.toPx()
@@ -251,25 +307,7 @@ fun SubjectTrendLineChart(
                                 val tolerance = 32.dp.toPx()
                                 val matchedSeries = bestSeries
                                 if (matchedSeries != null && bestPointIdx >= 0 && minDistSq <= tolerance * tolerance) {
-                                    val pt = matchedSeries.points[bestPointIdx]
-                                    val prevPt = matchedSeries.points.getOrNull(bestPointIdx - 1)
-                                    val exam = chartData.exams[pt.examIndex]
-                                    activePointKey = matchedSeries.id to pt.examIndex
-                                    if (metric != TrendMetric.OVERALL_SUMMARY) {
-                                        onBaseNameSelected(matchedSeries.id)
-                                    }
-                                    onPointSelected(
-                                        TrendPointDetail(
-                                            examTerm = exam.first,
-                                            examName = exam.second,
-                                            seriesLabel = matchedSeries.label,
-                                            value = pt.value,
-                                            deltaFromPrevious = prevPt?.let { pt.value - it.value },
-                                            classAverage = pt.classAverage,
-                                            classRankLabel = pt.classRankLabel,
-                                            color = matchedSeries.color,
-                                        ),
-                                    )
+                                    selectPoint(matchedSeries, bestPointIdx)
                                 } else {
                                     activePointKey = null
                                     onPointSelected(null)
@@ -531,9 +569,10 @@ private fun buildMultiMetricChartData(
         }
         TrendMetric.Z_SCORE -> {
             val maxAbs = max(allValues.maxOfOrNull { kotlin.math.abs(it) } ?: 1.5, 1.5)
-            val bound = ceil(maxAbs + 0.3).coerceIn(2.0, 4.0)
-            val yTicks = buildTicks(-bound, bound, 1.0)
-            AxisSpec(-bound, bound, yTicks, 0.0, "均標 0")
+            val step = ceil(maxAbs / 4.0).coerceAtLeast(1.0)
+            val bound = ceil((maxAbs + 0.3) / step) * step
+            val yTicks = buildTicks(-bound, bound, step)
+            AxisSpec(-bound, bound, yTicks, 0.0, "班均 0")
         }
         TrendMetric.CLASS_PERCENTILE, TrendMetric.YEAR_PERCENTILE -> {
             AxisSpec(0.0, 100.0, listOf(0.0, 25.0, 50.0, 75.0, 100.0), 50.0, "前 50%")

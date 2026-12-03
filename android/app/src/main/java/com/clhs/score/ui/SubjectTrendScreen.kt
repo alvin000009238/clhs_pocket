@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
@@ -30,6 +31,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -61,6 +63,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -643,7 +646,7 @@ private fun SummaryStatChip(label: String, value: String, modifier: Modifier) {
     }
 }
 
-private fun formatMetricValue(value: Double, metric: TrendMetric, isDelta: Boolean = false): String = when (metric) {
+internal fun formatMetricValue(value: Double, metric: TrendMetric, isDelta: Boolean = false): String = when (metric) {
     TrendMetric.OVERALL_SUMMARY, TrendMetric.RAW_SCORE -> "%.1f".format(value)
     TrendMetric.CLASS_AVG_DIFF -> "${if (!isDelta && value > 0.05) "+" else ""}${"%.1f".format(value)}"
     TrendMetric.Z_SCORE -> "${if (!isDelta && value > 0.05) "+" else ""}${"%.2f".format(value)}"
@@ -780,17 +783,20 @@ private fun SubjectFamilySelectionSheet(
                 itemsIndexed(families, key = { _, f -> f.baseName }) { _, family ->
                     val allChecked = family.memberKeys.all { it in selectedSubjectKeys }
                     val anyChecked = family.memberKeys.any { it in selectedSubjectKeys }
+                    val checkedState = when {
+                        allChecked -> ToggleableState.On
+                        anyChecked -> ToggleableState.Indeterminate
+                        else -> ToggleableState.Off
+                    }
                     val hasVariants = family.memberKeys.size > 1
                     val isExpanded = family.baseName in expandedFamilies
                     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                         SegmentedListItem(
-                            checked = allChecked,
-                            onCheckedChange = { onToggleFamily(family) },
                             shapes = ListItemDefaults.segmentedShapes(
                                 index = 0,
                                 count = if (hasVariants && isExpanded) family.memberKeys.size + 1 else 1,
                             ),
-                            leadingContent = { Checkbox(checked = allChecked || anyChecked, onCheckedChange = null) },
+                            leadingContent = { TriStateCheckbox(state = checkedState, onClick = null) },
                             supportingContent = if (hasVariants) {
                                 { Text("包含 ${family.memberKeys.joinToString("、")}", style = MaterialTheme.typography.bodySmall) }
                             } else null,
@@ -816,7 +822,11 @@ private fun SubjectFamilySelectionSheet(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             ),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().triStateToggleable(
+                                state = checkedState,
+                                role = Role.Checkbox,
+                                onClick = { onToggleFamily(family) },
+                            ),
                         ) {
                             Text(text = family.baseName, fontWeight = FontWeight.SemiBold)
                         }

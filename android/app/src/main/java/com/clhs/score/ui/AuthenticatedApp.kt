@@ -673,7 +673,18 @@ fun AppShell(
                                     ),
                                 )
                             },
-                            onOpenExamComparison = { navigator.navigate(ExamComparisonRoute) },
+                            onOpenExamComparison = { navigator.navigate(ExamComparisonRoute()) },
+                            onOpenExamComparisonFromSummary = {
+                                val base = gradesState.comparisonRef
+                                navigator.navigate(
+                                    ExamComparisonRoute(
+                                        baseYearValue = base?.yearValue,
+                                        baseExamValue = base?.examValue,
+                                        targetYearValue = gradesState.selectedYearValue,
+                                        targetExamValue = gradesState.selectedExamValue,
+                                    ),
+                                )
+                            },
                             onExportGrades = onExportGrades,
                         )
                         val report = gradesState.report
@@ -760,16 +771,21 @@ fun AppShell(
                         )
                     }
                 }
-                entry<ExamComparisonRoute> {
+                entry<ExamComparisonRoute> { route ->
                     AuthGate(
                         authState = authState,
-                        requirement = ExamComparisonRoute.authRequirement(),
+                        requirement = route.authRequirement(),
                         onRequestLogin = ::requestLogin,
                         feature = "\u5169\u6b21\u6bb5\u8003\u5c0d\u6bd4", description = "\u4e26\u5217\u6bd4\u5c0d\u5169\u6b21\u6bb5\u8003\u7684\u5206\u6578\u8207\u76f8\u5c0d\u8868\u73fe\u3002", icon = "compare_arrows",
                         onBack = { navigator.goBack() },
                     ) {
-                        LaunchedEffect(gradesState.structure, gradesState.selectedYearValue, gradesState.selectedExamValue, gradesState.report) {
-                            scoreViewModel.openExamComparison()
+                        LaunchedEffect(route, gradesState.structure, gradesState.selectedYearValue, gradesState.selectedExamValue, gradesState.report) {
+                            scoreViewModel.openExamComparison(
+                                baseYearValue = route.baseYearValue,
+                                baseExamValue = route.baseExamValue,
+                                targetYearValue = route.targetYearValue,
+                                targetExamValue = route.targetExamValue,
+                            )
                         }
                         ExamComparisonScreen(
                             viewModel = scoreViewModel,

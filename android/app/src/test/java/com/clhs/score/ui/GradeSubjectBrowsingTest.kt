@@ -60,13 +60,16 @@ class GradeSubjectBrowsingTest {
             subject("空白低分", 40.0, scoreDisplay = ""),
             subject("空格高分", 90.0, scoreDisplay = "  "),
             subject("已公布", 80.0),
-            subject("空白零分", null, scoreDisplay = ""),
+            subject("未公布空白", null, scoreDisplay = ""),
+            subject("空白零分", 0.0, scoreDisplay = ""),
         )
 
-        assertEquals(listOf("空白零分", "空白低分", "已公布", "空格高分", "未公布"),
+        assertEquals(listOf("空白零分", "空白低分", "已公布", "空格高分", "未公布", "未公布空白"),
             gradeSubjectsForDisplay(subjects, GradeSubjectSort.ScoreAscending, false).map { it.subject.subjectName })
-        assertEquals(listOf("空格高分", "已公布", "空白低分", "空白零分", "未公布"),
+        assertEquals(listOf("空格高分", "已公布", "空白低分", "空白零分", "未公布", "未公布空白"),
             gradeSubjectsForDisplay(subjects, GradeSubjectSort.ScoreDescending, false).map { it.subject.subjectName })
+        assertEquals("--", subjects[4].subject.scoreDisplayText())
+        assertEquals("0.0", subjects[5].subject.scoreDisplayText())
     }
 
     @Test

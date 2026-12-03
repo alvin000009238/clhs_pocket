@@ -391,7 +391,7 @@ class GradeAnalysisTest {
         )
         val relativePair = buildExamPairComparison("第二次段考", base, "模擬更難考", harderTarget)
         val chinese = relativePair.subjectDiffs.first { it.subjectName == "國文" }
-        assertEquals("考卷變難，相對進步", chinese.relativeInsight)
+        assertEquals("分數下降，相對進步", chinese.relativeInsight)
     }
 
     @Test
@@ -461,6 +461,49 @@ class GradeAnalysisTest {
         assertFalse(sample.copy(score = 60.0, scoreDisplay = "60.00", flunk = false).isFailing())
         assertFalse(sample.copy(score = null, scoreDisplay = "未公布", flunk = false).isFailing())
         assertFalse(sample.copy(score = 0.0, scoreDisplay = "0", absent = true, flunk = false).isFailing())
+    }
+
+    @Test
+    fun zScoreRequiresAnActualClassAverage() {
+        val report = FakeData.latestReport()
+        val subject = report.subjects.first()
+        val standard = report.standards.first().copy(average = 70.0, standardDeviation = 10.0)
+        val missingAverage = subject.copy(scoreDisplay = "80", score = 80.0, classAverageDisplay = "", classAverage = null)
+        assertNull(subjectZScore(missingAverage, standard))
+        assertEquals(2.0, subjectZScore(missingAverage.copy(classAverage = 60.0), standard))
+    }
+
+    @Test
+    fun improvementImpactCountsTheCreditsOfEveryReportedRow() {
+        val report = FakeData.latestReport()
+        val subject = report.subjects.first().copy(scoreDisplay = "70", score = 70.0)
+        val analysis = buildGradeAnalysis(report.copy(subjects = listOf(
+            subject.copy(subjectName = "選修數學"),
+            subject.copy(subjectName = "選修<br/>數學"),
+            subject.copy(subjectName = "國文"),
+        )))
+        val impacts = buildImprovementImpacts(analysis, mapOf("選修數學" to 2, "國文" to 4))
+        val math = impacts.filter { cleanSubjectName(it.subject.subjectName) == "選修數學" }
+        assertEquals(2, math.size)
+        math.forEach { assertEquals(2.5, it.averageGainPer10Points, 0.001) }
+    }
+
+    @Test
+    fun gradeTrendKeepsUnpublishedAveragesDistinctFromPublishedZero() {
+        val report = FakeData.latestReport()
+        val summary = requireNotNull(report.examSummary)
+        val trend = buildGradeTrend(listOf(
+            "第一次段考" to report.copy(examSummary = summary.copy(averageScoreDisplay = "--")),
+            "第二次段考" to report.copy(examSummary = summary.copy(averageScoreDisplay = "0")),
+        ))
+        assertEquals(listOf(null, 0.0), trend.points.map { it.weightedAverage })
+    }
+
+    @Test
+    fun classDistributionDoesNotMarkAnUnpublishedScoreAsZero() {
+        val standard = FakeData.latestReport().standards.first()
+        assertTrue(scoreDistributions(null, standard).none { it.isMine })
+        assertEquals("0-49", scoreDistributions(0.0, standard).single { it.isMine }.label)
     }
 
 }

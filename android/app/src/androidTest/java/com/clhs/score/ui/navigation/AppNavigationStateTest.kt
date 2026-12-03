@@ -168,7 +168,7 @@ class AppNavigationStateTest {
             composeRule.runOnIdle { navigator.selectTopLevel(destination) }
             composeRule.onNodeWithContentDescription(destination.label).assertIsDisplayed()
         }
-        listOf<AppRoute>(SchoolAnnouncementDetailRoute("example"), ScoreSimulatorRoute(), ExamComparisonRoute,
+        listOf<AppRoute>(SchoolAnnouncementDetailRoute("example"), ScoreSimulatorRoute(), ExamComparisonRoute(),
             PersonalRoute, ScheduleCustomizationsRoute).forEach { child ->
             composeRule.runOnIdle { navigator.navigate(child) }
             TopLevelDestination.entries.forEach {

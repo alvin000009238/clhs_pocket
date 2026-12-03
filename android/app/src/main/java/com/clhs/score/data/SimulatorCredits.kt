@@ -185,7 +185,7 @@ object SimulatorCredits {
         return Inference(status, rankedCandidates, possibleTotals, nodes, truncation)
     }
 
-    private fun isCoreSubject(name: String): Boolean =
+    internal fun isCoreSubject(name: String): Boolean =
         name in setOf("國", "數", "英") ||
             listOf("國文", "國語文", "數學", "英文", "英語文").any(name::contains)
 

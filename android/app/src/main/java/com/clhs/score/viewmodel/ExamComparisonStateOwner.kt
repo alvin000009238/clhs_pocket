@@ -54,6 +54,7 @@ internal class ExamComparisonStateOwner(
         currentReport: GradeReport?,
         cachedPreviousReport: Pair<HistoryExamRef, GradeReport>?,
         session: AuthenticatedSession?,
+        preferredBase: Pair<String, String>? = null,
     ) {
         val ordered = structure.orderedExamRefs()
         if (ordered.size < 2) {
@@ -78,7 +79,8 @@ internal class ExamComparisonStateOwner(
         cachedPreviousReport?.let { (ref, report) -> reportCache[ref.key] = report }
 
         val existing = _state.value
-        val baseRef = existing.baseRef?.takeIf { base ->
+        val requestedBase = ordered.firstOrNull { it.key == preferredBase && it.key != targetRef.key }
+        val baseRef = requestedBase ?: existing.baseRef?.takeIf { base ->
             existing.targetRef?.key == targetRef.key && base.key != targetRef.key &&
                 ordered.any { it.key == base.key }
         } ?: adjacentRef

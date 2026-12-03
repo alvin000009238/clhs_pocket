@@ -161,7 +161,7 @@ internal fun SubjectDetailContent(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                             Text(
-                                text = subject.scoreDisplay.ifBlank { "%.1f".format(subject.scoreValue) },
+                                text = subject.scoreDisplayText(),
                                 style = MaterialTheme.typography.displaySmallEmphasized.copy(fontFeatureSettings = "tnum"),
                                 color = if (status != null) ScoreTheme.semanticColors.negative else MaterialTheme.colorScheme.onPrimaryContainer,
                                 maxLines = 1,
@@ -179,7 +179,7 @@ internal fun SubjectDetailContent(
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
                                 Text(
-                                    text = "班級平均 ${subject.classAverageDisplay.ifBlank { "--" }}",
+                                    text = "班級平均 ${subject.classAverageDisplay.ifBlank { "%.1f".format(subject.classAverageValue) }}",
                                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
@@ -278,9 +278,10 @@ internal fun SubjectDetailContent(
                             )
                         }
                     }
-                    StandardPositionBar(score = subject.scoreValue, standard = standard)
+                    val score = subject.scoreValue.takeIf { validScore }
+                    StandardPositionBar(score = score, standard = standard)
                     Spacer(Modifier.height(4.dp))
-                    CompactDistributionHistogram(score = subject.scoreValue, standard = standard)
+                    CompactDistributionHistogram(score = score, standard = standard)
                 } else {
                     Text(
                         text = "尚無五標與分數分布資料",
@@ -333,8 +334,8 @@ internal fun SubjectDetailContent(
                     }
                     comp.diffDelta?.let { dd ->
                         val note = when {
-                            comp.scoreDelta < -0.5 && dd > 1.0 -> "（考卷變難，相對班級仍進步）"
-                            comp.scoreDelta > 0.5 && dd < -1.0 -> "（考卷變易，相對班級略回落）"
+                            comp.scoreDelta < -0.5 && dd > 1.0 -> "（分數下降，相對班級仍進步）"
+                            comp.scoreDelta > 0.5 && dd < -1.0 -> "（分數上升，相對班級略回落）"
                             else -> ""
                         }
                         Text(
@@ -395,14 +396,14 @@ internal fun SubjectDetailContent(
 
 @Composable
 internal fun CompactDistributionHistogram(
-    score: Double,
+    score: Double?,
     standard: GradeStandard,
 ) {
     val distributions = scoreDistributions(score, standard).asReversed()
-    val total = distributions.sumOf { it.count }.coerceAtLeast(1)
+    val total = distributions.sumOf { it.count }
     val maxCount = distributions.maxOfOrNull { it.count }?.coerceAtLeast(1) ?: 1
     val mine = distributions.firstOrNull { it.isMine }
-    val minePercent = mine?.let { ((it.count.toFloat() / total) * 100f).toInt() }
+    val minePercent = mine?.takeIf { total > 0 }?.let { ((it.count.toFloat() / total) * 100f).toInt() }
     val summary = distributions.joinToString("；") { "${it.label} ${it.count} 人${if (it.isMine) "（我的級距）" else ""}" }
 
     Column(

@@ -59,7 +59,12 @@ sealed interface AppRoute : NavKey
     val initialSubject: String? = null,
     val sourceYearValue: String? = null,
 ) : AppRoute
-@Serializable data object ExamComparisonRoute : AppRoute
+@Serializable data class ExamComparisonRoute(
+    val baseYearValue: String? = null,
+    val baseExamValue: String? = null,
+    val targetYearValue: String? = null,
+    val targetExamValue: String? = null,
+) : AppRoute
 @Serializable data object CampusRoute : AppRoute
 @Serializable data object CampusSearchRoute : AppRoute
 @Serializable data class SchoolCalendarRoute(val eventId: String? = null) : AppRoute
@@ -113,7 +118,7 @@ fun AppRoute.authRequirement(): AuthRequirement = when (this) {
     GradesRoute,
     is ScoreSimulatorRoute,
     is SubjectTrendRoute,
-    ExamComparisonRoute,
+    is ExamComparisonRoute,
     SchoolWebsiteRoute,
     AttendanceRoute,
     MeritRoute,
@@ -150,7 +155,7 @@ internal fun AppRoute.analyticsScreenName(): String = when (this) {
     GradesRoute -> AnalyticsScreenNames.GRADES
     is ScoreSimulatorRoute -> AnalyticsScreenNames.SCORE_SIMULATOR
     is SubjectTrendRoute -> AnalyticsScreenNames.SUBJECT_TREND
-    ExamComparisonRoute -> AnalyticsScreenNames.EXAM_COMPARISON
+    is ExamComparisonRoute -> AnalyticsScreenNames.EXAM_COMPARISON
     CampusRoute -> AnalyticsScreenNames.CAMPUS
     CampusSearchRoute -> AnalyticsScreenNames.CAMPUS_SEARCH
     is SchoolCalendarRoute -> AnalyticsScreenNames.SCHOOL_CALENDAR
@@ -304,7 +309,7 @@ private fun AppRoute.topLevelDestination(): TopLevelDestination? = when (this) {
     OverviewRoute -> TopLevelDestination.Overview
     ScheduleRoute, ScheduleCustomizationsRoute, CourseNotificationSettingsRoute ->
         TopLevelDestination.Schedule
-    GradesRoute, is ScoreSimulatorRoute, is SubjectTrendRoute, ExamComparisonRoute -> TopLevelDestination.Grades
+    GradesRoute, is ScoreSimulatorRoute, is SubjectTrendRoute, is ExamComparisonRoute -> TopLevelDestination.Grades
     CampusRoute,
     CampusSearchRoute,
     is SchoolCalendarRoute,

@@ -140,6 +140,26 @@ class ExamComparisonStateOwnerTest {
         assertEquals(1, repository.fetchCalls.size)
     }
 
+    @Test
+    fun summaryEntryUsesItsDisplayedBaseInsteadOfThePreviousManualSelection() = runTest {
+        val owner = ExamComparisonStateOwner(RecordingRepository(), this, StandardTestDispatcher(testScheduler))
+        val latest = FakeData.latestReport()
+        val cachedPrevious = previousRef to FakeData.previousReport()
+        owner.open(FakeData.structure, "114_1", "114_1_E4", latest, cachedPrevious, SESSION)
+        runCurrent()
+        owner.selectBase(HistoryExamRef(term, term.exams.first()), SESSION)
+        runCurrent()
+
+        owner.open(
+            FakeData.structure, "114_1", "114_1_E4", latest, cachedPrevious, SESSION,
+            preferredBase = previousRef.yearValue to previousRef.examValue,
+        )
+        runCurrent()
+
+        assertEquals(previousRef, owner.state.value.baseRef)
+        assertEquals(75.3, owner.state.value.comparison?.baseAverage)
+    }
+
     private class RecordingRepository(
         private val throwAuthError: Boolean = false,
     ) : GradeRepository {

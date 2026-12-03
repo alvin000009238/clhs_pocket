@@ -291,6 +291,21 @@ private fun ScoreSimulatorEdgeCasePreview() {
     val report = baseReport.copy(
         subjects = listOf(longFailSubject, longPassingSubject) + baseReport.subjects.drop(2),
     )
+    ScoreSimulatorPreviewContent(report)
+}
+
+@Preview(name = "Simulator duplicate and unpublished subjects", widthDp = 390, heightDp = 844)
+@Composable
+private fun ScoreSimulatorDuplicateSubjectsPreview() {
+    val report = FakeData.latestReport()
+    val original = report.subjects.first().copy(subjectName = "選修數學")
+    val unpublished = original.copy(subjectName = "英文", scoreDisplay = "", score = null)
+    val duplicate = original.copy(subjectName = "選修<br/>數學")
+    ScoreSimulatorPreviewContent(report.copy(subjects = listOf(unpublished, original, duplicate)))
+}
+
+@Composable
+private fun ScoreSimulatorPreviewContent(report: com.clhs.score.data.GradeReport) {
     val credits = report.subjects.associate { com.clhs.score.data.cleanSubjectName(it.subjectName) to 2 }
     ScoreTheme {
         ScoreSimulatorScreen(

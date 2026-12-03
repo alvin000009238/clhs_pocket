@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.clhs.score.data.ExamDifficultySummary
+import com.clhs.score.data.hasValidScore
 import com.clhs.score.data.GradeAnalysis
 import com.clhs.score.data.GradeSummaryDisplay
 import com.clhs.score.data.GradeTrend
@@ -101,6 +102,7 @@ internal fun GradesAnalysisTab(
             }
             ImprovementImpactCard(
                 impacts = improvementImpacts,
+                hasValidScores = analysis.subjects.any { it.subject.hasValidScore() },
                 hasValidCredits = appliedCredits.isNotEmpty(),
                 needsCreditAttention = summaryDisplay.needsCreditAttention,
                 onOpenSimulatorForSubject = { onOpenScoreSimulator(it) },
@@ -184,6 +186,7 @@ private fun TrendOverviewCard(
                 }
             }
 
+            val points = trend?.points.orEmpty().filter { it.weightedAverage != null }
             when {
                 isLoadingTrend -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
@@ -199,8 +202,7 @@ private fun TrendOverviewCard(
                     )
                 }
 
-                trend != null && trend.points.size >= 2 -> {
-                    val points = trend.points
+                points.size >= 2 -> {
                     val lineColor = colors.onTertiaryContainer
                     val dotInner = colors.tertiaryContainer
                     val gridColor = colors.onTertiaryContainer.copy(alpha = 0.22f)
@@ -219,7 +221,7 @@ private fun TrendOverviewCard(
                                     .height(76.dp)
                                     .semantics { contentDescription = "本學期加權平均折線圖：$summaryDescription" },
                             ) {
-                                val values = points.map { it.weightedAverage }
+                                val values = points.mapNotNull { it.weightedAverage }
                                 val minVal = (values.min() - 4.0).coerceAtLeast(0.0)
                                 val maxVal = (values.max() + 4.0).coerceAtMost(100.0)
                                 val range = (maxVal - minVal).coerceAtLeast(1.0)
@@ -237,9 +239,9 @@ private fun TrendOverviewCard(
                                     strokeWidth = 1.dp.toPx(),
                                 )
 
-                                val coords = points.mapIndexed { idx, pt ->
+                                val coords = values.mapIndexed { idx, value ->
                                     val x = padX + stepX * idx
-                                    val frac = ((pt.weightedAverage - minVal) / range).toFloat().coerceIn(0f, 1f)
+                                    val frac = ((value - minVal) / range).toFloat().coerceIn(0f, 1f)
                                     val y = padY + plotH * (1f - frac)
                                     Offset(x, y)
                                 }
@@ -551,6 +553,7 @@ internal fun ImprovementImpactCard(
     needsCreditAttention: Boolean,
     onOpenSimulatorForSubject: (String) -> Unit,
     onOpenCreditSettings: () -> Unit,
+    hasValidScores: Boolean = true,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FlowRow(
@@ -572,7 +575,7 @@ internal fun ImprovementImpactCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             impacts.isEmpty() -> Text(
-                "各科皆已達標",
+                if (hasValidScores) "目前沒有提分項目" else "尚無可試算的成績",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

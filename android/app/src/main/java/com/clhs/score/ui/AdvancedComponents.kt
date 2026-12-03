@@ -87,6 +87,7 @@ import com.clhs.score.data.SimulatorCredits
 import com.clhs.score.data.SubjectScore
 import com.clhs.score.data.cleanSubjectName
 import com.clhs.score.data.hasValidClassAverage
+import com.clhs.score.data.hasValidScore
 import com.clhs.score.data.requiredSimulatorAverage
 import com.clhs.score.data.weightedAverageFor
 import com.clhs.score.ui.navigation.navigationContentPadding
@@ -111,7 +112,21 @@ internal data class ScoreSimulatorEditorState(
     val checkedSubjects: Set<String>,
     val lockedSubjects: Set<String> = emptySet(),
     val targetAverage: String = "",
-)
+) {
+    fun selectMode(mode: SimulatorMode): ScoreSimulatorEditorState = when (mode) {
+        SimulatorMode.Free -> copy(
+            isTargetReversalEnabled = false,
+            isCustomGroupEnabled = false,
+            lockedSubjects = emptySet(),
+        )
+        SimulatorMode.TargetReversal -> copy(isTargetReversalEnabled = true)
+        SimulatorMode.CustomGroup -> copy(
+            isCustomGroupEnabled = true,
+            isTargetReversalEnabled = false,
+            lockedSubjects = emptySet(),
+        )
+    }
+}
 
 internal val ScoreSimulatorEditorStateSaver = Saver<ScoreSimulatorEditorState, Bundle>(
     save = { state ->
@@ -143,7 +158,7 @@ internal val ScoreSimulatorEditorStateSaver = Saver<ScoreSimulatorEditorState, B
     },
 )
 
-private enum class SimulatorMode(val label: String) {
+internal enum class SimulatorMode(val label: String) {
     Free("自由試算"),
     TargetReversal("目標反推"),
     CustomGroup("自訂採計"),
@@ -175,9 +190,6 @@ internal fun ScoreSimulatorScreen(
     }
 
     val coroutineScope = rememberCoroutineScope()
-    val initialScores = remember(report) {
-        report.subjects.associate { cleanSubjectName(it.subjectName) to it.scoreValue }
-    }
     val reportSubjects = remember(report) {
         report.subjects.mapTo(mutableSetOf()) { cleanSubjectName(it.subjectName) }
     }
@@ -196,7 +208,7 @@ internal fun ScoreSimulatorScreen(
     ) {
         mutableStateOf(
             ScoreSimulatorEditorState(
-                adjustedScores = initialScores,
+                adjustedScores = emptyMap(),
                 checkedSubjects = reportSubjects,
             ),
         )
@@ -252,7 +264,7 @@ internal fun ScoreSimulatorScreen(
     val resetAll: () -> Unit = {
         val previousState = editorState
         editorState = editorState.copy(
-            adjustedScores = initialScores,
+            adjustedScores = emptyMap(),
             checkedSubjects = reportSubjects,
             lockedSubjects = emptySet(),
         )
@@ -383,22 +395,7 @@ internal fun ScoreSimulatorScreen(
                                     FilterChip(
                                         selected = activeMode == mode,
                                         onClick = hapticClick {
-                                            editorState = when (mode) {
-                                                SimulatorMode.Free -> editorState.copy(
-                                                    isTargetReversalEnabled = false,
-                                                    isCustomGroupEnabled = false,
-                                                    lockedSubjects = emptySet(),
-                                                )
-                                                SimulatorMode.TargetReversal -> editorState.copy(
-                                                    isTargetReversalEnabled = true,
-                                                    isCustomGroupEnabled = false,
-                                                )
-                                                SimulatorMode.CustomGroup -> editorState.copy(
-                                                    isCustomGroupEnabled = true,
-                                                    isTargetReversalEnabled = false,
-                                                    lockedSubjects = emptySet(),
-                                                )
-                                            }
+                                            editorState = editorState.selectMode(mode)
                                         },
                                         label = { Text(mode.label) },
                                     )
@@ -512,13 +509,12 @@ internal fun ScoreSimulatorScreen(
                                             )
                                             AssistChip(
                                                 onClick = hapticClick { editorState = editorState.copy(checkedSubjects = reportSubjects) },
-                                                label = { Text("全選") },
+                                                label = { Text("全科採計") },
                                             )
                                             AssistChip(
+                                                enabled = reportSubjects.any(SimulatorCredits::isCoreSubject),
                                                 onClick = hapticClick {
-                                                    val core = reportSubjects.filter { name ->
-                                                        listOf("國文", "國語文", "英文", "英語文", "數學").any(name::contains)
-                                                    }.toSet().ifEmpty { reportSubjects }
+                                                    val core = reportSubjects.filter(SimulatorCredits::isCoreSubject).toSet()
                                                     editorState = editorState.copy(checkedSubjects = core)
                                                 },
                                                 label = { Text("國英數") },
@@ -532,7 +528,7 @@ internal fun ScoreSimulatorScreen(
 
                     itemsIndexed(
                         items = subjectRows,
-                        key = { _, row -> "sim_row_${row.joinToString("_") { cleanSubjectName(it.subjectName) }}" },
+                        key = { index, _ -> "sim_row_${index}" },
                     ) { _, rowSubjects ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -568,6 +564,7 @@ internal fun ScoreSimulatorScreen(
                                             credit = credit,
                                             gainPer10Points = gainPer10,
                                             value = adjustedScores[subjectKey] ?: subject.scoreValue,
+                                            hasScore = subjectKey in adjustedScores || subject.hasValidScore(),
                                             isChecked = checkedSubjects.contains(subjectKey),
                                             onCheckedChange = { checked ->
                                                 editorState = editorState.copy(
@@ -587,7 +584,9 @@ internal fun ScoreSimulatorScreen(
                                             },
                                             onClickScore = { editingSubjectKey = subjectKey },
                                             onResetSubject = {
-                                                editorState = editorState.copy(adjustedScores = adjustedScores + (subjectKey to subject.scoreValue))
+                                                editorState = editorState.copy(
+                                                    adjustedScores = adjustedScores - subjectKey,
+                                                )
                                             },
                                         )
                                     }
@@ -831,6 +830,7 @@ private fun SubjectScoreSlider(
     credit: Int,
     gainPer10Points: Double?,
     value: Double,
+    hasScore: Boolean,
     isChecked: Boolean = true,
     onCheckedChange: (Boolean) -> Unit = {},
     showCheckbox: Boolean = false,
@@ -843,12 +843,14 @@ private fun SubjectScoreSlider(
 ) {
     val hapticFeedback = LocalHapticFeedback.current
     val subjectName = cleanSubjectName(subject.subjectName)
-    val diff = value - subject.scoreValue
+    val originalScore = subject.takeIf { it.hasValidScore() }?.scoreValue
+    val diff = originalScore?.let { value - it }
+    val displayedScore = if (hasScore) formatSimulatorScore(value) else "--"
     var lastDispatchedScore by remember(subject.subjectName, value) { mutableDoubleStateOf(value) }
 
     fun updateScore(score: Double, haptic: Boolean = false) {
         val roundedScore = BigDecimal.valueOf(score.coerceIn(0.0, 100.0)).setScale(8, RoundingMode.HALF_UP).toDouble()
-        if (roundedScore == lastDispatchedScore) return
+        if (hasScore && roundedScore == lastDispatchedScore) return
         if (haptic) hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
         lastDispatchedScore = roundedScore
         onValueChange(roundedScore)
@@ -885,7 +887,7 @@ private fun SubjectScoreSlider(
                 }
                 Spacer(modifier = Modifier.width(4.dp))
             }
-            val isFailingNow = value < 60.0
+            val isFailingNow = hasScore && value < 60.0
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = subjectName,
@@ -903,19 +905,20 @@ private fun SubjectScoreSlider(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = if (abs(diff) < 0.000000005) {
+                    text = if (diff == null || abs(diff) < 0.000000005) {
                         "原始 ${subject.scoreDisplay.ifBlank { "--" }}｜班均 ${subject.classAverageDisplay.ifBlank { "--" }}"
                     } else {
                         "原始 ${subject.scoreDisplay.ifBlank { "--" }}｜調整 ${if (diff >= 0) "+" else ""}${formatSimulatorScore(diff)} 分"
                     },
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = if (abs(diff) < 0.000000005) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                    color = if (diff == null || abs(diff) < 0.000000005) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                 )
             }
             TextButton(
                 modifier = Modifier.semantics {
-                    contentDescription = "目前調整分數 ${formatSimulatorScore(value)}，點擊輸入分數"
-                    if (isFailingNow) stateDescription = "未及格"
+                    contentDescription = "目前分數 $displayedScore，點擊輸入分數"
+                    if (!hasScore) stateDescription = "尚未公布"
+                    else if (isFailingNow) stateDescription = "未及格"
                 },
                 onClick = hapticClick(onClickScore),
                 shapes = ButtonDefaults.shapes(),
@@ -925,7 +928,7 @@ private fun SubjectScoreSlider(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = formatSimulatorScore(value),
+                        text = displayedScore,
                         style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                         color = if (isFailingNow) ScoreTheme.semanticColors.negative else MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold,
@@ -956,7 +959,7 @@ private fun SubjectScoreSlider(
                     .weight(1f)
                     .semantics {
                         contentDescription = "${subjectName}分數，可調整 0 到 100"
-                        stateDescription = "${formatSimulatorScore(value)} 分"
+                        stateDescription = if (hasScore) "$displayedScore 分" else "尚未公布"
                     },
                 value = value.toFloat(),
                 onValueChange = { updateScore(it.roundToInt().toDouble(), haptic = true) },
@@ -968,9 +971,9 @@ private fun SubjectScoreSlider(
             )
         }
 
-        val showPassShortcut = value < 59.95
-        val showAvgShortcut = subject.hasValidClassAverage() && value < subject.classAverageValue - 0.5
-        val showResetShortcut = abs(diff) >= 0.05
+        val showPassShortcut = hasScore && value < 59.95
+        val showAvgShortcut = hasScore && subject.hasValidClassAverage() && value < subject.classAverageValue - 0.5
+        val showResetShortcut = hasScore && (diff == null || abs(diff) >= 0.05)
         if (showPassShortcut || showAvgShortcut || showResetShortcut) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

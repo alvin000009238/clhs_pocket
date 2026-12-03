@@ -113,7 +113,7 @@
 
 ## 成績模擬器學分
 
-入口：`ui/GradesScreen.kt` 右上角更多選單，以及 `ui/AdvancedComponents.kt` 模擬器進階面板中的「學分設定」。兩個入口共用 `ui/SimulatorCreditPanel.kt` 的 Bottom Sheet、`viewmodel/SimulatorCreditStateOwner.kt` 與 `data/SimulatorCredits.kt`；學分儲存後重新計算模擬結果，保留已調整的分數、採計選擇與鎖定。
+入口：`ui/GradesScreen.kt` 右上角更多選單，以及 `ui/AdvancedComponents.kt` 模擬器右上角「模擬器選項」中的「學分設定」。摘要顯示「學分待確認」時，也可從摘要開啟設定。這些入口共用 `ui/SimulatorCreditPanel.kt` 的 Bottom Sheet、`viewmodel/SimulatorCreditStateOwner.kt` 與 `data/SimulatorCredits.kt`；學分儲存後重新計算模擬結果，保留已調整的分數、採計選擇與鎖定。
 
 - 官方總分為加權總分。模擬使用 `Σ(科目成績 × 合計學分)`，平均除以採計學分總和；使用者設定及推算候選不回寫 `GradeReport`。同一份考試成績對應多門課時，只保存合計學分，不推測個別課程配置。
 - 成績頁摘要與模擬器入口共用 `data/GradeSummaryDisplay.kt`。官方總分、平均各自保留有效的 API 原文，包含真正的 0；空白、`--` 或非數字視為尚未公布，只有缺少的欄位才用目前範圍的 `appliedCredits` 試算並附 `*`。試算總分僅移除尾端小數 0，平均以 HALF_UP 顯示兩位小數，並顯示「* 非官方試算」。不改寫官方報表、分析、歷史、匯出、首頁或 Widget。官方平均不可用時隱藏 Hero 與近期變化的本次平均比較。

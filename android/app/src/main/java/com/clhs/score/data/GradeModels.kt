@@ -173,7 +173,7 @@ fun gradeLevel(score: Double, standard: GradeStandard): String {
     }
 }
 
-fun scoreDistributions(score: Double, standard: GradeStandard): List<ScoreDistribution> {
+fun scoreDistributions(score: Double?, standard: GradeStandard): List<ScoreDistribution> {
     val ranges = listOf(
         "90-100" to standard.above90Count,
         "80-89" to standard.above80Count,
@@ -189,6 +189,7 @@ fun scoreDistributions(score: Double, standard: GradeStandard): List<ScoreDistri
             ),
     )
     val myRange = when {
+        score == null -> null
         score >= 90.0 -> "90-100"
         score >= 80.0 -> "80-89"
         score >= 70.0 -> "70-79"

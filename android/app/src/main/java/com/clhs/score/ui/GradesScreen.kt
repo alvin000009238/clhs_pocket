@@ -163,6 +163,7 @@ fun GradesScreen(
     onOpenScoreSimulatorForSubject: (String?) -> Unit = { onOpenScoreSimulator() },
     onOpenSubjectTrendForSubject: (String?) -> Unit = { onOpenSubjectTrend() },
     onOpenExamComparison: () -> Unit = {},
+    onOpenExamComparisonFromSummary: () -> Unit = onOpenExamComparison,
 ) {
     val summaryDisplay = creditState.summaryDisplay(state.report, state.studentNo, state.selectedYearValue, state.selectedExamValue)
     val validAppliedCredits = remember(creditState, state.report, state.studentNo, state.selectedYearValue, state.selectedExamValue) {
@@ -206,6 +207,7 @@ fun GradesScreen(
     val pullToRefreshState = rememberPullToRefreshState()
     val reportScrollState = rememberScrollState()
     val analysisScrollState = rememberScrollState()
+    val placeholderScrollState = rememberScrollState()
     val currentScrollState = when (pagerState.currentPage) {
         GradesDestination.Analysis.ordinal -> analysisScrollState
         else -> reportScrollState
@@ -501,13 +503,13 @@ fun GradesScreen(
                 val analysis = state.analysis
                 when {
                     report == null && (state.isLoadingStructure || state.isLoadingGrades) -> GradesTabPage(
-                        scrollState = reportScrollState,
+                        scrollState = placeholderScrollState,
                         contentPadding = padding,
                         pageHeader = gradesHeader,
                     ) { OverviewSkeleton() }
 
                     report == null -> GradesTabPage(
-                        scrollState = reportScrollState,
+                        scrollState = placeholderScrollState,
                         contentPadding = padding,
                         pageHeader = gradesHeader,
                     ) {
@@ -525,7 +527,7 @@ fun GradesScreen(
                     }
 
                     analysis == null -> GradesTabPage(
-                        scrollState = reportScrollState,
+                        scrollState = placeholderScrollState,
                         contentPadding = padding,
                         pageHeader = gradesHeader,
                     ) { OverviewSkeleton() }
@@ -552,7 +554,7 @@ fun GradesScreen(
                                     canOpenComparison = state.structure.sumOf { it.exams.size } >= 2,
                                     onSelectSubject = { openSubjectDetail(it.subject.subjectName) },
                                     onOpenCreditSettings = onOpenCreditSettings,
-                                    onOpenExamComparison = onOpenExamComparison,
+                                    onOpenExamComparison = onOpenExamComparisonFromSummary,
                                 )
 
                                 GradesDestination.Analysis.ordinal -> GradesAnalysisTab(

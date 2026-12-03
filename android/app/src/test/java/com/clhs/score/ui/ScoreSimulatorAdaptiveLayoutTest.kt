@@ -1,6 +1,8 @@
 package com.clhs.score.ui
 
 import androidx.compose.ui.unit.dp
+import com.clhs.score.data.FakeData
+import com.clhs.score.data.SimulatorCredits
 import com.clhs.score.data.requiredSimulatorAverage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,6 +23,23 @@ class ScoreSimulatorAdaptiveLayoutTest {
         assertFalse(scoreSimulatorUsesWideLayout(599.dp))
         assertTrue(scoreSimulatorUsesWideLayout(600.dp))
         assertTrue(scoreSimulatorUsesWideLayout(840.dp))
+    }
+
+    @Test
+    fun reversalKeepsExcludedSubjectsOutOfTheCalculation() {
+        val original = FakeData.latestReport().subjects.first()
+        val math = original.copy(subjectName = "數", scoreDisplay = "80", score = 80.0)
+        val english = original.copy(subjectName = "英", scoreDisplay = "", score = null)
+        val custom = ScoreSimulatorEditorState(adjustedScores = emptyMap(), checkedSubjects = setOf("數"))
+            .selectMode(SimulatorMode.CustomGroup)
+        val reversal = custom.selectMode(SimulatorMode.TargetReversal)
+
+        assertTrue(reversal.isTargetReversalEnabled)
+        assertTrue(reversal.isCustomGroupEnabled)
+        val included = listOf(math, english).filter { it.subjectName in reversal.checkedSubjects }
+        assertNull(SimulatorCredits.calculate(included).issue)
+        assertEquals(SimulatorCredits.Issue.INVALID_SCORE, SimulatorCredits.calculate(listOf(math, english)).issue)
+        assertFalse(reversal.selectMode(SimulatorMode.Free).isCustomGroupEnabled)
     }
 
 }

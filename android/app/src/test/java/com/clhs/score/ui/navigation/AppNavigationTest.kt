@@ -157,7 +157,7 @@ class AppNavigationTest {
         assertEquals(AuthRequirement.Session, GradesRoute.authRequirement())
         assertEquals(AuthRequirement.Session, ScoreSimulatorRoute("數學").authRequirement())
         assertEquals(AuthRequirement.Session, SubjectTrendRoute("數學").authRequirement())
-        assertEquals(AuthRequirement.Session, ExamComparisonRoute.authRequirement())
+        assertEquals(AuthRequirement.Session, ExamComparisonRoute().authRequirement())
         assertEquals(AuthRequirement.Session, ScheduleRoute.authRequirement())
         assertEquals(AuthRequirement.Session, SchoolWebsiteRoute.authRequirement())
         assertEquals(AuthRequirement.Public, OverviewRoute.authRequirement())

@@ -107,7 +107,7 @@ data class GradeAnalysis(
 
 data class GradeTrendPoint(
     val examName: String,
-    val weightedAverage: Double,
+    val weightedAverage: Double?,
     val classRank: Int?,
     val highestScore: Double?,
 )
@@ -115,7 +115,9 @@ data class GradeTrendPoint(
 data class GradeTrend(
     val points: List<GradeTrendPoint>,
 ) {
-    val averageLine: String = points.joinToString(" → ") { "%.1f".format(it.weightedAverage) }
+    val averageLine: String = points.joinToString(" → ") { point ->
+        point.weightedAverage?.let { "%.1f".format(it) } ?: "--"
+    }
 }
 
 data class HistoryExamRef(
@@ -173,10 +175,8 @@ fun SubjectScore.hasValidClassAverage(): Boolean =
 fun subjectZScore(subject: SubjectScore, standard: GradeStandard?): Double? {
     if (!subject.hasValidScore()) return null
     val sd = standard?.standardDeviation?.takeIf { it > 0.0 && it.isFinite() } ?: return null
-    val mean = subject.classAverageDisplay.toDoubleOrNull()
-        ?: subject.classAverage
-        ?: standard.average
-        ?: return null
+    if (!subject.hasValidClassAverage()) return null
+    val mean = subject.classAverageValue.takeIf { it.isFinite() } ?: return null
     return (subject.scoreValue - mean) / sd
 }
 
@@ -414,7 +414,7 @@ private fun activeWeightedSubjects(
 
 private fun GradeReport.toTrendPoint(examName: String): GradeTrendPoint = GradeTrendPoint(
     examName = examName.ifBlank { examSummary?.examName.orEmpty().ifBlank { "考試" } },
-    weightedAverage = weightedAverage(),
+    weightedAverage = examSummary?.averageScoreDisplay?.toDoubleOrNull()?.takeIf { it.isFinite() },
     classRank = examSummary?.classRank?.toInt(),
     highestScore = highestScore(),
 )
@@ -524,20 +524,18 @@ fun buildImprovementImpacts(
     if (appliedCredits.isEmpty()) return emptyList()
     val validSubjects = analysis.subjects.filter { it.subject.hasValidScore() }
     if (validSubjects.isEmpty()) return emptyList()
-    val resolvedCredits = validSubjects.associate { item ->
+    val subjectsWithCredits = validSubjects.map { item ->
         val key = cleanSubjectName(item.subject.subjectName)
         val credit = appliedCredits[key]?.takeIf { it in 1..SimulatorCredits.MAX_CREDITS } ?: return emptyList()
-        key to credit
+        item to credit
     }
-    val totalCredits = resolvedCredits.values.sum()
+    val totalCredits = subjectsWithCredits.sumOf { it.second }
     if (totalCredits <= 0) return emptyList()
 
-    return validSubjects.mapNotNull { item ->
+    return subjectsWithCredits.mapNotNull { (item, credit) ->
         val subject = item.subject
         val score = subject.scoreValue
         if (score >= 99.95) return@mapNotNull null
-        val key = cleanSubjectName(subject.subjectName)
-        val credit = resolvedCredits.getValue(key)
         val standard = item.standard
         val (targetLabel, targetScore, isStretchTarget) = when {
             subject.isFailing() -> Triple("及格 60", 60.0, false)
@@ -629,8 +627,8 @@ fun buildExamPairComparison(
         } else null
 
         val insight = when {
-            scoreDelta != null && diffDelta != null && scoreDelta < -0.5 && diffDelta > 1.0 -> "考卷變難，相對進步"
-            scoreDelta != null && diffDelta != null && scoreDelta > 0.5 && diffDelta < -1.0 -> "考卷變易，相對回落"
+            scoreDelta != null && diffDelta != null && scoreDelta < -0.5 && diffDelta > 1.0 -> "分數下降，相對進步"
+            scoreDelta != null && diffDelta != null && scoreDelta > 0.5 && diffDelta < -1.0 -> "分數上升，相對回落"
             scoreDelta != null && diffDelta != null && scoreDelta > 2.0 && diffDelta > 1.0 -> "分數與相對表現同步提升"
             scoreDelta != null && diffDelta != null && scoreDelta < -2.0 && diffDelta < -1.0 -> "分數與相對表現同步下滑"
             else -> null

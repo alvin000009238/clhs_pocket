@@ -78,12 +78,7 @@ internal fun gradeSubjectsForDisplay(
     }
     if (sort == GradeSubjectSort.SchoolOrder) return filtered
 
-    // Match the blank-display fallback, but never treat an unpublished label as a score.
-    fun SubjectAnalysis.numericScore(): Double? = if (subject.scoreDisplay.isBlank()) {
-        subject.scoreValue
-    } else {
-        subject.scoreDisplay.toDoubleOrNull()
-    }
+    fun SubjectAnalysis.numericScore(): Double? = subject.takeIf { it.hasValidScore() }?.scoreValue
 
     return when (sort) {
         GradeSubjectSort.SchoolOrder -> filtered
@@ -216,6 +211,7 @@ internal fun CompactSubjectsList(
         if (visibleSubjects.isEmpty()) {
             Text(
                 text = when {
+                    filter == GradeSubjectFilter.Flunked && reportedFlunkCount > 0 -> "科目明細未列出未及格項目"
                     filter == GradeSubjectFilter.Flunked && analyses.isNotEmpty() -> "沒有未及格科目"
                     filter == GradeSubjectFilter.BelowAverage && analyses.isNotEmpty() -> "沒有低於班均的科目"
                     else -> "尚無科目成績"
@@ -274,7 +270,7 @@ private fun CompactSubjectRow(
             ) {
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = subject.scoreDisplay.ifBlank { "%.1f".format(subject.scoreValue) },
+                        text = subject.scoreDisplayText(),
                         style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
                         color = subjectScoreTint(subject),
                         maxLines = 1,
