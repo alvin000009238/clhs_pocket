@@ -554,12 +554,13 @@ private fun OverviewAlertPanel(
     val dragMotion = remember {
         spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
     }
+    val settleMotion = PocketMotion.contentReflow<Float>()
     LaunchedEffect(panelVisible) {
         if (panelVisible) dismissCommitted = false
     }
     val minimization = animateFloatAsState(
         targetValue = dragDismissal ?: if (dismissCommitted) 1f else 0f,
-        animationSpec = if (dragDismissal != null) dragMotion else tween(300, easing = FastOutSlowInEasing),
+        animationSpec = if (dragDismissal != null) dragMotion else settleMotion,
         finishedListener = { if (it == 1f && dismissCommitted && panelVisible) onHideAll() },
         label = "overview-alert-minimization",
     )
@@ -572,7 +573,7 @@ private fun OverviewAlertPanel(
     var dragExpansion by remember { mutableStateOf<Float?>(null) }
     val expansion = animateFloatAsState(
         targetValue = dragExpansion ?: if (collapsed) 0f else 1f,
-        animationSpec = if (dragExpansion != null) dragMotion else tween(280, easing = FastOutSlowInEasing),
+        animationSpec = if (dragExpansion != null) dragMotion else settleMotion,
         label = "overview-alert-expansion",
     )
     val dragModifier = Modifier.overviewAlertDrag(
@@ -589,7 +590,7 @@ private fun OverviewAlertPanel(
     Box(
         modifier.layout { measurable, constraints ->
             val panel = measurable.measure(constraints)
-            val progress = minimization.value
+            val progress = minimization.value.coerceIn(0f, 1f)
             val height = (panel.height * (1f - progress)).roundToInt()
             val lift = 24.dp.toPx()
             layout(panel.width, height) {
@@ -631,7 +632,7 @@ private fun OverviewAlertPanel(
                         val isTop = index == 0
                         val enabled = interactive && (isTop || (!collapsed && dragExpansion == null))
                         val canDragVertically = interactive &&
-                            if (collapsed) isTop else !hasStackControl || scrollState.maxValue == 0
+                            if (collapsed) isTop else scrollState.maxValue == 0
                         val gesture = if (canDragVertically) dragModifier else Modifier
                         SwipeableOverviewAlert(
                             panelVisible = enabled,
@@ -644,9 +645,9 @@ private fun OverviewAlertPanel(
                             Box(Modifier.fillMaxWidth().padding(horizontal = cardGutter)) {
                                 OverviewAlertCard(
                                     item = item,
-                                    destinationArrowAlpha = expansion.value,
+                                    destinationArrowAlpha = expansion.value.coerceIn(0f, 1f),
                                     enabled = enabled,
-                                    containerAlpha = if (hasStackControl) 1f - 0.1f * expansion.value else 0.9f,
+                                    containerAlpha = if (hasStackControl) 1f - 0.1f * expansion.value.coerceIn(0f, 1f) else 0.9f,
                                 ) {
                                     if (isTop && collapsed) onStackedChange(false) else onOpen(item)
                                 }
@@ -656,7 +657,7 @@ private fun OverviewAlertPanel(
                 }
             },
         ) { measurables, constraints ->
-            val fraction = expansion.value
+            val fraction = expansion.value.coerceIn(0f, 1f)
             val depth = stackDepth.roundToPx()
             val cardConstraints = constraints.copy(minHeight = 0)
             val cards = measurables.map { it.measure(cardConstraints) }
@@ -768,7 +769,7 @@ private fun Modifier.overviewAlertDrag(
             onDragStart = { down, _, _ ->
                 velocityTracker.resetTracking()
                 velocityTracker.addPointerInputChange(down)
-                origin = expansion.value
+                origin = expansion.value.coerceIn(0f, 1f)
                 distance = 0f
             },
             onDrag = { change, delta ->
@@ -861,7 +862,7 @@ private fun OverviewAlertStackControl(
                     OverviewAlertControlLabel("keyboard_arrow_up", "顯示較少")
                 },
             ) { measurables, constraints ->
-                val fraction = expansion.value
+                val fraction = expansion.value.coerceIn(0f, 1f)
                 val (shortLabel, longLabel) = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
                 val width = (shortLabel.width + (longLabel.width - shortLabel.width) * fraction).roundToInt()
                 val height = maxOf(shortLabel.height, longLabel.height)

@@ -199,7 +199,7 @@ Guest 可使用公開內容與設定。私人內容由 `AuthGate` 顯示登入�
 
 ### 首頁資訊節奏
 
-首頁以 `OverviewSpacing` 集中頁面 16dp、卡片間 12dp、內容 16dp 與區塊 24dp 的基礎間距；密集列內使用 4–8dp。主要數值使用 display／headline，資料標題使用 title，來源與更新狀態使用 bodySmall／label。保留語意色與靜態 mesh；倒數保留 tertiary，交通使用 primary tonal，列表使用低階 surface。
+首頁以 `OverviewSpacing` 集中頁面 16dp、卡片間 10dp、內容 16dp 與區塊 20dp 的基礎間距；密集列內使用 4–8dp。主要數值使用 display／headline，資料標題使用 title，來源與更新狀態使用 bodySmall／label。保留語意色與靜態 mesh；倒數保留 tertiary，交通使用 primary tonal，列表使用低階 surface。
 
 發現新版時，首頁通知面板顯示版本號，訪客也能查看。點擊開啟既有更新對話框，滑除以版本號區分。個人與設定的「關於」保留手動 App 更新入口。
 
