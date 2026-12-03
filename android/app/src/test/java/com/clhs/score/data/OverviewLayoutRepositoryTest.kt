@@ -31,6 +31,28 @@ import java.io.IOException
 class OverviewLayoutRepositoryTest {
     @get:Rule val folder = TemporaryFolder()
 
+    @Test fun savingDraftOpenedBeforeCountdownMigrationKeepsTheMigratedTarget() = runTest {
+        val personal = PersonalCalendarRepository(PreferenceDataStoreFactory.create(scope = backgroundScope) {
+            folder.root.resolve("calendar.preferences_pb")
+        })
+        val old = OverviewWidgetInstance.create("countdown", OverviewWidgetConfig.CustomCountdown("報名截止", "2026-10-05"))
+        val layout = OverviewLayoutRepository(
+            OverviewTestLayoutDao(defaultOverviewWidgets() + old, OverviewLayoutMetadata(formatVersion = 2)),
+            SettingsRepository(OverviewTestSettingsStore()),
+            personal,
+        )
+        val draft = layout.observe().first().reversed().map {
+            if (it.id == old.id) it.copy(size = OverviewWidgetSize(2, 2), enabled = false) else it
+        }
+
+        layout.migrateLegacyCountdowns()
+        val event = personal.events.first().single()
+        layout.save(draft)
+
+        val expected = draft.first().withConfig(OverviewWidgetConfig.PersonalEvent(event.id))
+        assertEquals(listOf(expected) + draft.drop(1), layout.observe().first())
+    }
+
     @Test fun restoringDifferentVersionsOfTheSameCountdownKeepsEachTargetAndFullTitle() = runTest {
         val personal = PersonalCalendarRepository(PreferenceDataStoreFactory.create(scope = backgroundScope) {
             folder.root.resolve("calendar.preferences_pb")

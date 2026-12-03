@@ -11,6 +11,7 @@ import com.clhs.score.data.YouBikeStation
 import com.clhs.score.domain.overview.OverviewLayoutEngine
 import com.clhs.score.domain.overview.OverviewLayoutJson
 import com.clhs.score.domain.overview.OverviewWidgetInstance
+import com.clhs.score.domain.overview.withMigratedCountdown
 import com.clhs.score.domain.overview.OverviewWidgetConfig
 import com.clhs.score.domain.overview.OverviewWidgetDefinitions
 import com.clhs.score.domain.overview.OverviewWidgetSize
@@ -124,12 +125,7 @@ class OverviewViewModel(
                         (widget.config() as? OverviewWidgetConfig.PersonalEvent)?.let { widget.id to it }
                     }.toMap()
                     fun updateLegacyReferences(widgets: List<OverviewWidgetInstance>?): List<OverviewWidgetInstance>? =
-                        widgets?.map { widget ->
-                            val migrated = migratedCountdowns[widget.id]
-                            if (migrated != null && widget.config() is OverviewWidgetConfig.CustomCountdown) {
-                                widget.withConfig(migrated)
-                            } else widget
-                        }
+                        widgets?.map { it.withMigratedCountdown(migratedCountdowns[it.id]) }
                     val updated = current.copy(committed = committed, loading = false, layoutError = null,
                         legacyOrder = layout.legacyOrder && prepared == null,
                         draft = updateLegacyReferences(current.draft), resetUndo = updateLegacyReferences(current.resetUndo))
@@ -244,8 +240,8 @@ class OverviewViewModel(
         if (current.saving || current.loading || current.layoutError != null) return false
         _editor.value = current.copy(saving = true, error = null)
         return try {
-            layoutRepository?.save(draft)
-            updateEditor(_editor.value.copy(committed = draft, draft = null, resetUndo = null, saving = false, error = null))
+            val saved = layoutRepository?.save(draft) ?: draft
+            updateEditor(_editor.value.copy(committed = saved, draft = null, resetUndo = null, saving = false, error = null))
             true
         } catch (error: Exception) {
             _editor.value = _editor.value.copy(saving = false)

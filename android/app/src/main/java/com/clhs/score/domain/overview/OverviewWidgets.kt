@@ -276,6 +276,9 @@ internal fun OverviewWidgetInstance.legacyPersonalCalendarEvent(): PersonalCalen
     return PersonalCalendarEvent(eventId.toString(), config.title, time)
 }
 
+internal fun OverviewWidgetInstance.withMigratedCountdown(reference: OverviewWidgetConfig.PersonalEvent?): OverviewWidgetInstance =
+    if (reference != null && legacyPersonalCalendarEvent()?.id == reference.eventId) withConfig(reference) else this
+
 fun OverviewWidgetInstance.countdownItem(state: OverviewState): OverviewItem? = when (val config = config()) {
     is OverviewWidgetConfig.SchoolEvent -> state.withPreferences(OverviewPreferences(countdownEventIds = setOf(config.eventId)))
         .countdowns.firstOrNull()?.copy(id = id)

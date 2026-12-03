@@ -19,6 +19,7 @@ import com.clhs.score.domain.overview.OverviewWidgetSize
 import com.clhs.score.domain.overview.defaultOverviewWidgets
 import com.clhs.score.domain.overview.importOverviewWidgets
 import com.clhs.score.domain.overview.legacyPersonalCalendarEvent
+import com.clhs.score.domain.overview.withMigratedCountdown
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
@@ -134,9 +135,16 @@ class OverviewLayoutRepository internal constructor(private val dao: OverviewLay
         }
     }
 
-    suspend fun save(widgets: List<OverviewWidgetInstance>) = countdownMigration.withLock {
+    suspend fun save(widgets: List<OverviewWidgetInstance>): List<OverviewWidgetInstance> = countdownMigration.withLock {
         validate(widgets)
-        dao.replace(widgets.entities())
+        val resolved = if (widgets.any { it.config() is OverviewWidgetConfig.CustomCountdown }) {
+            val references = observe().first().mapNotNull { widget ->
+                (widget.config() as? OverviewWidgetConfig.PersonalEvent)?.let { widget.id to it }
+            }.toMap()
+            widgets.map { it.withMigratedCountdown(references[it.id]) }
+        } else widgets
+        dao.replace(resolved.entities())
+        resolved
     }
 
     private fun validate(widgets: List<OverviewWidgetInstance>) {

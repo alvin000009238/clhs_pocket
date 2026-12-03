@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.snapTo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
@@ -112,7 +113,7 @@ internal fun rememberCalendarPanel(collapseDistance: Float, initiallyExpanded: B
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun rememberCalendarPanelScroll(
+internal fun Modifier.calendarPanelScroll(
     state: AnchoredDraggableState<Boolean>,
     list: LazyListState,
 ): Modifier {
@@ -165,7 +166,9 @@ internal fun rememberCalendarPanelScroll(
                 panelOwnsDrag = null
                 if (!ownsDrag) return Velocity.Zero
                 val offset = state.offset
-                if (offset.isNaN() || offset == state.anchors.minPosition() || offset == 0f) {
+                if (offset.isNaN()) return Velocity(0f, available.y)
+                if (offset == state.anchors.minPosition() || offset == 0f) {
+                    state.snapTo(offset != 0f)
                     return Velocity(0f, available.y)
                 }
                 val origin = state.anchors.positionOf(dragOrigin)
@@ -181,7 +184,7 @@ internal fun rememberCalendarPanelScroll(
             }
         }
     }
-    return Modifier.nestedScroll(connection).pointerInput(connection) {
+    return nestedScroll(connection).pointerInput(connection) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             connection.beginTouch(down.type)

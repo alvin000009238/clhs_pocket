@@ -525,7 +525,7 @@ fun SchoolCalendarScreen(
                         CalendarDayPager(dayPager, selected, { dayNumber = it.toEpochDay() }, modifier) { date ->
                             val dayEntries = remember(orderedEntries, date) { orderedEntries.eventsOn(date) }
                             val dayList = rememberLazyListState()
-                            val panelScroll = if (swipeToExpand) rememberCalendarPanelScroll(panel, dayList) else Modifier
+                            val panelScroll = if (swipeToExpand) Modifier.calendarPanelScroll(panel, dayList) else Modifier
                             val resetRequest = dayScrollReset.takeIf { dayListResetDate == date }
                             LaunchedEffect(resetRequest) {
                                 if (resetRequest != null) {
