@@ -10,6 +10,7 @@ import com.clhs.score.ui.navigation.navigationContentPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -104,25 +105,29 @@ fun ScheduleCustomizationsScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         actions = {
             if (state.overrides.isNotEmpty()) {
-                IconButton(
-                    modifier = Modifier.pocketOverflowMenuAnchor(overflowMenu, !state.isSaving),
-                    onClick = { showMoreMenu = true },
-                    enabled = !state.isSaving,
-                    shapes = IconButtonDefaults.shapes(pressedShape = IconButtonDefaults.standardShape),
-                ) {
-                    OutlinedRoundedSymbol("more_vert", contentDescription = "更多選項")
-                }
-                PocketOverflowDropdownMenu(state = overflowMenu, offset = androidx.compose.ui.unit.DpOffset(0.dp, 10.dp),
-                    expanded = showMoreMenu,
-                    onDismissRequest = { showMoreMenu = false },
-                ) {
-                    PocketOverflowMenuItem(
-                        text = { Text("全部還原") },
-                        onClick = {
-                            showMoreMenu = false
-                            showRestoreAllDialog = true
-                        },
-                    )
+                Box {
+                    IconButton(
+                        modifier = Modifier.pocketOverflowMenuAnchor(overflowMenu, !state.isSaving),
+                        onClick = { showMoreMenu = true },
+                        enabled = !state.isSaving,
+                        shapes = IconButtonDefaults.shapes(pressedShape = IconButtonDefaults.standardShape),
+                    ) {
+                        OutlinedRoundedSymbol("more_vert", contentDescription = "更多選項")
+                    }
+                    PocketOverflowDropdownMenu(
+                        state = overflowMenu,
+                        expanded = showMoreMenu,
+                        onDismissRequest = { showMoreMenu = false },
+                    ) {
+                        PocketOverflowMenuItem(
+                            text = { Text("全部還原") },
+                            leadingIcon = { OutlinedRoundedSymbol("refresh", contentDescription = null) },
+                            onClick = {
+                                showMoreMenu = false
+                                showRestoreAllDialog = true
+                            },
+                        )
+                    }
                 }
             }
         },

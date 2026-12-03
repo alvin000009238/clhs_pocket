@@ -190,7 +190,7 @@ fun DeveloperSettingsScreen(
                 }
 
                 SettingsRow(
-                    icon = "settings",
+                    icon = "data_usage",
                     title = "本機資料與儲存空間",
                     supportingText = "查看各項資料大小，並只清除選取的本機資料。",
                     enabled = !isBusy,

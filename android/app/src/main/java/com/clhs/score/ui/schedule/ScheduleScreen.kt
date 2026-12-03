@@ -282,6 +282,7 @@ fun ScheduleScreen(
                     }
                 }
             }
+            Box {
                     IconButton(
                         modifier = Modifier.pocketOverflowMenuAnchor(overflowMenu),
                         onClick = { showMoreMenu = true },
@@ -289,14 +290,25 @@ fun ScheduleScreen(
                     ) {
                         OutlinedRoundedSymbol(icon = "more_vert", tint = MaterialTheme.colorScheme.onSurfaceVariant, contentDescription = "更多選項")
                     }
-                    PocketOverflowDropdownMenu(state = overflowMenu,
+                    PocketOverflowDropdownMenu(
+                        state = overflowMenu,
                         expanded = showMoreMenu,
                         onDismissRequest = { showMoreMenu = false },
-                        offset = DpOffset(x = 0.dp, y = 10.dp),
                     ) {
                         notificationMenu { showMoreMenu = false }
+                        if (!uiState.report?.items.isNullOrEmpty()) {
+                            PocketOverflowMenuItem(
+                                text = { Text("自訂科目") },
+                                leadingIcon = { OutlinedRoundedSymbol("palette", contentDescription = null) },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onOpenSubjectCustomizations()
+                                },
+                            )
+                        }
                         PocketOverflowMenuItem(
                             text = { Text("重新選擇") },
+                            leadingIcon = { OutlinedRoundedSymbol("swap_horiz", contentDescription = null) },
                             onClick = {
                                 onClearSelection()
                                 showMoreMenu = false
@@ -304,14 +316,8 @@ fun ScheduleScreen(
                         )
                         if (!uiState.report?.items.isNullOrEmpty()) {
                             PocketOverflowMenuItem(
-                                text = { Text("自訂科目") },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onOpenSubjectCustomizations()
-                                },
-                            )
-                            PocketOverflowMenuItem(
                                 text = { Text("另存為圖片") },
+                                leadingIcon = { OutlinedRoundedSymbol("download", contentDescription = null) },
                                 onClick = {
                                     uiState.report.let { report ->
                                         coroutineScope.launch {
@@ -334,6 +340,7 @@ fun ScheduleScreen(
 
                             PocketOverflowMenuItem(
                                 text = { Text("新增 Widget") },
+                                leadingIcon = { OutlinedRoundedSymbol("dashboard_customize", contentDescription = null) },
                                 onClick = {
                                         val appWidgetManager = android.appwidget.AppWidgetManager.getInstance(context)
                                         val componentName = android.content.ComponentName(context, com.clhs.score.widget.ScheduleWidgetReceiver::class.java)
@@ -347,6 +354,7 @@ fun ScheduleScreen(
                             )
                         }
                     }
+            }
             AccountIconButton(onClick = onOpenPersonal, showUpdateBadge = showUpdateBadge,
                 animateShape = false)
         },

@@ -512,15 +512,42 @@ private fun OverviewWidgetHost(
                     modifier = Modifier.pocketOverflowMenuAnchor(overflowMenu, enabled).padding(EditorMenuPadding)) {
                     OutlinedRoundedSymbol("more_vert", contentDescription = "$title 元件選單")
                 }
-                PocketOverflowDropdownMenu(state = overflowMenu, offset = androidx.compose.ui.unit.DpOffset(0.dp, 10.dp), expanded = menu, onDismissRequest = { menu = false }) {
-                    if (widget.config() != null) PocketOverflowMenuItem(text = { Text("設定") }, onClick = { menu = false; onConfigure(widget) })
-                    definition?.takeIf { it.multiple }?.sizes?.forEach { size -> PocketOverflowMenuItem(text = { Text("${size.columns} × ${size.rows}" + if (size == widget.size) " ✓" else "") },
-                        onClick = { menu = false; onChange(widget.copy(size = size)) }) }
-                    if (index > 0) PocketOverflowMenuItem(text = { Text("上移") }, onClick = { menu = false; onMove(widget.id, index - 1) })
-                    if (index < widgets.lastIndex) PocketOverflowMenuItem(text = { Text("下移") }, onClick = { menu = false; onMove(widget.id, index + 1) })
-                    if (definition?.multiple == true && widget.config() != null) PocketOverflowMenuItem(text = { Text("複製") },
-                        onClick = { menu = false; onDuplicate(widget) })
-                    PocketOverflowMenuItem(text = { Text("移除", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; onRemove(widget.id) })
+                PocketOverflowDropdownMenu(state = overflowMenu, expanded = menu, onDismissRequest = { menu = false }) {
+                    if (widget.config() != null) PocketOverflowMenuItem(
+                        text = { Text("設定") },
+                        leadingIcon = { OutlinedRoundedSymbol("settings", contentDescription = null) },
+                        onClick = { menu = false; onConfigure(widget) },
+                    )
+                    definition?.takeIf { it.multiple }?.sizes?.forEach { size ->
+                        PocketOverflowMenuItem(
+                            text = { Text("${size.columns} × ${size.rows}") },
+                            leadingIcon = { OutlinedRoundedSymbol("dashboard_customize", contentDescription = null) },
+                            trailingIcon = if (size == widget.size) {
+                                { OutlinedRoundedSymbol("check", contentDescription = "已選取") }
+                            } else null,
+                            onClick = { menu = false; onChange(widget.copy(size = size)) },
+                        )
+                    }
+                    if (index > 0) PocketOverflowMenuItem(
+                        text = { Text("上移") },
+                        leadingIcon = { OutlinedRoundedSymbol("keyboard_arrow_up", contentDescription = null) },
+                        onClick = { menu = false; onMove(widget.id, index - 1) },
+                    )
+                    if (index < widgets.lastIndex) PocketOverflowMenuItem(
+                        text = { Text("下移") },
+                        leadingIcon = { OutlinedRoundedSymbol("keyboard_arrow_down", contentDescription = null) },
+                        onClick = { menu = false; onMove(widget.id, index + 1) },
+                    )
+                    if (definition?.multiple == true && widget.config() != null) PocketOverflowMenuItem(
+                        text = { Text("複製") },
+                        leadingIcon = { OutlinedRoundedSymbol("add", contentDescription = null) },
+                        onClick = { menu = false; onDuplicate(widget) },
+                    )
+                    PocketOverflowMenuItem(
+                        text = { Text("移除", color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = { OutlinedRoundedSymbol("close", tint = MaterialTheme.colorScheme.error, contentDescription = null) },
+                        onClick = { menu = false; onRemove(widget.id) },
+                    )
                 }
             }
             if (definition?.multiple == true && widget.config() != null) {
