@@ -167,7 +167,7 @@ internal fun OverviewDashboard(
     bookmarksUiState: AnnouncementBookmarksUiState = AnnouncementBookmarksUiState(isLoading = false),
     onRetryBookmarks: () -> Unit = {},
     dynamicColor: Boolean = false,
-    initialAlertsStacked: Boolean = false,
+    initialAlertsStacked: Boolean = true,
     initialAlertsHidden: Boolean = false,
 ) {
     val bodyMotion = Modifier.rootBodyMotion()
