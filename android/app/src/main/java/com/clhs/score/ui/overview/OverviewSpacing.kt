@@ -7,6 +7,7 @@ import androidx.compose.ui.unit.dp
 internal object OverviewSpacing {
     val page = 16.dp
     val cardGap = 10.dp
+    val alertGap = 6.dp
     val content = 16.dp
     val section = 20.dp
     val headerGap = 10.dp

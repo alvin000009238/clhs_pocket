@@ -666,7 +666,7 @@ private fun OverviewAlertPanel(
             val promotion = if (collapsed) frontSwipe.dismissFraction(constraints.maxWidth) else 0f
             val topHeight = cards.first().height
             val nextTopHeight = cards.getOrNull(1)?.height ?: topHeight
-            val gap = OverviewSpacing.cardGap.roundToPx()
+            val gap = OverviewSpacing.alertGap.roundToPx()
             val presence = alerts.map { if (it.id in restoringIds) restoration.value else 1f }
             val swipeFractions = swipeStates.map { it.dismissFraction(constraints.maxWidth) }
             val occupiedSpans = cards.mapIndexed { index, card ->
