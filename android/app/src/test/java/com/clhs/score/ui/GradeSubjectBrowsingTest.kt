@@ -70,11 +70,18 @@ class GradeSubjectBrowsingTest {
     }
 
     @Test
-    fun filterUsesOfficialFlunkFlagWithoutInventingPassingThresholds() {
-        val subjects = listOf(subject("及格", 55.0), subject("待加強", 65.0, flunk = true), subject("未公布", null))
+    fun filterIncludesBothBelow60ScoresAndOfficialFlunkFlagWithoutFlaggingUnpublished() {
+        val subjects = listOf(
+            subject("五十九分", 59.0, flunk = false, scoreDisplay = "59.00"),
+            subject("六十及格", 60.0, flunk = false, scoreDisplay = "60.00"),
+            subject("待加強", 65.0, flunk = true, scoreDisplay = "65.00"),
+            subject("未公布", null, flunk = false, scoreDisplay = "未公布"),
+        )
 
-        assertEquals(listOf("待加強"),
-            gradeSubjectsForDisplay(subjects, GradeSubjectSort.SchoolOrder, true).map { it.subject.subjectName })
+        assertEquals(
+            listOf("五十九分", "待加強"),
+            gradeSubjectsForDisplay(subjects, GradeSubjectSort.SchoolOrder, true).map { it.subject.subjectName },
+        )
         assertEquals(subjects, gradeSubjectsForDisplay(subjects, GradeSubjectSort.SchoolOrder, false))
     }
 

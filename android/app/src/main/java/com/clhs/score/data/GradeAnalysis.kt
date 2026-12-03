@@ -169,6 +169,9 @@ data class SubjectComparison(
 fun SubjectScore.hasValidScore(): Boolean =
     !absent && !cheating && (scoreDisplay.toDoubleOrNull() != null || (scoreDisplay.isBlank() && score != null))
 
+fun SubjectScore.isFailing(): Boolean =
+    flunk || (hasValidScore() && scoreValue < 60.0)
+
 fun SubjectScore.hasValidClassAverage(): Boolean =
     classAverageDisplay.toDoubleOrNull() != null || (classAverageDisplay.isBlank() && classAverage != null)
 
@@ -569,7 +572,7 @@ fun buildImprovementImpacts(
         val credit = resolvedCredits.getValue(key)
         val standard = item.standard
         val (targetLabel, targetScore, isStretchTarget) = when {
-            subject.flunk || score < 60.0 -> Triple("及格 60", 60.0, false)
+            subject.isFailing() -> Triple("及格 60", 60.0, false)
             standard?.average != null && score < standard.average ->
                 Triple("均標 ${"%.0f".format(standard.average)}", standard.average, false)
             standard?.front != null && score < standard.front ->

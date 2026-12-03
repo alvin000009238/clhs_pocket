@@ -136,6 +136,7 @@ private fun SubjectDetailSheetPreview() {
 @Preview(name = "Grades analysis light", widthDp = 390, heightDp = 1200)
 @Preview(name = "Grades analysis dark", widthDp = 390, heightDp = 1200, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Preview(name = "Grades analysis large text", widthDp = 320, heightDp = 1400, fontScale = 2f)
+@Preview(name = "Grades analysis tablet", widthDp = 960, heightDp = 820)
 @Composable
 private fun GradesAnalysisTabPreview() {
     val report = FakeData.latestReport()
@@ -165,8 +166,103 @@ private fun GradesAnalysisTabPreview() {
     }
 }
 
+@Preview(name = "Grades report tablet", widthDp = 960, heightDp = 760)
+@Preview(name = "Grades report small phone", widthDp = 320, heightDp = 760)
+@Composable
+private fun GradesReportResponsivePreview() {
+    val baseReport = FakeData.latestReport()
+    val report = baseReport.copy(
+        examSummary = baseReport.examSummary?.copy(flunkCount = 0),
+        subjects = baseReport.subjects.mapIndexed { idx, subject ->
+            if (idx == 0) {
+                subject.copy(
+                    subjectName = "選修化學-化學反應與平衡一",
+                    scoreDisplay = "59.00",
+                    score = 59.0,
+                    flunk = false,
+                )
+            } else subject
+        },
+    )
+    val analysis = buildGradeAnalysis(report, FakeData.previousReport(), "第二次段考")
+    val credits = com.clhs.score.data.SimulatorCredits.defaultCredits(report.subjects).orEmpty()
+    ScoreTheme {
+        GradesScreen(
+            state = GradesUiState(
+                structure = FakeData.structure,
+                selectedYearValue = FakeData.CURRENT_YEAR_VALUE,
+                selectedExamValue = FakeData.CURRENT_EXAM_VALUE,
+                report = report,
+                analysis = analysis,
+            ),
+            creditState = SimulatorCreditUiState(
+                identity = com.clhs.score.viewmodel.simulatorCreditIdentity(
+                    "", FakeData.CURRENT_YEAR_VALUE, FakeData.CURRENT_EXAM_VALUE, report,
+                ),
+                appliedCredits = credits,
+            ),
+            snackbarHost = {},
+            onSelectYear = {}, onSelectExam = {}, onReload = {}, onToggleSubject = {},
+            onStartGradeReminder = {}, onStopGradeReminder = {}, onSetNotificationsEnabled = {},
+            onGradeReminderPrerequisiteFailed = {}, onDismissGradeReminderChanges = {},
+            onOpenPersonal = {}, onOpenScoreSimulator = {}, onOpenCreditSettings = {},
+            onOpenSubjectTrend = {}, onExportGrades = {},
+        )
+    }
+}
+
+@Preview(name = "Simulator long name small phone", widthDp = 340, heightDp = 780)
+@Preview(name = "Simulator tablet", widthDp = 960, heightDp = 760)
+@Composable
+private fun ScoreSimulatorEdgeCasePreview() {
+    val baseReport = FakeData.latestReport()
+    val longFailSubject = baseReport.subjects.first().copy(
+        subjectName = "選修化學-化學反應與平衡一",
+        scoreDisplay = "59.00",
+        score = 59.0,
+        flunk = false,
+    )
+    val longBestSubject = baseReport.subjects[1].copy(
+        subjectName = "選修物理-力學二與熱學",
+        scoreDisplay = "86.00",
+        score = 86.0,
+        flunk = false,
+    )
+    val report = baseReport.copy(
+        subjects = listOf(longFailSubject, longBestSubject) + baseReport.subjects.drop(2),
+    )
+    val historyReport = baseReport.copy(
+        subjects = listOf(
+            longFailSubject.copy(scoreDisplay = "55.00", score = 55.0),
+            longBestSubject.copy(scoreDisplay = "77.00", score = 77.0),
+        ),
+    )
+    val credits = report.subjects.associate { com.clhs.score.data.cleanSubjectName(it.subjectName) to 2 }
+    ScoreTheme {
+        ScoreSimulatorScreen(
+            state = GradesUiState(
+                structure = FakeData.structure,
+                selectedYearValue = FakeData.CURRENT_YEAR_VALUE,
+                selectedExamValue = FakeData.CURRENT_EXAM_VALUE,
+                report = report,
+                simulatorHistoryReports = listOf(historyReport),
+            ),
+            creditState = SimulatorCreditUiState(
+                identity = com.clhs.score.viewmodel.simulatorCreditIdentity(
+                    "", FakeData.CURRENT_YEAR_VALUE, FakeData.CURRENT_EXAM_VALUE, report,
+                ),
+                appliedCredits = credits,
+            ),
+            snackbarHostState = androidx.compose.material3.SnackbarHostState(),
+            onEditCredits = {},
+            onBack = {},
+        )
+    }
+}
+
 @Preview(name = "Exam comparison light", widthDp = 390, heightDp = 844)
 @Preview(name = "Exam comparison dark", widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Exam comparison tablet", widthDp = 960, heightDp = 760)
 @Composable
 private fun ExamComparisonPreview() {
     val structure = FakeData.structure

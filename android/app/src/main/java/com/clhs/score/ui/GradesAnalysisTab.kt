@@ -86,45 +86,99 @@ internal fun GradesAnalysisTab(
         buildImprovementImpacts(analysis, appliedCredits, limit = 3)
     }
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        TrendOverviewCard(
-            isLoadingTrend = isLoadingTrend,
-            trendError = trendError,
-            trend = trend,
-            onOpenTrend = onOpenSubjectTrend,
-        )
-
-        if (strengthMetrics.isNotEmpty()) {
-            SubjectStrengthDiagnosisCard(
-                metrics = strengthMetrics,
-                onSelectSubject = onSelectSubject,
+    val leftCards: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            TrendOverviewCard(
+                isLoadingTrend = isLoadingTrend,
+                trendError = trendError,
+                trend = trend,
+                onOpenTrend = onOpenSubjectTrend,
+            )
+            if (difficultySummary != null) {
+                ExamDifficultyCard(summary = difficultySummary)
+            }
+            AnalysisToolsGroup(
+                report = report,
+                summaryDisplay = summaryDisplay,
+                canOpenComparison = canOpenComparison,
+                previousExamName = analysis.comparison?.previousExamName,
+                onOpenScoreSimulator = { onOpenScoreSimulator(null) },
+                onOpenExamComparison = onOpenExamComparison,
+                onOpenSubjectTrend = onOpenSubjectTrend,
             )
         }
+    }
 
-        if (difficultySummary != null) {
-            ExamDifficultyCard(summary = difficultySummary)
+    val rightCards: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (strengthMetrics.isNotEmpty()) {
+                SubjectStrengthDiagnosisCard(
+                    metrics = strengthMetrics,
+                    onSelectSubject = onSelectSubject,
+                )
+            }
+            ImprovementImpactCard(
+                impacts = improvementImpacts,
+                hasValidCredits = appliedCredits.isNotEmpty(),
+                needsCreditAttention = summaryDisplay.needsCreditAttention,
+                onOpenSimulatorForSubject = { onOpenScoreSimulator(it) },
+                onOpenCreditSettings = onOpenCreditSettings,
+            )
         }
+    }
 
-        ImprovementImpactCard(
-            impacts = improvementImpacts,
-            hasValidCredits = appliedCredits.isNotEmpty(),
-            needsCreditAttention = summaryDisplay.needsCreditAttention,
-            onOpenSimulatorForSubject = { onOpenScoreSimulator(it) },
-            onOpenCreditSettings = onOpenCreditSettings,
-        )
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        if (maxWidth >= 720.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Box(modifier = Modifier.weight(1f)) { leftCards() }
+                Box(modifier = Modifier.weight(1f)) { rightCards() }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                TrendOverviewCard(
+                    isLoadingTrend = isLoadingTrend,
+                    trendError = trendError,
+                    trend = trend,
+                    onOpenTrend = onOpenSubjectTrend,
+                )
 
-        AnalysisToolsGroup(
-            report = report,
-            summaryDisplay = summaryDisplay,
-            canOpenComparison = canOpenComparison,
-            previousExamName = analysis.comparison?.previousExamName,
-            onOpenScoreSimulator = { onOpenScoreSimulator(null) },
-            onOpenExamComparison = onOpenExamComparison,
-            onOpenSubjectTrend = onOpenSubjectTrend,
-        )
+                if (strengthMetrics.isNotEmpty()) {
+                    SubjectStrengthDiagnosisCard(
+                        metrics = strengthMetrics,
+                        onSelectSubject = onSelectSubject,
+                    )
+                }
+
+                if (difficultySummary != null) {
+                    ExamDifficultyCard(summary = difficultySummary)
+                }
+
+                ImprovementImpactCard(
+                    impacts = improvementImpacts,
+                    hasValidCredits = appliedCredits.isNotEmpty(),
+                    needsCreditAttention = summaryDisplay.needsCreditAttention,
+                    onOpenSimulatorForSubject = { onOpenScoreSimulator(it) },
+                    onOpenCreditSettings = onOpenCreditSettings,
+                )
+
+                AnalysisToolsGroup(
+                    report = report,
+                    summaryDisplay = summaryDisplay,
+                    canOpenComparison = canOpenComparison,
+                    previousExamName = analysis.comparison?.previousExamName,
+                    onOpenScoreSimulator = { onOpenScoreSimulator(null) },
+                    onOpenExamComparison = onOpenExamComparison,
+                    onOpenSubjectTrend = onOpenSubjectTrend,
+                )
+            }
+        }
     }
 }
 
@@ -339,7 +393,7 @@ private fun TrendOverviewCard(
                 }
 
                 else -> Text(
-                    text = trendError ?: "本學期尚無多次段考紀錄，可點擊查看跨學期歷次走勢。",
+                    text = trendError ?: "需至少 2 次段考紀錄",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -371,31 +425,27 @@ private fun SubjectStrengthDiagnosisCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedRoundedSymbol(
-                        icon = "insights",
-                        size = 20.dp,
-                        tint = MaterialTheme.colorScheme.primary,
-                        contentDescription = null,
-                    )
-                    Text(
-                        text = "強弱科診斷",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedRoundedSymbol(
+                    icon = "insights",
+                    size = 20.dp,
+                    tint = MaterialTheme.colorScheme.primary,
+                    contentDescription = null,
+                )
                 Text(
-                    text = if (usesZScore) {
-                        "以標準分數 (Z-Score) 排序，排除考卷難易度影響；點擊科目看詳情"
-                    } else {
-                        "以與班級平均差排序；點擊科目看詳情"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = "強弱科",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                SubjectMetaPill(
+                    text = if (usesZScore) "Z 分數" else "班均差",
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
@@ -545,7 +595,7 @@ private fun ExamDifficultyCard(summary: ExamDifficultySummary) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "本次考卷難度概覽",
+                text = "考卷難度",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -653,18 +703,12 @@ private fun ImprovementImpactCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "提分效益排行",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "依學分權重與距下一標空間計算，點擊前往試算",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text(
+                    text = "提分效益",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
                 if (needsCreditAttention) {
                     TextButton(onClick = hapticClick(onOpenCreditSettings), shapes = ButtonDefaults.shapes()) {
                         Text("確認學分")
@@ -674,13 +718,13 @@ private fun ImprovementImpactCard(
 
             when {
                 !hasValidCredits -> Text(
-                    text = "尚未載入有效學分設定，確認學分後即可計算各科加權提分效益。",
+                    text = "尚未載入有效學分設定",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
                 impacts.isEmpty() -> Text(
-                    text = "所有已公布科目都已達頂尖水準，表現相當亮眼！",
+                    text = "各科皆已達標",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -783,7 +827,7 @@ private fun AnalysisToolsGroup(
             AnalysisToolRow(
                 icon = "calculate",
                 title = "成績模擬器",
-                subtitle = "目前平均 ${summaryDisplay.averageText} · ${report.subjects.size} 科，支援目標平均反推與自訂採計",
+                subtitle = "目前平均 ${summaryDisplay.averageText} · ${report.subjects.size} 科",
                 index = 0,
                 count = 3,
                 enabled = true,
@@ -793,9 +837,9 @@ private fun AnalysisToolsGroup(
                 icon = "compare_arrows",
                 title = "兩次段考對比",
                 subtitle = if (previousExamName != null) {
-                    "預設比對本次與${previousExamName}，區分考卷難度與實力變化"
+                    "對比 $previousExamName"
                 } else {
-                    "自選任意兩次段考並列比對分數與班均差"
+                    "任選兩次段考"
                 },
                 index = 1,
                 count = 3,
@@ -805,7 +849,7 @@ private fun AnalysisToolsGroup(
             AnalysisToolRow(
                 icon = "trending_up",
                 title = "歷次走勢圖",
-                subtitle = "跨學期查看總平均、班均差、Z 分數與班校排名百分比",
+                subtitle = "跨學期成績與排名",
                 index = 2,
                 count = 3,
                 enabled = true,

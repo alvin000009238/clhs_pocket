@@ -80,6 +80,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.clhs.score.data.SimulatorCredits
@@ -260,15 +261,6 @@ internal fun ScoreSimulatorScreen(
 
     val listState = rememberLazyListState()
     val focusedKey = remember(focusSubject) { focusSubject?.let(::cleanSubjectName) }
-    LaunchedEffect(focusedKey, report.subjects.size) {
-        if (focusedKey != null) {
-            val idx = report.subjects.indexOfFirst { cleanSubjectName(it.subjectName) == focusedKey }
-            if (idx >= 0) {
-                // Account for header + mode card items before subjects
-                listState.animateScrollToItem(idx + 2)
-            }
-        }
-    }
 
     var showMoreMenu by rememberSaveable { mutableStateOf(false) }
     val overflowMenu = rememberPocketOverflowMenuState { showMoreMenu = it }
@@ -316,12 +308,26 @@ internal fun ScoreSimulatorScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wideLayout = scoreSimulatorUsesWideLayout(maxWidth)
+        val useTwoColumns = maxWidth >= 760.dp
+        val horizontalInset = if (maxWidth < 360.dp) 12.dp else 16.dp
         val summaryMaxWidth = if (wideLayout) 520.dp else maxWidth
         val density = LocalDensity.current
         var summaryHeight by remember { mutableStateOf(0.dp) }
 
+        LaunchedEffect(focusedKey, report.subjects.size, useTwoColumns) {
+            if (focusedKey != null) {
+                val idx = report.subjects.indexOfFirst { cleanSubjectName(it.subjectName) == focusedKey }
+                if (idx >= 0) {
+                    val headerItems = 1 + if (isTargetReversalEnabled || isCustomGroupEnabled) 1 else 0
+                    val rowIdx = if (useTwoColumns) idx / 2 else idx
+                    listState.animateScrollToItem(rowIdx + headerItems)
+                }
+            }
+        }
+
         FloatingSubpageLayout(
             onBack = onBack,
+            contentMaxWidth = if (useTwoColumns) 1040.dp else 840.dp,
             actions = {
                 Box {
                     PocketCircleIconButton(
@@ -361,15 +367,19 @@ internal fun ScoreSimulatorScreen(
             },
         ) { pagePadding ->
             Box(Modifier.fillMaxSize().consumeWindowInsets(pagePadding)) {
+                val subjectRows = remember(report.subjects, useTwoColumns) {
+                    if (useTwoColumns) report.subjects.chunked(2) else report.subjects.map(::listOf)
+                }
+
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = readingContentPadding(
                         navigationContentPadding(
                             PaddingValues(
-                                start = 16.dp,
-                                end = 16.dp,
+                                start = horizontalInset,
+                                end = horizontalInset,
                                 top = pagePadding.calculateTopPadding() + 8.dp,
-                                bottom = pagePadding.calculateBottomPadding() + summaryHeight + 32.dp,
+                                bottom = pagePadding.calculateBottomPadding() + summaryHeight + 28.dp,
                             ),
                         ),
                     ),
@@ -415,8 +425,8 @@ internal fun ScoreSimulatorScreen(
                                 Text(
                                     text = when {
                                         scopedCreditState.isLoading -> "學分載入中…"
-                                        credits.isEmpty() -> "學分尚未載入，請點擊下方確認學分"
-                                        else -> "尚無可採計的完整成績"
+                                        credits.isEmpty() -> "學分尚未載入"
+                                        else -> "尚無完整成績"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -425,29 +435,22 @@ internal fun ScoreSimulatorScreen(
                         }
                     }
 
-                    item(key = "sim_mode_panel") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .animateContentSize(animationSpec = PocketMotion.contentReflow()),
-                        ) {
-                            AnimatedVisibility(visible = isTargetReversalEnabled) {
-                                Card(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = MaterialTheme.shapes.large,
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    if (isTargetReversalEnabled || isCustomGroupEnabled) {
+                        item(key = "sim_mode_panel") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .animateContentSize(animationSpec = PocketMotion.contentReflow()),
+                            ) {
+                                AnimatedVisibility(visible = isTargetReversalEnabled) {
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = MaterialTheme.shapes.large,
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                                     ) {
-                                        Text(
-                                            text = "輸入目標加權平均，點擊各科鎖頭可固定不調整的科目",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
                                         Row(
+                                            modifier = Modifier.padding(14.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
@@ -482,7 +485,7 @@ internal fun ScoreSimulatorScreen(
                                                     if (neededAvg != null) {
                                                         if (neededAvg > 100.0) {
                                                             coroutineScope.launch {
-                                                                snackbarHostState.showSnackbar("即使未鎖定科目皆為 100 分，也無法達到目標平均")
+                                                                snackbarHostState.showSnackbar("未鎖定科目全滿分仍無法達標")
                                                             }
                                                             return@Button
                                                         }
@@ -493,7 +496,7 @@ internal fun ScoreSimulatorScreen(
                                                         editorState = editorState.copy(adjustedScores = newScores)
                                                     } else {
                                                         coroutineScope.launch {
-                                                            snackbarHostState.showSnackbar("沒有可調整且有採計學分的科目，請先解除鎖定。")
+                                                            snackbarHostState.showSnackbar("沒有可調整的科目，請先解除鎖定")
                                                         }
                                                     }
                                                 },
@@ -505,25 +508,25 @@ internal fun ScoreSimulatorScreen(
                                         }
                                     }
                                 }
-                            }
 
-                            AnimatedVisibility(visible = isCustomGroupEnabled) {
-                                Card(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = MaterialTheme.shapes.large,
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                AnimatedVisibility(visible = isCustomGroupEnabled) {
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = MaterialTheme.shapes.large,
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                                     ) {
-                                        Text(
-                                            text = "勾選要納入加權平均試算的科目（已選 ${checkedSubjects.size}/${reportSubjects.size}）",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Text(
+                                                text = "已採計 ${checkedSubjects.size}/${reportSubjects.size}",
+                                                modifier = Modifier.weight(1f),
+                                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
                                             AssistChip(
                                                 onClick = hapticClick { editorState = editorState.copy(checkedSubjects = reportSubjects) },
                                                 label = { Text("全選") },
@@ -535,7 +538,7 @@ internal fun ScoreSimulatorScreen(
                                                     }.toSet().ifEmpty { reportSubjects }
                                                     editorState = editorState.copy(checkedSubjects = core)
                                                 },
-                                                label = { Text("只看國英數") },
+                                                label = { Text("國英數") },
                                             )
                                         }
                                     }
@@ -545,61 +548,71 @@ internal fun ScoreSimulatorScreen(
                     }
 
                     itemsIndexed(
-                        items = report.subjects,
-                        key = { _, subject -> "sim_${cleanSubjectName(subject.subjectName)}" },
-                    ) { _, subject ->
-                        val subjectKey = cleanSubjectName(subject.subjectName)
-                        val isFocused = subjectKey == focusedKey
-                        val credit = credits[subjectKey] ?: 1
-                        val gainPer10 = if (totalActiveCredits > 0 && subjectKey in activeSubjects) {
-                            10.0 * credit.toDouble() / totalActiveCredits.toDouble()
-                        } else null
-
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(
-                                    if (isFocused) {
-                                        Modifier.border(
-                                            width = 1.5.dp,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            shape = MaterialTheme.shapes.large,
-                                        )
-                                    } else Modifier,
-                                ),
-                            shape = MaterialTheme.shapes.large,
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                        items = subjectRows,
+                        key = { _, row -> "sim_row_${row.joinToString("_") { cleanSubjectName(it.subjectName) }}" },
+                    ) { _, rowSubjects ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Box(modifier = Modifier.padding(16.dp)) {
-                                SubjectScoreSlider(
-                                    subject = subject,
-                                    credit = credit,
-                                    gainPer10Points = gainPer10,
-                                    value = adjustedScores[subjectKey] ?: subject.scoreValue,
-                                    isChecked = checkedSubjects.contains(subjectKey),
-                                    onCheckedChange = { checked ->
-                                        editorState = editorState.copy(
-                                            checkedSubjects = if (checked) checkedSubjects + subjectKey else checkedSubjects - subjectKey,
+                            rowSubjects.forEach { subject ->
+                                val subjectKey = cleanSubjectName(subject.subjectName)
+                                val isFocused = subjectKey == focusedKey
+                                val credit = credits[subjectKey] ?: 1
+                                val gainPer10 = if (totalActiveCredits > 0 && subjectKey in activeSubjects) {
+                                    10.0 * credit.toDouble() / totalActiveCredits.toDouble()
+                                } else null
+
+                                Card(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .then(
+                                            if (isFocused) {
+                                                Modifier.border(
+                                                    width = 1.5.dp,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    shape = MaterialTheme.shapes.large,
+                                                )
+                                            } else Modifier,
+                                        ),
+                                    shape = MaterialTheme.shapes.large,
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                                ) {
+                                    Box(modifier = Modifier.padding(16.dp)) {
+                                        SubjectScoreSlider(
+                                            subject = subject,
+                                            credit = credit,
+                                            gainPer10Points = gainPer10,
+                                            value = adjustedScores[subjectKey] ?: subject.scoreValue,
+                                            isChecked = checkedSubjects.contains(subjectKey),
+                                            onCheckedChange = { checked ->
+                                                editorState = editorState.copy(
+                                                    checkedSubjects = if (checked) checkedSubjects + subjectKey else checkedSubjects - subjectKey,
+                                                )
+                                            },
+                                            showCheckbox = isCustomGroupEnabled,
+                                            isLocked = lockedSubjects.contains(subjectKey),
+                                            onLockedChange = { locked ->
+                                                editorState = editorState.copy(
+                                                    lockedSubjects = if (locked) lockedSubjects + subjectKey else lockedSubjects - subjectKey,
+                                                )
+                                            },
+                                            showLock = isTargetReversalEnabled,
+                                            historyMax = historyMaxMin[subjectKey]?.second,
+                                            onValueChange = { score ->
+                                                editorState = editorState.copy(adjustedScores = adjustedScores + (subjectKey to score))
+                                            },
+                                            onClickScore = { editingSubjectKey = subjectKey },
+                                            onResetSubject = {
+                                                editorState = editorState.copy(adjustedScores = adjustedScores + (subjectKey to subject.scoreValue))
+                                            },
                                         )
-                                    },
-                                    showCheckbox = isCustomGroupEnabled,
-                                    isLocked = lockedSubjects.contains(subjectKey),
-                                    onLockedChange = { locked ->
-                                        editorState = editorState.copy(
-                                            lockedSubjects = if (locked) lockedSubjects + subjectKey else lockedSubjects - subjectKey,
-                                        )
-                                    },
-                                    showLock = isTargetReversalEnabled,
-                                    historyMax = historyMaxMin[subjectKey]?.second,
-                                    onValueChange = { score ->
-                                        editorState = editorState.copy(adjustedScores = adjustedScores + (subjectKey to score))
-                                    },
-                                    onClickScore = { editingSubjectKey = subjectKey },
-                                    onResetSubject = {
-                                        editorState = editorState.copy(adjustedScores = adjustedScores + (subjectKey to subject.scoreValue))
-                                    },
-                                )
+                                    }
+                                }
+                            }
+                            if (useTwoColumns && rowSubjects.size == 1) {
+                                Spacer(Modifier.weight(1f))
                             }
                         }
                     }
@@ -645,14 +658,14 @@ private fun ScoreDirectInputDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "原始分數 ${formatSimulatorScore(originalScore)}，可輸入 0～100",
+                    text = "原始 ${formatSimulatorScore(originalScore)}（0–100）",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedTextField(
                     value = text,
                     onValueChange = { if (it.length <= 8) text = it },
-                    label = { Text("目標分數") },
+                    label = { Text("分數") },
                     isError = text.isNotBlank() && parsed == null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
@@ -668,7 +681,7 @@ private fun ScoreDirectInputDialog(
         },
         dismissButton = {
             Row {
-                TextButton(onClick = onReset) { Text("還原原分") }
+                TextButton(onClick = onReset) { Text("還原") }
                 TextButton(onClick = onDismiss) { Text("取消") }
             }
         },
@@ -771,7 +784,7 @@ private fun SimulatorSummaryCard(
                     ) {
                         OutlinedRoundedSymbol("warning", size = 16.dp, tint = ScoreTheme.semanticColors.warning, contentDescription = null)
                         Text(
-                            text = "學分待確認，點此調整以確保加權準確",
+                            text = "學分待確認",
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -902,38 +915,53 @@ private fun SubjectScoreSlider(
                 }
                 Spacer(modifier = Modifier.width(4.dp))
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = subjectName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    if (historyMax != null && value > historyMax) {
-                        Surface(
-                            shape = CircleShape,
-                            color = ScoreTheme.semanticColors.positive.copy(alpha = 0.14f),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            val isFailingNow = value < 60.0
+            val isPersonalBest = historyMax != null && value > historyMax
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = subjectName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (isFailingNow || isPersonalBest) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (isFailingNow) {
+                            SubjectMetaPill(
+                                text = "未及格",
+                                containerColor = ScoreTheme.semanticColors.negative.copy(alpha = 0.14f),
+                                contentColor = ScoreTheme.semanticColors.negative,
+                            )
+                        }
+                        if (isPersonalBest) {
+                            Surface(
+                                shape = CircleShape,
+                                color = ScoreTheme.semanticColors.positive.copy(alpha = 0.14f),
                             ) {
-                                OutlinedRoundedSymbol(
-                                    icon = "workspace_premium",
-                                    size = 12.dp,
-                                    tint = ScoreTheme.semanticColors.positive,
-                                    contentDescription = null,
-                                )
-                                Text(
-                                    text = "破紀錄 · 前高 ${"%.0f".format(historyMax)}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = ScoreTheme.semanticColors.positive,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    OutlinedRoundedSymbol(
+                                        icon = "workspace_premium",
+                                        size = 12.dp,
+                                        tint = ScoreTheme.semanticColors.positive,
+                                        contentDescription = null,
+                                    )
+                                    Text(
+                                        text = "破紀錄 · 前高 ${"%.0f".format(historyMax)}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        color = ScoreTheme.semanticColors.positive,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                             }
                         }
                     }
@@ -948,7 +976,7 @@ private fun SubjectScoreSlider(
                 )
                 Text(
                     text = if (abs(diff) < 0.000000005) {
-                        "原始 ${subject.scoreDisplay.ifBlank { "--" }}｜班平均 ${subject.classAverageDisplay.ifBlank { "--" }}"
+                        "原始 ${subject.scoreDisplay.ifBlank { "--" }}｜班均 ${subject.classAverageDisplay.ifBlank { "--" }}"
                     } else {
                         "原始 ${subject.scoreDisplay.ifBlank { "--" }}｜調整 ${if (diff >= 0) "+" else ""}${formatSimulatorScore(diff)} 分"
                     },
@@ -970,8 +998,10 @@ private fun SubjectScoreSlider(
                     Text(
                         text = formatSimulatorScore(value),
                         style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.primary,
+                        color = if (isFailingNow) ScoreTheme.semanticColors.negative else MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                     OutlinedRoundedSymbol(
                         icon = "edit",

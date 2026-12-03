@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -158,9 +159,16 @@ fun SubjectTrendLineChart(
         scrollState.scrollTo(scrollState.maxValue)
     }
 
-    val yAxisWidth = 44.dp
-    val paddingTop = 26.dp
-    val paddingBottom = 56.dp
+    val density = LocalDensity.current
+    val yTickStyle = remember(onSurfaceVariant) { TextStyle(color = onSurfaceVariant, fontSize = 10.sp) }
+    val yAxisWidth = remember(chartData.yTicks, metric, density, yTickStyle) {
+        val maxTickWidthPx = chartData.yTicks.maxOfOrNull { tick ->
+            textMeasurer.measure(text = formatYTick(tick, metric), style = yTickStyle).size.width
+        } ?: 0
+        with(density) { (maxTickWidthPx.toDp() + 8.dp).coerceIn(24.dp, 44.dp) }
+    }
+    val paddingTop = 22.dp
+    val paddingBottom = 48.dp
 
     Row(modifier = modifier) {
         // Fixed Y-axis canvas (never scrolls horizontally)
@@ -184,13 +192,13 @@ fun SubjectTrendLineChart(
                 val label = formatYTick(tick, metric)
                 val measured = textMeasurer.measure(
                     text = label,
-                    style = TextStyle(color = onSurfaceVariant, fontSize = 10.sp),
+                    style = yTickStyle,
                 )
                 drawText(
                     textLayoutResult = measured,
                     color = onSurfaceVariant,
                     topLeft = Offset(
-                        x = (size.width - measured.size.width - 6.dp.toPx()).coerceAtLeast(0f),
+                        x = (size.width - measured.size.width - 5.dp.toPx()).coerceAtLeast(0f),
                         y = y - measured.size.height / 2f,
                     ),
                 )
@@ -199,10 +207,10 @@ fun SubjectTrendLineChart(
 
         // Horizontally scrollable plot area
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxHeight()) {
-            val minSpacing = 76.dp
+            val minSpacing = 74.dp
             val requiredWidth = max(
                 maxWidth,
-                minSpacing * max(1, chartData.exams.size - 1) + 72.dp,
+                minSpacing * max(1, chartData.exams.size - 1) + 60.dp,
             )
 
             Box(modifier = Modifier.fillMaxSize().horizontalScroll(scrollState)) {
@@ -213,8 +221,8 @@ fun SubjectTrendLineChart(
                         .semantics { contentDescription = chartSummary }
                         .pointerInput(chartData, selectedBaseName) {
                             detectTapGestures { offset ->
-                                val padLeft = 28.dp.toPx()
-                                val padRight = 32.dp.toPx()
+                                val padLeft = 26.dp.toPx()
+                                val padRight = 24.dp.toPx()
                                 val topPx = paddingTop.toPx()
                                 val bottomPx = paddingBottom.toPx()
                                 val chartWidth = (size.width - padLeft - padRight).coerceAtLeast(1f)
@@ -275,8 +283,8 @@ fun SubjectTrendLineChart(
                             }
                         },
                 ) {
-                    val padLeft = 28.dp.toPx()
-                    val padRight = 32.dp.toPx()
+                    val padLeft = 26.dp.toPx()
+                    val padRight = 24.dp.toPx()
                     val topPx = paddingTop.toPx()
                     val bottomPx = paddingBottom.toPx()
                     val chartWidth = (size.width - padLeft - padRight).coerceAtLeast(1f)
@@ -376,11 +384,12 @@ fun SubjectTrendLineChart(
                             text = exam.second,
                             style = TextStyle(color = onSurfaceVariant, fontSize = 10.sp),
                         )
+                        val anchorFactor = if (idx == 0) 0.55f else 0.85f
                         withTransform({ rotate(-36f, pivot = pivot) }) {
                             drawText(
                                 textLayoutResult = measured,
                                 color = onSurfaceVariant,
-                                topLeft = Offset(pivot.x - measured.size.width * 0.85f, pivot.y),
+                                topLeft = Offset(pivot.x - measured.size.width * anchorFactor, pivot.y),
                             )
                         }
                     }

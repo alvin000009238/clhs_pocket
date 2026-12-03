@@ -49,6 +49,7 @@ import com.clhs.score.data.SubjectAnalysis
 import com.clhs.score.data.cleanSubjectName
 import com.clhs.score.data.hasValidClassAverage
 import com.clhs.score.data.hasValidScore
+import com.clhs.score.data.isFailing
 import com.clhs.score.data.scoreDistributions
 import com.clhs.score.ui.theme.ScoreTheme
 import kotlin.math.abs
@@ -145,8 +146,8 @@ internal fun SubjectDetailContent(
                             containerColor = ScoreTheme.semanticColors.negative.copy(alpha = 0.14f),
                             contentColor = ScoreTheme.semanticColors.negative,
                         )
-                        subject.flunk -> SubjectMetaPill(
-                            text = "未達及格",
+                        subject.isFailing() -> SubjectMetaPill(
+                            text = "未及格",
                             containerColor = ScoreTheme.semanticColors.negative.copy(alpha = 0.14f),
                             contentColor = ScoreTheme.semanticColors.negative,
                         )
@@ -289,7 +290,7 @@ internal fun SubjectDetailContent(
                     ) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "五標與相對落點",
+                                text = "五標與分布",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -341,7 +342,7 @@ internal fun SubjectDetailContent(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = "與上一考比較",
+                    text = "較上次",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -377,14 +378,14 @@ internal fun SubjectDetailContent(
                             else -> ""
                         }
                         Text(
-                            text = "與班均差變化 ${if (dd > 0.05) "+" else ""}${"%.1f".format(dd)} 分$note",
+                            text = "班均差 ${if (dd > 0.05) "+" else ""}${"%.1f".format(dd)} 分$note",
                             style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 } else {
                     Text(
-                        text = "尚無上一考可比較",
+                        text = "無上次紀錄",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -403,7 +404,7 @@ internal fun SubjectDetailContent(
                 ) {
                     OutlinedRoundedSymbol(icon = "trending_up", size = 18.dp, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("看此科走勢", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("看走勢", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             val simulatorButton: @Composable (Modifier) -> Unit = { mod ->
@@ -414,7 +415,7 @@ internal fun SubjectDetailContent(
                 ) {
                     OutlinedRoundedSymbol(icon = "calculate", size = 18.dp, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("模擬這科分數", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("模擬分數", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (stackActions) {
@@ -581,6 +582,8 @@ internal fun SubjectMetaPill(
             color = contentColor,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -590,7 +593,7 @@ internal fun subjectScoreTint(
     subject: com.clhs.score.data.SubjectScore,
     level: String?,
 ): Color = when {
-    subject.flunk || subject.absent || subject.cheating -> ScoreTheme.semanticColors.negative
+    subject.isFailing() || subject.absent || subject.cheating -> ScoreTheme.semanticColors.negative
     level == "頂標以上" -> MaterialTheme.colorScheme.primary
     else -> MaterialTheme.colorScheme.onSurface
 }

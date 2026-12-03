@@ -35,6 +35,7 @@ import com.clhs.score.data.SubjectAnalysis
 import com.clhs.score.data.cleanSubjectName
 import com.clhs.score.data.hasValidClassAverage
 import com.clhs.score.data.hasValidScore
+import com.clhs.score.data.isFailing
 import com.clhs.score.ui.theme.ScoreTheme
 import kotlin.math.abs
 
@@ -49,7 +50,7 @@ internal enum class GradeSubjectSort(val label: String) {
 
 internal enum class GradeSubjectFilter(val label: String) {
     All("全部"),
-    Flunked("未達及格"),
+    Flunked("未及格"),
     BelowAverage("低於班均"),
 }
 
@@ -70,7 +71,7 @@ internal fun gradeSubjectsForDisplay(
 ): List<SubjectAnalysis> {
     val filtered = when (filter) {
         GradeSubjectFilter.All -> analyses
-        GradeSubjectFilter.Flunked -> analyses.filter { it.subject.flunk }
+        GradeSubjectFilter.Flunked -> analyses.filter { it.subject.isFailing() }
         GradeSubjectFilter.BelowAverage -> analyses.filter {
             it.subject.hasValidScore() && it.subject.hasValidClassAverage() && it.subject.diffValue < -0.05
         }
@@ -122,7 +123,7 @@ internal fun CompactSubjectsList(
     val visibleSubjects = remember(analyses, sort, filter) {
         gradeSubjectsForDisplay(analyses, sort, filter)
     }
-    val flunkedCount = remember(analyses) { analyses.count { it.subject.flunk } }
+    val flunkedCount = remember(analyses) { analyses.count { it.subject.isFailing() } }
     val belowAvgCount = remember(analyses) {
         analyses.count { it.subject.hasValidScore() && it.subject.hasValidClassAverage() && it.subject.diffValue < -0.05 }
     }
@@ -179,7 +180,7 @@ internal fun CompactSubjectsList(
             FilterChip(
                 selected = filter == GradeSubjectFilter.Flunked,
                 onClick = hapticClick { filter = GradeSubjectFilter.Flunked },
-                label = { Text("未達及格 $flunkedCount") },
+                label = { Text("未及格 $flunkedCount") },
             )
             FilterChip(
                 selected = filter == GradeSubjectFilter.BelowAverage,
@@ -191,9 +192,9 @@ internal fun CompactSubjectsList(
         if (visibleSubjects.isEmpty()) {
             Text(
                 text = when {
-                    filter == GradeSubjectFilter.Flunked && analyses.isNotEmpty() -> "這次沒有未達及格的科目"
-                    filter == GradeSubjectFilter.BelowAverage && analyses.isNotEmpty() -> "這次全部科目都達到班級平均以上"
-                    else -> "此考試尚無科目成績"
+                    filter == GradeSubjectFilter.Flunked && analyses.isNotEmpty() -> "沒有未及格科目"
+                    filter == GradeSubjectFilter.BelowAverage && analyses.isNotEmpty() -> "沒有低於班均的科目"
+                    else -> "尚無科目成績"
                 },
                 modifier = Modifier.padding(vertical = 20.dp, horizontal = 4.dp),
                 style = MaterialTheme.typography.bodyLarge,
@@ -262,10 +263,11 @@ private fun CompactSubjectRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                val isFailing = subject.isFailing()
                 val badgeText = when {
                     subject.absent -> "缺考"
                     subject.cheating -> "作弊"
-                    subject.flunk -> "未達及格"
+                    isFailing -> "未及格"
                     else -> analysis.level?.removeSuffix("以上")
                 }
                 if (badgeText != null || credit != null) {
@@ -274,7 +276,7 @@ private fun CompactSubjectRow(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         if (badgeText != null) {
-                            val isAlert = subject.absent || subject.cheating || subject.flunk
+                            val isAlert = subject.absent || subject.cheating || isFailing
                             SubjectMetaPill(
                                 text = badgeText,
                                 containerColor = if (isAlert) {
@@ -312,6 +314,7 @@ private fun CompactSubjectRow(
                         style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
+                        softWrap = false,
                     )
                     if (validScore && validAvg) {
                         val diff = subject.diffValue
@@ -326,6 +329,7 @@ private fun CompactSubjectRow(
                             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
@@ -342,7 +346,7 @@ private fun CompactSubjectRow(
             text = subjectName,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

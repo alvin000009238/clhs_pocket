@@ -11,12 +11,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,10 +55,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -183,13 +183,13 @@ private fun SubjectTrendContent(
                 FilterChip(
                     selected = state.showClassAverageOverlay,
                     onClick = hapticClick { onSetShowClassAverageOverlay(!state.showClassAverageOverlay) },
-                    label = { Text("疊加班級平均虛線") },
+                    label = { Text("班級平均") },
                 )
             }
         }
     }
 
-    val chartSection = @Composable {
+    val chartSection: @Composable (Dp) -> Unit = { chartHeight ->
         val hasNoYears = state.selectedYearValues.isEmpty()
         val isSubjectMode = state.metric != TrendMetric.OVERALL_SUMMARY
         val hasNoSubjects = isSubjectMode && state.selectedSubjectKeys.isEmpty()
@@ -215,8 +215,7 @@ private fun SubjectTrendContent(
             } else {
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 270.dp, max = 460.dp)
-                    .aspectRatio(1.45f)
+                    .height(chartHeight)
             },
             shape = if (showEmptyState) MaterialTheme.shapes.large else MaterialTheme.shapes.largeIncreased,
             colors = CardDefaults.cardColors(
@@ -240,29 +239,19 @@ private fun SubjectTrendContent(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 20.dp),
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
                         horizontalAlignment = Alignment.Start,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
                             text = when {
-                                hasNoYears -> "選擇要比較的學期"
-                                hasNoSubjects -> "選擇要比較的科目"
-                                hasInsufficientData -> "目前只有 $pointCount 次可比較成績"
-                                else -> "暫時沒有可繪製的成績資料"
+                                hasNoYears -> "尚未選擇學期"
+                                hasNoSubjects -> "尚未選擇科目"
+                                hasInsufficientData -> "至少需 2 次考試紀錄"
+                                else -> "尚無可繪製資料"
                             },
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = when {
-                                hasNoYears -> "可一次選擇多個學期，比較總平均或單科變化。"
-                                hasNoSubjects -> "可依科系一次勾選同科目不同階段的課名。"
-                                hasInsufficientData -> "至少需要 2 次考試紀錄才能繪製走勢，請調整學期或科目。"
-                                else -> "請調整學期或科目後再試一次。"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Button(
                             onClick = {
@@ -271,7 +260,6 @@ private fun SubjectTrendContent(
                             },
                             enabled = structure.isNotEmpty(),
                             shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier.padding(top = 4.dp),
                         ) {
                             Text(if (hasNoYears || !isSubjectMode) "選擇學期" else "選擇科目")
                         }
@@ -287,22 +275,18 @@ private fun SubjectTrendContent(
                     selectedBaseName = selectedBaseName,
                     onBaseNameSelected = { selectedBaseName = it },
                     onPointSelected = { selectedPointDetail = it },
-                    modifier = Modifier.fillMaxSize().padding(14.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 6.dp, top = 10.dp, end = 10.dp, bottom = 6.dp),
                 )
             }
-        }
-    }
-
-    val pointDetailSection = @Composable {
-        selectedPointDetail?.let { detail ->
-            TrendPointDetailCard(detail = detail, metric = state.metric)
         }
     }
 
     val legendSection = @Composable {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
             groupedLegend.forEach { (baseName, pair) ->
                 val (firstKey, keys) = pair
@@ -341,26 +325,24 @@ private fun SubjectTrendContent(
     }
 
     val summarySection = @Composable {
-        if (summaries.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "走勢統計摘要",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                summaries.forEach { summary ->
-                    TrendSummaryCard(summary = summary, metric = state.metric)
-                }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "統計摘要",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            summaries.forEach { summary ->
+                TrendSummaryCard(summary = summary, metric = state.metric)
             }
         }
     }
 
     val filtersSection = @Composable {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val selectionSummary = when (val selectedCount = state.selectedYearValues.size) {
-                0 -> "尚未選擇學期"
-                structure.size -> "已全選（共 $selectedCount 個學期）"
-                else -> "已選 $selectedCount 個學期"
+                0 -> "未選擇"
+                structure.size -> "全部（$selectedCount 學期）"
+                else -> "已選 $selectedCount 學期"
             }
             SegmentedListItem(
                 onClick = { showYearTermBottomSheet = true },
@@ -371,7 +353,7 @@ private fun SubjectTrendContent(
                     defaultShapes = ListItemDefaults.shapes(shape = MaterialTheme.shapes.large),
                 ),
                 supportingContent = {
-                    Text(text = selectionSummary, modifier = Modifier.padding(top = 4.dp))
+                    Text(text = selectionSummary, modifier = Modifier.padding(top = 2.dp))
                 },
                 trailingContent = {
                     OutlinedRoundedSymbol(icon = "keyboard_arrow_right", size = 24.dp, contentDescription = null)
@@ -384,7 +366,7 @@ private fun SubjectTrendContent(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("篩選學期範圍")
+                Text("學期範圍")
             }
             if (state.metric != TrendMetric.OVERALL_SUMMARY) {
                 FilledTonalButton(
@@ -393,8 +375,8 @@ private fun SubjectTrendContent(
                     shapes = ButtonDefaults.shapes(),
                 ) {
                     Text(
-                        if (state.selectedSubjectKeys.isEmpty()) "選擇對比科目"
-                        else "調整對比科目（已選 ${groupedLegend.size} 科系）",
+                        if (state.selectedSubjectKeys.isEmpty()) "選擇科目"
+                        else "選擇科目（${groupedLegend.size}）",
                     )
                 }
             }
@@ -404,6 +386,8 @@ private fun SubjectTrendContent(
     FloatingSubpageLayout(onBack = onBack, contentMaxWidth = 1200.dp) { padding ->
         Column(modifier = Modifier.fillMaxSize()) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val showLegend = state.metric != TrendMetric.OVERALL_SUMMARY && state.selectedSubjectKeys.isNotEmpty()
+                val horizontalInset = if (maxWidth < 360.dp) 12.dp else 16.dp
                 if (subjectTrendUsesSplitLayout(maxWidth)) {
                     val mainPaneWeight =
                         if (gradesAdaptiveLayoutForWidth(maxWidth) == GradesAdaptiveLayout.ListDetail) 2f else 1f
@@ -412,24 +396,32 @@ private fun SubjectTrendContent(
                             .align(Alignment.TopCenter)
                             .widthIn(max = 1200.dp)
                             .fillMaxSize()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(horizontal = horizontalInset, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         LazyColumn(
                             contentPadding = navigationContentPadding(padding),
                             modifier = Modifier.weight(mainPaneWeight).fillMaxHeight(),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             item { metricSelector() }
                             state.errorMessage?.let { message ->
                                 item { Text(message, color = MaterialTheme.colorScheme.error) }
                             }
-                            item { chartSection() }
-                            item { pointDetailSection() }
-                            if (state.metric != TrendMetric.OVERALL_SUMMARY && state.selectedSubjectKeys.isNotEmpty()) {
-                                item { legendSection() }
+                            item {
+                                Column {
+                                    chartSection(310.dp)
+                                    if (showLegend) {
+                                        legendSection()
+                                    }
+                                }
                             }
-                            item { summarySection() }
+                            selectedPointDetail?.let { detail ->
+                                item { TrendPointDetailCard(detail = detail, metric = state.metric) }
+                            }
+                            if (summaries.isNotEmpty()) {
+                                item { summarySection() }
+                            }
                             item { Spacer(modifier = Modifier.height(8.dp)) }
                         }
                         LazyColumn(
@@ -445,36 +437,44 @@ private fun SubjectTrendContent(
                                     ),
                                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                                 ) {
-                                    Box(modifier = Modifier.padding(16.dp)) {
+                                    Box(modifier = Modifier.padding(14.dp)) {
                                         filtersSection()
                                     }
                                 }
                             }
-                            item { Spacer(modifier = Modifier.height(8.dp)) }
                         }
                     }
                 } else {
+                    val phoneChartHeight = if (maxWidth < 360.dp) 236.dp else 264.dp
                     LazyColumn(
                         contentPadding = navigationContentPadding(
                             PaddingValues(
                                 top = padding.calculateTopPadding() + 8.dp,
-                                bottom = padding.calculateBottomPadding() + 24.dp,
+                                bottom = padding.calculateBottomPadding() + 20.dp,
                             ),
                         ),
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier.fillMaxSize().padding(horizontal = horizontalInset),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         item { metricSelector() }
                         state.errorMessage?.let { message ->
                             item { Text(message, color = MaterialTheme.colorScheme.error) }
                         }
-                        item { chartSection() }
-                        item { pointDetailSection() }
-                        if (state.metric != TrendMetric.OVERALL_SUMMARY && state.selectedSubjectKeys.isNotEmpty()) {
-                            item { legendSection() }
+                        item {
+                            Column {
+                                chartSection(phoneChartHeight)
+                                if (showLegend) {
+                                    legendSection()
+                                }
+                            }
+                        }
+                        selectedPointDetail?.let { detail ->
+                            item { TrendPointDetailCard(detail = detail, metric = state.metric) }
                         }
                         item { filtersSection() }
-                        item { summarySection() }
+                        if (summaries.isNotEmpty()) {
+                            item { summarySection() }
+                        }
                     }
                 }
             }
@@ -574,12 +574,15 @@ private fun TrendSummaryCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "${summary.label}（共 ${summary.count} 次）",
+                    text = "${summary.label}（${summary.count} 次）",
+                    modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 summary.latestDelta?.let { delta ->
                     val semantic = if (summary.lowerIsBetter) -delta else delta
@@ -589,21 +592,37 @@ private fun TrendSummaryCard(
                         style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                         color = color,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SummaryStatChip("最新", formatMetricValue(summary.latest, effectiveMetric), Modifier.weight(1f))
-                SummaryStatChip("平均", formatMetricValue(summary.average, effectiveMetric), Modifier.weight(1f))
-                SummaryStatChip("最佳", formatMetricValue(summary.best, effectiveMetric), Modifier.weight(1f))
-                SummaryStatChip(
-                    "波動 SD",
-                    summary.stabilitySd?.let { "%.1f".format(it) } ?: "--",
-                    Modifier.weight(1f),
-                )
+            val density = LocalDensity.current
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val twoRows = maxWidth < 290.dp * density.fontScale
+                val sdText = summary.stabilitySd?.let { "%.1f".format(it) } ?: "--"
+                if (twoRows) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SummaryStatChip("最新", formatMetricValue(summary.latest, effectiveMetric), Modifier.weight(1f))
+                            SummaryStatChip("平均", formatMetricValue(summary.average, effectiveMetric), Modifier.weight(1f))
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SummaryStatChip("最佳", formatMetricValue(summary.best, effectiveMetric), Modifier.weight(1f))
+                            SummaryStatChip("標準差", sdText, Modifier.weight(1f))
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SummaryStatChip("最新", formatMetricValue(summary.latest, effectiveMetric), Modifier.weight(1f))
+                        SummaryStatChip("平均", formatMetricValue(summary.average, effectiveMetric), Modifier.weight(1f))
+                        SummaryStatChip("最佳", formatMetricValue(summary.best, effectiveMetric), Modifier.weight(1f))
+                        SummaryStatChip("標準差", sdText, Modifier.weight(1f))
+                    }
+                }
             }
         }
     }
@@ -667,7 +686,10 @@ private fun YearTermSelectionSheet(
                 .fillMaxHeight(0.85f)
                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
         ) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     text = "選擇學期",
                     style = MaterialTheme.typography.titleLarge,
@@ -683,12 +705,6 @@ private fun YearTermSelectionSheet(
                     shapes = ButtonDefaults.shapes(),
                 ) { Text("清除") }
             }
-            Text(
-                text = "選擇要納入折線圖比較的學期",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
-            )
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
@@ -756,16 +772,10 @@ private fun SubjectFamilySelectionSheet(
                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
         ) {
             Text(
-                text = "選擇要顯示的科目",
+                text = "選擇科目",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 4.dp),
-            )
-            Text(
-                text = "同科系不同學期課名已自動合併，可展開微調單一課名",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 14.dp),
+                modifier = Modifier.padding(bottom = 12.dp),
             )
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
@@ -858,15 +868,16 @@ private fun SubjectFamilySelectionSheet(
 }
 
 @androidx.compose.ui.tooling.preview.Preview(name = "Subject trend phone", widthDp = 390, heightDp = 844)
+@androidx.compose.ui.tooling.preview.Preview(name = "Subject trend small phone", widthDp = 320, heightDp = 760)
 @androidx.compose.ui.tooling.preview.Preview(name = "Subject trend split", widthDp = 1100, heightDp = 900)
 @Composable
 private fun SubjectTrendContentPreview() {
     com.clhs.score.ui.theme.ScoreTheme {
-        val report = com.clhs.score.data.FakeData.latestReport()
         SubjectTrendContent(
             state = SubjectTrendUiState(
                 selectedYearValues = setOf("114_1"),
-                metric = TrendMetric.OVERALL_SUMMARY,
+                selectedSubjectKeys = setOf("國文", "英文", "選修數學甲"),
+                metric = TrendMetric.RAW_SCORE,
                 reports = com.clhs.score.data.FakeData.trendReports().map { it.second },
             ),
             structure = com.clhs.score.data.FakeData.structure,

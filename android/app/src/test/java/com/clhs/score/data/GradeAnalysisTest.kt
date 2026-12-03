@@ -1,6 +1,7 @@
 package com.clhs.score.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -485,6 +486,16 @@ class GradeAnalysisTest {
         val adjLast = FakeData.structure.adjacentExams("114_1", "114_1_E4")
         assertEquals("114_1_E2", adjLast.previous?.examValue)
         assertNull(adjLast.next)
+    }
+
+    @Test
+    fun isFailingDetectsBelowSixtyScoresEvenWhenServerFlunkFlagIsFalse() {
+        val sample = FakeData.latestReport().subjects.first()
+        assertTrue(sample.copy(score = 59.0, scoreDisplay = "59.00", flunk = false).isFailing())
+        assertTrue(sample.copy(score = 65.0, scoreDisplay = "65.00", flunk = true).isFailing())
+        assertFalse(sample.copy(score = 60.0, scoreDisplay = "60.00", flunk = false).isFailing())
+        assertFalse(sample.copy(score = null, scoreDisplay = "未公布", flunk = false).isFailing())
+        assertFalse(sample.copy(score = 0.0, scoreDisplay = "0", absent = true, flunk = false).isFailing())
     }
 
 }

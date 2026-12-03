@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -134,134 +135,151 @@ internal fun ExamComparisonContent(
         }
     }
 
-    FloatingSubpageLayout(onBack = onBack, contentMaxWidth = 840.dp) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = readingContentPadding(
-                navigationContentPadding(
-                    PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = padding.calculateTopPadding() + 8.dp,
-                        bottom = padding.calculateBottomPadding() + 24.dp,
+    FloatingSubpageLayout(onBack = onBack, contentMaxWidth = 1040.dp) { padding ->
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val horizontalInset = if (maxWidth < 360.dp) 12.dp else 16.dp
+            val useTwoColumns = maxWidth >= 760.dp
+            val diffRows = remember(displayedDiffs, useTwoColumns) {
+                if (useTwoColumns) displayedDiffs.chunked(2) else displayedDiffs.map(::listOf)
+            }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = readingContentPadding(
+                    navigationContentPadding(
+                        PaddingValues(
+                            start = horizontalInset,
+                            end = horizontalInset,
+                            top = padding.calculateTopPadding() + 8.dp,
+                            bottom = padding.calculateBottomPadding() + 24.dp,
+                        ),
                     ),
                 ),
-            ),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item {
                     Text(
                         text = "兩次段考對比",
                         style = MaterialTheme.typography.headlineSmallEmphasized,
                     )
-                    Text(
-                        text = "比較分數、排名與相對班均變化，辨別考卷難易度與實力消長",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                }
+
+                item {
+                    ExamPairPickerRow(
+                        baseLabel = state.baseRef?.let(::formatExamRefLabel) ?: "選擇基準",
+                        targetLabel = state.targetRef?.let(::formatExamRefLabel) ?: "選擇對照",
+                        enabled = structure.isNotEmpty() && !state.isLoading,
+                        onPickBase = { pickingTarget = false },
+                        onPickTarget = { pickingTarget = true },
+                        onSwap = onSwap,
                     )
                 }
-            }
 
-            item {
-                ExamPairPickerRow(
-                    baseLabel = state.baseRef?.let(::formatExamRefLabel) ?: "選擇基準考",
-                    targetLabel = state.targetRef?.let(::formatExamRefLabel) ?: "選擇對照考",
-                    enabled = structure.isNotEmpty() && !state.isLoading,
-                    onPickBase = { pickingTarget = false },
-                    onPickTarget = { pickingTarget = true },
-                    onSwap = onSwap,
-                )
-            }
-
-            when {
-                state.isLoading -> item {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(180.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        LoadingIndicator()
-                    }
-                }
-
-                state.errorMessage != null -> item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                when {
+                    state.isLoading -> item {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(180.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = state.errorMessage,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (state.baseRef != null && state.targetRef != null && state.baseRef != state.targetRef) {
-                                Button(onClick = hapticClick(onRetry), shapes = ButtonDefaults.shapes()) {
-                                    Text("重試")
-                                }
-                            }
+                            LoadingIndicator()
                         }
                     }
-                }
 
-                state.comparison != null -> {
-                    val comparison = state.comparison
-                    item { ExamPairSummaryCard(comparison) }
-
-                    item {
-                        Row(
+                    state.errorMessage != null -> item {
+                        Card(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            shape = MaterialTheme.shapes.large,
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                         ) {
-                            FilterChip(
-                                selected = onlyCommon,
-                                onClick = hapticClick { onlyCommon = !onlyCommon },
-                                label = { Text("只看共同科目") },
-                            )
-                            Box {
-                                TextButton(onClick = hapticClick { showSortMenu = true }) {
-                                    OutlinedRoundedSymbol(icon = "swap_vert", size = 18.dp, contentDescription = null)
-                                    Text(sort.label, modifier = Modifier.padding(start = 4.dp))
-                                    OutlinedRoundedSymbol(icon = "keyboard_arrow_down", size = 18.dp, contentDescription = "排序")
-                                }
-                                DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
-                                    ExamComparisonSort.entries.forEach { option ->
-                                        DropdownMenuItem(
-                                            text = { Text(option.label) },
-                                            modifier = Modifier.semantics { selected = sort == option },
-                                            trailingIcon = {
-                                                if (sort == option) FilledRoundedSymbol("check", contentDescription = null)
-                                            },
-                                            onClick = {
-                                                sort = option
-                                                showSortMenu = false
-                                            },
-                                        )
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    text = state.errorMessage,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (state.baseRef != null && state.targetRef != null && state.baseRef != state.targetRef) {
+                                    Button(onClick = hapticClick(onRetry), shapes = ButtonDefaults.shapes()) {
+                                        Text("重試")
                                     }
                                 }
                             }
                         }
                     }
 
-                    if (displayedDiffs.isEmpty()) {
+                    state.comparison != null -> {
+                        val comparison = state.comparison
+                        item { ExamPairSummaryCard(comparison) }
+
                         item {
-                            Text(
-                                text = "這兩次段考沒有可對應的共同科目",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 12.dp),
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                FilterChip(
+                                    selected = onlyCommon,
+                                    onClick = hapticClick { onlyCommon = !onlyCommon },
+                                    label = { Text("共同科目") },
+                                )
+                                Box {
+                                    TextButton(onClick = hapticClick { showSortMenu = true }) {
+                                        OutlinedRoundedSymbol(icon = "swap_vert", size = 18.dp, contentDescription = null)
+                                        Text(sort.label, modifier = Modifier.padding(start = 4.dp))
+                                        OutlinedRoundedSymbol(icon = "keyboard_arrow_down", size = 18.dp, contentDescription = "排序")
+                                    }
+                                    DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                                        ExamComparisonSort.entries.forEach { option ->
+                                            DropdownMenuItem(
+                                                text = { Text(option.label) },
+                                                modifier = Modifier.semantics { selected = sort == option },
+                                                trailingIcon = {
+                                                    if (sort == option) FilledRoundedSymbol("check", contentDescription = null)
+                                                },
+                                                onClick = {
+                                                    sort = option
+                                                    showSortMenu = false
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
-                    } else {
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-                                displayedDiffs.forEachIndexed { index, diff ->
-                                    ExamPairSubjectRow(diff = diff, index = index, count = displayedDiffs.size)
+
+                        if (displayedDiffs.isEmpty()) {
+                            item {
+                                Text(
+                                    text = "沒有共同科目",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 12.dp),
+                                )
+                            }
+                        } else if (useTwoColumns) {
+                            itemsIndexed(diffRows) { _, row ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    row.forEach { diff ->
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            ExamPairSubjectRow(diff = diff, index = 0, count = 1)
+                                        }
+                                    }
+                                    if (row.size == 1) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        } else {
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                                    displayedDiffs.forEachIndexed { index, diff ->
+                                        ExamPairSubjectRow(diff = diff, index = index, count = displayedDiffs.size)
+                                    }
                                 }
                             }
                         }
@@ -273,7 +291,7 @@ internal fun ExamComparisonContent(
 
     pickingTarget?.let { isTarget ->
         ExamRefSelectionSheet(
-            title = if (isTarget) "選擇對照考試（新）" else "選擇基準考試（舊）",
+            title = if (isTarget) "對照考試" else "基準考試",
             structure = structure,
             selectedRef = if (isTarget) state.targetRef else state.baseRef,
             onSelect = { ref ->
@@ -299,13 +317,13 @@ private fun ExamPairPickerRow(
         val stack = maxWidth < 310.dp * density.fontScale
         if (stack) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ExamSlotButton("基準（舊）", baseLabel, enabled, onPickBase, Modifier.fillMaxWidth())
+                ExamSlotButton("基準", baseLabel, enabled, onPickBase, Modifier.fillMaxWidth())
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                     FilledTonalIconButton(onClick = hapticClick(onSwap), enabled = enabled, shapes = IconButtonDefaults.shapes()) {
                         OutlinedRoundedSymbol(icon = "swap_vert", size = 20.dp, contentDescription = "對調兩次段考")
                     }
                 }
-                ExamSlotButton("對照（新）", targetLabel, enabled, onPickTarget, Modifier.fillMaxWidth())
+                ExamSlotButton("對照", targetLabel, enabled, onPickTarget, Modifier.fillMaxWidth())
             }
         } else {
             Row(
@@ -313,7 +331,7 @@ private fun ExamPairPickerRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ExamSlotButton("基準（舊）", baseLabel, enabled, onPickBase, Modifier.weight(1f))
+                ExamSlotButton("基準", baseLabel, enabled, onPickBase, Modifier.weight(1f))
                 FilledTonalIconButton(
                     onClick = hapticClick(onSwap),
                     enabled = enabled,
@@ -322,7 +340,7 @@ private fun ExamPairPickerRow(
                 ) {
                     OutlinedRoundedSymbol(icon = "swap_horiz", size = 20.dp, contentDescription = "對調兩次段考")
                 }
-                ExamSlotButton("對照（新）", targetLabel, enabled, onPickTarget, Modifier.weight(1f))
+                ExamSlotButton("對照", targetLabel, enabled, onPickTarget, Modifier.weight(1f))
             }
         }
     }
@@ -471,14 +489,28 @@ private fun ExamPairSubjectRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (diff.relativeInsight != null) {
-                    val isGood = (diff.diffDelta ?: 0.0) > 0
-                    val color = if (isGood) ScoreTheme.semanticColors.positive else ScoreTheme.semanticColors.warning
-                    SubjectMetaPill(
-                        text = diff.relativeInsight,
-                        containerColor = color.copy(alpha = 0.14f),
-                        contentColor = color,
-                    )
+                if (diff.baseSubjectName != null || diff.relativeInsight != null) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        diff.baseSubjectName?.let { oldName ->
+                            SubjectMetaPill(
+                                text = "對照 $oldName",
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (diff.relativeInsight != null) {
+                            val isGood = (diff.diffDelta ?: 0.0) > 0
+                            val color = if (isGood) ScoreTheme.semanticColors.positive else ScoreTheme.semanticColors.warning
+                            SubjectMetaPill(
+                                text = diff.relativeInsight,
+                                containerColor = color.copy(alpha = 0.14f),
+                                contentColor = color,
+                            )
+                        }
+                    }
                 }
             }
         },
@@ -491,6 +523,8 @@ private fun ExamPairSubjectRow(
                         style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
                         color = color,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                     Text(
                         text = "分",
@@ -501,23 +535,13 @@ private fun ExamPairSubjectRow(
             }
         },
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = diff.subjectName,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            diff.baseSubjectName?.let { oldName ->
-                SubjectMetaPill(
-                    text = "對照 $oldName",
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        Text(
+            text = diff.subjectName,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
