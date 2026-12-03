@@ -666,7 +666,12 @@ fun AppShell(
                             onOpenScoreSimulatorForSubject = openSimulator,
                             onOpenSubjectTrend = { navigator.navigate(SubjectTrendRoute()) },
                             onOpenSubjectTrendForSubject = { subject ->
-                                navigator.navigate(SubjectTrendRoute(initialSubject = subject))
+                                navigator.navigate(
+                                    SubjectTrendRoute(
+                                        initialSubject = subject,
+                                        sourceYearValue = gradesState.selectedYearValue.takeIf { subject != null },
+                                    ),
+                                )
                             },
                             onOpenExamComparison = { navigator.navigate(ExamComparisonRoute) },
                             onExportGrades = onExportGrades,
@@ -746,8 +751,8 @@ fun AppShell(
                         feature = "\u6b77\u6b21\u8d70\u52e2\u5716", description = "\u6bd4\u8f03\u5404\u79d1\u6b77\u6b21\u6210\u7e3e\u8d70\u52e2\u3002", icon = "trending_up",
                         onBack = { navigator.goBack() },
                     ) {
-                        LaunchedEffect(gradesState.structure, route.initialSubject) {
-                            scoreViewModel.initSubjectTrend(route.initialSubject)
+                        LaunchedEffect(gradesState.structure, route) {
+                            scoreViewModel.initSubjectTrend(route.initialSubject, route.sourceYearValue)
                         }
                         SubjectTrendScreen(
                             viewModel = scoreViewModel,

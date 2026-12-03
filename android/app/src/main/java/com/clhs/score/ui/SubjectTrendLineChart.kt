@@ -40,14 +40,11 @@ import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
 import com.clhs.score.data.GradeReport
 import com.clhs.score.data.cleanSubjectName
-import com.clhs.score.data.getSubjectBaseName
 import com.clhs.score.data.hasValidClassAverage
-import com.clhs.score.data.hasValidScore
-import com.clhs.score.data.percentile
 import com.clhs.score.data.shortenSubjectName
-import com.clhs.score.data.standardFor
-import com.clhs.score.data.subjectZScore
 import com.clhs.score.viewmodel.TrendMetric
+import com.clhs.score.viewmodel.buildSubjectTrendSeries
+import com.clhs.score.viewmodel.trendAverage
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -479,9 +476,11 @@ private fun buildMultiMetricChartData(
 
     if (metric == TrendMetric.OVERALL_SUMMARY) {
         val avgPoints = reports.mapIndexedNotNull { idx, report ->
-            val avg = report.examSummary?.averageScoreDisplay?.toDoubleOrNull() ?: return@mapIndexedNotNull null
-            val rankLabel = report.examSummary.classRank?.let { r ->
-                formatRank(r, report.examSummary.classCount, report.studentInfo.showClassRankCount)
+            val avg = report.trendAverage() ?: return@mapIndexedNotNull null
+            val rankLabel = report.examSummary?.let { summary ->
+                summary.classRank?.let { r ->
+                    formatRank(r, summary.classCount, report.studentInfo.showClassRankCount)
+                }
             }
             SeriesPoint(idx, avg, "加權平均", classAverage = null, classRankLabel = rankLabel)
         }
@@ -489,30 +488,11 @@ private fun buildMultiMetricChartData(
             seriesList += ChartSeries("overall_avg", "加權平均", primaryColor, avgPoints)
         }
     } else {
-        val grouped = selectedSubjectKeys.groupBy { getSubjectBaseName(it).ifBlank { it } }
-        grouped.forEach { (baseName, keys) ->
-            val points = mutableListOf<SeriesPoint>()
-            reports.forEachIndexed { examIdx, report ->
-                val subjIndex = report.subjects.indexOfFirst {
-                    cleanSubjectName(it.subjectName).substringBefore("-").trim() in keys
-                }
-                if (subjIndex < 0) return@forEachIndexed
-                val subject = report.subjects[subjIndex]
-                val standard = report.standardFor(subject, subjIndex)
-                val value = when (metric) {
-                    TrendMetric.RAW_SCORE -> subject.takeIf { it.hasValidScore() }?.scoreValue
-                    TrendMetric.CLASS_AVG_DIFF ->
-                        subject.takeIf { it.hasValidScore() && it.hasValidClassAverage() }?.diffValue
-                    TrendMetric.Z_SCORE -> subjectZScore(subject, standard)
-                    TrendMetric.CLASS_PERCENTILE ->
-                        percentile(subject.classRank?.toDouble(), subject.classRankCount)?.topPercent?.toDouble()
-                    TrendMetric.YEAR_PERCENTILE ->
-                        percentile(subject.yearRank?.toDouble(), subject.yearRankCount)?.topPercent?.toDouble()
-                    TrendMetric.OVERALL_SUMMARY -> null
-                } ?: return@forEachIndexed
+        buildSubjectTrendSeries(reports, metric, selectedSubjectKeys).forEach { (baseName, series) ->
+            val points = series.map { (examIndex, subject, value) ->
                 val rankLabel = subject.classRank?.let { r -> formatRank(r.toDouble(), subject.classRankCount, true) }
-                points += SeriesPoint(
-                    examIndex = examIdx,
+                SeriesPoint(
+                    examIndex = examIndex,
                     value = value,
                     rawKey = cleanSubjectName(subject.subjectName).substringBefore("-").trim(),
                     classAverage = subject.takeIf { it.hasValidClassAverage() }?.classAverageValue,
@@ -520,7 +500,7 @@ private fun buildMultiMetricChartData(
                 )
             }
             if (points.isNotEmpty()) {
-                val color = subjectColors[points.first().rawKey] ?: subjectColors[keys.first()] ?: primaryColor
+                val color = subjectColors[points.first().rawKey] ?: primaryColor
                 seriesList += ChartSeries(baseName, baseName, color, points)
             }
         }

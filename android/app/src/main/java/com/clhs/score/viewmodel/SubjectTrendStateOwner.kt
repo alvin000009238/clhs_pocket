@@ -8,6 +8,7 @@ import com.clhs.score.data.AuthenticatedSession
 import com.clhs.score.data.GradeReport
 import com.clhs.score.data.GradeRepository
 import com.clhs.score.data.SchoolAuthenticationException
+import com.clhs.score.data.SubjectScore
 import com.clhs.score.data.YearTermOption
 import com.clhs.score.data.cleanSubjectName
 import com.clhs.score.data.computeSeriesStdDev
@@ -70,6 +71,7 @@ data class SubjectTrendUiState(
     val isLoading: Boolean = false,
     val reports: List<GradeReport> = emptyList(),
     val errorMessage: String? = null,
+    val unavailableSubjectName: String? = null,
 )
 
 fun buildSubjectFamilyOptions(reports: List<GradeReport>): List<SubjectFamilyOption> {
@@ -95,7 +97,7 @@ fun buildTrendSummaries(
 ): List<SubjectTrendSummary> {
     if (reports.isEmpty()) return emptyList()
     if (metric == TrendMetric.OVERALL_SUMMARY) {
-        val avgValues = reports.mapNotNull { it.examSummary?.averageScoreDisplay?.toDoubleOrNull() }
+        val avgValues = reports.mapNotNull { it.trendAverage() }
         val avgSummary = avgValues.takeIf { it.isNotEmpty() }?.let { values ->
             SubjectTrendSummary(
                 label = "加權平均",
@@ -128,28 +130,9 @@ fun buildTrendSummaries(
         return listOfNotNull(avgSummary, pctSummary)
     }
 
-    val families = selectedSubjectKeys.groupBy { getSubjectBaseName(it).ifBlank { it } }
     val lowerIsBetter = metric == TrendMetric.CLASS_PERCENTILE || metric == TrendMetric.YEAR_PERCENTILE
-    return families.mapNotNull { (baseName, keys) ->
-        val values = reports.mapNotNull { report ->
-            val idx = report.subjects.indexOfFirst {
-                cleanSubjectName(it.subjectName).substringBefore("-").trim() in keys
-            }
-            if (idx < 0) return@mapNotNull null
-            val subject = report.subjects[idx]
-            val standard = report.standardFor(subject, idx)
-            when (metric) {
-                TrendMetric.RAW_SCORE -> subject.takeIf { it.hasValidScore() }?.scoreValue
-                TrendMetric.CLASS_AVG_DIFF ->
-                    subject.takeIf { it.hasValidScore() && it.hasValidClassAverage() }?.diffValue
-                TrendMetric.Z_SCORE -> subjectZScore(subject, standard)
-                TrendMetric.CLASS_PERCENTILE ->
-                    percentile(subject.classRank?.toDouble(), subject.classRankCount)?.topPercent?.toDouble()
-                TrendMetric.YEAR_PERCENTILE ->
-                    percentile(subject.yearRank?.toDouble(), subject.yearRankCount)?.topPercent?.toDouble()
-                TrendMetric.OVERALL_SUMMARY -> null
-            }
-        }
+    return buildSubjectTrendSeries(reports, metric, selectedSubjectKeys).mapNotNull { (baseName, points) ->
+        val values = points.map { it.value }
         if (values.isEmpty()) return@mapNotNull null
         SubjectTrendSummary(
             label = baseName,
@@ -162,6 +145,39 @@ fun buildTrendSummaries(
             count = values.size,
             lowerIsBetter = lowerIsBetter,
         )
+    }
+}
+
+internal data class SubjectTrendPoint(val examIndex: Int, val subject: SubjectScore, val value: Double)
+
+internal fun GradeReport.trendAverage(): Double? = examSummary?.averageScoreDisplay?.toDoubleOrNull()
+
+internal fun buildSubjectTrendSeries(
+    reports: List<GradeReport>,
+    metric: TrendMetric,
+    selectedSubjectKeys: Set<String>,
+): Map<String, List<SubjectTrendPoint>> {
+    val families = selectedSubjectKeys.groupBy { getSubjectBaseName(it).ifBlank { it } }
+    return families.mapValues { (_, keys) ->
+        reports.mapIndexedNotNull { examIndex, report ->
+            val index = report.subjects.indexOfFirst {
+                cleanSubjectName(it.subjectName).substringBefore("-").trim() in keys
+            }
+            if (index < 0) return@mapIndexedNotNull null
+            val subject = report.subjects[index]
+            val value = when (metric) {
+                TrendMetric.RAW_SCORE -> subject.takeIf { it.hasValidScore() }?.scoreValue
+                TrendMetric.CLASS_AVG_DIFF ->
+                    subject.takeIf { it.hasValidScore() && it.hasValidClassAverage() }?.diffValue
+                TrendMetric.Z_SCORE -> subjectZScore(subject, report.standardFor(subject, index))
+                TrendMetric.CLASS_PERCENTILE ->
+                    percentile(subject.classRank?.toDouble(), subject.classRankCount)?.topPercent?.toDouble()
+                TrendMetric.YEAR_PERCENTILE ->
+                    percentile(subject.yearRank?.toDouble(), subject.yearRankCount)?.topPercent?.toDouble()
+                TrendMetric.OVERALL_SUMMARY -> null
+            } ?: return@mapIndexedNotNull null
+            SubjectTrendPoint(examIndex, subject, value)
+        }
     }
 }
 
@@ -205,20 +221,38 @@ internal class SubjectTrendStateOwner(
         subjectName: String?,
         structure: List<YearTermOption>,
         session: AuthenticatedSession?,
+        sourceYearValue: String? = null,
     ) {
-        val cleaned = subjectName?.let { cleanSubjectName(it).substringBefore("-").trim() }?.takeIf { it.isNotEmpty() }
-        val targetBase = cleaned?.let { getSubjectBaseName(it).ifBlank { it } }
-        if (targetBase != null) {
-            pendingSubjectBaseName = targetBase
-            val currentReports = _state.value.reports
-            if (isInitialized && currentReports.isNotEmpty()) {
-                applyPendingSubject(currentReports)
-                return
-            }
-            _state.update { it.copy(metric = TrendMetric.RAW_SCORE) }
-        }
-        if (!isInitialized) {
+        val cleaned = subjectName?.let { cleanSubjectName(it).substringBefore("-").trim() }
+        if (cleaned.isNullOrEmpty()) {
             initialize(structure, session)
+            return
+        }
+
+        pendingSubjectBaseName = getSubjectBaseName(cleaned).ifBlank { cleaned }
+        val current = _state.value
+        val sourceYear = sourceYearValue?.takeIf { value -> structure.any { it.value == value } }
+        val years = when {
+            !isInitialized -> structure.map { it.value }.toSet()
+            sourceYear != null -> current.selectedYearValues + sourceYear
+            current.selectedYearValues.isEmpty() -> structure.map { it.value }.toSet()
+            else -> current.selectedYearValues
+        }
+        val needsLoad = years != current.selectedYearValues || (!current.isLoading && current.reports.isEmpty())
+        isInitialized = structure.isNotEmpty()
+        _state.update {
+            it.copy(
+                selectedYearValues = years,
+                metric = TrendMetric.RAW_SCORE,
+                selectedSubjectKeys = emptySet(),
+                unavailableSubjectName = null,
+                reports = if (needsLoad) emptyList() else it.reports,
+            )
+        }
+        if (needsLoad) {
+            load(structure, session)
+        } else if (!current.isLoading) {
+            applyPendingSubject(current.reports)
         }
     }
 
@@ -230,7 +264,7 @@ internal class SubjectTrendStateOwner(
             } else {
                 current.selectedSubjectKeys
             }
-            current.copy(metric = metric, selectedSubjectKeys = nextSubjects)
+            current.copy(metric = metric, selectedSubjectKeys = nextSubjects, unavailableSubjectName = null)
         }
     }
 
@@ -255,7 +289,7 @@ internal class SubjectTrendStateOwner(
             } else {
                 state.selectedSubjectKeys + subjectKey
             }
-            state.copy(selectedSubjectKeys = selectedSubjects)
+            state.copy(selectedSubjectKeys = selectedSubjects, unavailableSubjectName = null)
         }
     }
 
@@ -267,7 +301,7 @@ internal class SubjectTrendStateOwner(
             } else {
                 state.selectedSubjectKeys + family.memberKeys
             }
-            state.copy(selectedSubjectKeys = next)
+            state.copy(selectedSubjectKeys = next, unavailableSubjectName = null)
         }
     }
 
@@ -287,13 +321,11 @@ internal class SubjectTrendStateOwner(
         val families = buildSubjectFamilyOptions(reports)
         val matched = families.firstOrNull { it.baseName == targetBase }
             ?: families.firstOrNull { targetBase in it.memberKeys }
-        if (matched != null) {
-            _state.update {
-                it.copy(
-                    metric = TrendMetric.RAW_SCORE,
-                    selectedSubjectKeys = matched.memberKeys.toSet(),
-                )
-            }
+        _state.update {
+            it.copy(
+                selectedSubjectKeys = matched?.memberKeys.orEmpty().toSet(),
+                unavailableSubjectName = targetBase.takeIf { matched == null },
+            )
         }
     }
 

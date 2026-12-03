@@ -56,6 +56,8 @@ data class ImprovementImpactItem(
 data class ExamPairSubjectDiff(
     val subjectName: String,
     val baseSubjectName: String?,
+    val isInBase: Boolean,
+    val isInTarget: Boolean,
     val targetScore: Double?,
     val baseScore: Double?,
     val scoreDelta: Double?,
@@ -236,15 +238,14 @@ fun buildGradeComparison(
     val subjectComparisons = current.subjects.mapNotNull { subject ->
         val key = cleanSubjectName(subject.subjectName)
         val previousSubject = previousBySubject[key] ?: return@mapNotNull null
-        val diffDelta = if (subject.hasValidScore() && previousSubject.hasValidScore() &&
-            subject.hasValidClassAverage() && previousSubject.hasValidClassAverage()
-        ) {
+        if (!subject.hasValidScore() || !previousSubject.hasValidScore()) return@mapNotNull null
+        val diffDelta = if (subject.hasValidClassAverage() && previousSubject.hasValidClassAverage()) {
             subject.diffValue - previousSubject.diffValue
         } else null
         key to SubjectComparison(
             subjectName = subject.subjectName,
             scoreDelta = subject.scoreValue - previousSubject.scoreValue,
-            previousScore = previousSubject.takeIf { it.hasValidScore() }?.scoreValue,
+            previousScore = previousSubject.scoreValue,
             previousClassAverage = previousSubject.takeIf { it.hasValidClassAverage() }?.classAverageValue,
             diffDelta = diffDelta,
         )
@@ -577,38 +578,53 @@ fun buildExamPairComparison(
     targetLabel: String,
     target: GradeReport,
 ): ExamPairComparison {
-    val baseByExact = base.subjects.mapIndexed { index, subject ->
-        cleanSubjectName(subject.subjectName) to (subject to base.standardFor(subject, index))
-    }.toMap()
-    val baseByFamily = base.subjects.mapIndexed { index, subject ->
-        getSubjectBaseName(cleanSubjectName(subject.subjectName).substringBefore("-")) to
-            (subject to base.standardFor(subject, index))
-    }.groupBy({ it.first }, { it.second })
+    val baseNames = base.subjects.map { cleanSubjectName(it.subjectName) }
+    val targetNames = target.subjects.map { cleanSubjectName(it.subjectName) }
+    val baseByExact = baseNames.indices.groupBy { baseNames[it] }
+    val targetByExact = targetNames.indices.groupBy { targetNames[it] }
+    val baseIndexByTarget = mutableMapOf<Int, Int>()
+    for ((name, targetIndices) in targetByExact) {
+        val baseIndices = baseByExact[name] ?: continue
+        targetIndices.zip(baseIndices).forEach { (targetIndex, baseIndex) ->
+            baseIndexByTarget[targetIndex] = baseIndex
+        }
+    }
 
-    val diffs = target.subjects.mapIndexed { index, targetSubject ->
-        val exactKey = cleanSubjectName(targetSubject.subjectName)
-        val familyKey = getSubjectBaseName(exactKey.substringBefore("-"))
-        val matched = baseByExact[exactKey]
-            ?: baseByFamily[familyKey]?.singleOrNull()
-        val baseSubject = matched?.first
-        val baseStandard = matched?.second
-        val targetStandard = target.standardFor(targetSubject, index)
+    val exactBaseIndices = baseIndexByTarget.values.toSet()
+    val remainingBaseByFamily = baseNames.indices.filterNot { it in exactBaseIndices }
+        .groupBy { getSubjectBaseName(baseNames[it].substringBefore("-")) }
+    val remainingTargetByFamily = targetNames.indices.filterNot { it in baseIndexByTarget }
+        .groupBy { getSubjectBaseName(targetNames[it].substringBefore("-")) }
+    for ((family, targetIndices) in remainingTargetByFamily) {
+        val baseIndex = remainingBaseByFamily[family]?.singleOrNull() ?: continue
+        val targetIndex = targetIndices.singleOrNull() ?: continue
+        baseIndexByTarget[targetIndex] = baseIndex
+    }
 
-        val targetScore = targetSubject.takeIf { it.hasValidScore() }?.scoreValue
+    val matchedBaseIndices = baseIndexByTarget.values.toSet()
+    val subjectPairs = target.subjects.indices.map { baseIndexByTarget[it] to it } +
+        base.subjects.indices.filterNot { it in matchedBaseIndices }.map { it to null }
+    val diffs = subjectPairs.map { (baseIndex, targetIndex) ->
+        val baseSubject = baseIndex?.let(base.subjects::get)
+        val targetSubject = targetIndex?.let(target.subjects::get)
+        val baseStandard = baseIndex?.let { base.standardFor(base.subjects[it], it) }
+        val targetStandard = targetIndex?.let { target.standardFor(target.subjects[it], it) }
+
+        val targetScore = targetSubject?.takeIf { it.hasValidScore() }?.scoreValue
         val baseScore = baseSubject?.takeIf { it.hasValidScore() }?.scoreValue
         val scoreDelta = if (targetScore != null && baseScore != null) targetScore - baseScore else null
 
-        val targetAvg = targetSubject.takeIf { it.hasValidClassAverage() }?.classAverageValue
+        val targetAvg = targetSubject?.takeIf { it.hasValidClassAverage() }?.classAverageValue
         val baseAvg = baseSubject?.takeIf { it.hasValidClassAverage() }?.classAverageValue
         val diffDelta = if (targetScore != null && targetAvg != null && baseScore != null && baseAvg != null) {
             (targetScore - targetAvg) - (baseScore - baseAvg)
         } else null
 
-        val targetZ = subjectZScore(targetSubject, targetStandard)
+        val targetZ = targetSubject?.let { subjectZScore(it, targetStandard) }
         val baseZ = baseSubject?.let { subjectZScore(it, baseStandard) }
         val zDelta = if (targetZ != null && baseZ != null) targetZ - baseZ else null
 
-        val rankDelta = if (targetSubject.classRank != null && baseSubject?.classRank != null) {
+        val rankDelta = if (targetSubject?.classRank != null && baseSubject?.classRank != null) {
             baseSubject.classRank - targetSubject.classRank
         } else null
 
@@ -620,9 +636,13 @@ fun buildExamPairComparison(
             else -> null
         }
 
+        val baseName = baseIndex?.let(baseNames::get)
+        val targetName = targetIndex?.let(targetNames::get)
         ExamPairSubjectDiff(
-            subjectName = exactKey,
-            baseSubjectName = baseSubject?.let { cleanSubjectName(it.subjectName) }?.takeIf { it != exactKey },
+            subjectName = targetName ?: requireNotNull(baseName),
+            baseSubjectName = baseName?.takeIf { targetName != null && it != targetName },
+            isInBase = baseSubject != null,
+            isInTarget = targetSubject != null,
             targetScore = targetScore,
             baseScore = baseScore,
             scoreDelta = scoreDelta,
@@ -632,7 +652,7 @@ fun buildExamPairComparison(
             targetZScore = targetZ,
             baseZScore = baseZ,
             zScoreDelta = zDelta,
-            targetClassRank = targetSubject.classRank,
+            targetClassRank = targetSubject?.classRank,
             baseClassRank = baseSubject?.classRank,
             classRankDelta = rankDelta,
             relativeInsight = insight,

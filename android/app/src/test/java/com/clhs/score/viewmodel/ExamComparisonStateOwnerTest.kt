@@ -31,7 +31,7 @@ class ExamComparisonStateOwnerTest {
             currentYearValue = "114_1",
             currentExamValue = "114_1_E4",
             currentReport = FakeData.latestReport(),
-            cachedPreviousReport = FakeData.previousReport(),
+            cachedPreviousReport = previousRef to FakeData.previousReport(),
             session = SESSION,
         )
         runCurrent()
@@ -65,7 +65,7 @@ class ExamComparisonStateOwnerTest {
             currentYearValue = "114_1",
             currentExamValue = "114_1_E4",
             currentReport = FakeData.latestReport(),
-            cachedPreviousReport = FakeData.previousReport(),
+            cachedPreviousReport = previousRef to FakeData.previousReport(),
             session = SESSION,
         )
         runCurrent()
@@ -101,6 +101,45 @@ class ExamComparisonStateOwnerTest {
         assertEquals(ExamComparisonUiState(), owner.state.value)
     }
 
+    @Test
+    fun olderFallbackReportIsCachedUnderItsOwnExam() = runTest {
+        val repository = RecordingRepository()
+        val owner = ExamComparisonStateOwner(repository, this, StandardTestDispatcher(testScheduler))
+        val olderExam = HistoryExamRef(term, term.exams.first())
+        val olderReport = FakeData.reportFor(olderExam.yearValue, olderExam.examValue)
+
+        owner.open(FakeData.structure, "114_1", "114_1_E4", FakeData.latestReport(), olderExam to olderReport, SESSION)
+        runCurrent()
+
+        assertEquals(listOf("114_1" to "114_1_E2"), repository.fetchCalls)
+        assertEquals(75.3, owner.state.value.comparison?.baseAverage)
+        owner.selectBase(olderExam, SESSION)
+        runCurrent()
+        assertEquals(olderReport.examSummary?.averageScoreDisplay?.toDoubleOrNull(), owner.state.value.comparison?.baseAverage)
+        assertEquals(1, repository.fetchCalls.size)
+    }
+
+    @Test
+    fun reopeningWithRefreshedScoresKeepsTheSelectedBaseAndRecalculates() = runTest {
+        val repository = RecordingRepository()
+        val owner = ExamComparisonStateOwner(repository, this, StandardTestDispatcher(testScheduler))
+        val selectedBase = HistoryExamRef(term, term.exams.first())
+        val original = FakeData.latestReport()
+        val refreshed = original.copy(examSummary = original.examSummary?.copy(averageScoreDisplay = "84.00"))
+        val cachedPrevious = previousRef to FakeData.previousReport()
+
+        owner.open(FakeData.structure, "114_1", "114_1_E4", original, cachedPrevious, SESSION)
+        runCurrent()
+        owner.selectBase(selectedBase, SESSION)
+        runCurrent()
+        owner.open(FakeData.structure, "114_1", "114_1_E4", refreshed, cachedPrevious, SESSION)
+        runCurrent()
+
+        assertEquals(selectedBase, owner.state.value.baseRef)
+        assertEquals(84.0, owner.state.value.comparison?.targetAverage)
+        assertEquals(1, repository.fetchCalls.size)
+    }
+
     private class RecordingRepository(
         private val throwAuthError: Boolean = false,
     ) : GradeRepository {
@@ -127,6 +166,8 @@ class ExamComparisonStateOwnerTest {
     }
 
     private companion object {
+        val term = FakeData.structure.last()
+        val previousRef = HistoryExamRef(term, term.exams[1])
         val SESSION = AuthenticatedSession("DEMO-000", "token", emptyMap())
     }
 }

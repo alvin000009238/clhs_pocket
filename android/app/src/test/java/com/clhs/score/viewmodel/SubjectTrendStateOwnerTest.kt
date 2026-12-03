@@ -96,6 +96,53 @@ class SubjectTrendStateOwnerTest {
         assert(owner.state.value.selectedSubjectKeys.isNotEmpty())
     }
 
+    @Test
+    fun subjectShortcutAddsItsSourceTermAfterFilteringOrClearingTerms() = runTest {
+        val repository = RecordingGradeRepository()
+        val owner = SubjectTrendStateOwner(repository, NoOpAnalyticsLogger, this)
+        val source = FakeData.structure.last().value
+        val older = FakeData.structure.first().value
+        owner.initialize(FakeData.structure, SESSION)
+        runCurrent()
+        owner.setYears(setOf(older), FakeData.structure, SESSION)
+        owner.toggleSubject("國文")
+        runCurrent()
+
+        owner.openForSubject("選修數學甲", FakeData.structure, SESSION, source)
+        runCurrent()
+        assertEquals(setOf(older, source), owner.state.value.selectedYearValues)
+        assertEquals(setOf("數學", "數學A", "選修數學甲"), owner.state.value.selectedSubjectKeys)
+
+        owner.setYears(emptySet(), FakeData.structure, SESSION)
+        owner.openForSubject("英文", FakeData.structure, SESSION, source)
+        runCurrent()
+        assertEquals(setOf(source), owner.state.value.selectedYearValues)
+        assertEquals(setOf("英文"), owner.state.value.selectedSubjectKeys)
+
+        val calls = repository.fetchCalls.size
+        owner.openForSubject("無資料科目", FakeData.structure, SESSION, source)
+        assertEquals(emptySet<String>(), owner.state.value.selectedSubjectKeys)
+        assertEquals("無資料科目", owner.state.value.unavailableSubjectName)
+        assertEquals(calls, repository.fetchCalls.size)
+    }
+
+    @Test
+    fun trendSeriesAndSummariesCountARealZeroButRejectMissingStandardDeviation() {
+        val template = FakeData.latestReport()
+        val english = template.subjects.first { it.subjectName == "英文" }
+        val reports = listOf(
+            template.copy(subjects = listOf(english.copy(score = 0.0, scoreDisplay = "0")), standards = emptyList()),
+            template.copy(subjects = listOf(english.copy(score = 65.0, scoreDisplay = "65")), standards = emptyList()),
+        )
+        val subjects = setOf("英文")
+
+        val rawSeries = buildSubjectTrendSeries(reports, TrendMetric.RAW_SCORE, subjects).getValue("英文")
+        assertEquals(listOf(0.0, 65.0), rawSeries.map { it.value })
+        assertEquals(2, buildTrendSummaries(reports, TrendMetric.RAW_SCORE, subjects).single().count)
+        assertEquals(emptyList<SubjectTrendPoint>(), buildSubjectTrendSeries(reports, TrendMetric.Z_SCORE, subjects).getValue("英文"))
+        assertEquals(emptyList<SubjectTrendSummary>(), buildTrendSummaries(reports, TrendMetric.Z_SCORE, subjects))
+    }
+
     private class RecordingGradeRepository : GradeRepository {
         val fetchCalls = mutableListOf<Pair<String, String>>()
 

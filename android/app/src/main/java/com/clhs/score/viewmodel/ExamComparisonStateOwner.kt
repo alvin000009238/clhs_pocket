@@ -17,11 +17,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 
 data class ExamComparisonUiState(
     val baseRef: HistoryExamRef? = null,
@@ -40,6 +42,7 @@ internal class ExamComparisonStateOwner(
     private var requestId = 0
     private var loadJob: Job? = null
     private val reportCache = mutableMapOf<Pair<String, String>, GradeReport>()
+    private var comparedReports: Pair<GradeReport, GradeReport>? = null
     private val _state = MutableStateFlow(ExamComparisonUiState())
 
     val state: StateFlow<ExamComparisonUiState> = _state
@@ -49,11 +52,13 @@ internal class ExamComparisonStateOwner(
         currentYearValue: String?,
         currentExamValue: String?,
         currentReport: GradeReport?,
-        cachedPreviousReport: GradeReport?,
+        cachedPreviousReport: Pair<HistoryExamRef, GradeReport>?,
         session: AuthenticatedSession?,
     ) {
         val ordered = structure.orderedExamRefs()
         if (ordered.size < 2) {
+            requestId++
+            loadJob?.cancel()
             _state.value = ExamComparisonUiState(
                 targetRef = ordered.lastOrNull(),
                 errorMessage = "至少需要兩次段考才能進行對比",
@@ -61,26 +66,25 @@ internal class ExamComparisonStateOwner(
             return
         }
 
-        val currentIndex = ordered.indexOfFirst {
-            it.yearValue == currentYearValue && it.examValue == currentExamValue
-        }.takeIf { it >= 0 } ?: ordered.lastIndex
+        val currentKey = currentYearValue to currentExamValue
+        val currentIndex = ordered.indexOfFirst { it.key == currentKey }
+        val targetIndex = if (currentIndex >= 0) currentIndex else ordered.lastIndex
+        val targetRef = ordered[targetIndex]
+        val adjacentRef = ordered[if (targetIndex > 0) targetIndex - 1 else targetIndex + 1]
 
-        val targetRef = ordered[currentIndex]
-        val baseRef = if (currentIndex > 0) ordered[currentIndex - 1] else ordered[currentIndex + 1]
-
-        if (currentReport != null) {
-            reportCache[targetRef.yearValue to targetRef.examValue] = currentReport
+        if (currentIndex >= 0 && currentReport != null) {
+            reportCache[targetRef.key] = currentReport
         }
-        if (cachedPreviousReport != null && currentIndex > 0) {
-            reportCache[baseRef.yearValue to baseRef.examValue] = cachedPreviousReport
-        }
+        cachedPreviousReport?.let { (ref, report) -> reportCache[ref.key] = report }
 
         val existing = _state.value
-        val validExisting = existing.baseRef != null && existing.targetRef != null &&
-            ordered.any { it.yearValue == existing.baseRef.yearValue && it.examValue == existing.baseRef.examValue } &&
-            ordered.any { it.yearValue == existing.targetRef.yearValue && it.examValue == existing.targetRef.examValue }
-        if (validExisting && existing.comparison != null && existing.errorMessage == null &&
-            existing.targetRef.yearValue == targetRef.yearValue && existing.targetRef.examValue == targetRef.examValue
+        val baseRef = existing.baseRef?.takeIf { base ->
+            existing.targetRef?.key == targetRef.key && base.key != targetRef.key &&
+                ordered.any { it.key == base.key }
+        } ?: adjacentRef
+        if (existing.baseRef?.key == baseRef.key && existing.targetRef?.key == targetRef.key &&
+            existing.comparison != null && existing.errorMessage == null &&
+            comparedReports == (reportCache[baseRef.key] to reportCache[targetRef.key])
         ) {
             return
         }
@@ -126,6 +130,7 @@ internal class ExamComparisonStateOwner(
         jobToJoin?.cancel()
         loadJob = null
         reportCache.clear()
+        comparedReports = null
         _state.value = ExamComparisonUiState()
         return jobToJoin
     }
@@ -136,17 +141,17 @@ internal class ExamComparisonStateOwner(
         session: AuthenticatedSession?,
     ) {
         val currentSession = session ?: return
-        if (baseRef.yearValue == targetRef.yearValue && baseRef.examValue == targetRef.examValue) {
+        val currentRequestId = ++requestId
+        loadJob?.cancel()
+        if (baseRef.key == targetRef.key) {
             _state.update {
                 it.copy(isLoading = false, comparison = null, errorMessage = "請選擇兩次不同的考試進行對比")
             }
             return
         }
-        val currentRequestId = ++requestId
-        loadJob?.cancel()
         loadJob = scope.launch {
             _state.update {
-                if (currentRequestId != requestId) it else it.copy(isLoading = true, errorMessage = null)
+                if (currentRequestId != requestId) it else it.copy(isLoading = true, comparison = null, errorMessage = null)
             }
             runCatching {
                 val (baseReport, targetReport) = coroutineScope {
@@ -154,7 +159,7 @@ internal class ExamComparisonStateOwner(
                     val targetDeferred = async { fetchOrCache(currentSession, targetRef) }
                     baseDeferred.await() to targetDeferred.await()
                 }
-                withContext(dispatcher) {
+                val comparison = withContext(dispatcher) {
                     buildExamPairComparison(
                         baseLabel = formatExamRefLabel(baseRef),
                         base = baseReport,
@@ -162,8 +167,10 @@ internal class ExamComparisonStateOwner(
                         target = targetReport,
                     )
                 }
-            }.onSuccess { comparison ->
+                comparison to (baseReport to targetReport)
+            }.onSuccess { (comparison, reports) ->
                 if (currentRequestId != requestId) return@onSuccess
+                comparedReports = reports
                 _state.update {
                     it.copy(
                         isLoading = false,
@@ -193,17 +200,20 @@ internal class ExamComparisonStateOwner(
         session: AuthenticatedSession,
         ref: HistoryExamRef,
     ): GradeReport {
-        val key = ref.yearValue to ref.examValue
+        val key = ref.key
         reportCache[key]?.let { return it }
-        return repository.fetchGrades(session, ref.yearValue, ref.examValue, forceRefresh = false).also {
-            reportCache[key] = it
-        }
+        val fetchedReport = repository.fetchGrades(session, ref.yearValue, ref.examValue, forceRefresh = false)
+        coroutineContext.ensureActive()
+        return reportCache.getOrPut(key) { fetchedReport }
     }
 
     private fun Throwable.throwIfCancellation() {
         if (this is CancellationException) throw this
     }
 }
+
+private val HistoryExamRef.key: Pair<String, String>
+    get() = yearValue to examValue
 
 internal fun formatExamRefLabel(ref: HistoryExamRef): String {
     val (year, term) = parseYearTerm(ref.yearValue, defaultYear = "", defaultTerm = "")

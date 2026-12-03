@@ -434,7 +434,6 @@ private fun fakeGradesState(
         selectedExamValue = FakeData.CURRENT_EXAM_VALUE,
         report = report,
         comparisonReport = previous,
-        comparisonExamName = previous.examSummary?.examName,
         trendReports = FakeData.trendReports().map { it.second },
         trendHistoryLabel = "近 3 次段考",
         trend = trend,

@@ -117,7 +117,7 @@ internal fun ExamComparisonContent(
 
     val displayedDiffs = remember(state.comparison, onlyCommon, sort) {
         val all = state.comparison?.subjectDiffs.orEmpty()
-        val filtered = if (onlyCommon) all.filter { it.baseScore != null && it.targetScore != null } else all
+        val filtered = if (onlyCommon) all.filter { it.isInBase && it.isInTarget } else all
         when (sort) {
             ExamComparisonSort.Default -> filtered
             ExamComparisonSort.ScoreDeltaDesc -> filtered.sortedWith(
@@ -250,7 +250,7 @@ internal fun ExamComparisonContent(
                         if (displayedDiffs.isEmpty()) {
                             item {
                                 Text(
-                                    text = "沒有共同科目",
+                                    text = if (onlyCommon) "沒有共同科目" else "沒有科目資料",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(vertical = 12.dp),
@@ -484,8 +484,13 @@ private fun ExamPairSubjectRow(
                 val scoreTransition = when {
                     diff.baseScore != null && diff.targetScore != null ->
                         "${"%.1f".format(diff.baseScore)} → ${"%.1f".format(diff.targetScore)}"
-                    diff.targetScore != null -> "本次 ${"%.1f".format(diff.targetScore)}（前考無此科）"
-                    else -> "分數資料不足"
+                    !diff.isInTarget -> diff.baseScore?.let { "僅基準有此科 · ${"%.1f".format(it) }" }
+                        ?: "僅基準有此科"
+                    !diff.isInBase -> diff.targetScore?.let { "僅對照有此科 · ${"%.1f".format(it) }" }
+                        ?: "僅對照有此科"
+                    diff.baseScore != null -> "${"%.1f".format(diff.baseScore) } → 缺分"
+                    diff.targetScore != null -> "缺分 → ${"%.1f".format(diff.targetScore) }"
+                    else -> "兩次皆缺分"
                 }
                 Text(
                     text = scoreTransition,

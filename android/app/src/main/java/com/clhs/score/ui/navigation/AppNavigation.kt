@@ -55,7 +55,10 @@ sealed interface AppRoute : NavKey
 @Serializable data object ScheduleCustomizationsRoute : AppRoute
 @Serializable data object GradesRoute : AppRoute
 @Serializable data class ScoreSimulatorRoute(val focusSubject: String? = null) : AppRoute
-@Serializable data class SubjectTrendRoute(val initialSubject: String? = null) : AppRoute
+@Serializable data class SubjectTrendRoute(
+    val initialSubject: String? = null,
+    val sourceYearValue: String? = null,
+) : AppRoute
 @Serializable data object ExamComparisonRoute : AppRoute
 @Serializable data object CampusRoute : AppRoute
 @Serializable data object CampusSearchRoute : AppRoute

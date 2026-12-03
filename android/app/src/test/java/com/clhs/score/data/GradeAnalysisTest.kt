@@ -395,6 +395,50 @@ class GradeAnalysisTest {
     }
 
     @Test
+    fun previousExamComparisonSkipsMissingScoresButKeepsPublishedZero() {
+        val previous = FakeData.previousReport()
+        val current = FakeData.latestReport()
+        val previousSubject = previous.subjects.first().copy(scoreDisplay = "0", score = 0.0)
+        val currentSubject = current.subjects.first()
+        val previousWithZero = previous.copy(subjects = listOf(previousSubject))
+        val currentWithMissing = current.copy(subjects = listOf(currentSubject.copy(absent = true)))
+        val previousWithMissing = previous.copy(subjects = listOf(previousSubject.copy(scoreDisplay = "缺考")))
+
+        assertTrue(buildGradeComparison(current, previousWithMissing, "上一考").subjectComparisons.isEmpty())
+        assertTrue(buildGradeComparison(currentWithMissing, previousWithZero, "上一考").subjectComparisons.isEmpty())
+        val comparison = buildGradeComparison(current, previousWithZero, "上一考").subjectComparisons.values.single()
+        assertEquals(0.0, comparison.previousScore)
+        assertEquals(currentSubject.scoreValue, comparison.scoreDelta, 0.001)
+    }
+
+    @Test
+    fun examPairIncludesBothExclusiveSubjectsAndDistinguishesMissingScores() {
+        val report = FakeData.latestReport()
+        val subject = report.subjects.first()
+        val math = subject.copy(subjectName = "數學A")
+        val base = report.copy(subjects = listOf(math, subject.copy(subjectName = "地理")))
+        val target = report.copy(
+            subjects = listOf(
+                subject.copy(subjectName = "選修數學甲"),
+                math.copy(absent = true),
+                subject.copy(subjectName = "化學"),
+            ),
+        )
+
+        val rows = buildExamPairComparison("基準", base, "對照", target).subjectDiffs.associateBy { it.subjectName }
+        val mathRow = rows.getValue("數學A")
+        assertTrue(mathRow.isInBase && mathRow.isInTarget)
+        assertNull(mathRow.targetScore)
+        assertNull(mathRow.scoreDelta)
+        assertTrue(rows.getValue("地理").isInBase)
+        assertFalse(rows.getValue("地理").isInTarget)
+        assertFalse(rows.getValue("化學").isInBase)
+        assertTrue(rows.getValue("化學").isInTarget)
+        assertFalse(rows.getValue("選修數學甲").isInBase)
+        assertEquals(4, rows.size)
+    }
+
+    @Test
     fun adjacentExamsTraverseAcrossSemestersInChronologicalOrder() {
         val adjFirst = FakeData.structure.adjacentExams("113_2", "113_2_E1")
         assertNull(adjFirst.previous)

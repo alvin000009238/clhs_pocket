@@ -76,6 +76,7 @@ import com.clhs.score.viewmodel.SubjectTrendUiState
 import com.clhs.score.viewmodel.TrendMetric
 import com.clhs.score.viewmodel.buildSubjectFamilyOptions
 import com.clhs.score.viewmodel.buildTrendSummaries
+import com.clhs.score.viewmodel.trendAverage
 import kotlin.math.abs
 
 internal fun subjectTrendUsesSplitLayout(width: Dp): Boolean =
@@ -193,20 +194,12 @@ internal fun SubjectTrendContent(
         val hasNoYears = state.selectedYearValues.isEmpty()
         val isSubjectMode = state.metric != TrendMetric.OVERALL_SUMMARY
         val hasNoSubjects = isSubjectMode && state.selectedSubjectKeys.isEmpty()
-        val pointCount = remember(state.reports, state.metric, state.selectedSubjectKeys) {
-            if (!isSubjectMode) {
-                state.reports.count { it.examSummary?.averageScoreDisplay?.toDoubleOrNull() != null }
-            } else {
-                state.selectedSubjectKeys.groupBy { getSubjectBaseName(it).ifBlank { it } }.values.maxOfOrNull { keys ->
-                    state.reports.count { report ->
-                        report.subjects.any {
-                            cleanSubjectName(it.subjectName).substringBefore("-").trim() in keys && it.scoreValue > 0
-                        }
-                    }
-                } ?: 0
-            }
+        val hasDrawableSeries = if (isSubjectMode) {
+            summaries.any { it.count >= 2 }
+        } else {
+            state.reports.count { it.trendAverage() != null } >= 2
         }
-        val hasInsufficientData = !hasNoSubjects && pointCount < 2
+        val hasInsufficientData = !hasNoSubjects && !hasDrawableSeries
         val showEmptyState = hasNoYears || hasNoSubjects || state.reports.isEmpty() || hasInsufficientData
 
         Card(
@@ -246,7 +239,8 @@ internal fun SubjectTrendContent(
                         Text(
                             text = when {
                                 hasNoYears -> "尚未選擇學期"
-                                hasNoSubjects -> "尚未選擇科目"
+                                hasNoSubjects -> state.unavailableSubjectName?.let { "目前學期沒有${it}的紀錄" }
+                                    ?: "尚未選擇科目"
                                 hasInsufficientData -> "至少需 2 次考試紀錄"
                                 else -> "尚無可繪製資料"
                             },

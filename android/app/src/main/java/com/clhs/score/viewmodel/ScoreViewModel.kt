@@ -24,6 +24,7 @@ import com.clhs.score.data.GradeReminderRepository
 import com.clhs.score.data.GradeReminderIdentity
 import com.clhs.score.data.GradeReminderState
 import com.clhs.score.data.GradeReport
+import com.clhs.score.data.HistoryExamRef
 import com.clhs.score.data.GradeReportDiffer
 import com.clhs.score.data.GradeRepository
 import com.clhs.score.data.GradeTrend
@@ -87,7 +88,7 @@ data class GradesUiState(
     val selectedExamValue: String? = null,
     val report: GradeReport? = null,
     val comparisonReport: GradeReport? = null,
-    val comparisonExamName: String? = null,
+    val comparisonRef: HistoryExamRef? = null,
     val comparisonError: String? = null,
     val trendReports: List<GradeReport> = emptyList(),
     val trendError: String? = null,
@@ -267,7 +268,7 @@ class ScoreViewModel(
                     isLoadingGrades = false,
                     isLoadingComparison = false,
                     comparisonReport = null,
-                    comparisonExamName = null,
+                    comparisonRef = null,
                     comparisonError = null,
                     isLoadingTrend = false,
                     trendReports = emptyList(),
@@ -771,7 +772,7 @@ class ScoreViewModel(
                     analysis = it.analysis.takeIf { sameExam },
                     gradeReminderChangeSet = it.gradeReminderChangeSet.takeIf { sameExam },
                     comparisonReport = null,
-                    comparisonExamName = null,
+                    comparisonRef = null,
                     comparisonError = null,
                     isLoadingTrend = false,
                     trendReports = emptyList(),
@@ -1058,7 +1059,7 @@ class ScoreViewModel(
                 selectedExamValue = examValue,
                 report = report,
                 comparisonReport = null,
-                comparisonExamName = null,
+                comparisonRef = null,
                 comparisonError = null,
                 trendReports = emptyList(),
                 trendError = null,
@@ -1141,7 +1142,7 @@ class ScoreViewModel(
                 }.toMap()
                 val comparisonPairs = comparisonSource?.historyExams.orEmpty().mapNotNull { historyExam ->
                     val request = HistoricalExamRequest(historyExam.yearValue, historyExam.examValue, historyExam.examName)
-                    reportsByRequest[request]?.let { historyExam.examName to it }
+                    reportsByRequest[request]?.let { historyExam to it }
                 }
                 val trendPairs = trendSource?.historyExams.orEmpty().mapNotNull { historyExam ->
                     val request = HistoricalExamRequest(historyExam.yearValue, historyExam.examValue, historyExam.examName)
@@ -1159,7 +1160,7 @@ class ScoreViewModel(
                         buildGradeAnalysis(
                             report = report,
                             comparisonReport = comparison.second,
-                            previousExamName = comparison.first,
+                            previousExamName = comparison.first.examName,
                         )
                     } else {
                         buildGradeAnalysis(report)
@@ -1172,7 +1173,7 @@ class ScoreViewModel(
                         isLoadingComparison = false,
                         isLoadingTrend = false,
                         comparisonReport = comparison?.second,
-                        comparisonExamName = comparison?.first,
+                        comparisonRef = comparison?.first,
                         comparisonError = when {
                             failedCount > 0 -> "部分資料無法載入"
                             comparison == null -> "尚無上一考可比較"
@@ -1218,9 +1219,9 @@ class ScoreViewModel(
         return requests.distinctBy { it.yearValue to it.examValue }
     }
 
-    fun initSubjectTrend(initialSubject: String? = null) {
+    fun initSubjectTrend(initialSubject: String? = null, sourceYearValue: String? = null) {
         if (initialSubject != null) {
-            subjectTrendOwner.openForSubject(initialSubject, _gradesState.value.structure, session)
+            subjectTrendOwner.openForSubject(initialSubject, _gradesState.value.structure, session, sourceYearValue)
         } else {
             subjectTrendOwner.initialize(_gradesState.value.structure, session)
         }
@@ -1253,7 +1254,9 @@ class ScoreViewModel(
             currentYearValue = state.selectedYearValue,
             currentExamValue = state.selectedExamValue,
             currentReport = state.report,
-            cachedPreviousReport = state.comparisonReport,
+            cachedPreviousReport = state.comparisonRef?.let { ref ->
+                state.comparisonReport?.let { ref to it }
+            },
             session = session,
         )
     }
