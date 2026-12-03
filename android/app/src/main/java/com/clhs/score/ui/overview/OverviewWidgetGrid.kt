@@ -125,6 +125,7 @@ internal fun OverviewWidgetGrid(
         val cellWidth = (availableWidth - gap * (columns - 1)) / columns
         val widthPitch = cellWidth + gap
         val heightPitch = rowHeight + gap
+        val activeHeightPitch by rememberUpdatedState(heightPitch)
         val rowCount = placements.maxOfOrNull { it.row + it.rows } ?: 0
         fun isSingleton(p: OverviewPlacement) = OverviewWidgetDefinitions[visible.first { it.id == p.id }.type]?.multiple == false
         /** Singletons keep their natural height; resizable widgets share the extra height they need across their rows. */
@@ -149,10 +150,10 @@ internal fun OverviewWidgetGrid(
         val (rowTops, _) = rowGeometry(naturalHeights, contentFit)
         val activeRowTops by rememberUpdatedState(rowTops)
         val activeNaturalHeights by rememberUpdatedState(naturalHeights)
-        fun topOf(p: OverviewPlacement): Float = activeRowTops.getOrElse(p.row) { p.row * heightPitch }
+        fun topOf(p: OverviewPlacement): Float = activeRowTops.getOrElse(p.row) { p.row * activeHeightPitch }
         // Row height reserves space; each card keeps its own natural or selected height.
         fun heightOf(p: OverviewPlacement): Float =
-            activeNaturalHeights[p.id]?.toFloat() ?: (p.rows * heightPitch - gap)
+            activeNaturalHeights[p.id]?.toFloat() ?: (p.rows * activeHeightPitch - gap)
         val activePlacements by rememberUpdatedState(placements)
         val activeWidgets by rememberUpdatedState(widgets)
         val onMoveLatest by rememberUpdatedState(onMove)
@@ -223,7 +224,7 @@ internal fun OverviewWidgetGrid(
         LazyLayout(itemProvider = { provider }, modifier = Modifier.fillMaxSize()
             // A gesture belongs to the viewport, not a lazy cell that can be recreated
             // when its index or size changes while the pointer is still down.
-            .pointerInput(columns, widthPitch, heightPitch) {
+            .pointerInput(columns, widthPitch) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (!currentEnabled) return@awaitEachGesture
@@ -256,6 +257,7 @@ internal fun OverviewWidgetGrid(
                         down.position.x >= origin.x + placement.columns * widthPitch - gap - handle &&
                         down.position.y >= origin.y + heightOf(placement) - handle
                     if (resize) {
+                        val resizeHeightPitch = activeHeightPitch
                         down.consume()
                         resizingId = widget.id
                         resizePosition = origin
@@ -276,11 +278,11 @@ internal fun OverviewWidgetGrid(
                                 resizeSize = Offset(
                                     (startPixels.x + delta.x).coerceIn(sizes.minOf { it.columns }.coerceAtMost(columns) * widthPitch - gap,
                                         sizes.maxOf { it.columns }.coerceAtMost(columns) * widthPitch - gap),
-                                    (startPixels.y + delta.y).coerceIn(sizes.minOf { it.rows } * heightPitch - gap,
-                                        sizes.maxOf { it.rows } * heightPitch - gap),
+                                    (startPixels.y + delta.y).coerceIn(sizes.minOf { it.rows } * resizeHeightPitch - gap,
+                                        sizes.maxOf { it.rows } * resizeHeightPitch - gap),
                                 )
                                 val desiredColumns = startSize.columns + delta.x / widthPitch
-                                val desiredRows = startSize.rows + delta.y / heightPitch
+                                val desiredRows = startSize.rows + delta.y / resizeHeightPitch
                                 val nearest = requireNotNull(definition).sizes.minBy { size ->
                                     val x = size.columns - desiredColumns
                                     val y = size.rows - desiredRows
