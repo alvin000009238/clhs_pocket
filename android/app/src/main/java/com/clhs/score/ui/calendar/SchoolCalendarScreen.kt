@@ -391,7 +391,12 @@ fun SchoolCalendarScreen(
                 val panel = key(compactStack) {
                     rememberCalendarPanel(collapseDistance, initialDayPanelExpanded || compactStack)
                 }
-                val panelFling = AnchoredDraggableDefaults.flingBehavior(panel, animationSpec = calendarPanelSpring)
+                val maxPanelDragThreshold = with(LocalDensity.current) { 48.dp.toPx() }
+                val panelFling = AnchoredDraggableDefaults.flingBehavior(
+                    panel,
+                    positionalThreshold = { calendarPanelDragThreshold(it, maxPanelDragThreshold) },
+                    animationSpec = calendarPanelSettleAnimation,
+                )
                 val dayPager = rememberCalendarDayPagerState(selected)
                 val listContent: LazyListScope.(LocalDate, List<CalendarEntry>) -> Unit = { date, dayEntries ->
                     if (!monthMode) item("calendar-header") {
@@ -538,7 +543,7 @@ fun SchoolCalendarScreen(
                                     ) else Modifier,
                                     panelExpanded = { panel.targetValue },
                                     onTogglePanel = if (swipeToExpand) ({
-                                        scope.launch { panel.animateTo(!panel.targetValue, calendarPanelSpring) }
+                                        scope.launch { panel.animateTo(!panel.targetValue, calendarPanelSettleAnimation) }
                                     }) else null,
                                     onChangeDay = { dayNumber = date.toEpochDay() + it },
                                 )

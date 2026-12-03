@@ -67,7 +67,8 @@ import kotlinx.coroutines.launch
 private val spokenDate = DateTimeFormatter.ofPattern("yyyy 年 M 月 d 日 EEEE", Locale.TAIWAN)
 private val weekdays = listOf("日", "一", "二", "三", "四", "五", "六")
 private const val MONTH_TRACK_COUNT = 3
-private val monthTrackHeight = 11.dp
+private val monthTrackHeight = 9.dp
+private val weekRowGap = 2.dp
 
 internal fun YearMonth.calendarWeekCount(): Int = (atDay(1).dayOfWeek.value % 7 + lengthOfMonth() + 6) / 7
 
@@ -79,7 +80,7 @@ private val calendarPageSpring = spring<Float>(Spring.DampingRatioNoBouncy, stif
 internal fun calendarWeekHeight(): Dp = with(LocalDensity.current) {
     val typography = MaterialTheme.typography
     val content = typography.bodyMedium.lineHeight.toDp() + typography.labelSmall.lineHeight.toDp()
-    (content + monthTrackHeight + 5.dp).coerceAtLeast(48.dp) + 3.dp
+    (content + monthTrackHeight + 5.dp + weekRowGap).coerceAtLeast(48.dp)
 }
 
 @Composable
@@ -221,7 +222,7 @@ internal fun MonthCalendar(
                             }
                             Modifier.bringIntoViewRequester(requester).onPlaced { placed.value = true }
                         } else Modifier
-                        Box(Modifier.fillMaxWidth().height(weekHeight).then(revealWeek).padding(bottom = 3.dp)) {
+                        Box(Modifier.fillMaxWidth().height(weekHeight).then(revealWeek).padding(bottom = weekRowGap)) {
                             Row(Modifier.fillMaxSize()) {
                                 week.forEachIndexed { column, date ->
                                     CalendarDay(
@@ -288,8 +289,8 @@ private fun MonthTracks(spans: List<MonthTrackSpan>, modifier: Modifier) {
             val start = if (layoutDirection == LayoutDirection.Rtl) 6 - span.end else span.start
             drawRoundRect(
                 color = accent.copy(alpha = if (span.allDay) 0.72f else 0.48f),
-                topLeft = Offset(start * columnWidth + inset, span.lane * 4.dp.toPx()),
-                size = Size((span.end - span.start + 1) * columnWidth - inset * 2, 3.dp.toPx()),
+                topLeft = Offset(start * columnWidth + inset, span.lane * 3.dp.toPx()),
+                size = Size((span.end - span.start + 1) * columnWidth - inset * 2, 2.dp.toPx()),
                 cornerRadius = CornerRadius(radius),
             )
         }

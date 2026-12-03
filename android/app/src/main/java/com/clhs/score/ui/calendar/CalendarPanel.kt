@@ -1,9 +1,8 @@
 package com.clhs.score.ui.calendar
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.AnchoredDraggableState
@@ -38,7 +37,10 @@ import java.time.LocalDate
 import kotlin.math.abs
 import kotlinx.coroutines.flow.first
 
-internal val calendarPanelSpring = spring<Float>(Spring.DampingRatioNoBouncy, stiffness = 900f, visibilityThreshold = 0.5f)
+internal val calendarPanelSettleAnimation = tween<Float>(durationMillis = 200, easing = LinearOutSlowInEasing)
+
+internal fun calendarPanelDragThreshold(distance: Float, maxDistance: Float): Float =
+    (distance * 0.25f).coerceAtMost(maxDistance)
 
 private val firstCalendarDay = LocalDate.of(-10000, 1, 1).toEpochDay()
 private val calendarDayCount = (LocalDate.of(10000, 1, 1).toEpochDay() - firstCalendarDay).toInt()
@@ -114,15 +116,19 @@ internal fun rememberCalendarPanelScroll(
     state: AnchoredDraggableState<Boolean>,
     list: LazyListState,
 ): Modifier {
-    val flingThreshold = with(LocalDensity.current) { 125.dp.toPx() }
-    val connection = remember(state, list, flingThreshold) {
+    val density = LocalDensity.current
+    val flingThreshold = with(density) { 125.dp.toPx() }
+    val maxDragThreshold = with(density) { 48.dp.toPx() }
+    val connection = remember(state, list, flingThreshold, maxDragThreshold) {
         object : NestedScrollConnection {
             private var panelOwnsDrag: Boolean? = null
+            private var dragOrigin = false
             var touchActive = false
                 private set
 
             fun beginTouch(type: PointerType) {
                 panelOwnsDrag = null
+                dragOrigin = state.settledValue
                 touchActive = type == PointerType.Touch || type == PointerType.Stylus
             }
 
@@ -145,10 +151,13 @@ internal fun rememberCalendarPanelScroll(
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                // Reaching the top of the list should neither restore the month nor refresh it.
-                return if (touchActive && source == NestedScrollSource.UserInput && available.y > 0f && state.offset < 0f) {
-                    Offset(0f, available.y)
-                } else Offset.Zero
+                if (!touchActive || source != NestedScrollSource.UserInput || available.y <= 0f ||
+                    list.canScrollBackward || state.isAnimationRunning || state.offset.isNaN() || state.offset >= 0f
+                ) return Offset.Zero
+                // Hand off the rest of the same downward drag once the list reaches its top.
+                panelOwnsDrag = true
+                state.dispatchRawDelta(available.y)
+                return Offset(0f, available.y)
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
@@ -159,10 +168,12 @@ internal fun rememberCalendarPanelScroll(
                 if (offset.isNaN() || offset == state.anchors.minPosition() || offset == 0f) {
                     return Velocity(0f, available.y)
                 }
+                val origin = state.anchors.positionOf(dragOrigin)
+                val threshold = calendarPanelDragThreshold(-state.anchors.minPosition(), maxDragThreshold)
                 val target = if (abs(available.y) >= flingThreshold) available.y < 0f
-                    else state.anchors.closestAnchor(offset) ?: state.currentValue
+                    else if (abs(offset - origin) >= threshold) !dragOrigin else dragOrigin
                 state.anchoredDrag(target) { anchors, latest ->
-                    animate(state.requireOffset(), anchors.positionOf(latest), available.y, calendarPanelSpring) { value, velocity ->
+                    animate(state.requireOffset(), anchors.positionOf(latest), animationSpec = calendarPanelSettleAnimation) { value, velocity ->
                         dragTo(value.coerceIn(anchors.minPosition(), 0f), velocity)
                     }
                 }
