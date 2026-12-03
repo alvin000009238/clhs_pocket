@@ -118,6 +118,8 @@ data class GradeTrend(
     val averageLine: String = points.joinToString(" → ") { point ->
         point.weightedAverage?.let { "%.1f".format(it) } ?: "--"
     }
+    val classRankLine: String? = points.mapNotNull { it.classRank }.takeIf { it.size >= 2 }
+        ?.joinToString(" → ") { "第 $it 名" }
 }
 
 data class HistoryExamRef(

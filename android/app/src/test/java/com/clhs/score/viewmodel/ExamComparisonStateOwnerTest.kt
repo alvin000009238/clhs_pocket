@@ -160,6 +160,36 @@ class ExamComparisonStateOwnerTest {
         assertEquals(75.3, owner.state.value.comparison?.baseAverage)
     }
 
+    @Test
+    fun reenteringTheSameSummaryAfterRecreationPreservesBothManuallySelectedExams() = runTest {
+        val owner = ExamComparisonStateOwner(RecordingRepository(), this, StandardTestDispatcher(testScheduler))
+        val latest = FakeData.latestReport()
+        val preferredBase = previousRef.yearValue to previousRef.examValue
+
+        owner.open(FakeData.structure, "114_1", "114_1_E4", latest, previousRef to FakeData.previousReport(), SESSION, preferredBase)
+        runCurrent()
+        val firstExam = HistoryExamRef(term, term.exams.first())
+        owner.selectBase(firstExam, SESSION)
+        runCurrent()
+        owner.open(
+            FakeData.structure, "114_1", "114_1_E4", latest, null, SESSION, preferredBase,
+            preserveSelection = true,
+        )
+        runCurrent()
+        assertEquals(firstExam, owner.state.value.baseRef)
+
+        owner.selectTarget(previousRef, SESSION)
+        runCurrent()
+        owner.open(
+            FakeData.structure, "114_1", "114_1_E4", latest, null, SESSION, preferredBase,
+            preserveSelection = true,
+        )
+        runCurrent()
+        assertEquals(firstExam, owner.state.value.baseRef)
+        assertEquals(previousRef, owner.state.value.targetRef)
+        assertEquals(75.3, owner.state.value.comparison?.targetAverage)
+    }
+
     private class RecordingRepository(
         private val throwAuthError: Boolean = false,
     ) : GradeRepository {

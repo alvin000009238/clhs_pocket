@@ -284,16 +284,17 @@ internal fun ScoreSimulatorScreen(
     editingSubjectKey?.let { editKey ->
         val subject = report.subjects.firstOrNull { cleanSubjectName(it.subjectName) == editKey }
         if (subject != null) {
+            val originalScore = subject.takeIf { it.hasValidScore() }?.scoreValue
             ScoreDirectInputDialog(
                 subjectName = editKey,
-                originalScore = subject.scoreValue,
-                currentScore = adjustedScores[editKey] ?: subject.scoreValue,
+                originalScore = originalScore,
+                currentScore = adjustedScores[editKey] ?: originalScore,
                 onConfirm = { newScore ->
                     editorState = editorState.copy(adjustedScores = adjustedScores + (editKey to newScore))
                     editingSubjectKey = null
                 },
                 onReset = {
-                    editorState = editorState.copy(adjustedScores = adjustedScores + (editKey to subject.scoreValue))
+                    editorState = editorState.copy(adjustedScores = adjustedScores - editKey)
                     editingSubjectKey = null
                 },
                 onDismiss = { editingSubjectKey = null },
@@ -624,13 +625,13 @@ internal fun ScoreSimulatorScreen(
 @Composable
 private fun ScoreDirectInputDialog(
     subjectName: String,
-    originalScore: Double,
-    currentScore: Double,
+    originalScore: Double?,
+    currentScore: Double?,
     onConfirm: (Double) -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var text by remember(currentScore) { mutableStateOf(formatSimulatorScore(currentScore)) }
+    var text by remember(currentScore) { mutableStateOf(currentScore?.let(::formatSimulatorScore).orEmpty()) }
     val parsed = text.toDoubleOrNull()?.takeIf { it in 0.0..100.0 && it.isFinite() }
 
     AlertDialog(
@@ -639,7 +640,7 @@ private fun ScoreDirectInputDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "原始 ${formatSimulatorScore(originalScore)}（0–100）",
+                    text = "原始 ${originalScore?.let(::formatSimulatorScore) ?: "--"}（0–100）",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

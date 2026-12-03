@@ -332,23 +332,22 @@ private fun TrendOverviewCard(
                             }
                         }
                     }
-
-                    val rankLine = points.mapNotNull { it.classRank }.takeIf { it.size >= 2 }
-                        ?.joinToString(" → ") { "第 $it 名" }
-                    if (rankLine != null) {
-                        Text(
-                            text = "班排變化：$rankLine",
-                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                            color = colors.onTertiaryContainer,
-                        )
-                    }
                 }
 
                 else -> Text(
-                    text = trendError ?: "需至少 2 次段考紀錄",
+                    text = trendError ?: "需至少 2 次段考的加權平均",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onTertiaryContainer,
                 )
+            }
+            if (!isLoadingTrend) {
+                trend?.classRankLine?.let { rankLine ->
+                    Text(
+                        text = "班排變化：$rankLine",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = colors.onTertiaryContainer,
+                    )
+                }
             }
         }
     }

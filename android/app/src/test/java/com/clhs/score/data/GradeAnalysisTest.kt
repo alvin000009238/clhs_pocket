@@ -500,6 +500,19 @@ class GradeAnalysisTest {
     }
 
     @Test
+    fun classRankTrendIncludesExamsWithoutPublishedAverages() {
+        val report = FakeData.latestReport()
+        val summary = requireNotNull(report.examSummary)
+        val trend = buildGradeTrend(listOf(
+            "第一次段考" to report.copy(examSummary = summary.copy(averageScoreDisplay = "--", classRank = 14.0)),
+            "第二次段考" to report.copy(examSummary = summary.copy(averageScoreDisplay = "82", classRank = 7.0)),
+        ))
+
+        assertEquals(listOf(null, 82.0), trend.points.map { it.weightedAverage })
+        assertEquals("第 14 名 → 第 7 名", trend.classRankLine)
+    }
+
+    @Test
     fun classDistributionDoesNotMarkAnUnpublishedScoreAsZero() {
         val standard = FakeData.latestReport().standards.first()
         assertTrue(scoreDistributions(null, standard).none { it.isMine })

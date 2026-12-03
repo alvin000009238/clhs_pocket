@@ -779,13 +779,19 @@ fun AppShell(
                         feature = "\u5169\u6b21\u6bb5\u8003\u5c0d\u6bd4", description = "\u4e26\u5217\u6bd4\u5c0d\u5169\u6b21\u6bb5\u8003\u7684\u5206\u6578\u8207\u76f8\u5c0d\u8868\u73fe\u3002", icon = "compare_arrows",
                         onBack = { navigator.goBack() },
                     ) {
-                        LaunchedEffect(route, gradesState.structure, gradesState.selectedYearValue, gradesState.selectedExamValue, gradesState.report) {
+                        var comparisonOpened by rememberSaveable { mutableStateOf(false) }
+                        LaunchedEffect(
+                            route, gradesState.structure, gradesState.selectedYearValue,
+                            gradesState.selectedExamValue, gradesState.report, gradesState.comparisonReport,
+                        ) {
                             scoreViewModel.openExamComparison(
                                 baseYearValue = route.baseYearValue,
                                 baseExamValue = route.baseExamValue,
                                 targetYearValue = route.targetYearValue,
                                 targetExamValue = route.targetExamValue,
+                                preserveSelection = comparisonOpened,
                             )
+                            if (gradesState.structure.sumOf { it.exams.size } >= 2) comparisonOpened = true
                         }
                         ExamComparisonScreen(
                             viewModel = scoreViewModel,

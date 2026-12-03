@@ -55,6 +55,7 @@ internal class ExamComparisonStateOwner(
         cachedPreviousReport: Pair<HistoryExamRef, GradeReport>?,
         session: AuthenticatedSession?,
         preferredBase: Pair<String, String>? = null,
+        preserveSelection: Boolean = false,
     ) {
         val ordered = structure.orderedExamRefs()
         if (ordered.size < 2) {
@@ -67,23 +68,33 @@ internal class ExamComparisonStateOwner(
             return
         }
 
+        val existing = _state.value
         val currentKey = currentYearValue to currentExamValue
         val currentIndex = ordered.indexOfFirst { it.key == currentKey }
-        val targetIndex = if (currentIndex >= 0) currentIndex else ordered.lastIndex
+        val selectedTargetIndex = if (preserveSelection) {
+            ordered.indexOfFirst { it.key == existing.targetRef?.key }
+        } else {
+            -1
+        }
+        val targetIndex = selectedTargetIndex.takeIf { it >= 0 }
+            ?: currentIndex.takeIf { it >= 0 } ?: ordered.lastIndex
         val targetRef = ordered[targetIndex]
         val adjacentRef = ordered[if (targetIndex > 0) targetIndex - 1 else targetIndex + 1]
 
         if (currentIndex >= 0 && currentReport != null) {
-            reportCache[targetRef.key] = currentReport
+            reportCache[ordered[currentIndex].key] = currentReport
         }
         cachedPreviousReport?.let { (ref, report) -> reportCache[ref.key] = report }
 
-        val existing = _state.value
         val requestedBase = ordered.firstOrNull { it.key == preferredBase && it.key != targetRef.key }
-        val baseRef = requestedBase ?: existing.baseRef?.takeIf { base ->
-            existing.targetRef?.key == targetRef.key && base.key != targetRef.key &&
-                ordered.any { it.key == base.key }
-        } ?: adjacentRef
+        val existingBase = ordered.firstOrNull {
+            it.key == existing.baseRef?.key && existing.targetRef?.key == targetRef.key
+        }
+        val baseRef = if (preserveSelection && existingBase != null) {
+            existingBase
+        } else {
+            requestedBase ?: existingBase?.takeIf { it.key != targetRef.key } ?: adjacentRef
+        }
         if (existing.baseRef?.key == baseRef.key && existing.targetRef?.key == targetRef.key &&
             existing.comparison != null && existing.errorMessage == null &&
             comparedReports == (reportCache[baseRef.key] to reportCache[targetRef.key])

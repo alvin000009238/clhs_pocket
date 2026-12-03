@@ -1252,6 +1252,7 @@ class ScoreViewModel(
         baseExamValue: String? = null,
         targetYearValue: String? = null,
         targetExamValue: String? = null,
+        preserveSelection: Boolean = false,
     ) {
         val state = _gradesState.value
         val yearValue = targetYearValue ?: state.selectedYearValue
@@ -1269,6 +1270,7 @@ class ScoreViewModel(
             },
             session = session,
             preferredBase = preferredBase,
+            preserveSelection = preserveSelection,
         )
     }
 

@@ -208,13 +208,12 @@ fun GradesScreen(
     val reportScrollState = rememberScrollState()
     val analysisScrollState = rememberScrollState()
     val placeholderScrollState = rememberScrollState()
-    val currentScrollState = when (pagerState.currentPage) {
-        GradesDestination.Analysis.ordinal -> analysisScrollState
+    val visibleScrollState = when {
+        state.report == null || state.analysis == null -> placeholderScrollState
+        pagerState.currentPage == GradesDestination.Analysis.ordinal -> analysisScrollState
         else -> reportScrollState
     }
-    com.clhs.score.ui.navigation.RegisterRootScroll {
-        if (currentScrollState.value > 0) currentScrollState.animateScrollTo(0)
-    }
+    com.clhs.score.ui.navigation.RegisterRootScroll(visibleScrollState)
 
     fun refreshReminderPrerequisites() {
         notificationsAvailable = context.canPostNotifications(NotificationChannels.GRADE_REMINDERS_CHANNEL_ID)

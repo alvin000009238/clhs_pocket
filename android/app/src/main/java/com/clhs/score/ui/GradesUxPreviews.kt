@@ -140,11 +140,25 @@ private fun SubjectDetailSheetPreview() {
 @Preview(name = "Grades analysis large text", widthDp = 320, heightDp = 2350, fontScale = 2f)
 @Preview(name = "Grades analysis tablet", widthDp = 960, heightDp = 820)
 @Composable
-private fun GradesAnalysisTabPreview() {
+private fun GradesAnalysisTabPreview() = GradesAnalysisPreviewContent()
+
+@Preview(name = "Grades analysis class ranks only", widthDp = 390, heightDp = 844)
+@Composable
+private fun GradesAnalysisRankOnlyPreview() = GradesAnalysisPreviewContent(rankOnly = true)
+
+@Composable
+private fun GradesAnalysisPreviewContent(rankOnly: Boolean = false) {
     val report = FakeData.latestReport()
     val analysis = buildGradeAnalysis(report, FakeData.previousReport(), "第二次段考")
     val credits = com.clhs.score.data.SimulatorCredits.defaultCredits(report.subjects).orEmpty()
-    val trend = com.clhs.score.data.buildGradeTrend(FakeData.trendReports())
+    val reports = FakeData.trendReports().map { (name, exam) ->
+        name to if (rankOnly) {
+            exam.copy(examSummary = exam.examSummary?.copy(averageScoreDisplay = "--"))
+        } else {
+            exam
+        }
+    }
+    val trend = com.clhs.score.data.buildGradeTrend(reports)
     ScoreTheme {
         Surface {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
