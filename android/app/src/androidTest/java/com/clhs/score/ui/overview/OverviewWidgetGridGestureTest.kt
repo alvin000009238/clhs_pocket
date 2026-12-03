@@ -15,7 +15,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -64,11 +66,18 @@ class OverviewWidgetGridGestureTest {
         }
     }
 
+    private val placedContent = !hasAnyAncestor(hasTestTag(OverviewFitProbeTag))
+
+    private fun cardWithTag(tag: String) = rule.onNode(hasTestTag(tag) and placedContent, useUnmergedTree = true)
+
+    private fun cardWithText(text: String) = rule.onNode(hasText(text) and placedContent, useUnmergedTree = true)
+
     private fun point(x: Int, y: Int) = with(rule.density) { Offset(x.dp.toPx(), y.dp.toPx()) }
 
     @Test fun columnChangeKeepsTheWidgetBeingReadInPlace() {
         val width = mutableStateOf(360.dp)
-        grid((1..30).map {
+        // The wider grid still needs enough rows below the anchor to avoid clamping at the bottom.
+        grid((1..48).map {
             OverviewWidgetInstance.create("weather", OverviewWidgetConfig.Weather())
                 .copy(id = "w$it", size = OverviewWidgetSize(2, 1))
         }, editing = false, widthState = width)
@@ -77,7 +86,7 @@ class OverviewWidgetGridGestureTest {
         rule.waitForIdle()
         fun firstVisible(): Pair<String, Float> = rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("widget") {
             it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)?.startsWith("content-") == true
-        }, useUnmergedTree = true).fetchSemanticsNodes()
+        } and placedContent, useUnmergedTree = true).fetchSemanticsNodes()
             // Unclipped positions: the grid clips cells scrolled past its top edge.
             .map { it to it.layoutInfo.coordinates.positionInRoot() }
             .filter { (node, position) -> position.y + node.size.height > gridTop }
@@ -87,7 +96,7 @@ class OverviewWidgetGridGestureTest {
         assertTrue("Grid did not scroll: $id at $top", id != "content-w1")
         width.value = 640.dp
         rule.waitForIdle()
-        val after = rule.onNodeWithTag(id, useUnmergedTree = true).getUnclippedBoundsInRoot().top.let { with(rule.density) { it.toPx() } } - gridTop
+        val after = cardWithTag(id).fetchSemanticsNode().layoutInfo.coordinates.positionInRoot().y - gridTop
         assertEquals(top, after, 2f)
     }
 
@@ -101,19 +110,19 @@ class OverviewWidgetGridGestureTest {
             OverviewWidgetInstance.create("announcements", OverviewWidgetConfig.ListItems()).copy(id = "announcements"),
         ), headerHeight = 96.dp, naturalHeight = 400.dp)
         val target = rule.onNodeWithTag("grid")
-        val originalTop = rule.onNodeWithTag("content-countdown", useUnmergedTree = true).getUnclippedBoundsInRoot().top
+        val originalTop = cardWithTag("content-countdown").getUnclippedBoundsInRoot().top
         target.performTouchInput { down(point(165, 171)); moveTo(point(350, 171), delayMillis = 200) }
         rule.runOnIdle {
             assertEquals(OverviewWidgetSize(4, 1), widgets.value.first().size)
             assertEquals(listOf("bike", "countdown", "calendar", "announcements"), widgets.value.map { it.id })
         }
-        val countdown = rule.onNodeWithTag("content-countdown", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val calendar = rule.onNodeWithTag("content-calendar", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val countdown = cardWithTag("content-countdown").getUnclippedBoundsInRoot()
+        val calendar = cardWithTag("content-calendar").getUnclippedBoundsInRoot()
         assertEquals(114f, (countdown.top - originalTop).value, 1f)
         assertTrue(countdown.bottom <= calendar.top)
         target.performTouchInput { moveTo(point(165, 171), delayMillis = 200); up() }
         rule.runOnIdle { assertEquals(OverviewWidgetSize(2, 1), widgets.value.first().size) }
-        assertEquals(originalTop, rule.onNodeWithTag("content-countdown", useUnmergedTree = true).getUnclippedBoundsInRoot().top)
+        assertEquals(originalTop, cardWithTag("content-countdown").getUnclippedBoundsInRoot().top)
     }
 
     @Test fun compactWidgetKeepsItsHeightBesideNaturalContentOnWideGrid() {
@@ -122,7 +131,7 @@ class OverviewWidgetGridGestureTest {
             OverviewWidgetInstance.create("weather", OverviewWidgetConfig.Weather())
                 .copy(id = "compact", size = OverviewWidgetSize(2, 1)),
         ), editing = false, width = 640.dp, naturalHeight = 400.dp)
-        val compact = rule.onNodeWithTag("content-compact", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val compact = cardWithTag("content-compact").getUnclippedBoundsInRoot()
         assertEquals(OverviewSpacing.rowUnit(1f).value, (compact.bottom - compact.top).value, 0.5f)
     }
 
@@ -163,7 +172,7 @@ class OverviewWidgetGridGestureTest {
                     .copy(id = id, size = OverviewWidgetSize(4, 2))
                 reveal.value = id
             }
-            rule.onNodeWithText(id, useUnmergedTree = true).assertIsDisplayed()
+            cardWithText(id).assertIsDisplayed()
             rule.runOnIdle { assertEquals(null, reveal.value) }
         }
     }
@@ -174,7 +183,7 @@ class OverviewWidgetGridGestureTest {
                 .copy(id = "widget-$it", size = OverviewWidgetSize(4, 1))
         }, headerHeight = 96.dp)
         val target = rule.onNodeWithTag("grid")
-        val firstTop = rule.onNodeWithText("widget-1", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+        val firstTop = cardWithText("widget-1").fetchSemanticsNode().boundsInRoot.top
         assertEquals(with(rule.density) { 96.dp.toPx() }, firstTop - target.fetchSemanticsNode().boundsInRoot.top, 1f)
         target.performTouchInput {
             down(point(100, 152)); advanceEventTime(700); moveTo(point(100, 266)); up()
@@ -290,7 +299,7 @@ class OverviewWidgetGridGestureTest {
                 .copy(id = it, size = if (it == "a") OverviewWidgetSize(2, 1) else OverviewWidgetSize(4, 1))
         })
         val target = rule.onNodeWithTag("grid")
-        val originalTop = rule.onNodeWithText("b", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+        val originalTop = cardWithText("b").fetchSemanticsNode().boundsInRoot.top
         target.performTouchInput { down(point(165, 57)); moveTo(point(245, 93), delayMillis = 200) }
         val preview = rule.onNodeWithTag("overview-resize-preview", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val width = with(rule.density) { preview.width.toDp().value }
@@ -298,11 +307,11 @@ class OverviewWidgetGridGestureTest {
         rule.runOnIdle { assertEquals(OverviewWidgetSize(2, 1), widgets.value.first().size) }
         target.performTouchInput { moveTo(point(350, 182), delayMillis = 200) }
         rule.runOnIdle { assertEquals(OverviewWidgetSize(4, 2), widgets.value.first().size) }
-        val expandedTop = rule.onNodeWithText("b", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+        val expandedTop = cardWithText("b").fetchSemanticsNode().boundsInRoot.top
         assertEquals(with(rule.density) { 114.dp.toPx() }, expandedTop - originalTop, 2f)
         target.performTouchInput { moveTo(point(165, 57), delayMillis = 200) }
         rule.runOnIdle { assertEquals(OverviewWidgetSize(2, 1), widgets.value.first().size) }
-        assertEquals(originalTop, rule.onNodeWithText("b", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top, 2f)
+        assertEquals(originalTop, cardWithText("b").fetchSemanticsNode().boundsInRoot.top, 2f)
         val returned = rule.onNodeWithTag("overview-resize-preview", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertEquals(175f, with(rule.density) { returned.width.toDp().value }, 1f)
         target.performTouchInput { moveTo(point(350, 182), delayMillis = 200); up() }
