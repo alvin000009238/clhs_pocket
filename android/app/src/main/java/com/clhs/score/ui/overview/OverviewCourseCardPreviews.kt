@@ -11,7 +11,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.clhs.score.data.FakeScheduleData
 import com.clhs.score.data.ScheduleScope
+import com.clhs.score.domain.overview.OverviewItemKind
 import com.clhs.score.domain.overview.scheduleOverviewHero
+import com.clhs.score.domain.overview.scheduleOverviewItems
 import com.clhs.score.ui.theme.ScoreTheme
 import java.time.LocalDateTime
 
@@ -36,7 +38,11 @@ private fun CoursePreviewAt(now: LocalDateTime) {
     ScoreTheme {
         Surface {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
-                HeroCard(scheduleOverviewHero(report, now), now, true, false, null, {})
+                val hero = scheduleOverviewHero(report, now)
+                val nextClass = if (hero?.courseProgress != null) {
+                    scheduleOverviewItems(report, now).firstOrNull { it.kind == OverviewItemKind.UpcomingClass }
+                } else null
+                HeroCard(hero, now, true, false, nextClass, {})
             }
         }
     }
