@@ -111,9 +111,7 @@ internal fun OverviewWidgetGrid(
             onVisualOrderReady(columns, placements.map { it.id })
         }
         var naturalHeights by remember(columns, maxWidth, density.fontScale) { mutableStateOf<Map<String, Int>>(emptyMap()) }
-        // Heights that resizable widgets needed beyond their rows; rows grow to fit, like the iOS grid.
-        val sizeSignature = placements.map { it.id to it.columns * 10 + it.rows }
-        var contentFit by remember(columns, maxWidth, density.fontScale, sizeSignature, widgets.map { it.config() }) { mutableStateOf<Map<String, Int>>(emptyMap()) }
+        var contentFit by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
         val visible = remember(widgets) { widgets.filter { it.enabled } }
         val gap = with(density) { OverviewSpacing.cardGap.toPx() }
         val rowHeight = with(density) {
@@ -196,12 +194,19 @@ internal fun OverviewWidgetGrid(
             }
         }
         val provider = object : LazyLayoutItemProvider {
-            override val itemCount: Int get() = visible.size + 1
-            override fun getKey(index: Int): Any = if (index == visible.size) "overview-header" else visible[index].id
-            override fun getContentType(index: Int): Any = if (index == visible.size) "overview-header" else visible[index].type
+            override val itemCount: Int get() = visible.size * 2 + 1
+            override fun getKey(index: Int): Any = when {
+                index < visible.size -> "card:${visible[index].id}"
+                index == visible.size -> "overview-header"
+                else -> "fit:${visible[index - visible.size - 1].id}"
+            }
             @Composable override fun Item(index: Int, key: Any) {
                 if (index == visible.size) {
                     Box { header() }
+                    return
+                }
+                if (index > visible.size) {
+                    Box(Modifier.fillMaxWidth()) { content(visible[index - visible.size - 1]) }
                     return
                 }
                 val widget = visible[index]
@@ -392,26 +397,25 @@ internal fun OverviewWidgetGrid(
                     }
                 }.toMap()
                 val singletonHeights = natural.mapValues { (_, cells) -> cells.maxOfOrNull { it.height } ?: 0 }
-                // Resizable widgets fill their rows but may grow past them; the grid is bounded, so measure all of them.
-                // A cell's minimum uses fits measured earlier in this pass plus later cells' previous fits, never its own,
-                // so recorded fits are real content needs: rows shrink with content and equal needs settle without looping.
-                val fit = mutableMapOf<String, Int>()
-                val fitted = placements.mapIndexedNotNull { index, p ->
+                // Probe natural height separately so the placed card can use the final row height.
+                val fit = placements.mapIndexedNotNull { index, p ->
                     if (p.id in natural) null else {
                         val width = (p.columns * widthPitch - gap).roundToInt().coerceAtLeast(1)
-                        val later = placements.subList(index + 1, placements.size).mapTo(HashSet()) { it.id }
-                        val (_, targetRows) = rowGeometry(singletonHeights, fit + contentFit.filterKeys { it in later })
-                        val target = spanHeight(p, targetRows).roundToInt().coerceAtLeast(1)
-                        val cells = compose(index).map { it.measure(Constraints(width, width, target, Constraints.Infinity)) }
-                        val needed = cells.maxOfOrNull { it.height } ?: 0
-                        if (needed > target) fit[p.id] = needed
-                        p.id to cells
+                        val cells = compose(visible.size + 1 + index)
+                        p.id to (cells.maxOfOrNull { it.measure(Constraints(width, width)).height } ?: 0)
                     }
                 }.toMap()
                 if (contentFit != fit) contentFit = fit
                 val (measuredTops, measuredRows) = rowGeometry(singletonHeights, fit)
-                val heights = singletonHeights + placements.filter { it.id in fitted }
+                val heights = singletonHeights + placements.filter { it.id in fit }
                     .associate { it.id to spanHeight(it, measuredRows).roundToInt() }
+                val fitted = placements.mapIndexedNotNull { index, p ->
+                    if (p.id !in fit) null else {
+                        val width = (p.columns * widthPitch - gap).roundToInt().coerceAtLeast(1)
+                        val height = heights.getValue(p.id).coerceAtLeast(1)
+                        p.id to compose(index).map { it.measure(Constraints.fixed(width, height)) }
+                    }
+                }.toMap()
                 if (naturalHeights != heights) naturalHeights = heights
                 val extent = (measuredTops.lastOrNull() ?: 0f) - gap
                 maxScroll = (extent + gap + clearance - constraints.maxHeight).coerceAtLeast(0f)
