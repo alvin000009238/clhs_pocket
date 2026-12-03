@@ -492,9 +492,11 @@ fun AppShell(
                         onOpenPersonal = { navigator.navigate(GeneralSettingsRoute) },
                         authState = authState,
                         onRequestLogin = ::requestLogin,
-                        showUpdateBadge = showUpdateBadge,
+                        availableUpdateVersion = (settingsUiState.updateState as? UpdateState.UpdateAvailable)
+                            ?.release?.versionName,
                         onOpenDestination = { destination ->
                             when (destination) {
+                                OverviewDestination.AppUpdate -> onCheckUpdate()
                                 OverviewDestination.Schedule ->
                                     navigator.selectTopLevel(TopLevelDestination.Schedule)
                                 is OverviewDestination.CalendarEvent ->

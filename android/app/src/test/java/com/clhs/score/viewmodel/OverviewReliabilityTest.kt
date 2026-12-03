@@ -360,7 +360,7 @@ class OverviewReliabilityTest {
         } finally { TimeZone.setDefault(original) }
     }
 
-    @Test fun overviewClockTicksOnlyWhileEnabledAndUpdatesImmediatelyOnReturn() = runBlocking<Unit> {
+    @Test fun overviewClockUpdatesImmediatelyOnReturn() = runBlocking<Unit> {
         val scheduler = TestCoroutineScheduler()
         dispatcher = UnconfinedTestDispatcher(scheduler)
         Dispatchers.setMain(dispatcher)
@@ -385,12 +385,6 @@ class OverviewReliabilityTest {
             awaitState(vm) { it.now != initial.now }
         }
         assertEquals(initial.now.plusSeconds(1), resumed.now)
-        vm.setClockEnabled(false)
-        currentMillis.addAndGet(1_000)
-        scheduler.advanceTimeBy(1_100)
-        scheduler.runCurrent()
-        assertEquals(initial.now.plusSeconds(1), vm.uiState.value.now)
-        viewModels.clear()
     }
 
     @Test fun latePrivateResultAfterLogoutCannotRepopulateGuestState() = runBlocking<Unit> {

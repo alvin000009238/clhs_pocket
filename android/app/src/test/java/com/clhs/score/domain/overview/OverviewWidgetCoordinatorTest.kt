@@ -21,6 +21,7 @@ import com.clhs.score.data.YouBikeStation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -35,6 +36,9 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
@@ -64,6 +68,8 @@ import org.junit.rules.TemporaryFolder
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.io.IOException
 import java.io.File
@@ -102,6 +108,43 @@ class OverviewWidgetCoordinatorTest {
         } finally {
             observation.job.cancelAndJoin()
         }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun clockTicksAtMinuteBoundariesOnlyWhileEnabled() = runTest {
+        val clock = object : Clock() {
+            override fun getZone(): ZoneId = ZoneOffset.UTC
+            override fun withZone(zone: ZoneId): Clock = Clock.fixed(instant(), zone)
+            override fun instant(): Instant = instant.plusMillis(testScheduler.currentTime)
+        }
+        val enabled = MutableStateFlow(false)
+        val states = mutableListOf<LocalDateTime>()
+        backgroundScope.launch {
+            // Source refreshes use IO. Keep this test focused on the clock scheduler.
+            coordinator(clock = clock).observe(refreshes = emptyFlow(), clockEnabled = enabled)
+                .collect { states += it.now }
+        }
+        runCurrent()
+        val initial = states.single()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(listOf(initial), states)
+        enabled.value = true
+        runCurrent()
+        assertEquals(initial.plusSeconds(1), states.last())
+        advanceTimeBy(55_999)
+        runCurrent()
+        assertEquals(initial.plusSeconds(1), states.last())
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(initial.withSecond(0).plusMinutes(1), states.last())
+
+        enabled.value = false
+        runCurrent()
+        val last = states.last()
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(last, states.last())
     }
 
     @Test fun returningToCampusReadsTheLatestPinnedAnnouncementFromTheListCache() = runBlocking<Unit> {
@@ -375,6 +418,7 @@ class OverviewWidgetCoordinatorTest {
         configuration: Flow<WeatherConfiguration> = flowOf(WeatherConfiguration(WeatherSource.OPEN_METEO)),
         directory: File = temporaryFolder.newFolder(),
         personalEvents: Flow<List<PersonalCalendarEvent>> = flowOf(emptyList()),
+        clock: Clock = Clock.fixed(instant, ZoneOffset.UTC),
     ): OverviewCoordinator {
         val publicClient = OkHttpClient.Builder().addInterceptor { chain ->
             publicRequests.incrementAndGet()
@@ -396,7 +440,7 @@ class OverviewWidgetCoordinatorTest {
             NetworkSchoolAnnouncementsRepository(directory, publicClient, nowProvider = { instant }),
             reminderState = flow { reminderSubscriptions.incrementAndGet(); emit(GradeReminderState(studentNo = "private")); awaitCancellation() },
             weatherRepository = weatherRepository, weatherConfiguration = configuration,
-            clock = Clock.fixed(instant, ZoneOffset.UTC), youBikeRepository = youBikeRepository,
+            clock = clock, youBikeRepository = youBikeRepository,
             personalEvents = personalEvents,
         )
     }

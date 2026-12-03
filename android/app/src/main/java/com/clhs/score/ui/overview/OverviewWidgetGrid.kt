@@ -112,32 +112,49 @@ internal fun OverviewWidgetGrid(
         }
         var naturalHeights by remember(columns, maxWidth, density.fontScale) { mutableStateOf<Map<String, Int>>(emptyMap()) }
         val visible = remember(widgets) { widgets.filter { it.enabled } }
-        val gap = with(density) { 12.dp.toPx() }
-        // Keep the fixed padding/gaps fixed; reserve extra height for larger text.
-        val rowHeight = with(density) { (40.dp + 72.dp * density.fontScale.coerceAtLeast(1f)).toPx() }
+        val singletonIds = remember(visible) {
+            visible.filter { OverviewWidgetDefinitions[it.type]?.multiple == false }.mapTo(HashSet()) { it.id }
+        }
+        val resizableBySpan = remember(placements, singletonIds) {
+            placements.filterNot { it.id in singletonIds }.sortedBy { it.rows }
+        }
+        val gap = with(density) { OverviewSpacing.cardGap.toPx() }
+        val rowHeight = with(density) {
+            val contentRow = OverviewSpacing.rowUnit(fontScale)
+            val editorRow = EditorMenuRegion + EditorResizeHandle
+            (if (editing) maxOf(contentRow, editorRow) else contentRow).toPx()
+        }
         val availableWidth = with(density) { maxWidth.toPx() }
         val cellWidth = (availableWidth - gap * (columns - 1)) / columns
         val widthPitch = cellWidth + gap
         val heightPitch = rowHeight + gap
+        val activeHeightPitch by rememberUpdatedState(heightPitch)
         val rowCount = placements.maxOfOrNull { it.row + it.rows } ?: 0
-        fun rowGeometry(heights: Map<String, Int>): Pair<List<Float>, List<Float>> {
+        /** Singletons keep their natural height; resizable widgets share the extra height they need across their rows. */
+        fun rowGeometry(natural: Map<String, Int>, fit: Map<String, Int>): Pair<List<Float>, List<Float>> {
             val rows = MutableList(rowCount) { 0f }
             placements.forEach { p ->
-                if (OverviewWidgetDefinitions[visible.first { it.id == p.id }.type]?.multiple == false) {
-                    rows[p.row] = maxOf(rows[p.row], (heights[p.id] ?: rowHeight.roundToInt()).toFloat())
-                } else repeat(p.rows) { row -> rows[p.row + row] = maxOf(rows[p.row + row], rowHeight) }
+                if (p.id in singletonIds) rows[p.row] = maxOf(rows[p.row], (natural[p.id] ?: rowHeight.roundToInt()).toFloat())
+                else repeat(p.rows) { row -> rows[p.row + row] = maxOf(rows[p.row + row], rowHeight) }
+            }
+            resizableBySpan.forEach { p ->
+                val needed = fit[p.id]?.toFloat() ?: return@forEach
+                val span = p.row until p.row + p.rows
+                val current = span.sumOf { rows[it].toDouble() }.toFloat() + gap * (p.rows - 1)
+                if (needed > current) span.forEach { rows[it] += (needed - current) / p.rows }
             }
             val tops = mutableListOf(headerHeight.toFloat())
             rows.forEach { height -> tops.add(tops.last() + height + gap) }
             return tops to rows
         }
-        val (rowTops, _) = rowGeometry(naturalHeights)
-        val activeRowTops by rememberUpdatedState(rowTops)
+        fun spanHeight(p: OverviewPlacement, rows: List<Float>): Float =
+            (p.row until p.row + p.rows).sumOf { rows.getOrElse(it) { rowHeight }.toDouble() }.toFloat() + gap * (p.rows - 1)
+        var rowTops by remember { mutableStateOf(listOf(0f)) }
         val activeNaturalHeights by rememberUpdatedState(naturalHeights)
-        fun topOf(p: OverviewPlacement): Float = activeRowTops.getOrElse(p.row) { p.row * heightPitch }
+        fun topOf(p: OverviewPlacement): Float = rowTops.getOrElse(p.row) { p.row * activeHeightPitch }
         // Row height reserves space; each card keeps its own natural or selected height.
         fun heightOf(p: OverviewPlacement): Float =
-            activeNaturalHeights[p.id]?.toFloat() ?: (p.rows * heightPitch - gap)
+            activeNaturalHeights[p.id]?.toFloat() ?: (p.rows * activeHeightPitch - gap)
         val activePlacements by rememberUpdatedState(placements)
         val activeWidgets by rememberUpdatedState(widgets)
         val onMoveLatest by rememberUpdatedState(onMove)
@@ -180,12 +197,22 @@ internal fun OverviewWidgetGrid(
             }
         }
         val provider = object : LazyLayoutItemProvider {
-            override val itemCount: Int get() = visible.size + 1
-            override fun getKey(index: Int): Any = if (index == visible.size) "overview-header" else visible[index].id
-            override fun getContentType(index: Int): Any = if (index == visible.size) "overview-header" else visible[index].type
+            override val itemCount: Int get() = visible.size * 2 + 1
+            override fun getKey(index: Int): Any = when {
+                index < visible.size -> "card:${visible[index].id}"
+                index == visible.size -> "overview-header"
+                else -> "fit:${visible[index - visible.size - 1].id}"
+            }
             @Composable override fun Item(index: Int, key: Any) {
                 if (index == visible.size) {
                     Box { header() }
+                    return
+                }
+                if (index > visible.size) {
+                    Box(Modifier.fillMaxWidth().clearAndSetSemantics {
+                        hideFromAccessibility()
+                        testTag = OverviewFitProbeTag
+                    }) { content(visible[index - visible.size - 1]) }
                     return
                 }
                 val widget = visible[index]
@@ -198,7 +225,7 @@ internal fun OverviewWidgetGrid(
                     alpha = if (widget.id == draggedId || widget.id == resizingId) 0f else 1f
                     translationX = (animated.x - target.x).toFloat()
                     translationY = (animated.y - target.y).toFloat()
-                }) {
+                }, propagateMinConstraints = true) {
                     OverviewWidgetHost(widget, editing, canMove, activeWidgets,
                         onMove, onChange, onConfigure, onRemove, onDuplicate,
                         content)
@@ -208,7 +235,7 @@ internal fun OverviewWidgetGrid(
         LazyLayout(itemProvider = { provider }, modifier = Modifier.fillMaxSize()
             // A gesture belongs to the viewport, not a lazy cell that can be recreated
             // when its index or size changes while the pointer is still down.
-            .pointerInput(columns, widthPitch, heightPitch) {
+            .pointerInput(columns, widthPitch) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (!currentEnabled) return@awaitEachGesture
@@ -231,16 +258,17 @@ internal fun OverviewWidgetGrid(
                     }
                     val origin = Offset(placement.column * widthPitch, topOf(placement) - scrollOffset)
                     // The top-end menu owns its entire hold-and-drag stream.
-                    val menuHandle = with(density) { 56.dp.toPx() }
+                    val menuHandle = with(density) { EditorMenuRegion.toPx() }
                     if (currentEditing &&
                         down.position.x >= origin.x + placement.columns * widthPitch - gap - menuHandle &&
                         down.position.y < origin.y + menuHandle
                     ) return@awaitEachGesture
-                    val handle = with(density) { 48.dp.toPx() }
+                    val handle = with(density) { EditorResizeHandle.toPx() }
                     val resize = currentEditing && definition?.multiple == true && widget.config() != null &&
                         down.position.x >= origin.x + placement.columns * widthPitch - gap - handle &&
                         down.position.y >= origin.y + heightOf(placement) - handle
                     if (resize) {
+                        val resizeHeightPitch = activeHeightPitch
                         down.consume()
                         resizingId = widget.id
                         resizePosition = origin
@@ -261,11 +289,11 @@ internal fun OverviewWidgetGrid(
                                 resizeSize = Offset(
                                     (startPixels.x + delta.x).coerceIn(sizes.minOf { it.columns }.coerceAtMost(columns) * widthPitch - gap,
                                         sizes.maxOf { it.columns }.coerceAtMost(columns) * widthPitch - gap),
-                                    (startPixels.y + delta.y).coerceIn(sizes.minOf { it.rows } * heightPitch - gap,
-                                        sizes.maxOf { it.rows } * heightPitch - gap),
+                                    (startPixels.y + delta.y).coerceIn(sizes.minOf { it.rows } * resizeHeightPitch - gap,
+                                        sizes.maxOf { it.rows } * resizeHeightPitch - gap),
                                 )
                                 val desiredColumns = startSize.columns + delta.x / widthPitch
-                                val desiredRows = startSize.rows + delta.y / heightPitch
+                                val desiredRows = startSize.rows + delta.y / resizeHeightPitch
                                 val nearest = requireNotNull(definition).sizes.minBy { size ->
                                     val x = size.columns - desiredColumns
                                     val y = size.rows - desiredRows
@@ -305,7 +333,7 @@ internal fun OverviewWidgetGrid(
                             val index = row.minOf { p -> original.indexOfFirst { it.id == p.id } }
                             DragSlot((index - if (index > from) 1 else 0).coerceAtLeast(0), true,
                                 Offset(0f, topOf(row.first()) - gap / 2f))
-                        } + DragSlot(original.lastIndex, true, Offset(0f, activeRowTops.last() - gap / 2f))
+                        } + DragSlot(original.lastIndex, true, Offset(0f, rowTops.last() - gap / 2f))
                         val dragHalfSize = Offset((placement.columns * widthPitch - gap) / 2f, heightOf(placement) / 2f)
                         val small = minOf(widget.size.columns, columns) < columns && definition?.multiple == true
                         val threshold = with(density) { 16.dp.toPx() }
@@ -374,9 +402,21 @@ internal fun OverviewWidgetGrid(
                         p.id to compose(index).map { it.measure(Constraints(minWidth = width, maxWidth = width)) }
                     }
                 }.toMap()
-                val heights = natural.mapValues { (_, cells) -> cells.maxOfOrNull { it.height } ?: 0 }
+                val singletonHeights = natural.mapValues { (_, cells) -> cells.maxOfOrNull { it.height } ?: 0 }
+                // Probe natural height separately so the placed card can use the final row height.
+                val fit = placements.mapIndexedNotNull { index, p ->
+                    if (p.id in natural) null else {
+                        val width = (p.columns * widthPitch - gap).roundToInt().coerceAtLeast(1)
+                        val cells = compose(visible.size + 1 + index)
+                        p.id to (cells.maxOfOrNull { it.measure(Constraints(width, width)).height } ?: 0)
+                    }
+                }.toMap()
+                val (measuredTops, measuredRows) = rowGeometry(singletonHeights, fit)
+                rowTops = measuredTops
+                val heights = placements.associate { p ->
+                    p.id to (singletonHeights[p.id] ?: spanHeight(p, measuredRows).roundToInt().coerceAtLeast(1))
+                }
                 if (naturalHeights != heights) naturalHeights = heights
-                val (measuredTops, _) = rowGeometry(heights)
                 val extent = (measuredTops.lastOrNull() ?: 0f) - gap
                 maxScroll = (extent + gap + clearance - constraints.maxHeight).coerceAtLeast(0f)
                 var offset = scrollOffset.coerceIn(0f, maxScroll)
@@ -394,11 +434,13 @@ internal fun OverviewWidgetGrid(
                 if (scrollOffset != offset) scrollOffset = offset
                 val measured = placements.mapIndexedNotNull { index, p ->
                     val top = measuredTops[p.row] - offset
-                    val height = heights[p.id]?.toFloat() ?: (p.rows * heightPitch - gap)
+                    val height = heights.getValue(p.id)
                     // Retain the active gesture owner after reordering moves its cell.
                     if (p.id != draggedId && p.id != resizingId && (top + height < -heightPitch || top > constraints.maxHeight + heightPitch)) null else {
-                        val cells = natural[p.id] ?: compose(index).map { it.measure(Constraints.fixed(
-                            (p.columns * widthPitch - gap).roundToInt().coerceAtLeast(1), height.roundToInt().coerceAtLeast(1))) }
+                        val cells = natural[p.id] ?: run {
+                            val width = (p.columns * widthPitch - gap).roundToInt().coerceAtLeast(1)
+                            compose(index).map { it.measure(Constraints.fixed(width, height)) }
+                        }
                         Triple(p, cells, top.roundToInt())
                     }
                 }
@@ -465,9 +507,11 @@ private fun OverviewWidgetHost(
                 }) }
                 add(CustomAccessibilityAction("移除$title") { onRemove(widget.id); true })
             }
-        }) {
-        Box(Modifier.padding(if (editing && definition?.multiple == false && widget.type != "schedule") 8.dp else 0.dp)) { content(widget) }
-        if (editing) {
+        }, propagateMinConstraints = true) {
+        // Resizable cells are measured with their rows as the minimum height; the content fills it.
+        Box(Modifier.padding(if (editing && definition?.multiple == false && widget.type != "schedule") 8.dp else 0.dp),
+            propagateMinConstraints = true) { content(widget) }
+        if (editing) Box(Modifier.matchParentSize()) {
             // Intercepts content navigation while leaving drag gestures on the parent.
             Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.08f))
                 .pointerInput(widget.id, widget.configuration) { detectTapGestures(onTap = {
@@ -475,7 +519,7 @@ private fun OverviewWidgetHost(
                 }) })
             Box(Modifier.align(Alignment.TopEnd)) {
                 FilledTonalIconButton(onClick = { menu = true }, enabled = enabled,
-                    modifier = Modifier.pocketOverflowMenuAnchor(overflowMenu, enabled).padding(4.dp)) {
+                    modifier = Modifier.pocketOverflowMenuAnchor(overflowMenu, enabled).padding(EditorMenuPadding)) {
                     OutlinedRoundedSymbol("more_vert", contentDescription = "$title 元件選單")
                 }
                 PocketOverflowDropdownMenu(state = overflowMenu, expanded = menu, onDismissRequest = { menu = false }) {
@@ -517,7 +561,7 @@ private fun OverviewWidgetHost(
                 }
             }
             if (definition?.multiple == true && widget.config() != null) {
-                Box(Modifier.align(Alignment.BottomEnd).size(48.dp)
+                Box(Modifier.align(Alignment.BottomEnd).size(EditorResizeHandle)
                     .semantics { contentDescription = "調整$title 大小" },
                     contentAlignment = Alignment.BottomEnd) {
                     Text("◢", modifier = Modifier.padding(end = 8.dp, bottom = 8.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
@@ -526,6 +570,11 @@ private fun OverviewWidgetHost(
         }
     }
 }
+
+private val EditorMenuPadding = 4.dp
+private val EditorMenuRegion = 48.dp + EditorMenuPadding * 2
+private val EditorResizeHandle = 48.dp
+internal const val OverviewFitProbeTag = "overview-fit-probe"
 
 private data class DragSlot(val index: Int, val ownRow: Boolean, val center: Offset)
 
