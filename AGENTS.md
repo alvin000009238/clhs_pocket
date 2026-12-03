@@ -50,7 +50,7 @@ do not reintroduce an old implementation just to match a document.
 ## Boundaries to preserve
 
 - Keep one Guest-first App shell and Navigation 3 state. `ScoreViewModel.authState` is the auth authority; use `AuthGate` for protected content.
-- UI renders state. Overview consumes `OverviewState`; repositories and persistence stay outside Composables. Subject trends remain owned by `SubjectTrendStateOwner`.
+- UI renders state. Overview consumes `OverviewState`; repositories and persistence stay outside Composables. Subject trends remain owned by `SubjectTrendStateOwner`, and two-exam comparisons by `ExamComparisonStateOwner`.
 - School requests use `prepareSession(session)` and the synchronized cookie jar; preserve the shared dispatcher limit of four. Public clients never borrow school credentials.
 - Widget reads its dedicated snapshot and authority metadata, never credentials or school APIs. WebView receives only the unlocked in-memory session.
 - Preserve revocation, cleanup retry and account-generation guards. Privacy deletion failures must propagate; never turn them into successful cleanup.

@@ -97,16 +97,102 @@ private fun CreditSettingsStatePreview(state: SimulatorCreditUiState) {
 @Preview(name = "Grade subjects large text", widthDp = 320, heightDp = 900, fontScale = 2f)
 @Composable
 private fun GradeSubjectsBrowsingPreview() {
+    val report = FakeData.latestReport()
+    val analysis = buildGradeAnalysis(report, FakeData.previousReport(), "第二次段考")
+    val credits = com.clhs.score.data.SimulatorCredits.defaultCredits(report.subjects).orEmpty()
     ScoreTheme {
         Surface {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
-                SubjectsTab(
-                    analyses = buildGradeAnalysis(MockGradeSystem.generateReport()).subjects,
-                    expandedSubjectKeys = emptySet(),
-                    onToggleSubject = {},
+                CompactSubjectsList(
+                    analyses = analysis.subjects,
+                    appliedCredits = credits,
+                    onSelectSubject = {},
                 )
             }
         }
+    }
+}
+
+@Preview(name = "Subject detail light", widthDp = 390, heightDp = 844)
+@Preview(name = "Subject detail dark", widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Subject detail large text", widthDp = 320, heightDp = 900, fontScale = 2f)
+@Composable
+private fun SubjectDetailSheetPreview() {
+    val report = FakeData.latestReport()
+    val analysis = buildGradeAnalysis(report, FakeData.previousReport(), "第二次段考")
+    ScoreTheme {
+        Surface {
+            SubjectDetailContent(
+                analysis = analysis.subjects.first(),
+                credit = 4,
+                onOpenTrend = {},
+                onOpenSimulator = {},
+                onClose = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Grades analysis light", widthDp = 390, heightDp = 1200)
+@Preview(name = "Grades analysis dark", widthDp = 390, heightDp = 1200, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Grades analysis large text", widthDp = 320, heightDp = 1400, fontScale = 2f)
+@Composable
+private fun GradesAnalysisTabPreview() {
+    val report = FakeData.latestReport()
+    val analysis = buildGradeAnalysis(report, FakeData.previousReport(), "第二次段考")
+    val credits = com.clhs.score.data.SimulatorCredits.defaultCredits(report.subjects).orEmpty()
+    val trend = com.clhs.score.data.buildGradeTrend(FakeData.trendReports())
+    ScoreTheme {
+        Surface {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                GradesAnalysisTab(
+                    report = report,
+                    analysis = analysis,
+                    summaryDisplay = com.clhs.score.data.gradeSummaryDisplay(report, credits, true),
+                    appliedCredits = credits,
+                    canOpenComparison = true,
+                    isLoadingTrend = false,
+                    trendError = null,
+                    trend = trend,
+                    onSelectSubject = {},
+                    onOpenScoreSimulator = {},
+                    onOpenSubjectTrend = {},
+                    onOpenExamComparison = {},
+                    onOpenCreditSettings = {},
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "Exam comparison light", widthDp = 390, heightDp = 844)
+@Preview(name = "Exam comparison dark", widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun ExamComparisonPreview() {
+    val structure = FakeData.structure
+    val latestTerm = structure.last()
+    val baseRef = com.clhs.score.data.HistoryExamRef(latestTerm, latestTerm.exams[1])
+    val targetRef = com.clhs.score.data.HistoryExamRef(latestTerm, latestTerm.exams[2])
+    val comparison = com.clhs.score.data.buildExamPairComparison(
+        baseLabel = "114-上 第二次段考",
+        base = FakeData.previousReport(),
+        targetLabel = "114-上 期末考",
+        target = FakeData.latestReport(),
+    )
+    ScoreTheme {
+        ExamComparisonContent(
+            state = com.clhs.score.viewmodel.ExamComparisonUiState(
+                baseRef = baseRef,
+                targetRef = targetRef,
+                comparison = comparison,
+            ),
+            structure = structure,
+            onBack = {},
+            onSelectBase = {},
+            onSelectTarget = {},
+            onSwap = {},
+            onRetry = {},
+        )
     }
 }
 

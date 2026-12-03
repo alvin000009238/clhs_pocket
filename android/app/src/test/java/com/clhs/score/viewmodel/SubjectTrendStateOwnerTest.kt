@@ -53,6 +53,49 @@ class SubjectTrendStateOwnerTest {
         assertEquals(SubjectTrendUiState(), owner.state.value)
     }
 
+    @Test
+    fun openForSubjectMergesFamilyVariantsAndBuildsSummaries() = runTest {
+        val repository = RecordingGradeRepository()
+        val owner = SubjectTrendStateOwner(repository, NoOpAnalyticsLogger, this)
+
+        owner.openForSubject("選修數學甲", FakeData.structure, SESSION)
+        runCurrent()
+
+        assertEquals(TrendMetric.RAW_SCORE, owner.state.value.metric)
+        assertEquals(setOf("數學", "數學A", "選修數學甲"), owner.state.value.selectedSubjectKeys)
+
+        val families = buildSubjectFamilyOptions(owner.state.value.reports)
+        val mathFamily = families.first { it.baseName == "數學" }
+        assertEquals(listOf("數學", "數學A", "選修數學甲"), mathFamily.memberKeys)
+
+        val summaries = buildTrendSummaries(
+            owner.state.value.reports,
+            TrendMetric.RAW_SCORE,
+            owner.state.value.selectedSubjectKeys,
+        )
+        assertEquals(1, summaries.size)
+        assertEquals("數學", summaries.first().label)
+        assertEquals(6, summaries.first().count)
+
+        owner.toggleSubjectFamily(mathFamily)
+        assertEquals(emptySet<String>(), owner.state.value.selectedSubjectKeys)
+    }
+
+    @Test
+    fun switchingFromOverallToSubjectMetricAutoSelectsInitialFamilies() = runTest {
+        val repository = RecordingGradeRepository()
+        val owner = SubjectTrendStateOwner(repository, NoOpAnalyticsLogger, this)
+
+        owner.initialize(FakeData.structure, SESSION)
+        runCurrent()
+
+        assertEquals(TrendMetric.OVERALL_SUMMARY, owner.state.value.metric)
+        owner.setMetric(TrendMetric.CLASS_AVG_DIFF)
+
+        assertEquals(TrendMetric.CLASS_AVG_DIFF, owner.state.value.metric)
+        assert(owner.state.value.selectedSubjectKeys.isNotEmpty())
+    }
+
     private class RecordingGradeRepository : GradeRepository {
         val fetchCalls = mutableListOf<Pair<String, String>>()
 

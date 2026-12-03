@@ -395,4 +395,96 @@ class GradeAnalysisTest {
         )
     }
 
+    @Test
+    fun zScoreAndStrengthMetricsRankByStandardizedPerformanceWithFallback() {
+        val report = FakeData.latestReport()
+        val analysis = buildGradeAnalysis(report)
+        val metrics = buildSubjectStrengthMetrics(analysis)
+
+        assertTrue(metrics.isNotEmpty())
+        assertTrue(metrics.all { it.usesZScore })
+        assertEquals("選修數學甲", metrics.first().subject.subjectName)
+        assertTrue(metrics.first().value > 1.0)
+
+        // When standards lack standardDeviation, fall back cleanly to class average diff
+        val noSdReport = report.copy(standards = report.standards.map { it.copy(standardDeviation = null) })
+        val fallbackMetrics = buildSubjectStrengthMetrics(buildGradeAnalysis(noSdReport))
+        assertTrue(fallbackMetrics.all { !it.usesZScore })
+        assertEquals("選修數學甲", fallbackMetrics.first().subject.subjectName)
+    }
+
+    @Test
+    fun difficultySummaryIdentifiesHardestEasiestAndHighestSpread() {
+        val report = FakeData.latestReport()
+        val summary = buildExamDifficultySummary(buildGradeAnalysis(report))
+
+        assertNotNull(summary)
+        assertEquals("選修數學甲", summary!!.hardestSubject?.subjectName)
+        assertEquals("地理", summary.easiestSubject?.subjectName)
+        assertEquals("選修數學甲", summary.highestSpreadSubject?.subjectName)
+        assertEquals(14.2, summary.highestSpread ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun improvementImpactsPrioritizeCreditsAndTargetGapSafely() {
+        val report = FakeData.latestReport()
+        val analysis = buildGradeAnalysis(report)
+        val credits = SimulatorCredits.defaultCredits(report.subjects)!!
+
+        val impacts = buildImprovementImpacts(analysis, credits, limit = 3)
+        assertEquals(3, impacts.size)
+        assertTrue(impacts[0].potentialAverageGain >= impacts[1].potentialAverageGain)
+        assertTrue(impacts.all { it.averageGainPer10Points > 0.0 })
+        // Subjects below a standard target (國文 / 英文 / 化學) must outrank already-above-頂標 選修數學甲
+        assertTrue(impacts.none { it.targetLabel.startsWith("滿分") })
+        assertTrue(impacts.none { it.subject.subjectName == "選修數學甲" })
+
+        // Missing or empty credits return empty safely
+        assertTrue(buildImprovementImpacts(analysis, emptyMap()).isEmpty())
+        assertTrue(buildImprovementImpacts(analysis, mapOf("國文" to 4)).isEmpty())
+    }
+
+    @Test
+    fun examPairComparisonMatchesRenamedSubjectsAndDetectsRelativeProgress() {
+        val base = FakeData.previousReport() // 數學A = 82 (avg 70.5)
+        val target = FakeData.latestReport() // 選修數學甲 = 92 (avg 70.5)
+        val pair = buildExamPairComparison("第二次段考", base, "期末考", target)
+
+        assertTrue((pair.averageDelta ?: 0.0) > 0.0)
+        assertEquals(7, pair.classRankDelta)
+        val mathDiff = pair.subjectDiffs.first { it.subjectName == "選修數學甲" }
+        assertEquals("數學A", mathDiff.baseSubjectName)
+        assertEquals(10.0, mathDiff.scoreDelta ?: 0.0, 0.001)
+
+        // Harder exam: score drops 2 points, class average drops 8 points -> relative progress!
+        val harderTarget = target.copy(
+            subjects = target.subjects.map {
+                if (it.subjectName == "國文") it.copy(
+                    scoreDisplay = "74.00",
+                    score = 74.0,
+                    classAverageDisplay = "68.20",
+                    classAverage = 68.2,
+                ) else it
+            },
+        )
+        val relativePair = buildExamPairComparison("第二次段考", base, "模擬更難考", harderTarget)
+        val chinese = relativePair.subjectDiffs.first { it.subjectName == "國文" }
+        assertEquals("考卷變難，相對進步", chinese.relativeInsight)
+    }
+
+    @Test
+    fun adjacentExamsTraverseAcrossSemestersInChronologicalOrder() {
+        val adjFirst = FakeData.structure.adjacentExams("113_2", "113_2_E1")
+        assertNull(adjFirst.previous)
+        assertEquals("113_2_E2", adjFirst.next?.examValue)
+
+        val adjBoundary = FakeData.structure.adjacentExams("114_1", "114_1_E1")
+        assertEquals("113_2_E3", adjBoundary.previous?.examValue)
+        assertEquals("114_1_E2", adjBoundary.next?.examValue)
+
+        val adjLast = FakeData.structure.adjacentExams("114_1", "114_1_E4")
+        assertEquals("114_1_E2", adjLast.previous?.examValue)
+        assertNull(adjLast.next)
+    }
+
 }

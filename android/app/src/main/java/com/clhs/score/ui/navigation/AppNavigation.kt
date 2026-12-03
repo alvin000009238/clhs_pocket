@@ -54,8 +54,9 @@ sealed interface AppRoute : NavKey
 @Serializable data object ScheduleRoute : AppRoute
 @Serializable data object ScheduleCustomizationsRoute : AppRoute
 @Serializable data object GradesRoute : AppRoute
-@Serializable data object ScoreSimulatorRoute : AppRoute
-@Serializable data object SubjectTrendRoute : AppRoute
+@Serializable data class ScoreSimulatorRoute(val focusSubject: String? = null) : AppRoute
+@Serializable data class SubjectTrendRoute(val initialSubject: String? = null) : AppRoute
+@Serializable data object ExamComparisonRoute : AppRoute
 @Serializable data object CampusRoute : AppRoute
 @Serializable data object CampusSearchRoute : AppRoute
 @Serializable data class SchoolCalendarRoute(val eventId: String? = null) : AppRoute
@@ -107,8 +108,9 @@ fun AppRoute.authRequirement(): AuthRequirement = when (this) {
     ScheduleCustomizationsRoute,
     CourseNotificationSettingsRoute,
     GradesRoute,
-    ScoreSimulatorRoute,
-    SubjectTrendRoute,
+    is ScoreSimulatorRoute,
+    is SubjectTrendRoute,
+    ExamComparisonRoute,
     SchoolWebsiteRoute,
     AttendanceRoute,
     MeritRoute,
@@ -143,8 +145,9 @@ internal fun AppRoute.analyticsScreenName(): String = when (this) {
     ScheduleRoute -> AnalyticsScreenNames.SCHEDULE
     ScheduleCustomizationsRoute -> AnalyticsScreenNames.SCHEDULE_CUSTOMIZATIONS
     GradesRoute -> AnalyticsScreenNames.GRADES
-    ScoreSimulatorRoute -> AnalyticsScreenNames.SCORE_SIMULATOR
-    SubjectTrendRoute -> AnalyticsScreenNames.SUBJECT_TREND
+    is ScoreSimulatorRoute -> AnalyticsScreenNames.SCORE_SIMULATOR
+    is SubjectTrendRoute -> AnalyticsScreenNames.SUBJECT_TREND
+    ExamComparisonRoute -> AnalyticsScreenNames.EXAM_COMPARISON
     CampusRoute -> AnalyticsScreenNames.CAMPUS
     CampusSearchRoute -> AnalyticsScreenNames.CAMPUS_SEARCH
     is SchoolCalendarRoute -> AnalyticsScreenNames.SCHOOL_CALENDAR
@@ -298,7 +301,7 @@ private fun AppRoute.topLevelDestination(): TopLevelDestination? = when (this) {
     OverviewRoute -> TopLevelDestination.Overview
     ScheduleRoute, ScheduleCustomizationsRoute, CourseNotificationSettingsRoute ->
         TopLevelDestination.Schedule
-    GradesRoute, ScoreSimulatorRoute, SubjectTrendRoute -> TopLevelDestination.Grades
+    GradesRoute, is ScoreSimulatorRoute, is SubjectTrendRoute, ExamComparisonRoute -> TopLevelDestination.Grades
     CampusRoute,
     CampusSearchRoute,
     is SchoolCalendarRoute,

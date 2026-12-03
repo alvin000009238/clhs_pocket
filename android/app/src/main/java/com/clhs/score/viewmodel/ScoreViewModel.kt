@@ -168,6 +168,14 @@ class ScoreViewModel(
     )
     val subjectTrendState: StateFlow<SubjectTrendUiState> = subjectTrendOwner.state
 
+    private val examComparisonOwner = ExamComparisonStateOwner(
+        repository = repository,
+        scope = viewModelScope,
+        dispatcher = analysisDispatcher,
+        onAuthenticationExpired = ::handleSessionExpired,
+    )
+    val examComparisonState: StateFlow<ExamComparisonUiState> = examComparisonOwner.state
+
     internal val simulatorCreditOwner = SimulatorCreditStateOwner(
         repository = repository,
         scope = viewModelScope,
@@ -308,6 +316,32 @@ class ScoreViewModel(
             )
         }
         fetchGrades(yearValue, value, analyticsTrigger = AnalyticsValues.TRIGGER_EXAM_SELECT)
+    }
+
+    fun selectExamInYear(yearValue: String, examValue: String) {
+        val year = _gradesState.value.structure.firstOrNull { it.value == yearValue } ?: return
+        val exam = year.exams.firstOrNull { it.value == examValue } ?: return
+        val current = _gradesState.value
+        if (!current.isLoadingGrades &&
+            current.selectedYearValue == year.value &&
+            current.selectedExamValue == exam.value
+        ) return
+        gradeRequestId++
+        _gradesState.update {
+            it.copy(
+                isLoadingTrend = false,
+                isLoadingSimulatorHistory = false,
+                expandedSubjectKeys = emptySet(),
+                errorMessage = null,
+                gradeReminderChangeSet = null,
+            )
+        }
+        val trigger = if (year.value == current.selectedYearValue) {
+            AnalyticsValues.TRIGGER_EXAM_SELECT
+        } else {
+            AnalyticsValues.TRIGGER_YEAR_SELECT
+        }
+        fetchGrades(year.value, exam.value, analyticsTrigger = trigger)
     }
 
     fun toggleSubjectExpanded(subjectName: String) {
@@ -481,6 +515,7 @@ class ScoreViewModel(
                 }
             }.onSuccess { authenticatedSession ->
                 resetSubjectTrendState()
+                examComparisonOwner.reset()
                 simulatorCreditOwner.reset()
                 publishAuthenticated(authenticatedSession)
                 _loginState.update {
@@ -1215,8 +1250,12 @@ class ScoreViewModel(
         return requests.distinctBy { it.yearValue to it.examValue }
     }
 
-    fun initSubjectTrend() {
-        subjectTrendOwner.initialize(_gradesState.value.structure, session)
+    fun initSubjectTrend(initialSubject: String? = null) {
+        if (initialSubject != null) {
+            subjectTrendOwner.openForSubject(initialSubject, _gradesState.value.structure, session)
+        } else {
+            subjectTrendOwner.initialize(_gradesState.value.structure, session)
+        }
     }
 
     fun setSubjectTrendYears(yearValues: Set<String>) {
@@ -1225,6 +1264,46 @@ class ScoreViewModel(
 
     fun toggleSubjectTrendSubject(subjectKey: String) {
         subjectTrendOwner.toggleSubject(subjectKey)
+    }
+
+    fun toggleSubjectTrendFamily(family: SubjectFamilyOption) {
+        subjectTrendOwner.toggleSubjectFamily(family)
+    }
+
+    fun setSubjectTrendMetric(metric: TrendMetric) {
+        subjectTrendOwner.setMetric(metric)
+    }
+
+    fun setSubjectTrendClassAverageOverlay(show: Boolean) {
+        subjectTrendOwner.setShowClassAverageOverlay(show)
+    }
+
+    fun openExamComparison() {
+        val state = _gradesState.value
+        examComparisonOwner.open(
+            structure = state.structure,
+            currentYearValue = state.selectedYearValue,
+            currentExamValue = state.selectedExamValue,
+            currentReport = state.report,
+            cachedPreviousReport = state.comparisonReport,
+            session = session,
+        )
+    }
+
+    fun selectExamComparisonBase(ref: com.clhs.score.data.HistoryExamRef) {
+        examComparisonOwner.selectBase(ref, session)
+    }
+
+    fun selectExamComparisonTarget(ref: com.clhs.score.data.HistoryExamRef) {
+        examComparisonOwner.selectTarget(ref, session)
+    }
+
+    fun swapExamComparison() {
+        examComparisonOwner.swap(session)
+    }
+
+    fun retryExamComparison() {
+        examComparisonOwner.retry(session)
     }
 
     companion object {
@@ -1306,8 +1385,9 @@ class ScoreViewModel(
         pendingReminderTarget = null
         ensuredGradeReminderWorkKey = null
         val subjectTrendJob = resetSubjectTrendState()
+        val examComparisonJob = examComparisonOwner.reset()
         val simulatorCreditJob = simulatorCreditOwner.reset()
-        val jobs = sessionJobs() + listOfNotNull(subjectTrendJob, simulatorCreditJob) + studentRecordsJobs
+        val jobs = sessionJobs() + listOfNotNull(subjectTrendJob, examComparisonJob, simulatorCreditJob) + studentRecordsJobs
         jobs.forEach(Job::cancel)
         val previousLogout = logoutJob
         logoutJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {

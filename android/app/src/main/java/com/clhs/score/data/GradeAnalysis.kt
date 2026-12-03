@@ -5,6 +5,7 @@ import java.math.RoundingMode
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 data class PercentileInfo(
     val rank: Int,
@@ -22,6 +23,72 @@ data class SubjectAnalysis(
     val standardDistance: String?,
     val distributionSummary: String?,
     val comparison: SubjectComparison?,
+    val zScore: Double? = null,
+    val classPercentile: PercentileInfo? = null,
+    val yearPercentile: PercentileInfo? = null,
+)
+
+data class SubjectStrengthMetric(
+    val subject: SubjectScore,
+    val analysis: SubjectAnalysis,
+    val value: Double,
+    val usesZScore: Boolean,
+)
+
+data class ExamDifficultySummary(
+    val hardestSubject: SubjectScore?,
+    val easiestSubject: SubjectScore?,
+    val highestSpreadSubject: SubjectScore?,
+    val highestSpread: Double?,
+    val averageSpread: Double?,
+)
+
+data class ImprovementImpactItem(
+    val subject: SubjectScore,
+    val credit: Int,
+    val averageGainPer10Points: Double,
+    val targetLabel: String,
+    val targetScore: Double,
+    val gapToTarget: Double,
+    val potentialAverageGain: Double,
+)
+
+data class ExamPairSubjectDiff(
+    val subjectName: String,
+    val baseSubjectName: String?,
+    val targetScore: Double?,
+    val baseScore: Double?,
+    val scoreDelta: Double?,
+    val targetClassAverage: Double?,
+    val baseClassAverage: Double?,
+    val diffDelta: Double?,
+    val targetZScore: Double?,
+    val baseZScore: Double?,
+    val zScoreDelta: Double?,
+    val targetClassRank: Int?,
+    val baseClassRank: Int?,
+    val classRankDelta: Int?,
+    val relativeInsight: String?,
+)
+
+data class ExamPairComparison(
+    val baseLabel: String,
+    val targetLabel: String,
+    val baseAverage: Double?,
+    val targetAverage: Double?,
+    val averageDelta: Double?,
+    val baseClassRank: Int?,
+    val targetClassRank: Int?,
+    val classRankDelta: Int?,
+    val baseCategoryRank: Int?,
+    val targetCategoryRank: Int?,
+    val categoryRankDelta: Int?,
+    val subjectDiffs: List<ExamPairSubjectDiff>,
+)
+
+data class AdjacentExams(
+    val previous: HistoryExamRef? = null,
+    val next: HistoryExamRef? = null,
 )
 
 data class GradeAnalysis(
@@ -94,7 +161,26 @@ data class GradeComparison(
 data class SubjectComparison(
     val subjectName: String,
     val scoreDelta: Double,
+    val previousScore: Double? = null,
+    val previousClassAverage: Double? = null,
+    val diffDelta: Double? = null,
 )
+
+fun SubjectScore.hasValidScore(): Boolean =
+    !absent && !cheating && (scoreDisplay.toDoubleOrNull() != null || (scoreDisplay.isBlank() && score != null))
+
+fun SubjectScore.hasValidClassAverage(): Boolean =
+    classAverageDisplay.toDoubleOrNull() != null || (classAverageDisplay.isBlank() && classAverage != null)
+
+fun subjectZScore(subject: SubjectScore, standard: GradeStandard?): Double? {
+    if (!subject.hasValidScore()) return null
+    val sd = standard?.standardDeviation?.takeIf { it > 0.0 && it.isFinite() } ?: return null
+    val mean = subject.classAverageDisplay.toDoubleOrNull()
+        ?: subject.classAverage
+        ?: standard.average
+        ?: return null
+    return (subject.scoreValue - mean) / sd
+}
 
 fun buildGradeAnalysis(
     report: GradeReport,
@@ -118,6 +204,9 @@ fun buildGradeAnalysis(
             standardDistance = standard?.let { standardDistance(subject.scoreValue, it) },
             distributionSummary = standard?.let { distributionSummary(subject.scoreValue, it) },
             comparison = subjectComparisons[cleanSubjectName(subject.subjectName)],
+            zScore = subjectZScore(subject, standard),
+            classPercentile = percentile(subject.classRank?.toDouble(), subject.classRankCount),
+            yearPercentile = percentile(subject.yearRank?.toDouble(), subject.yearRankCount),
         )
     }
     val strengths = report.subjects
@@ -151,9 +240,17 @@ fun buildGradeComparison(
     val subjectComparisons = current.subjects.mapNotNull { subject ->
         val key = cleanSubjectName(subject.subjectName)
         val previousSubject = previousBySubject[key] ?: return@mapNotNull null
+        val diffDelta = if (subject.hasValidScore() && previousSubject.hasValidScore() &&
+            subject.hasValidClassAverage() && previousSubject.hasValidClassAverage()
+        ) {
+            subject.diffValue - previousSubject.diffValue
+        } else null
         key to SubjectComparison(
             subjectName = subject.subjectName,
             scoreDelta = subject.scoreValue - previousSubject.scoreValue,
+            previousScore = previousSubject.takeIf { it.hasValidScore() }?.scoreValue,
+            previousClassAverage = previousSubject.takeIf { it.hasValidClassAverage() }?.classAverageValue,
+            diffDelta = diffDelta,
         )
     }.toMap()
     return GradeComparison(
@@ -408,4 +505,211 @@ private fun distributionSummary(score: Double, standard: GradeStandard): String 
         if (score >= it) "高於均標" else "低於均標"
     } ?: "均標資料不足"
     return "位於 ${mine.label}，該級距 ${mine.count} 人，$medianText"
+}
+
+fun buildSubjectStrengthMetrics(analysis: GradeAnalysis): List<SubjectStrengthMetric> {
+    val valid = analysis.subjects.filter { it.subject.hasValidScore() }
+    if (valid.isEmpty()) return emptyList()
+    val withZ = valid.mapNotNull { item -> item.zScore?.let { item to it } }
+    val useZScore = withZ.size >= 2 && withZ.size == valid.size
+    return if (useZScore) {
+        withZ.map { (item, z) ->
+            SubjectStrengthMetric(item.subject, item, z, usesZScore = true)
+        }.sortedByDescending { it.value }
+    } else {
+        valid.filter { it.subject.hasValidClassAverage() }.map { item ->
+            SubjectStrengthMetric(item.subject, item, item.subject.diffValue, usesZScore = false)
+        }.sortedByDescending { it.value }
+    }
+}
+
+fun buildExamDifficultySummary(analysis: GradeAnalysis): ExamDifficultySummary? {
+    val withAvg = analysis.subjects.filter { it.subject.hasValidClassAverage() }
+    val withSd = analysis.subjects.mapNotNull { item ->
+        val sd = item.standard?.standardDeviation?.takeIf { it > 0.0 && it.isFinite() } ?: return@mapNotNull null
+        item.subject to sd
+    }
+    if (withAvg.isEmpty() && withSd.isEmpty()) return null
+    val hardest = withAvg.minByOrNull { it.subject.classAverageValue }?.subject
+    val easiest = withAvg.maxByOrNull { it.subject.classAverageValue }?.subject
+    val highestSpreadEntry = withSd.maxByOrNull { it.second }
+    val avgSpread = withSd.takeIf { it.isNotEmpty() }?.let { list ->
+        list.sumOf { it.second } / list.size.toDouble()
+    }
+    return ExamDifficultySummary(
+        hardestSubject = hardest,
+        easiestSubject = easiest,
+        highestSpreadSubject = highestSpreadEntry?.first,
+        highestSpread = highestSpreadEntry?.second,
+        averageSpread = avgSpread,
+    )
+}
+
+fun buildImprovementImpacts(
+    analysis: GradeAnalysis,
+    appliedCredits: Map<String, Int>,
+    limit: Int = 3,
+): List<ImprovementImpactItem> {
+    if (appliedCredits.isEmpty()) return emptyList()
+    val validSubjects = analysis.subjects.filter { it.subject.hasValidScore() }
+    if (validSubjects.isEmpty()) return emptyList()
+    val resolvedCredits = validSubjects.associate { item ->
+        val key = cleanSubjectName(item.subject.subjectName)
+        val credit = appliedCredits[key]?.takeIf { it in 1..SimulatorCredits.MAX_CREDITS } ?: return emptyList()
+        key to credit
+    }
+    val totalCredits = resolvedCredits.values.sum()
+    if (totalCredits <= 0) return emptyList()
+
+    return validSubjects.mapNotNull { item ->
+        val subject = item.subject
+        val score = subject.scoreValue
+        if (score >= 99.95) return@mapNotNull null
+        val key = cleanSubjectName(subject.subjectName)
+        val credit = resolvedCredits.getValue(key)
+        val standard = item.standard
+        val (targetLabel, targetScore, isStretchTarget) = when {
+            subject.flunk || score < 60.0 -> Triple("及格 60", 60.0, false)
+            standard?.average != null && score < standard.average ->
+                Triple("均標 ${"%.0f".format(standard.average)}", standard.average, false)
+            standard?.front != null && score < standard.front ->
+                Triple("前標 ${"%.0f".format(standard.front)}", standard.front, false)
+            standard?.top != null && score < standard.top ->
+                Triple("頂標 ${"%.0f".format(standard.top)}", standard.top, false)
+            subject.hasValidClassAverage() && score < subject.classAverageValue ->
+                Triple("班均 ${"%.0f".format(subject.classAverageValue)}", subject.classAverageValue, false)
+            else -> Triple("滿分 100", 100.0, true)
+        }
+        val gap = (targetScore - score).coerceAtLeast(0.0)
+        if (gap < 0.5) return@mapNotNull null
+        val gainPer10 = 10.0 * credit.toDouble() / totalCredits.toDouble()
+        val potentialGain = gap * credit.toDouble() / totalCredits.toDouble()
+        isStretchTarget to ImprovementImpactItem(
+            subject = subject,
+            credit = credit,
+            averageGainPer10Points = gainPer10,
+            targetLabel = targetLabel,
+            targetScore = targetScore,
+            gapToTarget = gap,
+            potentialAverageGain = potentialGain,
+        )
+    }.sortedWith(
+        compareBy<Pair<Boolean, ImprovementImpactItem>> { it.first }
+            .thenByDescending { it.second.potentialAverageGain }
+            .thenByDescending { it.second.credit }
+            .thenBy { it.second.subject.scoreValue },
+    ).map { it.second }.take(limit)
+}
+
+fun buildExamPairComparison(
+    baseLabel: String,
+    base: GradeReport,
+    targetLabel: String,
+    target: GradeReport,
+): ExamPairComparison {
+    val baseByExact = base.subjects.mapIndexed { index, subject ->
+        cleanSubjectName(subject.subjectName) to (subject to base.standardFor(subject, index))
+    }.toMap()
+    val baseByFamily = base.subjects.mapIndexed { index, subject ->
+        getSubjectBaseName(cleanSubjectName(subject.subjectName).substringBefore("-")) to
+            (subject to base.standardFor(subject, index))
+    }.groupBy({ it.first }, { it.second })
+
+    val diffs = target.subjects.mapIndexed { index, targetSubject ->
+        val exactKey = cleanSubjectName(targetSubject.subjectName)
+        val familyKey = getSubjectBaseName(exactKey.substringBefore("-"))
+        val matched = baseByExact[exactKey]
+            ?: baseByFamily[familyKey]?.singleOrNull()
+        val baseSubject = matched?.first
+        val baseStandard = matched?.second
+        val targetStandard = target.standardFor(targetSubject, index)
+
+        val targetScore = targetSubject.takeIf { it.hasValidScore() }?.scoreValue
+        val baseScore = baseSubject?.takeIf { it.hasValidScore() }?.scoreValue
+        val scoreDelta = if (targetScore != null && baseScore != null) targetScore - baseScore else null
+
+        val targetAvg = targetSubject.takeIf { it.hasValidClassAverage() }?.classAverageValue
+        val baseAvg = baseSubject?.takeIf { it.hasValidClassAverage() }?.classAverageValue
+        val diffDelta = if (targetScore != null && targetAvg != null && baseScore != null && baseAvg != null) {
+            (targetScore - targetAvg) - (baseScore - baseAvg)
+        } else null
+
+        val targetZ = subjectZScore(targetSubject, targetStandard)
+        val baseZ = baseSubject?.let { subjectZScore(it, baseStandard) }
+        val zDelta = if (targetZ != null && baseZ != null) targetZ - baseZ else null
+
+        val rankDelta = if (targetSubject.classRank != null && baseSubject?.classRank != null) {
+            baseSubject.classRank - targetSubject.classRank
+        } else null
+
+        val insight = when {
+            scoreDelta != null && diffDelta != null && scoreDelta < -0.5 && diffDelta > 1.0 -> "考卷變難，相對進步"
+            scoreDelta != null && diffDelta != null && scoreDelta > 0.5 && diffDelta < -1.0 -> "考卷變易，相對回落"
+            scoreDelta != null && diffDelta != null && scoreDelta > 2.0 && diffDelta > 1.0 -> "分數與相對表現同步提升"
+            scoreDelta != null && diffDelta != null && scoreDelta < -2.0 && diffDelta < -1.0 -> "分數與相對表現同步下滑"
+            else -> null
+        }
+
+        ExamPairSubjectDiff(
+            subjectName = exactKey,
+            baseSubjectName = baseSubject?.let { cleanSubjectName(it.subjectName) }?.takeIf { it != exactKey },
+            targetScore = targetScore,
+            baseScore = baseScore,
+            scoreDelta = scoreDelta,
+            targetClassAverage = targetAvg,
+            baseClassAverage = baseAvg,
+            diffDelta = diffDelta,
+            targetZScore = targetZ,
+            baseZScore = baseZ,
+            zScoreDelta = zDelta,
+            targetClassRank = targetSubject.classRank,
+            baseClassRank = baseSubject?.classRank,
+            classRankDelta = rankDelta,
+            relativeInsight = insight,
+        )
+    }
+
+    val baseAvg = base.examSummary?.averageScoreDisplay?.toDoubleOrNull()
+    val targetAvg = target.examSummary?.averageScoreDisplay?.toDoubleOrNull()
+    return ExamPairComparison(
+        baseLabel = baseLabel,
+        targetLabel = targetLabel,
+        baseAverage = baseAvg,
+        targetAverage = targetAvg,
+        averageDelta = if (baseAvg != null && targetAvg != null) targetAvg - baseAvg else null,
+        baseClassRank = base.examSummary?.classRank?.toInt(),
+        targetClassRank = target.examSummary?.classRank?.toInt(),
+        classRankDelta = rankDelta(target.examSummary?.classRank, base.examSummary?.classRank),
+        baseCategoryRank = base.examSummary?.categoryRank?.toInt(),
+        targetCategoryRank = target.examSummary?.categoryRank?.toInt(),
+        categoryRankDelta = rankDelta(target.examSummary?.categoryRank, base.examSummary?.categoryRank),
+        subjectDiffs = diffs,
+    )
+}
+
+fun List<YearTermOption>.orderedExamRefs(): List<HistoryExamRef> = sortedWith(
+    compareBy({ it.sortKey().first }, { it.sortKey().second }),
+).flatMap { yearTerm ->
+    yearTerm.exams.map { exam -> HistoryExamRef(yearTerm, exam) }
+}
+
+fun List<YearTermOption>.adjacentExams(
+    yearValue: String?,
+    examValue: String?,
+): AdjacentExams {
+    if (yearValue.isNullOrBlank() || examValue.isNullOrBlank()) return AdjacentExams()
+    val ordered = orderedExamRefs()
+    val index = ordered.indexOfFirst { it.yearValue == yearValue && it.examValue == examValue }
+    if (index < 0) return AdjacentExams()
+    return AdjacentExams(
+        previous = ordered.getOrNull(index - 1),
+        next = ordered.getOrNull(index + 1),
+    )
+}
+
+fun computeSeriesStdDev(values: List<Double>): Double? {
+    if (values.size < 2) return null
+    val mean = values.sum() / values.size.toDouble()
+    val variance = values.sumOf { (it - mean) * (it - mean) } / values.size.toDouble()
+    return sqrt(variance)
 }

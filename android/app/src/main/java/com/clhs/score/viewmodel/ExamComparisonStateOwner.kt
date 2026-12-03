@@ -1,0 +1,217 @@
+package com.clhs.score.viewmodel
+
+import com.clhs.score.data.AuthenticatedSession
+import com.clhs.score.data.ExamPairComparison
+import com.clhs.score.data.GradeReport
+import com.clhs.score.data.GradeRepository
+import com.clhs.score.data.HistoryExamRef
+import com.clhs.score.data.SchoolAuthenticationException
+import com.clhs.score.data.YearTermOption
+import com.clhs.score.data.buildExamPairComparison
+import com.clhs.score.data.orderedExamRefs
+import com.clhs.score.data.parseYearTerm
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class ExamComparisonUiState(
+    val baseRef: HistoryExamRef? = null,
+    val targetRef: HistoryExamRef? = null,
+    val isLoading: Boolean = false,
+    val comparison: ExamPairComparison? = null,
+    val errorMessage: String? = null,
+)
+
+internal class ExamComparisonStateOwner(
+    private val repository: GradeRepository,
+    private val scope: CoroutineScope,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val onAuthenticationExpired: () -> Unit = {},
+) {
+    private var requestId = 0
+    private var loadJob: Job? = null
+    private val reportCache = mutableMapOf<Pair<String, String>, GradeReport>()
+    private val _state = MutableStateFlow(ExamComparisonUiState())
+
+    val state: StateFlow<ExamComparisonUiState> = _state
+
+    fun open(
+        structure: List<YearTermOption>,
+        currentYearValue: String?,
+        currentExamValue: String?,
+        currentReport: GradeReport?,
+        cachedPreviousReport: GradeReport?,
+        session: AuthenticatedSession?,
+    ) {
+        val ordered = structure.orderedExamRefs()
+        if (ordered.size < 2) {
+            _state.value = ExamComparisonUiState(
+                targetRef = ordered.lastOrNull(),
+                errorMessage = "至少需要兩次段考才能進行對比",
+            )
+            return
+        }
+
+        val currentIndex = ordered.indexOfFirst {
+            it.yearValue == currentYearValue && it.examValue == currentExamValue
+        }.takeIf { it >= 0 } ?: ordered.lastIndex
+
+        val targetRef = ordered[currentIndex]
+        val baseRef = if (currentIndex > 0) ordered[currentIndex - 1] else ordered[currentIndex + 1]
+
+        if (currentReport != null) {
+            reportCache[targetRef.yearValue to targetRef.examValue] = currentReport
+        }
+        if (cachedPreviousReport != null && currentIndex > 0) {
+            reportCache[baseRef.yearValue to baseRef.examValue] = cachedPreviousReport
+        }
+
+        val existing = _state.value
+        val validExisting = existing.baseRef != null && existing.targetRef != null &&
+            ordered.any { it.yearValue == existing.baseRef.yearValue && it.examValue == existing.baseRef.examValue } &&
+            ordered.any { it.yearValue == existing.targetRef.yearValue && it.examValue == existing.targetRef.examValue }
+        if (validExisting && existing.comparison != null && existing.errorMessage == null &&
+            existing.targetRef.yearValue == targetRef.yearValue && existing.targetRef.examValue == targetRef.examValue
+        ) {
+            return
+        }
+
+        _state.update {
+            it.copy(baseRef = baseRef, targetRef = targetRef, errorMessage = null)
+        }
+        loadComparison(baseRef, targetRef, session)
+    }
+
+    fun selectBase(ref: HistoryExamRef, session: AuthenticatedSession?) {
+        val target = _state.value.targetRef
+        if (ref.yearValue == _state.value.baseRef?.yearValue && ref.examValue == _state.value.baseRef?.examValue) return
+        _state.update { it.copy(baseRef = ref, errorMessage = null) }
+        if (target != null) loadComparison(ref, target, session)
+    }
+
+    fun selectTarget(ref: HistoryExamRef, session: AuthenticatedSession?) {
+        val base = _state.value.baseRef
+        if (ref.yearValue == _state.value.targetRef?.yearValue && ref.examValue == _state.value.targetRef?.examValue) return
+        _state.update { it.copy(targetRef = ref, errorMessage = null) }
+        if (base != null) loadComparison(base, ref, session)
+    }
+
+    fun swap(session: AuthenticatedSession?) {
+        val current = _state.value
+        val base = current.baseRef ?: return
+        val target = current.targetRef ?: return
+        _state.update { it.copy(baseRef = target, targetRef = base, errorMessage = null) }
+        loadComparison(target, base, session)
+    }
+
+    fun retry(session: AuthenticatedSession?) {
+        val current = _state.value
+        val base = current.baseRef ?: return
+        val target = current.targetRef ?: return
+        loadComparison(base, target, session)
+    }
+
+    fun reset(): Job? {
+        requestId++
+        val jobToJoin = loadJob
+        jobToJoin?.cancel()
+        loadJob = null
+        reportCache.clear()
+        _state.value = ExamComparisonUiState()
+        return jobToJoin
+    }
+
+    private fun loadComparison(
+        baseRef: HistoryExamRef,
+        targetRef: HistoryExamRef,
+        session: AuthenticatedSession?,
+    ) {
+        val currentSession = session ?: return
+        if (baseRef.yearValue == targetRef.yearValue && baseRef.examValue == targetRef.examValue) {
+            _state.update {
+                it.copy(isLoading = false, comparison = null, errorMessage = "請選擇兩次不同的考試進行對比")
+            }
+            return
+        }
+        val currentRequestId = ++requestId
+        loadJob?.cancel()
+        loadJob = scope.launch {
+            _state.update {
+                if (currentRequestId != requestId) it else it.copy(isLoading = true, errorMessage = null)
+            }
+            runCatching {
+                val (baseReport, targetReport) = coroutineScope {
+                    val baseDeferred = async { fetchOrCache(currentSession, baseRef) }
+                    val targetDeferred = async { fetchOrCache(currentSession, targetRef) }
+                    baseDeferred.await() to targetDeferred.await()
+                }
+                withContext(dispatcher) {
+                    buildExamPairComparison(
+                        baseLabel = formatExamRefLabel(baseRef),
+                        base = baseReport,
+                        targetLabel = formatExamRefLabel(targetRef),
+                        target = targetReport,
+                    )
+                }
+            }.onSuccess { comparison ->
+                if (currentRequestId != requestId) return@onSuccess
+                _state.update {
+                    it.copy(
+                        isLoading = false,
+                        comparison = comparison,
+                        errorMessage = null,
+                    )
+                }
+            }.onFailure { error ->
+                error.throwIfCancellation()
+                if (currentRequestId != requestId) return@onFailure
+                if (error is SchoolAuthenticationException) {
+                    onAuthenticationExpired()
+                    return@onFailure
+                }
+                _state.update {
+                    it.copy(
+                        isLoading = false,
+                        comparison = null,
+                        errorMessage = "載入對比成績失敗，請稍後再試",
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchOrCache(
+        session: AuthenticatedSession,
+        ref: HistoryExamRef,
+    ): GradeReport {
+        val key = ref.yearValue to ref.examValue
+        reportCache[key]?.let { return it }
+        return repository.fetchGrades(session, ref.yearValue, ref.examValue, forceRefresh = false).also {
+            reportCache[key] = it
+        }
+    }
+
+    private fun Throwable.throwIfCancellation() {
+        if (this is CancellationException) throw this
+    }
+}
+
+internal fun formatExamRefLabel(ref: HistoryExamRef): String {
+    val (year, term) = parseYearTerm(ref.yearValue, defaultYear = "", defaultTerm = "")
+    val termLabel = when (term) {
+        "1" -> "上"
+        "2" -> "下"
+        else -> term
+    }
+    val prefix = if (year.isNotBlank() && termLabel.isNotBlank()) "$year-$termLabel" else ref.yearTerm.text
+    return "$prefix ${ref.examName}"
+}

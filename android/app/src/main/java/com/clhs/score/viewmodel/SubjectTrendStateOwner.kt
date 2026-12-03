@@ -9,7 +9,15 @@ import com.clhs.score.data.GradeReport
 import com.clhs.score.data.GradeRepository
 import com.clhs.score.data.SchoolAuthenticationException
 import com.clhs.score.data.YearTermOption
+import com.clhs.score.data.cleanSubjectName
+import com.clhs.score.data.computeSeriesStdDev
+import com.clhs.score.data.getSubjectBaseName
+import com.clhs.score.data.hasValidClassAverage
+import com.clhs.score.data.hasValidScore
 import com.clhs.score.data.parseYearTerm
+import com.clhs.score.data.percentile
+import com.clhs.score.data.standardFor
+import com.clhs.score.data.subjectZScore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -21,13 +29,141 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 
+enum class TrendMetric(val label: String) {
+    OVERALL_SUMMARY("總覽"),
+    RAW_SCORE("原始分"),
+    CLASS_AVG_DIFF("班均差"),
+    Z_SCORE("Z 分數"),
+    CLASS_PERCENTILE("班排%"),
+    YEAR_PERCENTILE("校排%"),
+}
+
+data class SubjectFamilyOption(
+    val baseName: String,
+    val memberKeys: List<String>,
+) {
+    val summaryLabel: String
+        get() = if (memberKeys.size <= 1) {
+            memberKeys.firstOrNull() ?: baseName
+        } else {
+            "$baseName（${memberKeys.joinToString(" / ")}）"
+        }
+}
+
+data class SubjectTrendSummary(
+    val label: String,
+    val latest: Double,
+    val average: Double,
+    val best: Double,
+    val worst: Double,
+    val latestDelta: Double?,
+    val stabilitySd: Double?,
+    val count: Int,
+    val lowerIsBetter: Boolean = false,
+)
+
 data class SubjectTrendUiState(
     val selectedYearValues: Set<String> = emptySet(),
     val selectedSubjectKeys: Set<String> = emptySet(),
+    val metric: TrendMetric = TrendMetric.OVERALL_SUMMARY,
+    val showClassAverageOverlay: Boolean = true,
     val isLoading: Boolean = false,
     val reports: List<GradeReport> = emptyList(),
     val errorMessage: String? = null,
 )
+
+fun buildSubjectFamilyOptions(reports: List<GradeReport>): List<SubjectFamilyOption> {
+    val orderedKeys = linkedSetOf<String>()
+    reports.forEach { report ->
+        report.subjects.forEach { subject ->
+            val key = cleanSubjectName(subject.subjectName).substringBefore("-").trim()
+            if (key.isNotEmpty()) orderedKeys += key
+        }
+    }
+    val grouped = linkedMapOf<String, MutableList<String>>()
+    orderedKeys.forEach { key ->
+        val base = getSubjectBaseName(key).ifBlank { key }
+        grouped.getOrPut(base) { mutableListOf() }.add(key)
+    }
+    return grouped.map { (base, keys) -> SubjectFamilyOption(base, keys) }
+}
+
+fun buildTrendSummaries(
+    reports: List<GradeReport>,
+    metric: TrendMetric,
+    selectedSubjectKeys: Set<String>,
+): List<SubjectTrendSummary> {
+    if (reports.isEmpty()) return emptyList()
+    if (metric == TrendMetric.OVERALL_SUMMARY) {
+        val avgValues = reports.mapNotNull { it.examSummary?.averageScoreDisplay?.toDoubleOrNull() }
+        val avgSummary = avgValues.takeIf { it.isNotEmpty() }?.let { values ->
+            SubjectTrendSummary(
+                label = "加權平均",
+                latest = values.last(),
+                average = values.sum() / values.size,
+                best = values.max(),
+                worst = values.min(),
+                latestDelta = if (values.size >= 2) values.last() - values[values.lastIndex - 1] else null,
+                stabilitySd = computeSeriesStdDev(values),
+                count = values.size,
+                lowerIsBetter = false,
+            )
+        }
+        val classPctValues = reports.mapNotNull { report ->
+            percentile(report.examSummary?.classRank, report.examSummary?.classCount)?.topPercent?.toDouble()
+        }
+        val pctSummary = classPctValues.takeIf { it.isNotEmpty() }?.let { values ->
+            SubjectTrendSummary(
+                label = "班級前 %",
+                latest = values.last(),
+                average = values.sum() / values.size,
+                best = values.min(),
+                worst = values.max(),
+                latestDelta = if (values.size >= 2) values.last() - values[values.lastIndex - 1] else null,
+                stabilitySd = computeSeriesStdDev(values),
+                count = values.size,
+                lowerIsBetter = true,
+            )
+        }
+        return listOfNotNull(avgSummary, pctSummary)
+    }
+
+    val families = selectedSubjectKeys.groupBy { getSubjectBaseName(it).ifBlank { it } }
+    val lowerIsBetter = metric == TrendMetric.CLASS_PERCENTILE || metric == TrendMetric.YEAR_PERCENTILE
+    return families.mapNotNull { (baseName, keys) ->
+        val values = reports.mapNotNull { report ->
+            val idx = report.subjects.indexOfFirst {
+                cleanSubjectName(it.subjectName).substringBefore("-").trim() in keys
+            }
+            if (idx < 0) return@mapNotNull null
+            val subject = report.subjects[idx]
+            val standard = report.standardFor(subject, idx)
+            when (metric) {
+                TrendMetric.RAW_SCORE -> subject.takeIf { it.hasValidScore() }?.scoreValue
+                TrendMetric.CLASS_AVG_DIFF ->
+                    subject.takeIf { it.hasValidScore() && it.hasValidClassAverage() }?.diffValue
+                TrendMetric.Z_SCORE -> subjectZScore(subject, standard)
+                TrendMetric.CLASS_PERCENTILE ->
+                    percentile(subject.classRank?.toDouble(), subject.classRankCount)?.topPercent?.toDouble()
+                TrendMetric.YEAR_PERCENTILE ->
+                    percentile(subject.yearRank?.toDouble(), subject.yearRankCount)?.topPercent?.toDouble()
+                TrendMetric.OVERALL_SUMMARY -> null
+            }
+        }
+        if (values.isEmpty()) return@mapNotNull null
+        SubjectTrendSummary(
+            label = baseName,
+            latest = values.last(),
+            average = values.sum() / values.size,
+            best = if (lowerIsBetter) values.min() else values.max(),
+            worst = if (lowerIsBetter) values.max() else values.min(),
+            latestDelta = if (values.size >= 2) values.last() - values[values.lastIndex - 1] else null,
+            stabilitySd = computeSeriesStdDev(values),
+            count = values.size,
+            lowerIsBetter = lowerIsBetter,
+        )
+    }
+}
 
 internal class SubjectTrendStateOwner(
     private val repository: GradeRepository,
@@ -38,6 +174,7 @@ internal class SubjectTrendStateOwner(
     private var requestId = 0
     private var loadJob: Job? = null
     private var isInitialized = false
+    private var pendingSubjectBaseName: String? = null
     private val _state = MutableStateFlow(SubjectTrendUiState())
 
     val state: StateFlow<SubjectTrendUiState> = _state
@@ -64,6 +201,43 @@ internal class SubjectTrendStateOwner(
         load(structure, session)
     }
 
+    fun openForSubject(
+        subjectName: String?,
+        structure: List<YearTermOption>,
+        session: AuthenticatedSession?,
+    ) {
+        val cleaned = subjectName?.let { cleanSubjectName(it).substringBefore("-").trim() }?.takeIf { it.isNotEmpty() }
+        val targetBase = cleaned?.let { getSubjectBaseName(it).ifBlank { it } }
+        if (targetBase != null) {
+            pendingSubjectBaseName = targetBase
+            val currentReports = _state.value.reports
+            if (isInitialized && currentReports.isNotEmpty()) {
+                applyPendingSubject(currentReports)
+                return
+            }
+            _state.update { it.copy(metric = TrendMetric.RAW_SCORE) }
+        }
+        if (!isInitialized) {
+            initialize(structure, session)
+        }
+    }
+
+    fun setMetric(metric: TrendMetric) {
+        _state.update { current ->
+            val nextSubjects = if (metric != TrendMetric.OVERALL_SUMMARY && current.selectedSubjectKeys.isEmpty()) {
+                val families = buildSubjectFamilyOptions(current.reports)
+                families.take(3).flatMap { it.memberKeys }.toSet()
+            } else {
+                current.selectedSubjectKeys
+            }
+            current.copy(metric = metric, selectedSubjectKeys = nextSubjects)
+        }
+    }
+
+    fun setShowClassAverageOverlay(show: Boolean) {
+        _state.update { it.copy(showClassAverageOverlay = show) }
+    }
+
     fun setYears(
         yearValues: Set<String>,
         structure: List<YearTermOption>,
@@ -85,13 +259,42 @@ internal class SubjectTrendStateOwner(
         }
     }
 
+    fun toggleSubjectFamily(family: SubjectFamilyOption) {
+        _state.update { state ->
+            val allSelected = family.memberKeys.all { it in state.selectedSubjectKeys }
+            val next = if (allSelected) {
+                state.selectedSubjectKeys - family.memberKeys.toSet()
+            } else {
+                state.selectedSubjectKeys + family.memberKeys
+            }
+            state.copy(selectedSubjectKeys = next)
+        }
+    }
+
     fun reset(): Job? {
         requestId++
         val jobToJoin = loadJob
         jobToJoin?.cancel()
         isInitialized = false
+        pendingSubjectBaseName = null
         _state.value = SubjectTrendUiState()
         return jobToJoin
+    }
+
+    private fun applyPendingSubject(reports: List<GradeReport>) {
+        val targetBase = pendingSubjectBaseName ?: return
+        pendingSubjectBaseName = null
+        val families = buildSubjectFamilyOptions(reports)
+        val matched = families.firstOrNull { it.baseName == targetBase }
+            ?: families.firstOrNull { targetBase in it.memberKeys }
+        if (matched != null) {
+            _state.update {
+                it.copy(
+                    metric = TrendMetric.RAW_SCORE,
+                    selectedSubjectKeys = matched.memberKeys.toSet(),
+                )
+            }
+        }
     }
 
     private fun load(
@@ -163,6 +366,9 @@ internal class SubjectTrendStateOwner(
                             else -> null
                         },
                     )
+                }
+                if (reports.isNotEmpty()) {
+                    applyPendingSubject(reports)
                 }
             }.onFailure { error ->
                 error.throwIfCancellation()

@@ -25,14 +25,14 @@ internal enum class PocketOptionIconTone {
 }
 
 internal fun defaultOptionIconTone(icon: String): PocketOptionIconTone = when (icon) {
-    "system_update", "download", "person", "account_circle" -> PocketOptionIconTone.Blue
-    "info", "refresh", "swap_horiz", "partly_cloudy_day", "sunny", "cloud" -> PocketOptionIconTone.Sky
-    "dark_mode", "code", "school", "local_library" -> PocketOptionIconTone.Indigo
-    "palette", "science", "meeting_room" -> PocketOptionIconTone.Purple
-    "calendar_view_week", "calendar_today", "event", "data_usage", "bar_chart" -> PocketOptionIconTone.Teal
+    "system_update", "download", "person", "account_circle", "compare_arrows" -> PocketOptionIconTone.Blue
+    "info", "refresh", "swap_horiz", "partly_cloudy_day", "sunny", "cloud", "trending_up" -> PocketOptionIconTone.Sky
+    "dark_mode", "code", "school", "local_library", "calculate" -> PocketOptionIconTone.Indigo
+    "palette", "science", "meeting_room", "insights" -> PocketOptionIconTone.Purple
+    "calendar_view_week", "calendar_today", "event", "data_usage", "bar_chart", "tune" -> PocketOptionIconTone.Teal
     "alarm", "fingerprint", "battery_saver", "lock", "key" -> PocketOptionIconTone.Green
-    "notifications", "notifications_active", "license", "description", "campaign", "pedal_bike" -> PocketOptionIconTone.Amber
-    "schedule", "thumbs_up_down" -> PocketOptionIconTone.Rose
+    "notifications", "notifications_active", "license", "description", "campaign", "pedal_bike", "workspace_premium" -> PocketOptionIconTone.Amber
+    "schedule", "thumbs_up_down", "warning" -> PocketOptionIconTone.Rose
     "settings" -> PocketOptionIconTone.Slate
     else -> PocketOptionIconTone.Primary
 }

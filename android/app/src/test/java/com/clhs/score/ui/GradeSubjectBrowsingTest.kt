@@ -85,4 +85,43 @@ class GradeSubjectBrowsingTest {
         assertEquals(emptyList<SubjectAnalysis>(),
             gradeSubjectsForDisplay(emptyList(), GradeSubjectSort.ScoreDescending, false))
     }
+
+    @Test
+    fun belowAverageFilterAndDiffOrDeltaSortsOrderCorrectly() {
+        val highDiff = subject("高差", 90.0).let {
+            it.copy(
+                subject = it.subject.copy(classAverageDisplay = "70.0", classAverage = 70.0),
+                comparison = com.clhs.score.data.SubjectComparison("高差", scoreDelta = 2.0),
+            )
+        }
+        val lowDiff = subject("低差", 68.0).let {
+            it.copy(
+                subject = it.subject.copy(classAverageDisplay = "75.0", classAverage = 75.0),
+                comparison = com.clhs.score.data.SubjectComparison("低差", scoreDelta = 12.0),
+            )
+        }
+        val missing = subject("未公布", null)
+        val list = listOf(missing, lowDiff, highDiff)
+
+        assertEquals(
+            listOf("低差"),
+            gradeSubjectsForDisplay(list, GradeSubjectSort.SchoolOrder, GradeSubjectFilter.BelowAverage)
+                .map { it.subject.subjectName },
+        )
+        assertEquals(
+            listOf("高差", "低差", "未公布"),
+            gradeSubjectsForDisplay(list, GradeSubjectSort.DiffDescending, GradeSubjectFilter.All)
+                .map { it.subject.subjectName },
+        )
+        assertEquals(
+            listOf("低差", "高差", "未公布"),
+            gradeSubjectsForDisplay(list, GradeSubjectSort.DiffAscending, GradeSubjectFilter.All)
+                .map { it.subject.subjectName },
+        )
+        assertEquals(
+            listOf("低差", "高差", "未公布"),
+            gradeSubjectsForDisplay(list, GradeSubjectSort.DeltaDescending, GradeSubjectFilter.All)
+                .map { it.subject.subjectName },
+        )
+    }
 }

@@ -81,6 +81,7 @@ import com.clhs.score.ui.navigation.SchoolAnnouncementDetailRoute
 import com.clhs.score.ui.navigation.SchoolAnnouncementsRoute
 import com.clhs.score.ui.navigation.SchoolCalendarRoute
 import com.clhs.score.ui.navigation.SchoolWebsiteRoute
+import com.clhs.score.ui.navigation.ExamComparisonRoute
 import com.clhs.score.ui.navigation.ScoreSimulatorRoute
 import com.clhs.score.ui.navigation.SubjectTrendRoute
 import com.clhs.score.ui.navigation.TopLevelDestination
@@ -112,6 +113,7 @@ import com.clhs.score.viewmodel.AnnouncementBookmarksViewModel
 import com.clhs.score.viewmodel.CampusAnnouncementPinViewModel
 import com.clhs.score.viewmodel.SchoolCalendarViewModel
 import com.clhs.score.viewmodel.ScoreViewModel
+import com.clhs.score.viewmodel.summaryDisplay
 import com.clhs.score.viewmodel.SettingsUiState
 import com.clhs.score.viewmodel.UpdateState
 import com.clhs.score.viewmodel.AnnouncementReminderUiState
@@ -287,12 +289,12 @@ fun AppShell(
     ReportDrawnWhen { !overviewState.isInitialLoading }
 
     LaunchedEffect(navigationState.currentRoute, gradesState.studentNo, gradesState.selectedYearValue, gradesState.selectedExamValue, gradesState.report) {
-        if (navigationState.currentRoute != GradesRoute && navigationState.currentRoute != ScoreSimulatorRoute) {
+        if (navigationState.currentRoute != GradesRoute && navigationState.currentRoute !is ScoreSimulatorRoute) {
             scoreViewModel.simulatorCreditOwner.discardDraft(leavingRoute = true)
         }
         if (gradesState.report == null || gradesState.selectedYearValue == null || gradesState.selectedExamValue == null) {
             scoreViewModel.simulatorCreditOwner.reset()
-        } else if (navigationState.currentRoute == GradesRoute || navigationState.currentRoute == ScoreSimulatorRoute) {
+        } else if (navigationState.currentRoute == GradesRoute || navigationState.currentRoute is ScoreSimulatorRoute) {
             scoreViewModel.prepareSimulatorCredits()
         }
     }
@@ -628,6 +630,17 @@ fun AppShell(
                         restoring = { rootAuthFallback("\u6210\u7e3e", "\u67e5\u770b\u5404\u79d1\u6210\u7e3e\u3001\u6392\u540d\u8207\u6b77\u6b21\u8d70\u52e2\u3002", "bar_chart") },
                     ) {
                         val creditState by scoreViewModel.simulatorCreditState.collectAsStateWithLifecycle()
+                        val openSimulator: (String?) -> Unit = { focusSubject ->
+                            analyticsLogger.logEvent(
+                                AnalyticsEvents.SCORE_SIMULATOR_USED,
+                                mapOf(
+                                    AnalyticsParams.SUBJECT_COUNT_BUCKET to AnalyticsParameterSanitizer.countBucket(
+                                        gradesState.report?.subjects.orEmpty().size,
+                                    ),
+                                ),
+                            )
+                            navigator.navigate(ScoreSimulatorRoute(focusSubject = focusSubject))
+                        }
                         GradesScreen(
                             state = gradesState,
                             creditState = creditState,
@@ -635,6 +648,7 @@ fun AppShell(
                             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                             onSelectYear = onSelectYear,
                             onSelectExam = onSelectExam,
+                            onSelectExamInYear = scoreViewModel::selectExamInYear,
                             onReload = onReload,
                             onToggleSubject = onToggleSubject,
                             onStartGradeReminder = onStartGradeReminder,
@@ -648,20 +662,13 @@ fun AppShell(
                                 scoreViewModel.prepareSimulatorCredits()
                                 scoreViewModel.simulatorCreditOwner.beginEditing()
                             },
-                            onOpenScoreSimulator = {
-                                analyticsLogger.logEvent(
-                                    AnalyticsEvents.SCORE_SIMULATOR_USED,
-                                    mapOf(
-                                        AnalyticsParams.SUBJECT_COUNT_BUCKET to AnalyticsParameterSanitizer.countBucket(
-                                            gradesState.report?.subjects.orEmpty().size,
-                                        ),
-                                    ),
-                                )
-                                navigator.navigate(ScoreSimulatorRoute)
+                            onOpenScoreSimulator = { openSimulator(null) },
+                            onOpenScoreSimulatorForSubject = openSimulator,
+                            onOpenSubjectTrend = { navigator.navigate(SubjectTrendRoute()) },
+                            onOpenSubjectTrendForSubject = { subject ->
+                                navigator.navigate(SubjectTrendRoute(initialSubject = subject))
                             },
-                            onOpenSubjectTrend = {
-                                navigator.navigate(SubjectTrendRoute)
-                            },
+                            onOpenExamComparison = { navigator.navigate(ExamComparisonRoute) },
                             onExportGrades = onExportGrades,
                         )
                         val report = gradesState.report
@@ -684,27 +691,35 @@ fun AppShell(
                         }
                     }
                 }
-                entry<ScoreSimulatorRoute> {
+                entry<ScoreSimulatorRoute> { route ->
                     AuthGate(
                         authState = authState,
-                        requirement = ScoreSimulatorRoute.authRequirement(),
+                        requirement = route.authRequirement(),
                         onRequestLogin = ::requestLogin,
-                        feature = "\u6210\u7e3e\u6a21\u64ec\u5668", description = "\u8abf\u6574\u5404\u79d1\u5206\u6578\u4e26\u8a66\u7b97\u5e73\u5747\u6210\u7e3e\u3002", icon = "bar_chart",
+                        feature = "\u6210\u7e3e\u6a21\u64ec\u5668", description = "\u8abf\u6574\u5404\u79d1\u5206\u6578\u4e26\u8a66\u7b97\u5e73\u5747\u6210\u7e3e\u3002", icon = "calculate",
                         onBack = { navigator.goBack() },
                     ) {
                         val creditState by scoreViewModel.simulatorCreditState.collectAsStateWithLifecycle()
+                        val summaryDisplay = creditState.summaryDisplay(
+                            gradesState.report,
+                            gradesState.studentNo,
+                            gradesState.selectedYearValue,
+                            gradesState.selectedExamValue,
+                        )
                         ScoreSimulatorScreen(
                             state = gradesState,
                             snackbarHostState = snackbarHostState,
                             onBack = { navigator.goBack() },
                             creditState = creditState,
+                            focusSubject = route.focusSubject,
+                            needsCreditAttention = summaryDisplay.needsCreditAttention,
                             onEditCredits = {
                                 scoreViewModel.prepareSimulatorCredits()
                                 scoreViewModel.simulatorCreditOwner.beginEditing()
                             },
                         )
                         val report = gradesState.report
-                        if (navigationState.currentRoute == ScoreSimulatorRoute && creditState.isEditing && report != null && creditState.identity == com.clhs.score.viewmodel.simulatorCreditIdentity(
+                        if (navigationState.currentRoute is ScoreSimulatorRoute && creditState.isEditing && report != null && creditState.identity == com.clhs.score.viewmodel.simulatorCreditIdentity(
                                 gradesState.studentNo, gradesState.selectedYearValue, gradesState.selectedExamValue, report,
                             )
                         ) {
@@ -723,18 +738,35 @@ fun AppShell(
                         }
                     }
                 }
-                entry<SubjectTrendRoute> {
+                entry<SubjectTrendRoute> { route ->
                     AuthGate(
                         authState = authState,
-                        requirement = SubjectTrendRoute.authRequirement(),
+                        requirement = route.authRequirement(),
                         onRequestLogin = ::requestLogin,
-                        feature = "\u6210\u7e3e\u6298\u7dda\u5716", description = "\u6bd4\u8f03\u5404\u79d1\u6b77\u6b21\u6210\u7e3e\u8d70\u52e2\u3002", icon = "bar_chart",
+                        feature = "\u6b77\u6b21\u8d70\u52e2\u5716", description = "\u6bd4\u8f03\u5404\u79d1\u6b77\u6b21\u6210\u7e3e\u8d70\u52e2\u3002", icon = "trending_up",
                         onBack = { navigator.goBack() },
                     ) {
-                        LaunchedEffect(gradesState.structure) {
-                            scoreViewModel.initSubjectTrend()
+                        LaunchedEffect(gradesState.structure, route.initialSubject) {
+                            scoreViewModel.initSubjectTrend(route.initialSubject)
                         }
                         SubjectTrendScreen(
+                            viewModel = scoreViewModel,
+                            onBack = { navigator.goBack() },
+                        )
+                    }
+                }
+                entry<ExamComparisonRoute> {
+                    AuthGate(
+                        authState = authState,
+                        requirement = ExamComparisonRoute.authRequirement(),
+                        onRequestLogin = ::requestLogin,
+                        feature = "\u5169\u6b21\u6bb5\u8003\u5c0d\u6bd4", description = "\u4e26\u5217\u6bd4\u5c0d\u5169\u6b21\u6bb5\u8003\u7684\u5206\u6578\u8207\u76f8\u5c0d\u8868\u73fe\u3002", icon = "compare_arrows",
+                        onBack = { navigator.goBack() },
+                    ) {
+                        LaunchedEffect(gradesState.structure, gradesState.selectedYearValue, gradesState.selectedExamValue, gradesState.report) {
+                            scoreViewModel.openExamComparison()
+                        }
+                        ExamComparisonScreen(
                             viewModel = scoreViewModel,
                             onBack = { navigator.goBack() },
                         )
