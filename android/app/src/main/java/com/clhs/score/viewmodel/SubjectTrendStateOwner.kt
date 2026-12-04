@@ -4,6 +4,7 @@ import com.clhs.score.analytics.AnalyticsEvents
 import com.clhs.score.analytics.AnalyticsLogger
 import com.clhs.score.analytics.AnalyticsParams
 import com.clhs.score.analytics.AnalyticsValues
+import com.clhs.score.data.mergeDuplicateSubjects
 import com.clhs.score.data.AuthenticatedSession
 import com.clhs.score.data.GradeReport
 import com.clhs.score.data.GradeRepository
@@ -381,7 +382,7 @@ internal class SubjectTrendStateOwner(
                                     request.yearValue,
                                     request.examValue,
                                     false,
-                                )
+                                ).mergeDuplicateSubjects()
                             }.onFailure { error ->
                                 error.throwIfCancellation()
                                 if (error is SchoolAuthenticationException) onAuthenticationExpired()

@@ -71,7 +71,24 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
+import kotlin.math.cos
+import kotlin.math.sin
+
+private const val ExamLabelRotation = -36f
+private val examLabelAngle = Math.toRadians(ExamLabelRotation.toDouble())
+
+private fun examLabelTopLeft(pivot: Offset, width: Int, index: Int): Offset =
+    Offset(pivot.x - width * (if (index == 0) 0.55f else 0.85f), pivot.y)
+
+internal fun examLabelContains(tap: Offset, pivot: Offset, width: Int, height: Int, index: Int): Boolean {
+    val delta = tap - pivot
+    val cosAngle = cos(examLabelAngle).toFloat()
+    val sinAngle = sin(examLabelAngle).toFloat()
+    val x = pivot.x + delta.x * cosAngle + delta.y * sinAngle
+    val y = delta.y * cosAngle - delta.x * sinAngle
+    val left = examLabelTopLeft(pivot, width, index).x
+    return x in left..(left + width) && y in 0f..height.toFloat()
+}
 
 data class TrendPointDetail(
     val examTerm: String,
@@ -216,6 +233,8 @@ fun SubjectTrendLineChart(
         } ?: 0
         with(density) { (maxTickWidthPx.toDp() + 8.dp).coerceIn(24.dp, 44.dp) }
     }
+    val examLabelStyle = TextStyle(color = onSurfaceVariant, fontSize = 10.sp)
+    val examLabels = chartData.exams.map { textMeasurer.measure(it.second, style = examLabelStyle) }
     val paddingTop = 22.dp
     val paddingBottom = 48.dp
     val plotStart = 26.dp
@@ -272,7 +291,7 @@ fun SubjectTrendLineChart(
                     .fillMaxSize()
                     .horizontalScroll(scrollState)
                     .width(requiredWidth)
-                    .pointerInput(chartData, selectedBaseName) {
+                    .pointerInput(chartData, selectedBaseName, examLabels) {
                         detectTapGestures { offset ->
                             val padLeft = plotStart.toPx()
                             val padRight = plotEnd.toPx()
@@ -282,20 +301,6 @@ fun SubjectTrendLineChart(
                             val chartHeight = (size.height - topPx - bottomPx).coerceAtLeast(1f)
                             val stepX = if (chartData.exams.size > 1) chartWidth / (chartData.exams.size - 1) else 0f
                             val range = (chartData.maxValue - chartData.minValue).coerceAtLeast(0.001)
-
-                            if (offset.y >= size.height - bottomPx && stepX > 0f) {
-                                val examIndex = ((offset.x - padLeft) / stepX).roundToInt()
-                                    .coerceIn(chartData.exams.indices)
-                                val examPoints = pointOrder.filter { (series, index) ->
-                                    series.points[index].examIndex == examIndex
-                                }
-                                val match = examPoints.firstOrNull { (series, _) -> series.id == selectedBaseName }
-                                    ?: examPoints.firstOrNull()
-                                if (match != null) {
-                                    selectPoint(match.first, match.second)
-                                    return@detectTapGestures
-                                }
-                            }
 
                             var bestSeries: ChartSeries? = null
                             var bestPointIdx = -1
@@ -318,8 +323,38 @@ fun SubjectTrendLineChart(
                                 }
                             }
 
-                            val tolerance = 32.dp.toPx()
                             val matchedSeries = bestSeries
+                            if (matchedSeries != null) {
+                                val isSelectedSeries = matchedSeries.id == selectedBaseName
+                                val dotRadius = if (isSelectedSeries) 5.5.dp else 4.2.dp
+                                val point = matchedSeries.points[bestPointIdx]
+                                val activeExtra = if (activePointKey == (matchedSeries.id to point.examIndex)) 2.dp else 0.dp
+                                val hitRadius = (dotRadius + activeExtra).toPx()
+                                if (minDistSq <= hitRadius * hitRadius) {
+                                    selectPoint(matchedSeries, bestPointIdx)
+                                    return@detectTapGestures
+                                }
+                            }
+
+                            val labelIndex = examLabels.indices.lastOrNull { index ->
+                                val x = if (stepX > 0f) padLeft + stepX * index else padLeft + chartWidth / 2f
+                                val pivot = Offset(x, size.height - bottomPx + 8.dp.toPx())
+                                val labelSize = examLabels[index].size
+                                examLabelContains(offset, pivot, labelSize.width, labelSize.height, index)
+                            }
+                            if (labelIndex != null) {
+                                val examPoints = pointOrder.filter { (series, index) ->
+                                    series.points[index].examIndex == labelIndex
+                                }
+                                val match = examPoints.firstOrNull { (series, _) -> series.id == selectedBaseName }
+                                    ?: examPoints.firstOrNull()
+                                if (match != null) {
+                                    selectPoint(match.first, match.second)
+                                    return@detectTapGestures
+                                }
+                            }
+
+                            val tolerance = 32.dp.toPx()
                             if (matchedSeries != null && bestPointIdx >= 0 && minDistSq <= tolerance * tolerance) {
                                 selectPoint(matchedSeries, bestPointIdx)
                             } else {
@@ -459,16 +494,12 @@ fun SubjectTrendLineChart(
                         }
 
                         val pivot = Offset(x, size.height - bottomPx + 8.dp.toPx())
-                        val measured = textMeasurer.measure(
-                            text = exam.second,
-                            style = TextStyle(color = onSurfaceVariant, fontSize = 10.sp),
-                        )
-                        val anchorFactor = if (idx == 0) 0.55f else 0.85f
-                        withTransform({ rotate(-36f, pivot = pivot) }) {
+                        val measured = examLabels[idx]
+                        withTransform({ rotate(ExamLabelRotation, pivot = pivot) }) {
                             drawText(
                                 textLayoutResult = measured,
                                 color = onSurfaceVariant,
-                                topLeft = Offset(pivot.x - measured.size.width * anchorFactor, pivot.y),
+                                topLeft = examLabelTopLeft(pivot, measured.size.width, idx),
                             )
                         }
                     }

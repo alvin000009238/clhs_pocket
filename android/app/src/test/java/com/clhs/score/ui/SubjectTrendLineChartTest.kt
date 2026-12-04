@@ -1,11 +1,25 @@
 package com.clhs.score.ui
 
+import androidx.compose.ui.geometry.Offset
 import com.clhs.score.viewmodel.TrendMetric
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SubjectTrendLineChartTest {
+    @Test
+    fun rotatedExamLabelKeepsBothEndsInTheSameHitArea() {
+        val pivot = Offset(100f, 100f)
+        val leftEnd = Offset(50f, 142f)
+        val rightEnd = Offset(110f, 105f)
+
+        assertTrue(examLabelContains(leftEnd, pivot, width = 80, height = 16, index = 1))
+        assertTrue(examLabelContains(rightEnd, pivot, width = 80, height = 16, index = 1))
+        assertFalse(examLabelContains(leftEnd, Offset(24f, 100f), width = 80, height = 16, index = 0))
+        assertFalse(examLabelContains(Offset(100f, 92f), pivot, width = 80, height = 16, index = 1))
+    }
+
     @Test
     fun chartDescriptionIncludesEveryAvailableExamPoint() {
         assertEquals(

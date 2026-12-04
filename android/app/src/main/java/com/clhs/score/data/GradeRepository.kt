@@ -155,7 +155,7 @@ class SchoolGradeRepository(
             isCurrentSession(session, generation)
         }
         sessionStore.validateSession(session)
-        return report.mergeDuplicateSubjects()
+        return report
     }
 
     override suspend fun loadSimulatorCredits(

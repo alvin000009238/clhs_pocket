@@ -1,5 +1,6 @@
 package com.clhs.score.viewmodel
 
+import com.clhs.score.data.mergeDuplicateSubjects
 import com.clhs.score.data.AuthenticatedSession
 import com.clhs.score.data.ExamPairComparison
 import com.clhs.score.data.GradeReport
@@ -216,6 +217,7 @@ internal class ExamComparisonStateOwner(
         val key = ref.key
         reportCache[key]?.let { return it }
         val fetchedReport = repository.fetchGrades(session, ref.yearValue, ref.examValue, forceRefresh = false)
+            .mergeDuplicateSubjects()
         coroutineContext.ensureActive()
         return reportCache.getOrPut(key) { fetchedReport }
     }

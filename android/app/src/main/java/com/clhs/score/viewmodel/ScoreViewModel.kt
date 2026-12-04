@@ -13,6 +13,7 @@ import com.clhs.score.analytics.AnalyticsParams
 import com.clhs.score.analytics.AnalyticsValues
 import com.clhs.score.analytics.FirebaseAnalyticsLogger
 import com.clhs.score.analytics.NoOpAnalyticsLogger
+import com.clhs.score.data.mergeDuplicateSubjects
 import com.clhs.score.data.AuthenticatedSession
 import com.clhs.score.data.ExamSelection
 import com.clhs.score.data.FakeData
@@ -692,7 +693,7 @@ class ScoreViewModel(
                     currentSession = currentSession,
                     yearValue = yearValue,
                     examValue = examValue,
-                    report = report,
+                    rawReport = report,
                     forceRefresh = true,
                     gradeReminderChangeSet = changeSet,
                 )
@@ -993,7 +994,7 @@ class ScoreViewModel(
                         currentSession = currentSession,
                         yearValue = yearValue,
                         examValue = examValue,
-                        report = report,
+                        rawReport = report,
                         forceRefresh = forceRefresh,
                         analyticsTrigger = analyticsTrigger,
                     )
@@ -1031,7 +1032,7 @@ class ScoreViewModel(
         currentSession: AuthenticatedSession,
         yearValue: String,
         examValue: String,
-        report: GradeReport,
+        rawReport: GradeReport,
         forceRefresh: Boolean = false,
         gradeReminderChangeSet: GradeChangeSet? = _gradesState.value.gradeReminderChangeSet,
         analyticsTrigger: String = if (forceRefresh) {
@@ -1041,6 +1042,7 @@ class ScoreViewModel(
         },
     ) {
         if (requestId != gradeRequestId) return
+        val report = rawReport.mergeDuplicateSubjects()
         analyticsLogger.logEvent(
             AnalyticsEvents.GRADE_QUERY,
             mapOf(
@@ -1122,7 +1124,7 @@ class ScoreViewModel(
                     requests.map { request ->
                         async {
                             request to runCatching {
-                                repository.fetchGrades(session, request.yearValue, request.examValue, false)
+                                repository.fetchGrades(session, request.yearValue, request.examValue, false).mergeDuplicateSubjects()
                             }.onFailure { error ->
                                 error.throwIfCancellation()
                                 if (error is SchoolAuthenticationException) handleSessionExpired()
