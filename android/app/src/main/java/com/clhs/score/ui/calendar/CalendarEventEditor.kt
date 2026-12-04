@@ -9,7 +9,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -18,6 +21,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import com.clhs.score.data.PersonalCalendarEvent
 import com.clhs.score.data.PersonalCalendarTime
 import com.clhs.score.data.SCHOOL_COURSE_ZONE
@@ -47,6 +52,8 @@ internal fun CalendarEventEditor(
     initialDate: LocalDate,
     onDismiss: () -> Unit,
     onSave: suspend (PersonalCalendarEvent, Boolean) -> Unit,
+    canSave: Boolean = true,
+    onRetryRead: (() -> Unit)? = null,
 ) {
     Dialog(
         onDismissRequest = {},
@@ -57,8 +64,17 @@ internal fun CalendarEventEditor(
             decorFitsSystemWindows = false,
         ),
     ) {
+        val view = LocalView.current
+        val darkStatusBarIcons = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+        SideEffect {
+            val window = (view.parent as? DialogWindowProvider)?.window
+            if (window != null) {
+                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = darkStatusBarIcons
+            }
+        }
         Surface(Modifier.fillMaxSize()) {
-            EditorContent(original, initialDate, onDismiss, onSave, handleBack = true)
+            EditorContent(original, initialDate, onDismiss, onSave, handleBack = true,
+                canSave = canSave, onRetryRead = onRetryRead)
         }
     }
 }
@@ -71,6 +87,8 @@ private fun EditorContent(
     onDismiss: () -> Unit,
     onSave: suspend (PersonalCalendarEvent, Boolean) -> Unit,
     handleBack: Boolean = false,
+    canSave: Boolean = true,
+    onRetryRead: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val originalEvent = remember(original) { original?.asCalendarEvent() }
@@ -140,7 +158,7 @@ private fun EditorContent(
             Text(if (original == null) "新增行程" else "編輯行程",
                 Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
             Button(
-                enabled = !saving && title.isNotBlank() && timeError == null,
+                enabled = canSave && !saving && title.isNotBlank() && timeError == null,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 onClick = {
                     val time = if (allDay) {
@@ -171,15 +189,22 @@ private fun EditorContent(
                 .verticalScroll(rememberScrollState()).padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
+            if (onRetryRead != null) {
+                Column {
+                    Text("暫時無法讀取個人行程。", color = colors.error,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    TextButton(onClick = onRetryRead) { Text("重試") }
+                }
+            }
             if (saveFailed) {
                 Text("無法儲存行程，請再試一次。",
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = colors.error)
             }
-            OutlinedTextField(
-                title, { title = it.take(maxOf(PersonalCalendarEvent.TITLE_LIMIT, original?.title?.length ?: 0)) }, Modifier.fillMaxWidth(),
-                label = { Text("行程名稱") }, singleLine = true, enabled = !saving,
+            CalendarEditorField(
+                title, { title = it.take(maxOf(PersonalCalendarEvent.TITLE_LIMIT, original?.title?.length ?: 0)) },
+                label = "行程名稱", enabled = !saving,
                 textStyle = MaterialTheme.typography.titleLarge,
-                shape = MaterialTheme.shapes.large, colors = fieldColors,
+                colors = fieldColors,
             )
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("日期與時間", Modifier.padding(start = 4.dp).semantics { heading() },
@@ -221,15 +246,15 @@ private fun EditorContent(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("行程細節", Modifier.padding(start = 4.dp).semantics { heading() },
                     style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(
-                    location, { location = it.take(PersonalCalendarEvent.LOCATION_LIMIT) }, Modifier.fillMaxWidth(),
-                    label = { Text("地點（選填）") }, singleLine = true, enabled = !saving,
-                    shape = MaterialTheme.shapes.large, colors = fieldColors,
+                CalendarEditorField(
+                    location, { location = it.take(PersonalCalendarEvent.LOCATION_LIMIT) },
+                    label = "地點（選填）", enabled = !saving,
+                    colors = fieldColors,
                 )
-                OutlinedTextField(
-                    note, { note = it.take(PersonalCalendarEvent.NOTE_LIMIT) }, Modifier.fillMaxWidth(),
-                    label = { Text("備註（選填）") }, minLines = 2, maxLines = 6, enabled = !saving,
-                    shape = MaterialTheme.shapes.large, colors = fieldColors,
+                CalendarEditorField(
+                    note, { note = it.take(PersonalCalendarEvent.NOTE_LIMIT) },
+                    label = "備註（選填）", multiline = true, enabled = !saving,
+                    colors = fieldColors,
                 )
             }
         }
@@ -261,6 +286,28 @@ private fun EditorContent(
             title = { Text("捨棄尚未儲存的變更？") },
             confirmButton = { TextButton(onClick = onDismiss) { Text("捨棄") } },
             dismissButton = { TextButton(onClick = { discard = false }) { Text("繼續編輯") } },
+        )
+    }
+}
+
+@Composable
+private fun CalendarEditorField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    enabled: Boolean,
+    colors: TextFieldColors,
+    multiline: Boolean = false,
+    textStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, Modifier.padding(start = 4.dp).clearAndSetSemantics {},
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(
+            value, onValueChange, Modifier.fillMaxWidth().semantics { contentDescription = label },
+            enabled = enabled, singleLine = !multiline,
+            minLines = if (multiline) 2 else 1, maxLines = if (multiline) 6 else 1,
+            textStyle = textStyle, shape = MaterialTheme.shapes.large, colors = colors,
         )
     }
 }

@@ -695,7 +695,7 @@ fun SchoolCalendarScreen(
             editorOpen = false
             if (personalLaunch == PersonalCalendarLaunch.Create) onBack()
         }
-        if (uiState.personalLoading || uiState.personalReadFailed || editId != null && editing == null) {
+        if (editId != null && (uiState.personalLoading || uiState.personalReadFailed || editing == null)) {
             AlertDialog(
                 onDismissRequest = closeEditor,
                 title = { Text(if (uiState.personalLoading) "讀取個人行程中" else "無法開啟個人行程") },
@@ -708,6 +708,8 @@ fun SchoolCalendarScreen(
                 original = editing,
                 initialDate = LocalDate.ofEpochDay(editorDate),
                 onDismiss = closeEditor,
+                canSave = canWrite,
+                onRetryRead = onRetryPersonal.takeIf { uiState.personalReadFailed },
                 onSave = { event, isNew ->
                     onSavePersonal(event, isNew)
                     val eventDate = event.asCalendarEvent().start.toLocalDate()

@@ -453,7 +453,7 @@ private fun SectionHeader(title: String, onViewAll: (() -> Unit)? = null, action
         onViewAll?.let {
             TextButton(onClick = it, modifier = Modifier.heightIn(min = 48.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp)) {
-                Text("查看全部")
+                Text("全部")
                 Spacer(Modifier.width(4.dp))
                 OutlinedRoundedSymbol("keyboard_arrow_right", size = 18.dp, contentDescription = null)
             }
