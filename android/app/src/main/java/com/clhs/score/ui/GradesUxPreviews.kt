@@ -124,13 +124,15 @@ private fun SubjectDetailSheetPreview() {
     val analysis = buildGradeAnalysis(report, FakeData.previousReport(), "第二次段考")
     ScoreTheme {
         Surface {
-            SubjectDetailContent(
-                analysis = analysis.subjects.first(),
-                credit = 4,
-                onOpenTrend = {},
-                onOpenSimulator = {},
-                onClose = {},
-            )
+            Column {
+                SubjectDetailDismissHandle(onDismiss = {})
+                SubjectDetailContent(
+                    analysis = analysis.subjects.first(),
+                    credit = 4,
+                    onOpenTrend = {},
+                    onOpenSimulator = {},
+                )
+            }
         }
     }
 }

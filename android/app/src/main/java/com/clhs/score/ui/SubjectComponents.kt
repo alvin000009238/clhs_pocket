@@ -405,7 +405,11 @@ private fun DistributionRow(item: com.clhs.score.data.ScoreDistribution, total: 
 }
 
 @Composable
-internal fun StandardPositionBar(score: Double?, standard: GradeStandard) {
+internal fun StandardPositionBar(
+    score: Double?,
+    standard: GradeStandard,
+    showStandardDeviation: Boolean = true,
+) {
     val marks = listOfNotNull(
         standard.bottom?.let { StandardMarkSpec("底", it) },
         standard.back?.let { StandardMarkSpec("後", it) },
@@ -446,11 +450,13 @@ internal fun StandardPositionBar(score: Double?, standard: GradeStandard) {
             }
         }
         ProportionalStandardMarks(marks = marks, low = low, high = high)
-        Text(
-            text = "標準差 ${standard.standardDeviation?.toString() ?: "--"}",
-            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (showStandardDeviation) {
+            Text(
+                text = "標準差 ${standard.standardDeviation?.toString() ?: "--"}",
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
