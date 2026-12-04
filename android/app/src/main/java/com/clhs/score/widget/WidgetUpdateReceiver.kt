@@ -95,7 +95,7 @@ class WidgetUpdateReceiver : BroadcastReceiver() {
 
         suspend fun scheduleNextUpdate(
             context: Context,
-            report: ScheduleReport?,
+            reports: Set<ScheduleReport>,
             now: Instant = Instant.now(),
             reason: String = "widget_sync",
         ) {
@@ -105,7 +105,8 @@ class WidgetUpdateReceiver : BroadcastReceiver() {
             }
 
             val scheduleState = readAlarmScheduleState(context)
-            val boundary = nextScheduleWidgetUpdateAt(report, now)
+            val boundary = reports.minOfOrNull { nextScheduleWidgetUpdateAt(it, now) }
+                ?: nextScheduleWidgetUpdateAt(null, now)
             val target = boundary.toEpochMilli() + BOUNDARY_DELAY_MILLIS
             synchronized(alarmLock) {
                 val activeCount = activeWidgetIds(context).size
@@ -136,10 +137,10 @@ class WidgetUpdateReceiver : BroadcastReceiver() {
                         precision = CourseAlarmPrecision.INEXACT
                         alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, pending)
                     }
-                    logSchedule(context, reason, target, boundary, activeCount, report != null,
+                    logSchedule(context, reason, target, boundary, activeCount, reports.isNotEmpty(),
                         effectiveState, precision, "success")
                 } catch (error: Exception) {
-                    logSchedule(context, reason, target, boundary, activeCount, report != null,
+                    logSchedule(context, reason, target, boundary, activeCount, reports.isNotEmpty(),
                         effectiveState, precision, error.javaClass.simpleName)
                     throw error
                 }

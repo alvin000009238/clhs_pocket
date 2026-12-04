@@ -22,6 +22,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.IOException
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 class GradeCacheStoreTest {
     @Test fun backgroundSemesterFallbackDoesNotPublishWidgetWhenMissingOrExpired() = runTest {
@@ -602,6 +603,38 @@ class GradeCacheStoreTest {
 
         assertEquals("2026-07-26", store.selected("student", "overview")?.report?.weekStartDate)
         assertEquals("2026-07-19", store.selected("student", "browser")?.report?.weekStartDate)
+    }
+
+    @Test
+    fun widgetUsesCachedNextWeeksCoursesAfterClassOnlyWhenEnabled() = runTest {
+        val beforeEnd = LocalDateTime.parse("2026-11-13T16:54:59")
+        val atEnd = beforeEnd.plusSeconds(1)
+        val snapshots = testScheduleSnapshotStore { beforeEnd }
+        val disk = PreferenceDataStoreFactory.create(scope = backgroundScope) {
+            temporaryFolder.root.resolve("widget-after-class.preferences_pb")
+        }
+        val store = GradeCacheStore(disk, {}, kotlinx.coroutines.flow.flowOf(true), snapshots)
+        val current = scheduleReport("230", ScheduleScope.CURRENT_WEEK,
+            weekStartDate = "2026-11-09", weekEndDate = "2026-11-15").copy(
+            items = listOf(ScheduleItem(1, 1, "國文"), ScheduleItem(5, 8, "英文")),
+        )
+        val next = current.copy(weekStartDate = "2026-11-16", weekEndDate = "2026-11-22",
+            items = listOf(ScheduleItem(1, 1, "數學")))
+        snapshots.save("student", current, false, { true })
+        snapshots.save("student", next, false, { true }, publishToWidget = false)
+
+        fun courses(report: ScheduleReport, now: LocalDateTime, advance: Boolean) =
+            com.clhs.score.widget.resolveWidgetSchedule(report, now.atZone(SCHOOL_COURSE_ZONE).toInstant(), advance)
+                .selection.items.map { it.subjectName }
+
+        val before = requireNotNull(store.loadWidgetScheduleReports(beforeEnd))
+        assertEquals(listOf("英文"), courses(before.forPreference(true), beforeEnd, true))
+        val after = requireNotNull(store.loadWidgetScheduleReports(atEnd))
+        assertEquals(listOf("英文"), courses(after.forPreference(false), atEnd, false))
+        assertEquals(listOf("數學"), courses(after.forPreference(true), atEnd, true))
+        val midnight = requireNotNull(store.loadWidgetScheduleReports(atEnd.toLocalDate().plusDays(1).atStartOfDay()))
+        assertEquals(next.weekStartDate, midnight.forPreference(false).weekStartDate)
+        assertEquals(current.weekStartDate, snapshots.widget()?.second?.weekStartDate)
     }
 
     @Test
