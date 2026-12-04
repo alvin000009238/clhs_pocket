@@ -495,6 +495,19 @@ class GradeAnalysisTest {
     }
 
     @Test
+    fun improvementImpactsIncludeNumericOnlyScores() {
+        val report = FakeData.latestReport()
+        val chinese = report.subjects.first().copy(scoreDisplay = "", score = 55.0)
+        val english = report.subjects[1].copy(scoreDisplay = "78", score = 78.0)
+        val analysis = buildGradeAnalysis(report.copy(subjects = listOf(chinese, english)))
+        val credits = mapOf(chinese.subjectName to 4, english.subjectName to 4)
+
+        val impact = buildImprovementImpacts(analysis, credits).single { it.subject == chinese }
+        assertEquals(60.0, impact.targetScore, 0.001)
+        assertEquals(69.0, impact.projectedAverage, 0.001)
+    }
+
+    @Test
     fun improvementImpactsRequireValidScoresForAllSubjects() {
         val report = FakeData.latestReport()
         val first = report.subjects.first()

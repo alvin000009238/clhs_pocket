@@ -52,9 +52,16 @@ class SimulatorCreditsTest {
 
     @Test
     fun missingMalformedAbsentAndCheatingScoresNeverBecomeZero() {
-        val invalid = listOf("", "--", "缺考", "NaN", "1e2", "101", "-1", "0.123456789")
+        val invalid = listOf("--", "缺考", "NaN", "1e2", "101", "-1", "0.123456789")
             .map { subject("A", it).copy(score = 80.0) } +
-            listOf(subject("A", "0").copy(absent = true), subject("A", "0").copy(cheating = true))
+            listOf(null, Double.NaN, Double.POSITIVE_INFINITY, -1.0, 101.0, 0.123456789)
+                .map { subject("A", "").copy(score = it) } +
+            listOf(
+                subject("A", "0").copy(absent = true),
+                subject("A", "0").copy(cheating = true),
+                subject("A", "").copy(score = 80.0, absent = true),
+                subject("A", "").copy(score = 80.0, cheating = true),
+            )
         invalid.forEach { score ->
             assertEquals(SimulatorCredits.Issue.INVALID_SCORE, SimulatorCredits.calculate(listOf(score)).issue)
             assertEquals(
@@ -62,6 +69,18 @@ class SimulatorCreditsTest {
                 SimulatorCredits.infer(listOf(score), summary("160", "80")).issue,
             )
         }
+    }
+
+    @Test
+    fun blankDisplayUsesValidNumericScoresIncludingZeroAndEightDecimalPlaces() {
+        val subjects = listOf(
+            subject("A", " ").copy(score = 0.0),
+            subject("B", "").copy(score = 55.25),
+            subject("C", "").copy(score = 0.00000001),
+        )
+        val result = SimulatorCredits.calculate(subjects, mapOf("A" to 4, "B" to 4, "C" to 1))
+        assertEquals(9, result.totalCredits)
+        assertDecimal("221.00000001", result.weightedTotal)
     }
 
     @Test

@@ -197,8 +197,14 @@ object SimulatorCredits {
     private fun validCredits(credits: Map<String, Int>, names: List<String>): Boolean =
         credits.all { (name, credit) -> name in names && credit in 1..MAX_CREDITS }
 
-    internal fun subjectScore(subject: SubjectScore): BigDecimal? =
-        if (subject.absent || subject.cheating) null else decimal(subject.scoreDisplay)?.takeIf(::validScore)
+    internal fun subjectScore(subject: SubjectScore): BigDecimal? {
+        if (subject.absent || subject.cheating) return null
+        val display = subject.scoreDisplay.ifBlank {
+            val score = subject.score?.takeIf { it.isFinite() && it in 0.0..100.0 } ?: return null
+            score.toBigDecimal().stripTrailingZeros().toPlainString()
+        }
+        return decimal(display)?.takeIf(::validScore)
+    }
 
     private fun validScore(score: BigDecimal): Boolean =
         score.scale() in 0..8 && score.precision() <= 18 && score >= BigDecimal.ZERO && score <= hundred
