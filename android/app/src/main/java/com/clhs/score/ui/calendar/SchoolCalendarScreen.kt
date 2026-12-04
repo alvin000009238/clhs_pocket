@@ -908,9 +908,10 @@ private fun CalendarModeSwitch(listMode: Boolean, width: Dp, onSelect: (Boolean)
 private fun CalendarOverflow(
     label: String,
     enabled: Boolean = true,
+    initiallyExpanded: Boolean = false,
     menu: @Composable (() -> Unit) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(initiallyExpanded) }
     val menuState = rememberPocketOverflowMenuState { expanded = it }
     val close = { expanded = false }
     Box {
@@ -918,7 +919,7 @@ private fun CalendarOverflow(
             modifier = Modifier.pocketOverflowMenuAnchor(menuState, enabled)) {
             OutlinedRoundedSymbol("more_vert", contentDescription = label)
         }
-        PocketOverflowDropdownMenu(menuState, expanded, close) { menu(close) }
+        PocketOverflowDropdownMenu(menuState, expanded, close, preferAboveAnchor = true) { menu(close) }
     }
 }
 
@@ -1017,26 +1018,23 @@ private fun CalendarDetailSheet(
                     entry == null -> Text("這筆行程已移除或目前未收錄。", style = MaterialTheme.typography.titleMedium)
                     else -> CalendarDetailContent(entry) {
                         if (error) Text("無法刪除行程，請再試一次。", color = MaterialTheme.colorScheme.error)
-                        if (entry.personal == null) {
-                            Button(onClick = { onAddToHome(entry.event, false) }) { Text("加入首頁倒數元件") }
-                        } else {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                TextButton(enabled = canWrite && !busy, onClick = { onEdit(entry.personal) }) {
+                        CalendarDetailActions(onAddToHome = { onAddToHome(entry.event, entry.personal != null) }, busy = busy) {
+                            entry.personal?.let { personal ->
+                                TextButton(enabled = canWrite && !busy, onClick = { onEdit(personal) }) {
                                     Text("編輯行程")
                                 }
-                                TextButton(enabled = !busy, onClick = { onAddToHome(entry.event, true) }) {
-                                    Text("加入首頁倒數元件")
-                                }
                                 CalendarOverflow("更多個人行程選項", enabled = canWrite && !busy) { closeMenu ->
-                                    PocketOverflowMenuItem(text = { Text("管理個人行程") }, onClick = {
-                                        closeMenu()
-                                        onManagePersonal()
-                                    })
                                     PocketOverflowMenuItem(text = {
                                         Text("刪除行程", color = MaterialTheme.colorScheme.error)
                                     }, onClick = {
                                         closeMenu()
                                         confirm = true
+                                    })
+                                    PocketOverflowMenuItem(text = {
+                                        Text("刪除所有個人行程", color = MaterialTheme.colorScheme.error)
+                                    }, onClick = {
+                                        closeMenu()
+                                        onManagePersonal()
                                     })
                                 }
                             }
@@ -1072,6 +1070,21 @@ private fun CalendarDetailSheet(
 }
 
 @Composable
+private fun CalendarDetailActions(
+    onAddToHome: () -> Unit,
+    busy: Boolean = false,
+    personalActions: @Composable () -> Unit = {},
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Button(enabled = !busy, onClick = onAddToHome) { Text("加入首頁倒數元件") }
+        personalActions()
+    }
+}
+
+@Composable
 private fun CalendarDetailContent(entry: CalendarEntry, actions: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val isPersonal = entry.personal != null
@@ -1099,7 +1112,7 @@ private fun CalendarDetailContent(entry: CalendarEntry, actions: @Composable () 
             contentColor = if (isPersonal) colors.onTertiaryContainer else colors.onSecondaryContainer,
         ) {
             Text(
-                if (isPersonal) "來源：個人" else "來源：學校",
+                if (isPersonal) "個人" else "學校",
                 Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                 style = MaterialTheme.typography.labelLarge,
             )
@@ -1231,7 +1244,14 @@ private fun CalendarListPreview() = CalendarPreview(listMode = true)
 @Preview(name = "行事曆 · 行程詳情", widthDp = 390, heightDp = 460)
 @Preview(name = "行事曆 · 個人詳情深色大字體", widthDp = 320, heightDp = 640, uiMode = 32, fontScale = 1.5f)
 @Composable
-private fun CalendarDetailPreview() {
+private fun CalendarDetailPreview() = CalendarPersonalDetailPreview()
+
+@Preview(name = "行事曆 · 刪除選單", widthDp = 390, heightDp = 520, uiMode = 32)
+@Composable
+private fun CalendarDeleteMenuPreview() = CalendarPersonalDetailPreview(menuExpanded = true)
+
+@Composable
+private fun CalendarPersonalDetailPreview(menuExpanded: Boolean = false) {
     val day = LocalDate.of(2026, 11, 27)
     val personal = PersonalCalendarEvent(
         "705a91ff-1d10-427d-9cd2-eca5eee8df09", "期中複習計畫",
@@ -1242,11 +1262,11 @@ private fun CalendarDetailPreview() {
         Surface {
             Box(Modifier.padding(24.dp)) {
                 CalendarDetailContent(CalendarEntry(personal.asCalendarEvent(), personal)) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CalendarDetailActions(onAddToHome = {}) {
                         TextButton(onClick = {}) { Text("編輯行程") }
-                        TextButton(onClick = {}) { Text("加入首頁倒數元件") }
-                        CalendarOverflow("更多個人行程選項") { closeMenu ->
+                        CalendarOverflow("更多個人行程選項", initiallyExpanded = menuExpanded) { closeMenu ->
                             PocketOverflowMenuItem(text = { Text("刪除行程") }, onClick = closeMenu)
+                            PocketOverflowMenuItem(text = { Text("刪除所有個人行程") }, onClick = closeMenu)
                         }
                     }
                 }
@@ -1264,7 +1284,7 @@ private fun CalendarSchoolDetailPreview() {
         Surface {
             Box(Modifier.padding(24.dp)) {
                 CalendarDetailContent(CalendarEntry(event)) {
-                    Button(onClick = {}) { Text("加入首頁倒數元件") }
+                    CalendarDetailActions(onAddToHome = {})
                 }
             }
         }

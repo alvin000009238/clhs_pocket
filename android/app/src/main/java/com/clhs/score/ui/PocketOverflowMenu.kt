@@ -155,6 +155,7 @@ internal class PocketOverflowMenuPositionProvider(
     private val shadowPaddingTopPx: Int,
     private val shadowPaddingBottomPx: Int,
     private val marginPx: Int,
+    private val preferAboveAnchor: Boolean = false,
     private val onPositionCalculated: (anchorBounds: IntRect, cardBounds: IntRect) -> Unit = { _, _ -> },
 ) : PopupPositionProvider {
     override fun calculatePosition(
@@ -178,7 +179,12 @@ internal class PocketOverflowMenuPositionProvider(
 
         val desiredY = anchorBounds.top + offsetY
         val fitsBelowTop = desiredY + cardHeight <= windowSize.height - marginPx
-        val rawY = if (fitsBelowTop) desiredY else anchorBounds.bottom - cardHeight - offsetY
+        val aboveY = anchorBounds.top - cardHeight - offsetY
+        val rawY = if (preferAboveAnchor) {
+            if (aboveY >= marginPx) aboveY else anchorBounds.bottom + offsetY
+        } else {
+            if (fitsBelowTop) desiredY else anchorBounds.bottom - cardHeight - offsetY
+        }
         val maxY = (windowSize.height - marginPx - cardHeight).coerceAtLeast(marginPx)
         val cardY = rawY.coerceIn(marginPx, maxY)
 
@@ -225,6 +231,7 @@ internal fun PocketOverflowDropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     offset: DpOffset = DpOffset.Zero,
+    preferAboveAnchor: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val expandedState = remember { MutableTransitionState(false) }
@@ -245,6 +252,7 @@ internal fun PocketOverflowDropdownMenu(
         }
         val positionProvider = remember(
             offset,
+            preferAboveAnchor,
             density,
             shadowPaddingHorizontalPx,
             shadowPaddingTopPx,
@@ -259,6 +267,7 @@ internal fun PocketOverflowDropdownMenu(
                 shadowPaddingTopPx = shadowPaddingTopPx,
                 shadowPaddingBottomPx = shadowPaddingBottomPx,
                 marginPx = marginPx,
+                preferAboveAnchor = preferAboveAnchor,
                 onPositionCalculated = { anchorBounds, cardBounds ->
                     transformOriginState.value = calculateOverflowMenuTransformOrigin(
                         anchorBounds = anchorBounds,
