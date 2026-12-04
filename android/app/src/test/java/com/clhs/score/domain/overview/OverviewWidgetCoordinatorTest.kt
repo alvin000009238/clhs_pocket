@@ -4,6 +4,8 @@ import com.clhs.score.data.AuthenticatedSession
 import com.clhs.score.data.GradeReminderState
 import com.clhs.score.data.NetworkSchoolAnnouncementsRepository
 import com.clhs.score.data.NetworkSchoolCalendarRepository
+import com.clhs.score.data.PersonalCalendarEvent
+import com.clhs.score.data.PersonalCalendarTime
 import com.clhs.score.data.ScheduleClassOption
 import com.clhs.score.data.ScheduleReport
 import com.clhs.score.data.ScheduleRepository
@@ -82,6 +84,31 @@ class OverviewWidgetCoordinatorTest {
     private val publicRequests = AtomicInteger()
     private val scheduleReads = AtomicInteger()
     private val reminderSubscriptions = AtomicInteger()
+
+    @Test fun personalCalendarChangesReachTheOverviewWithoutRefreshingTheSchoolFeed() = runBlocking<Unit> {
+        val personalEvents = MutableStateFlow(emptyList<PersonalCalendarEvent>())
+        val observation = record(
+            coordinator(personalEvents = personalEvents), flowOf(emptyList()), visible = flowOf(false),
+        )
+        val event = PersonalCalendarEvent(
+            "705a91ff-1d10-427d-9cd2-eca5eee8df09", "社團練習",
+            PersonalCalendarTime.AllDay("2026-10-02", "2026-10-03"),
+        )
+        val destination = OverviewDestination.PersonalCalendarEvent(event.id)
+        try {
+            observation.await { it.calendarEvents.isNotEmpty() && it.announcements.isNotEmpty() }
+            val requestCount = publicRequests.get()
+            personalEvents.value = listOf(event)
+            observation.await { state -> state.items.any { it.destination == destination && it.title == event.title } }
+            personalEvents.value = listOf(event.copy(title = "社團彩排"))
+            observation.await { state -> state.items.any { it.destination == destination && it.title == "社團彩排" } }
+            personalEvents.value = emptyList()
+            observation.await { state -> state.items.none { it.destination == destination } }
+            assertEquals(requestCount, publicRequests.get())
+        } finally {
+            observation.job.cancelAndJoin()
+        }
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test fun clockTicksAtMinuteBoundariesOnlyWhileEnabled() = runTest {
@@ -389,7 +416,10 @@ class OverviewWidgetCoordinatorTest {
 
     private fun coordinator(weatherRepository: WeatherRepository? = null, youBikeRepository: YouBikeRepository? = null,
         configuration: Flow<WeatherConfiguration> = flowOf(WeatherConfiguration(WeatherSource.OPEN_METEO)),
-        directory: File = temporaryFolder.newFolder(), clock: Clock = Clock.fixed(instant, ZoneOffset.UTC)): OverviewCoordinator {
+        directory: File = temporaryFolder.newFolder(),
+        personalEvents: Flow<List<PersonalCalendarEvent>> = flowOf(emptyList()),
+        clock: Clock = Clock.fixed(instant, ZoneOffset.UTC),
+    ): OverviewCoordinator {
         val publicClient = OkHttpClient.Builder().addInterceptor { chain ->
             publicRequests.incrementAndGet()
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
@@ -411,6 +441,7 @@ class OverviewWidgetCoordinatorTest {
             reminderState = flow { reminderSubscriptions.incrementAndGet(); emit(GradeReminderState(studentNo = "private")); awaitCancellation() },
             weatherRepository = weatherRepository, weatherConfiguration = configuration,
             clock = clock, youBikeRepository = youBikeRepository,
+            personalEvents = personalEvents,
         )
     }
 

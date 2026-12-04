@@ -15,7 +15,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import com.clhs.score.domain.overview.*
 import com.clhs.score.ui.OutlinedRoundedSymbol
-import java.time.LocalDate
 
 @Composable
 internal fun OverviewWidgetPicker(
@@ -48,7 +47,6 @@ internal fun OverviewWidgetPicker(
                         when (definition.type) {
                             "calendar" -> OverviewWidgetConfig.ListItems(3)
                             "announcements" -> OverviewWidgetConfig.ListItems(2)
-                            "countdown" -> OverviewWidgetConfig.CustomCountdown("", LocalDate.now(SCHOOL_ZONE).toString())
                             else -> OverviewWidgetConfig.None
                         }))
                 }, enabled = available, shape = MaterialTheme.shapes.extraLarge,
