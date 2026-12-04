@@ -510,7 +510,10 @@ class GradeAnalysisTest {
         ))
 
         assertEquals(listOf("第二次段考", "期末考"), trend.points.filter { it.weightedAverage != null }.map { it.examName })
-        assertEquals("第一次段考 第 14 名 → 期末考 第 7 名", trend.classRankLine)
+        assertEquals(
+            listOf("第一次段考" to 14, "第二次段考" to null, "期末考" to 7),
+            trend.publishedPoints.map { it.examName to it.classRank },
+        )
     }
 
     @Test

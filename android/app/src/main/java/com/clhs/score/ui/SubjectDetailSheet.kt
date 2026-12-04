@@ -1,7 +1,6 @@
 package com.clhs.score.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,12 +30,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -52,7 +50,6 @@ import com.clhs.score.data.isFailing
 import com.clhs.score.data.scoreDistributions
 import com.clhs.score.ui.theme.PocketVisual
 import com.clhs.score.ui.theme.ScoreTheme
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,19 +65,11 @@ internal fun SubjectDetailSheet(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
-    val scope = rememberCoroutineScope()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        dragHandle = {
-            SubjectDetailDismissHandle {
-                scope.launch {
-                    sheetState.hide()
-                    if (!sheetState.isVisible) onDismiss()
-                }
-            }
-        },
+        dragHandle = { SubjectDetailDismissHandle() },
     ) {
         SubjectDetailContent(
             analysis = analysis,
@@ -99,16 +88,15 @@ internal fun SubjectDetailSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SubjectDetailDismissHandle(onDismiss: () -> Unit) {
+internal fun SubjectDetailDismissHandle() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClick = onDismiss)
             .semantics { contentDescription = "關閉單科詳情" },
         contentAlignment = Alignment.Center,
     ) {
-        BottomSheetDefaults.DragHandle()
+        BottomSheetDefaults.DragHandle(modifier = Modifier.clearAndSetSemantics {})
     }
 }
 

@@ -570,29 +570,30 @@ private fun TrendSummaryCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
                     text = "${summary.label}（${summary.count} 次）",
-                    modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 summary.latestDelta?.let { delta ->
                     val semantic = if (summary.lowerIsBetter) -delta else delta
                     val color = semanticDiffColor(semantic)
+                    val change = when (effectiveMetric) {
+                        TrendMetric.CLASS_PERCENTILE, TrendMetric.YEAR_PERCENTILE -> "%+.0f 個百分點".format(delta)
+                        TrendMetric.Z_SCORE -> "%+.2f".format(delta)
+                        else -> "%+.1f 分".format(delta)
+                    }
                     Text(
-                        text = "最近 ${if (delta > 0.05) "+" else ""}${formatMetricValue(delta, effectiveMetric, isDelta = true)}",
+                        text = "較前次 $change",
                         style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                         color = color,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
                     )
                 }
             }

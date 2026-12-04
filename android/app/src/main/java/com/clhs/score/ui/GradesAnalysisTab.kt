@@ -56,6 +56,7 @@ import com.clhs.score.data.hasValidScore
 import com.clhs.score.data.GradeAnalysis
 import com.clhs.score.data.GradeSummaryDisplay
 import com.clhs.score.data.GradeTrend
+import com.clhs.score.data.GradeTrendPoint
 import com.clhs.score.data.ImprovementImpactItem
 import com.clhs.score.data.SubjectStrengthMetric
 import com.clhs.score.data.buildExamDifficultySummary
@@ -186,7 +187,8 @@ private fun TrendOverviewCard(
                 }
             }
 
-            val points = trend?.points.orEmpty().filter { it.weightedAverage != null }
+            val exams = trend?.publishedPoints.orEmpty()
+            val points = exams.filter { it.weightedAverage != null }
             when {
                 isLoadingTrend -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
@@ -202,7 +204,7 @@ private fun TrendOverviewCard(
                     )
                 }
 
-                points.size >= 2 -> {
+                exams.isNotEmpty() -> {
                     val lineColor = colors.onTertiaryContainer
                     val dotInner = colors.tertiaryContainer
                     val gridColor = colors.onTertiaryContainer.copy(alpha = 0.22f)
@@ -213,9 +215,9 @@ private fun TrendOverviewCard(
                     val density = LocalDensity.current
                     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                         val stackPoints = maxWidth < 280.dp * density.fontScale ||
-                            (points.size > 3 && maxWidth < (points.size * 72).dp * density.fontScale)
+                            maxWidth < (exams.size * 94).dp * density.fontScale
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Canvas(
+                            if (points.size >= 2) Canvas(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(76.dp)
@@ -225,11 +227,11 @@ private fun TrendOverviewCard(
                                 val minVal = (values.min() - 4.0).coerceAtLeast(0.0)
                                 val maxVal = (values.max() + 4.0).coerceAtMost(100.0)
                                 val range = (maxVal - minVal).coerceAtLeast(1.0)
-                                val padX = if (stackPoints) 16.dp.toPx() else size.width / (2 * points.size)
+                                val padX = if (stackPoints) 16.dp.toPx() else size.width / (2 * exams.size)
                                 val padY = 12.dp.toPx()
                                 val plotW = (size.width - padX * 2).coerceAtLeast(1f)
                                 val plotH = (size.height - padY * 2).coerceAtLeast(1f)
-                                val stepX = if (points.size > 1) plotW / (points.size - 1) else 0f
+                                val stepX = plotW / (exams.size - 1)
 
                                 // Subtle horizontal baseline
                                 drawLine(
@@ -239,7 +241,8 @@ private fun TrendOverviewCard(
                                     strokeWidth = 1.dp.toPx(),
                                 )
 
-                                val coords = values.mapIndexed { idx, value ->
+                                val coords = exams.mapIndexedNotNull { idx, exam ->
+                                    val value = exam.weightedAverage ?: return@mapIndexedNotNull null
                                     val x = padX + stepX * idx
                                     val frac = ((value - minVal) / range).toFloat().coerceIn(0f, 1f)
                                     val y = padY + plotH * (1f - frac)
@@ -276,7 +279,7 @@ private fun TrendOverviewCard(
                             }
                             if (stackPoints) {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    points.forEachIndexed { idx, pt ->
+                                    exams.forEachIndexed { idx, pt ->
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -287,17 +290,8 @@ private fun TrendOverviewCard(
                                                 modifier = Modifier.weight(1f),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = colors.onTertiaryContainer,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
                                             )
-                                            Text(
-                                                text = "%.1f".format(pt.weightedAverage),
-                                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                                                color = colors.onTertiaryContainer,
-                                                fontWeight = if (idx == points.lastIndex) FontWeight.Bold else FontWeight.Medium,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                            )
+                                            TrendExamValues(pt, isLatest = idx == exams.lastIndex)
                                         }
                                     }
                                 }
@@ -305,20 +299,13 @@ private fun TrendOverviewCard(
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    points.forEachIndexed { idx, pt ->
+                                    exams.forEachIndexed { idx, pt ->
                                         Column(
                                             modifier = Modifier.weight(1f),
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.spacedBy(2.dp),
                                         ) {
-                                            Text(
-                                                text = "%.1f".format(pt.weightedAverage),
-                                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                                                color = colors.onTertiaryContainer,
-                                                fontWeight = if (idx == points.lastIndex) FontWeight.Bold else FontWeight.Medium,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                            )
+                                            TrendExamValues(pt, isLatest = idx == exams.lastIndex)
                                             Text(
                                                 text = pt.examName,
                                                 style = MaterialTheme.typography.labelSmall,
@@ -340,15 +327,29 @@ private fun TrendOverviewCard(
                     color = colors.onTertiaryContainer,
                 )
             }
-            if (!isLoadingTrend) {
-                trend?.classRankLine?.let { rankLine ->
-                    Text(
-                        text = "班排變化：$rankLine",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = colors.onTertiaryContainer,
-                    )
-                }
-            }
+
+        }
+    }
+}
+
+@Composable
+private fun TrendExamValues(point: GradeTrendPoint, isLatest: Boolean) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = point.weightedAverage?.let { "%.1f".format(it) } ?: "--",
+            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+            fontWeight = if (isLatest) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+        )
+        point.classRank?.let { rank ->
+            Text(
+                text = "班排 $rank",
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+            )
         }
     }
 }

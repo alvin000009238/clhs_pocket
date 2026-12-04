@@ -125,7 +125,7 @@ private fun SubjectDetailSheetPreview() {
     ScoreTheme {
         Surface {
             Column {
-                SubjectDetailDismissHandle(onDismiss = {})
+                SubjectDetailDismissHandle()
                 SubjectDetailContent(
                     analysis = analysis.subjects.first(),
                     credit = 4,
