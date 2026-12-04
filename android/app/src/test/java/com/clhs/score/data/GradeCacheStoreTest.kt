@@ -619,9 +619,12 @@ class GradeCacheStoreTest {
             items = listOf(ScheduleItem(1, 1, "國文"), ScheduleItem(5, 8, "英文")),
         )
         val next = current.copy(weekStartDate = "2026-11-16", weekEndDate = "2026-11-22",
-            items = listOf(ScheduleItem(1, 1, "數學")))
+            items = listOf(ScheduleItem(1, 1, "數學"), ScheduleItem(5, 8, "物理")))
+        val following = next.copy(weekStartDate = "2026-11-23", weekEndDate = "2026-11-29",
+            items = listOf(ScheduleItem(1, 1, "化學")))
         snapshots.save("student", current, false, { true })
         snapshots.save("student", next, false, { true }, publishToWidget = false)
+        snapshots.save("student", following, false, { true }, publishToWidget = false)
 
         fun courses(report: ScheduleReport, now: LocalDateTime, advance: Boolean) =
             com.clhs.score.widget.resolveWidgetSchedule(report, now.atZone(SCHOOL_COURSE_ZONE).toInstant(), advance)
@@ -634,6 +637,16 @@ class GradeCacheStoreTest {
         assertEquals(listOf("數學"), courses(after.forPreference(true), atEnd, true))
         val midnight = requireNotNull(store.loadWidgetScheduleReports(atEnd.toLocalDate().plusDays(1).atStartOfDay()))
         assertEquals(next.weekStartDate, midnight.forPreference(false).weekStartDate)
+
+        val nextBeforeEnd = beforeEnd.plusWeeks(1)
+        val nextAtEnd = atEnd.plusWeeks(1)
+        val nextBefore = requireNotNull(store.loadWidgetScheduleReports(nextBeforeEnd))
+        assertEquals(listOf("物理"), courses(nextBefore.forPreference(true), nextBeforeEnd, true))
+        val nextAfter = requireNotNull(store.loadWidgetScheduleReports(nextAtEnd))
+        assertEquals(listOf("物理"), courses(nextAfter.forPreference(false), nextAtEnd, false))
+        assertEquals(listOf("化學"), courses(nextAfter.forPreference(true), nextAtEnd, true))
+        val nextMidnight = nextAtEnd.toLocalDate().plusDays(1).atStartOfDay()
+        assertEquals(following.weekStartDate, store.loadWidgetScheduleReports(nextMidnight)?.default?.weekStartDate)
         assertEquals(current.weekStartDate, snapshots.widget()?.second?.weekStartDate)
     }
 

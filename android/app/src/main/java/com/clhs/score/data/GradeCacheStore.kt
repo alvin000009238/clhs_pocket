@@ -335,20 +335,28 @@ class GradeCacheStore internal constructor(
     ): WidgetScheduleReports? {
         if (!canReadPrivateSnapshot()) return null
         migrateSchedules()
-        val (student, report) = snapshots.widget() ?: return null
+        val (student, published) = snapshots.widget() ?: return null
         val overrides = loadScheduleSubjectOverrides(student)
-        val current = report.copy(changes = null, subjectOverrides = overrides)
-        if (report.scope != ScheduleScope.CURRENT_WEEK) return WidgetScheduleReports(current)
-        val range = report.validWeekRange()
         val today = now.toLocalDate()
-        val key = report.yearTermValue + report.classNo.takeIf(String::isNotBlank)?.let { "_$it" }.orEmpty()
-        if (range?.endInclusive?.let { today > it } == true || (report.items.isNotEmpty() && report.shouldRefreshAt(now))) {
-            val selected = snapshots.load(student, key + "_current_week", report.refreshTargetDateAt(now))
-                ?: snapshots.load(student, key)
-            return WidgetScheduleReports(selected?.report?.copy(changes = null, subjectOverrides = overrides) ?: current)
+        val key = published.yearTermValue + published.classNo.takeIf(String::isNotBlank)?.let { "_$it" }.orEmpty()
+        val publishedRange = published.validWeekRange()
+        val selected = if (publishedRange?.endInclusive?.let { today > it } == true ||
+            (published.items.isNotEmpty() && published.shouldRefreshAt(now))
+        ) {
+            (snapshots.load(student, key + "_current_week", published.refreshTargetDateAt(now))
+                ?: snapshots.load(student, key))?.report ?: published
+        } else published
+        val report = if (selected !== published && selected.isValidOn(today) &&
+            selected.items.isNotEmpty() && selected.shouldRefreshAt(now)
+        ) {
+            snapshots.load(student, key + "_current_week", selected.refreshTargetDateAt(now))?.report ?: selected
+        } else selected
+        val current = report.copy(changes = null, subjectOverrides = overrides)
+        val range = report.validWeekRange()
+        if (range == null || today !in range) {
+            return WidgetScheduleReports(current)
         }
 
-        if (range == null || today !in range) return WidgetScheduleReports(current)
         val lastClass = report.items.filter { it.dayOfWeek == today.dayOfWeek.value }.maxByOrNull { it.period }
         val classEnd = lastClass?.periodInterval()?.second
         if (classEnd == null || now.toLocalTime() < classEnd) return WidgetScheduleReports(current)
