@@ -11,6 +11,26 @@ import org.junit.Test
 
 class AppNavigationTest {
     @Test
+    fun personalCalendarOpenedFromOverviewReturnsToOverview() {
+        val state = navigationStateForTest()
+        val navigator = AppNavigator(state)
+        val schoolCalendar = SchoolCalendarRoute()
+        navigator.navigate(schoolCalendar)
+        navigator.selectTopLevel(TopLevelDestination.Overview)
+
+        for (launch in listOf(PersonalCalendarLaunch.Create, PersonalCalendarLaunch.Detail("event"))) {
+            val route = SchoolCalendarRoute(personal = launch)
+            navigator.navigate(route)
+            assertEquals(listOf(OverviewRoute, route), state.currentBackStack.toList())
+            assertTrue(navigator.goBack())
+            assertEquals(OverviewRoute, state.currentRoute)
+        }
+
+        navigator.selectTopLevel(TopLevelDestination.Campus)
+        assertEquals(schoolCalendar, state.currentRoute)
+    }
+
+    @Test
     fun reopeningAnnouncementRoutesReturnsToExistingEntries() {
         val state = navigationStateForTest()
         val navigator = AppNavigator(state)

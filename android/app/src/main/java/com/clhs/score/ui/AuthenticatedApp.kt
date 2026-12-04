@@ -18,6 +18,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import com.clhs.score.domain.overview.OverviewWidgetConfig
+import com.clhs.score.domain.overview.legacyPersonalCalendarEvent
+import com.clhs.score.domain.overview.previousLegacyCountdownPersonalEventId
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -80,6 +83,7 @@ import com.clhs.score.ui.navigation.ScheduleReliabilitySettingsRoute
 import com.clhs.score.ui.navigation.SchoolAnnouncementDetailRoute
 import com.clhs.score.ui.navigation.SchoolAnnouncementsRoute
 import com.clhs.score.ui.navigation.SchoolCalendarRoute
+import com.clhs.score.ui.navigation.PersonalCalendarLaunch
 import com.clhs.score.ui.navigation.SchoolWebsiteRoute
 import com.clhs.score.ui.navigation.ScoreSimulatorRoute
 import com.clhs.score.ui.navigation.SubjectTrendRoute
@@ -473,6 +477,8 @@ fun AppShell(
                             overviewViewModel::searchLocations, overviewViewModel::searchStations, overviewViewModel::retryLayout,
                             overviewViewModel::markYouBikeWidgetSeen,
                             overviewViewModel::prepareLayoutOrder,
+                            createPersonalEvent = overviewViewModel::createPersonalCalendarEvent,
+                            retryPersonalCalendar = overviewViewModel::retryPersonalCalendar,
                         ) },
                         cwaKeyConfigured = settingsUiState.cwaKeyConfigured,
                         cwaKeySaving = settingsUiState.isSavingCwaKey,
@@ -494,7 +500,19 @@ fun AppShell(
                                 OverviewDestination.Schedule ->
                                     navigator.selectTopLevel(TopLevelDestination.Schedule)
                                 is OverviewDestination.CalendarEvent ->
-                                    navigator.navigate(SchoolCalendarRoute(destination.id))
+                                    navigator.navigate(
+                                        SchoolCalendarRoute(
+                                            eventId = destination.id,
+                                            stayOnCalendarAfterDetail = destination.fromCountdown,
+                                        ),
+                                    )
+                                is OverviewDestination.PersonalCalendarEvent ->
+                                    navigator.navigate(SchoolCalendarRoute(
+                                        personal = PersonalCalendarLaunch.Detail(destination.id),
+                                        stayOnCalendarAfterDetail = destination.fromCountdown,
+                                    ))
+                                OverviewDestination.NewPersonalCalendarEvent ->
+                                    navigator.navigate(SchoolCalendarRoute(personal = PersonalCalendarLaunch.Create))
                                 OverviewDestination.Calendar ->
                                     navigator.navigate(SchoolCalendarRoute())
                                 OverviewDestination.Announcements ->
@@ -791,18 +809,38 @@ fun AppShell(
                 entry<SchoolCalendarRoute> { route ->
                     val context = LocalContext.current
                     val viewModel = androidx.lifecycle.viewmodel.compose.viewModel<SchoolCalendarViewModel>(
-                        factory = SchoolCalendarViewModel.factory(context, route.eventId),
+                        factory = SchoolCalendarViewModel.factory(context, route.eventId, fullCalendar = true),
                     )
                     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                    val countdownPersonalIds = remember(overviewEditor.committed) {
+                        overviewEditor.committed.orEmpty().mapNotNull {
+                            (it.config() as? OverviewWidgetConfig.PersonalEvent)?.eventId
+                        }.toSet()
+                    }
                     com.clhs.score.ui.calendar.SchoolCalendarScreen(
                         uiState = uiState,
                         targetEventId = route.eventId,
+                        stayOnCalendarAfterDetail = route.stayOnCalendarAfterDetail || route.countdownId != null,
+                        personalLaunch = route.personal ?: route.countdownId?.let {
+                            val widget = overviewEditor.committed?.firstOrNull { widget -> widget.id == it }
+                            val eventId = (widget?.config() as? OverviewWidgetConfig.PersonalEvent)?.eventId
+                                ?: widget?.legacyPersonalCalendarEvent()?.id
+                                ?: previousLegacyCountdownPersonalEventId(it)
+                            PersonalCalendarLaunch.Detail(eventId)
+                        },
+                        countdownPersonalIds = countdownPersonalIds,
+                        onSavePersonal = viewModel::savePersonal,
+                        onDeletePersonal = viewModel::deletePersonal,
+                        onClearPersonal = viewModel::clearPersonal,
+                        onRetryPersonal = viewModel::retryPersonal,
                         onBack = { navigator.goBack() },
                         onRefresh = viewModel::refresh,
                         onSearch = viewModel::search,
                         onClearSearch = viewModel::clearSearch,
-                        onAddToHome = { event ->
-                            if (overviewViewModel.addCalendarCountdown(event.id, event.title)) {
+                        onAddToHome = { event, personal ->
+                            val added = if (personal) overviewViewModel.addPersonalCalendarCountdown(event.id)
+                                else overviewViewModel.addCalendarCountdown(event.id, event.title)
+                            if (added) {
                                 navigator.navigate(OverviewRoute)
                             } else {
                                 android.widget.Toast.makeText(

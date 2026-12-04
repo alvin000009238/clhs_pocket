@@ -146,6 +146,8 @@ class OverviewEditorActions(
     val retryLayout: () -> Unit,
     val markYouBikeWidgetSeen: suspend () -> Boolean,
     val prepareLayoutOrder: (Int, List<String>) -> Unit = { _, _ -> },
+    val createPersonalEvent: (suspend (com.clhs.score.data.PersonalCalendarEvent) -> Unit)? = null,
+    val retryPersonalCalendar: () -> Unit = {},
 )
 
 @Composable
@@ -358,7 +360,8 @@ internal fun OverviewDashboard(
                                     { onDismissCwaKeyMessage(); showCwaKeyDialog = true }, onRefresh,
                                     unreadAnnouncementIds = unreadAnnouncementIds, isReadingAvailable = isReadingAvailable,
                                     bookmarksUiState = bookmarksUiState, onRetryBookmarks = onRetryBookmarks,
-                                    authState = authState, onRetryYouBike = onRefreshYouBike, onRetryWeather = onRefreshWeather)
+                                    authState = authState, onRetryYouBike = onRefreshYouBike, onRetryWeather = onRefreshWeather,
+                                    onRetryPersonalCalendar = actions.retryPersonalCalendar)
                             }
                         }
                     }
@@ -504,6 +507,7 @@ internal fun OverviewDashboard(
     })
     config?.let { widget -> OverviewWidgetConfigSheet(widget, state, actions.searchLocations, actions.searchStations,
         onConfirm = { putWidget(it.copy(enabled = true)); configJson = null }, onDismiss = { configJson = null },
+        onCreatePersonalEvent = actions.createPersonalEvent, onRetryPersonalCalendar = actions.retryPersonalCalendar,
         cwaKeyConfigured = cwaKeyConfigured, cwaKeySaving = cwaKeySaving, cwaKeyMessage = cwaKeyMessage,
         onSaveCwaApiKey = onSaveCwaApiKey, onClearCwaApiKey = onClearCwaApiKey,
         onDismissCwaKeyMessage = onDismissCwaKeyMessage) }

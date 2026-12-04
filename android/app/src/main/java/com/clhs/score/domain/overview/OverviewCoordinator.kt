@@ -18,6 +18,8 @@ import com.clhs.score.data.SchoolAnnouncementPage
 import com.clhs.score.data.SchoolAnnouncement
 import com.clhs.score.data.parseAnnouncementDate
 import com.clhs.score.data.SchoolCalendarEvent
+import com.clhs.score.data.PersonalCalendarEvent
+import com.clhs.score.data.overlaps
 import com.clhs.score.data.SchoolCalendarSnapshot
 import com.clhs.score.data.parseYearTermOrNull
 import com.clhs.score.data.refreshAt
@@ -70,6 +72,7 @@ class OverviewCoordinator(
     private val weatherConfiguration: Flow<WeatherConfiguration> = flowOf(WeatherConfiguration(WeatherSource.OPEN_METEO)),
     private val clock: Clock = Clock.systemUTC(),
     private val youBikeRepository: YouBikeRepository? = null,
+    private val personalEvents: Flow<List<PersonalCalendarEvent>> = flowOf(emptyList()),
 ) {
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observe(
@@ -81,10 +84,12 @@ class OverviewCoordinator(
         widgets: Flow<List<OverviewWidgetInstance>>? = null,
         weatherRefreshes: Flow<Unit> = emptyFlow(),
         announcementRefreshes: Flow<Unit> = emptyFlow(),
+        personalCalendarRefreshes: Flow<Unit> = emptyFlow(),
     ): Flow<OverviewState> {
         if (widgets == null) return observeLegacy(
             refreshes, session, clockEnabled, youBikeEnabled, youBikeRefreshes,
             announcementRefreshes = announcementRefreshes,
+            personalCalendarRefreshes = personalCalendarRefreshes,
         )
         val weatherStates = widgets.map { instances -> instances.filter { it.enabled }.mapNotNull { it.config() as? OverviewWidgetConfig.Weather }.distinct() }
             .distinctUntilChanged().flatMapLatest { configurations ->
@@ -139,6 +144,7 @@ class OverviewCoordinator(
             val configs = instances.filter { it.enabled }.map { it.config() }
             OverviewClockTargets(
                 eventIds = configs.filterIsInstance<OverviewWidgetConfig.SchoolEvent>().map { it.eventId }.toSet(),
+                personalEventIds = configs.filterIsInstance<OverviewWidgetConfig.PersonalEvent>().map { it.eventId }.toSet(),
                 customDeadlines = configs.filterIsInstance<OverviewWidgetConfig.CustomCountdown>().mapNotNull { config ->
                     runCatching { LocalDate.parse(config.date).atTime(config.time?.let(LocalTime::parse) ?: LocalTime.MIDNIGHT) }.getOrNull()
                 },
@@ -147,6 +153,7 @@ class OverviewCoordinator(
         val baseStates = observeLegacy(
             refreshes, session, clockEnabled, youBikeEnabled, youBikeRefreshes,
             legacyPublic = false, announcementRefreshes = announcementRefreshes,
+            personalCalendarRefreshes = personalCalendarRefreshes,
             countdownBoundaries = countdownBoundaries,
         )
         return combine(baseStates, widgets, weatherStates, bikeStates) { base, layout, weather, bikes ->
@@ -168,12 +175,21 @@ class OverviewCoordinator(
         youBikeRefreshes: Flow<Unit> = flowOf(Unit),
         legacyPublic: Boolean = true,
         announcementRefreshes: Flow<Unit>,
+        personalCalendarRefreshes: Flow<Unit>,
         countdownBoundaries: Flow<OverviewClockTargets> = flowOf(OverviewClockTargets()),
     ): Flow<OverviewState> = combine(merge(
         refreshes.flatMapLatest {
             merge(
                 if (session != null) scheduleUpdates(session) else flowOf(OverviewUpdate.Schedule(null, false, false)),
                 calendarUpdates(),
+                personalCalendarRefreshes.onStart { emit(Unit) }.flatMapLatest {
+                    personalEvents.map<List<PersonalCalendarEvent>, OverviewUpdate> { events ->
+                        OverviewUpdate.PersonalCalendar(events.map(PersonalCalendarEvent::asCalendarEvent), failed = false)
+                    }.catch { error ->
+                        if (error !is IOException) throw error
+                        emit(OverviewUpdate.PersonalCalendar(null, failed = true))
+                    }
+                },
                 announcementRefreshes.onStart { emit(Unit) }.flatMapLatest { announcementUpdates() },
                 if (legacyPublic) weatherUpdates() else emptyFlow(),
             )
@@ -185,8 +201,11 @@ class OverviewCoordinator(
         clockEnabled.distinctUntilChanged(), countdownBoundaries,
     ) { accumulator, enabled, boundaries -> Triple(accumulator, enabled, boundaries) }
     .flatMapLatest { (accumulator, enabled, boundaries) -> flow {
-        val deadlines = boundaries.customDeadlines + accumulator.calendarEvents.flatMap { listOf(it.start, it.endExclusive) }
-        val countdowns = boundaries.customDeadlines + accumulator.calendarEvents.filter { it.id in boundaries.eventIds && !it.isAllDay }
+        val events = accumulator.calendarEvents + accumulator.personalCalendarEvents
+        val deadlines = boundaries.customDeadlines + events.flatMap { listOf(it.start, it.endExclusive) }
+        val countdownEvents = accumulator.calendarEvents.filter { it.id in boundaries.eventIds } +
+            accumulator.personalCalendarEvents.filter { it.id in boundaries.personalEventIds }
+        val countdowns = boundaries.customDeadlines + countdownEvents.filterNot { it.isAllDay }
             .flatMap { listOf(it.start, it.endExclusive) }
         do {
             val now = schoolNow()
@@ -350,7 +369,8 @@ class OverviewCoordinator(
             } else {
                 emptyList()
             }
-        val calendarItems = calendarOverviewItems(accumulator.calendarEvents, now)
+        val calendarItems = calendarOverviewItems(accumulator.calendarEvents, now) +
+            calendarOverviewItems(accumulator.personalCalendarEvents, now, personal = true)
         val sorted = (scheduleItems + calendarItems + accumulator.gradeItems + accumulator.announcementItems)
             .sortedWith(
                 compareBy<OverviewItem> { it.priority.ordinal }
@@ -360,6 +380,9 @@ class OverviewCoordinator(
         val completed = accumulator.completedSources.size
         return OverviewState(
             calendarEvents = accumulator.calendarEvents,
+            personalCalendarEvents = accumulator.personalCalendarEvents,
+            personalCalendarFailed = accumulator.personalCalendarFailed,
+            personalCalendarLoading = accumulator.personalCalendarLoading,
             announcements = accumulator.announcements,
             now = now,
             context = overviewContext(accumulator.schedule, now),
@@ -623,20 +646,21 @@ internal fun calendarOverviewItems(
 ): List<OverviewItem> = calendarOverviewItems(snapshot.feed.events.sortedBy(SchoolCalendarEvent::start), now)
 
 /** Events are sorted when the source changes; clock ticks only apply time-dependent labels and filtering. */
-private fun calendarOverviewItems(
+internal fun calendarOverviewItems(
     sortedEvents: List<SchoolCalendarEvent>,
     now: LocalDateTime,
+    personal: Boolean = false,
 ): List<OverviewItem> {
     val end = now.plusDays(14)
     return sortedEvents
         .asSequence()
-        .filter { it.endExclusive.isAfter(now) && it.start.isBefore(end) }
+        .filter { it.overlaps(now, end) }
         .map { event ->
             val daysAway = ChronoUnit.DAYS.between(now.toLocalDate(), event.start.toLocalDate())
             val isOngoing = !event.start.isAfter(now) && event.endExclusive.isAfter(now)
             val isKeyEvent = IMPORTANT_EVENT_WORDS.any { event.title.contains(it) }
             OverviewItem(
-                id = "calendar-${event.id}",
+                id = if (personal) "personal-calendar-${event.id}" else "calendar-${event.id}",
                 priority = if (daysAway <= 1 || isKeyEvent) OverviewPriority.P1 else OverviewPriority.P3,
                 kind = OverviewItemKind.CalendarEvent,
                 title = event.title,
@@ -651,7 +675,8 @@ private fun calendarOverviewItems(
                     else -> event.start.format(DateTimeFormatter.ofPattern("M/d"))
                 },
                 icon = "calendar_today",
-                destination = OverviewDestination.CalendarEvent(event.id),
+                destination = if (personal) OverviewDestination.PersonalCalendarEvent(event.id)
+                    else OverviewDestination.CalendarEvent(event.id),
                 eventTime = if (isOngoing) now else event.start,
                 displayDate = if (isOngoing) now.toLocalDate() else event.start.toLocalDate(),
                 order = 40,
@@ -708,12 +733,14 @@ private enum class OverviewSource { Schedule, Calendar, Announcements, Grades }
 private data class OverviewClockTargets(
     val customDeadlines: List<LocalDateTime> = emptyList(),
     val eventIds: Set<String> = emptySet(),
+    val personalEventIds: Set<String> = emptySet(),
 )
 
 private sealed interface OverviewUpdate {
     data class SourceStarted(val source: OverviewSource) : OverviewUpdate
     data class Schedule(val report: ScheduleReport?, val refreshing: Boolean, val failed: Boolean, val unpublished: Boolean = false) : OverviewUpdate
     data class Calendar(val snapshot: SchoolCalendarSnapshot?, val refreshing: Boolean, val failed: Boolean) : OverviewUpdate
+    data class PersonalCalendar(val events: List<SchoolCalendarEvent>?, val failed: Boolean) : OverviewUpdate
     data class Announcements(val page: SchoolAnnouncementPage?, val refreshing: Boolean, val failed: Boolean) : OverviewUpdate
     data class Grades(val state: GradeReminderState) : OverviewUpdate
     data class Weather(val state: WeatherRepositoryState) : OverviewUpdate
@@ -725,6 +752,9 @@ private data class OverviewAccumulator(
     val schedule: ScheduleReport? = null,
     val scheduleUnpublished: Boolean = false,
     val calendarEvents: List<SchoolCalendarEvent> = emptyList(),
+    val personalCalendarEvents: List<SchoolCalendarEvent> = emptyList(),
+    val personalCalendarFailed: Boolean = false,
+    val personalCalendarLoading: Boolean = true,
     val announcementItems: List<OverviewItem> = emptyList(),
     val announcements: List<SchoolAnnouncement> = emptyList(),
     val gradeItems: List<OverviewItem> = emptyList(),
@@ -751,6 +781,13 @@ private data class OverviewAccumulator(
             refreshing = update.refreshing,
             failed = update.failed,
         ).copy(calendarEvents = update.snapshot?.feed?.events?.sortedBy(SchoolCalendarEvent::start) ?: calendarEvents)
+        is OverviewUpdate.PersonalCalendar -> copy(
+            personalCalendarEvents = update.events?.sortedWith(
+                compareBy(SchoolCalendarEvent::start, SchoolCalendarEvent::endExclusive, SchoolCalendarEvent::id),
+            ) ?: personalCalendarEvents,
+            personalCalendarFailed = update.failed,
+            personalCalendarLoading = false,
+        )
         is OverviewUpdate.Announcements -> sourceResult(
             source = OverviewSource.Announcements,
             refreshing = update.refreshing,
