@@ -440,7 +440,7 @@ fun SchoolCalendarScreen(
                     if (uiState.errorMessage != null) item("school-error") {
                         CalendarMessageState(
                             title = "暫時無法取得行事曆",
-                            message = "無法同步校方行程，請檢查網路後再試。",
+                            message = "無法同步學校行程，請檢查網路後再試。",
                             actionLabel = "重新整理",
                             onAction = onRefresh,
                             onOpenGoogleCalendar = onOpenGoogleCalendar,
@@ -670,7 +670,7 @@ fun SchoolCalendarScreen(
             entry = detail,
             loading = loading,
             failed = failed,
-            failureLabel = if (personalDetail) "暫時無法讀取個人行程" else "暫時無法取得校方行程",
+            failureLabel = if (personalDetail) "暫時無法讀取個人行程" else "暫時無法取得學校行程",
             canWrite = canWrite,
             onDismiss = closeDetail,
             onRetry = if (personalDetail) onRetryPersonal else onRefresh,

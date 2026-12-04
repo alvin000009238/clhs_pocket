@@ -493,7 +493,7 @@ internal fun EventGroup(
             OverviewListRow(item, today, item.eventSupportingText(), false,
                 dateLabel = event?.overviewDateRange(today), index = index, count = items.size) { onOpenDestination(item.destination) }
         }
-        if (failed) SectionMessage("校方行程更新失敗")
+        if (failed) SectionMessage("學校行程更新失敗")
         if (state.personalCalendarFailed) SectionMessage("暫時無法讀取個人行程")
     }
 }

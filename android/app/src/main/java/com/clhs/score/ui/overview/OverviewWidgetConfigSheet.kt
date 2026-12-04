@@ -327,7 +327,7 @@ fun OverviewWidgetConfigSheet(
 }
 
 private enum class CountdownSource(val label: String) {
-    All("全部"), Personal("個人"), School("校方"),
+    All("全部"), Personal("個人"), School("學校"),
 }
 
 private val countdownEventTime = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
@@ -356,7 +356,7 @@ private fun CountdownEventChoices(
         (it.endExclusive > state.now || it.id == schoolId) && calendarSearchMatches(terms, it.title, it.location)
     }.sortedBy { it.start }
     LazyColumn(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item("search") { SearchField(query, onQueryChange, "搜尋個人或校方行程") }
+        item("search") { SearchField(query, onQueryChange, "搜尋個人或學校行程") }
         item("filters") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CountdownSource.entries.forEach { option ->
@@ -396,14 +396,14 @@ private fun CountdownEventChoices(
         }
         if (source != CountdownSource.Personal) {
             item("school-heading") {
-                Text("校方行事曆", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                Text("學校行程", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             }
             val status = when {
-                state.calendarLoading -> "正在載入校方行程…"
-                state.calendarFailed -> "校方行程更新失敗，顯示現有資料"
+                state.calendarLoading -> "正在載入學校行程…"
+                state.calendarFailed -> "學校行程更新失敗，顯示現有資料"
                 schoolId != null && state.calendarEvents.none { it.id == schoolId } ->
-                    "原校方行程目前未收錄，可保留設定或重新選擇。"
-                school.isEmpty() -> "沒有符合的校方行程"
+                    "原學校行程目前未收錄，可保留設定或重新選擇。"
+                school.isEmpty() -> "沒有符合的學校行程"
                 else -> null
             }
             if (status != null) item("school-status") { Text(status) }

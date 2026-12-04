@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -48,7 +49,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import com.clhs.score.data.SchoolCalendarEvent
 import com.clhs.score.data.lastOccupiedDate
 import com.clhs.score.data.overlaps
-import com.clhs.score.ui.OutlinedRoundedSymbol
 import com.clhs.score.ui.hapticClick
 import com.clhs.score.ui.theme.PocketMotion
 import java.time.Instant
@@ -131,6 +131,7 @@ internal fun MonthCalendar(
                 onClick = hapticClick(onPickDate),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics {
                     heading()
+                    onClick(label = "跳至日期", action = null)
                     customActions = listOf(
                         CustomAccessibilityAction("上一個月") { selectMonth(monthAtPage(pager.currentPage).minusMonths(1)); true },
                         CustomAccessibilityAction("下一個月") { selectMonth(monthAtPage(pager.currentPage).plusMonths(1)); true },
@@ -142,8 +143,6 @@ internal fun MonthCalendar(
                     val visibleMonth = monthAtPage(pager.currentPage)
                     Text("${visibleMonth.year} 年 ${visibleMonth.monthValue} 月", Modifier.weight(1f, fill = false),
                         style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
-                    Spacer(Modifier.width(4.dp))
-                    OutlinedRoundedSymbol("keyboard_arrow_down", size = 18.dp, contentDescription = "跳至日期")
                 }
             }
         }
@@ -334,7 +333,7 @@ private fun CalendarDay(
     val label = remember(date, today, schoolCount, personalCount) { buildList {
         add(date.format(spokenDate))
         if (today) add("今天")
-        if (schoolCount > 0) add("${schoolCount} 筆校方行程")
+        if (schoolCount > 0) add("${schoolCount} 筆學校行程")
         if (personalCount > 0) add("${personalCount} 筆個人行程")
         if (schoolCount + personalCount == 0) add("沒有行程")
     }.joinToString("，") }

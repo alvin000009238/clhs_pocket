@@ -4,7 +4,6 @@ import android.content.res.Configuration
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -118,13 +117,13 @@ private fun EditorContent(
     if (handleBack) androidx.activity.compose.BackHandler(onBack = close)
 
     val colors = MaterialTheme.colorScheme
-    val fieldColors = TextFieldDefaults.colors(
+    val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = colors.surfaceContainerHigh,
         unfocusedContainerColor = colors.surfaceContainerLow,
         disabledContainerColor = colors.surfaceContainerLow,
-        focusedIndicatorColor = colors.primary,
-        unfocusedIndicatorColor = Color.Transparent,
-        disabledIndicatorColor = Color.Transparent,
+        focusedBorderColor = colors.primary,
+        unfocusedBorderColor = colors.outlineVariant,
+        disabledBorderColor = colors.outlineVariant,
     )
     Column(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding(),
@@ -176,7 +175,7 @@ private fun EditorContent(
                 Text("無法儲存行程，請再試一次。",
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = colors.error)
             }
-            TextField(
+            OutlinedTextField(
                 title, { title = it.take(maxOf(PersonalCalendarEvent.TITLE_LIMIT, original?.title?.length ?: 0)) }, Modifier.fillMaxWidth(),
                 label = { Text("行程名稱") }, singleLine = true, enabled = !saving,
                 textStyle = MaterialTheme.typography.titleLarge,
@@ -222,12 +221,12 @@ private fun EditorContent(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("行程細節", Modifier.padding(start = 4.dp).semantics { heading() },
                     style = MaterialTheme.typography.titleMedium)
-                TextField(
+                OutlinedTextField(
                     location, { location = it.take(PersonalCalendarEvent.LOCATION_LIMIT) }, Modifier.fillMaxWidth(),
                     label = { Text("地點（選填）") }, singleLine = true, enabled = !saving,
                     shape = MaterialTheme.shapes.large, colors = fieldColors,
                 )
-                TextField(
+                OutlinedTextField(
                     note, { note = it.take(PersonalCalendarEvent.NOTE_LIMIT) }, Modifier.fillMaxWidth(),
                     label = { Text("備註（選填）") }, minLines = 2, maxLines = 6, enabled = !saving,
                     shape = MaterialTheme.shapes.large, colors = fieldColors,
