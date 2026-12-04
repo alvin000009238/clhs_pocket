@@ -45,7 +45,9 @@ sealed interface OverviewDestination {
     data object AppUpdate : OverviewDestination
     data object Schedule : OverviewDestination
     data object Calendar : OverviewDestination
-    data class CalendarEvent(val id: String) : OverviewDestination
+    data class CalendarEvent(val id: String, val fromCountdown: Boolean = false) : OverviewDestination
+    data class PersonalCalendarEvent(val id: String, val fromCountdown: Boolean = false) : OverviewDestination
+    data object NewPersonalCalendarEvent : OverviewDestination
     data object Announcements : OverviewDestination
     data class GradeExam(val yearValue: String, val examValue: String) : OverviewDestination
     data class Announcement(
@@ -82,6 +84,9 @@ data class OverviewState(
     val youBikeStations: Map<String, YouBikeState> = emptyMap(),
     val preferences: OverviewPreferences = OverviewPreferences(),
     val calendarEvents: List<SchoolCalendarEvent> = emptyList(),
+    val personalCalendarEvents: List<SchoolCalendarEvent> = emptyList(),
+    val personalCalendarFailed: Boolean = false,
+    val personalCalendarLoading: Boolean = false,
     val announcements: List<SchoolAnnouncement> = emptyList(),
     val now: LocalDateTime = LocalDateTime.now(SCHOOL_ZONE),
     val countdowns: List<OverviewItem> = emptyList(),
@@ -203,7 +208,7 @@ internal fun OverviewState.withPreferences(value: OverviewPreferences): Overview
                     (if (displayTarget.year != now.year) "yyyy/M/d" else "M/d") + if (it.isAllDay) "" else " HH:mm",
                 )) + if (ongoing || ended) " 結束" else " 開始",
                 label = label, icon = "calendar_today",
-                destination = OverviewDestination.CalendarEvent(it.id), eventTime = it.start,
+                destination = OverviewDestination.CalendarEvent(it.id, fromCountdown = true), eventTime = it.start,
                 displayDate = displayTarget.toLocalDate(),
             )
         }

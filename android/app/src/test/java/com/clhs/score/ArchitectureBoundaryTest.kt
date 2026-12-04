@@ -173,6 +173,16 @@ class ArchitectureBoundaryTest {
     }
 
     @Test
+    fun personalCalendarIsExcludedFromBackupAndDeviceTransfer() {
+        val exclude = "<exclude domain=\"file\" path=\"datastore/personal_calendar.preferences_pb\" />"
+        val backupRules = readSource("app/src/main/res/xml/backup_rules.xml")
+        val extractionRules = readSource("app/src/main/res/xml/data_extraction_rules.xml")
+        assertTrue(backupRules.contains(exclude))
+        assertTrue(extractionRules.substringAfter("<cloud-backup>").substringBefore("</cloud-backup>").contains(exclude))
+        assertTrue(extractionRules.substringAfter("<device-transfer>").substringBefore("</device-transfer>").contains(exclude))
+    }
+
+    @Test
     fun schoolCalendarHasLoadingEmptyErrorAndCachedStates() {
         val source = readSource("app/src/main/java/com/clhs/score/ui/calendar/SchoolCalendarScreen.kt")
         val shimmerSource = readSource("app/src/main/java/com/clhs/score/ui/LoadingShimmer.kt")
@@ -191,14 +201,10 @@ class ArchitectureBoundaryTest {
         assertTrue(source.contains("query = searchText"))
         assertFalse(source.contains("CalendarSummaryCard"))
         assertFalse(source.contains("更新於"))
-        assertTrue(source.contains("animateScrollToItem(0)"))
-        assertTrue(source.contains("FloatingActionButton("))
-        assertTrue(source.contains("!listState.isScrollInProgress"))
-        assertFalse(source.contains("scaleIn("))
-        assertTrue(source.contains("slideInVertically("))
-        assertTrue(source.contains("Box(modifier = Modifier.padding(12.dp))"))
-        assertTrue(source.contains("icon = \"keyboard_arrow_up\""))
-        assertTrue(source.contains("contentDescription = \"回到頂端\""))
+        assertFalse(source.contains("回到頂端"))
+        assertTrue(source.contains("回到今天"))
+        assertTrue(source.contains("CalendarModeSwitch("))
+        assertTrue(source.contains("Role.Tab"))
         assertTrue(source.contains("Text(\"Google 行事曆\")"))
     }
 

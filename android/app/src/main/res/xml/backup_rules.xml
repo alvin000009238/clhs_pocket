@@ -3,4 +3,5 @@
     <exclude domain="sharedpref" path="score_session.xml" />
     <exclude domain="sharedpref" path="score_biometric_session.xml" />
     <exclude domain="file" path="datastore/session_storage.pb" />
+    <exclude domain="file" path="datastore/personal_calendar.preferences_pb" />
 </full-backup-content>

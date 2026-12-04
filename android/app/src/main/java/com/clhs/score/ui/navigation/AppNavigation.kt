@@ -67,7 +67,19 @@ sealed interface AppRoute : NavKey
 ) : AppRoute
 @Serializable data object CampusRoute : AppRoute
 @Serializable data object CampusSearchRoute : AppRoute
-@Serializable data class SchoolCalendarRoute(val eventId: String? = null) : AppRoute
+@Serializable
+sealed interface PersonalCalendarLaunch {
+    @Serializable data object Create : PersonalCalendarLaunch
+    @Serializable data class Detail(val id: String) : PersonalCalendarLaunch
+}
+
+@Serializable
+data class SchoolCalendarRoute(
+    val eventId: String? = null,
+    val personal: PersonalCalendarLaunch? = null,
+    val countdownId: String? = null,
+    val stayOnCalendarAfterDetail: Boolean = false,
+) : AppRoute
 @Serializable data object SchoolAnnouncementsRoute : AppRoute
 @Serializable data class SchoolAnnouncementDetailRoute(val id: String, val category: String = "") : AppRoute
 @Serializable data object AnnouncementReminderSettingsRoute : AppRoute
@@ -310,9 +322,9 @@ private fun AppRoute.topLevelDestination(): TopLevelDestination? = when (this) {
     ScheduleRoute, ScheduleCustomizationsRoute, CourseNotificationSettingsRoute ->
         TopLevelDestination.Schedule
     GradesRoute, is ScoreSimulatorRoute, is SubjectTrendRoute, is ExamComparisonRoute -> TopLevelDestination.Grades
+    is SchoolCalendarRoute -> if (personal == null && countdownId == null) TopLevelDestination.Campus else TopLevelDestination.Overview
     CampusRoute,
     CampusSearchRoute,
-    is SchoolCalendarRoute,
     SchoolAnnouncementsRoute,
     is SchoolAnnouncementDetailRoute,
     SchoolWebsiteRoute,

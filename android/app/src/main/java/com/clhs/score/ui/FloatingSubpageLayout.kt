@@ -19,6 +19,7 @@ internal fun FloatingSubpageLayout(
     actions: @Composable RowScope.() -> Unit = {},
     actionsPadding: PaddingValues = PaddingValues(0.dp),
     toolbar: (@Composable () -> Unit)? = null,
+    toolbarHorizontalPadding: androidx.compose.ui.unit.Dp = 20.dp,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -39,7 +40,7 @@ internal fun FloatingSubpageLayout(
                 )),
             ))
             Row(
-                modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = toolbarHorizontalPadding, vertical = 8.dp),
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
             ) {
                 PocketBackButton(onBack, Modifier.pocketFloatingShadow(MaterialTheme.shapes.extraLarge))
