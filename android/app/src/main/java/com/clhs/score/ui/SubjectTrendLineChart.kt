@@ -226,6 +226,17 @@ fun SubjectTrendLineChart(
         )
     }
 
+    fun selectExam(examIndex: Int): Boolean {
+        val examPoints = pointOrder.filter { (series, index) ->
+            series.points[index].examIndex == examIndex
+        }
+        val (series, index) = examPoints.firstOrNull { (series, _) -> series.id == selectedBaseName }
+            ?: examPoints.firstOrNull()
+            ?: return false
+        selectPoint(series, index)
+        return true
+    }
+
     val scrollState = rememberScrollState()
     LaunchedEffect(chartData.exams.size, metric) {
         scrollState.scrollTo(scrollState.maxValue)
@@ -347,28 +358,22 @@ fun SubjectTrendLineChart(
                                 val pivot = Offset(x, size.height - bottomPx + 8.dp.toPx())
                                 val labelSize = examLabels[index].size
                                 examLabelContains(offset, pivot, labelSize.width, labelSize.height, index)
-                            } ?: examLabelBandIndex(offset, size.height - bottomPx, padLeft, stepX, examLabels.size)
-                            if (labelIndex != null) {
-                                val examPoints = pointOrder.filter { (series, index) ->
-                                    series.points[index].examIndex == labelIndex
-                                }
-                                val match = examPoints.firstOrNull { (series, _) -> series.id == selectedBaseName }
-                                    ?: examPoints.firstOrNull()
-                                if (match != null) {
-                                    selectPoint(match.first, match.second)
-                                    return@detectTapGestures
-                                }
                             }
+                            if (labelIndex != null && selectExam(labelIndex)) return@detectTapGestures
 
                             val tolerance = 32.dp.toPx()
-                            if (matchedSeries != null && bestPointIdx >= 0 && minDistSq <= tolerance * tolerance) {
+                            if (matchedSeries != null && minDistSq <= tolerance * tolerance) {
                                 selectPoint(matchedSeries, bestPointIdx)
-                            } else {
-                                activePointKey = null
-                                onPointSelected(null)
-                                if (metric != TrendMetric.OVERALL_SUMMARY) {
-                                    onBaseNameSelected(null)
-                                }
+                                return@detectTapGestures
+                            }
+
+                            val bandIndex = examLabelBandIndex(offset, size.height - bottomPx, padLeft, stepX, examLabels.size)
+                            if (bandIndex != null && selectExam(bandIndex)) return@detectTapGestures
+
+                            activePointKey = null
+                            onPointSelected(null)
+                            if (metric != TrendMetric.OVERALL_SUMMARY) {
+                                onBaseNameSelected(null)
                             }
                         }
                     },
@@ -636,7 +641,8 @@ private fun ExamChartValuesCard(
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.90f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         shadowElevation = 3.dp,
     ) {
         Column(
