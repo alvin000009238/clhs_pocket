@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -123,6 +125,7 @@ internal fun SubjectTrendContent(
 ) {
     var showSubjectBottomSheet by remember { mutableStateOf(false) }
     var showYearTermBottomSheet by remember { mutableStateOf(false) }
+    var showExport by rememberSaveable { mutableStateOf(false) }
     var selectedBaseName by remember { mutableStateOf<String?>(null) }
     var selectedPointDetail by remember(state.metric, state.reports, state.selectedSubjectKeys) {
         mutableStateOf<TrendPointDetail?>(null)
@@ -159,6 +162,12 @@ internal fun SubjectTrendContent(
     val summaries = remember(state.reports, state.metric, state.selectedSubjectKeys) {
         buildTrendSummaries(state.reports, state.metric, state.selectedSubjectKeys)
     }
+    val hasDrawableSeries = if (state.metric == TrendMetric.OVERALL_SUMMARY) {
+        state.reports.count { it.trendAverage() != null } >= 2
+    } else {
+        summaries.any { it.count >= 2 }
+    }
+    val canExport = hasDrawableSeries && state.selectedYearValues.isNotEmpty() && !state.isLoading
 
     val metricSelector = @Composable {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -197,11 +206,6 @@ internal fun SubjectTrendContent(
         val hasNoYears = state.selectedYearValues.isEmpty()
         val isSubjectMode = state.metric != TrendMetric.OVERALL_SUMMARY
         val hasNoSubjects = isSubjectMode && state.selectedSubjectKeys.isEmpty()
-        val hasDrawableSeries = if (isSubjectMode) {
-            summaries.any { it.count >= 2 }
-        } else {
-            state.reports.count { it.trendAverage() != null } >= 2
-        }
         val hasInsufficientData = !hasNoSubjects && !hasDrawableSeries
         val showEmptyState = hasNoYears || hasNoSubjects || state.reports.isEmpty() || hasInsufficientData
 
@@ -382,7 +386,27 @@ internal fun SubjectTrendContent(
         }
     }
 
-    FloatingSubpageLayout(onBack = onBack, contentMaxWidth = 1200.dp) { padding ->
+    FloatingSubpageLayout(
+        onBack = onBack,
+        contentMaxWidth = 1200.dp,
+        actions = {
+            TextButton(
+                onClick = hapticClick { showExport = true },
+                enabled = canExport,
+                shapes = ButtonDefaults.shapes(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                OutlinedRoundedSymbol(
+                    icon = "download",
+                    size = 18.dp,
+                    contentDescription = null,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("匯出圖表", maxLines = 1, softWrap = false)
+            }
+        },
+    ) { padding ->
         Column(modifier = Modifier.fillMaxSize()) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val showLegend = state.metric != TrendMetric.OVERALL_SUMMARY && state.selectedSubjectKeys.isNotEmpty()
@@ -477,6 +501,23 @@ internal fun SubjectTrendContent(
                     }
                 }
             }
+        }
+    }
+
+    if (showExport && canExport) {
+        val primary = MaterialTheme.colorScheme.primary
+        val chart = remember(state.reports, state.selectedSubjectKeys, subjectColors, state.metric, state.showClassAverageOverlay, primary) {
+            buildMultiMetricChartData(
+                reports = state.reports,
+                selectedSubjectKeys = state.selectedSubjectKeys,
+                subjectColors = subjectColors,
+                metric = state.metric,
+                showClassAverageOverlay = state.showClassAverageOverlay,
+                primaryColor = primary,
+            )
+        }
+        if (chart.exams.isNotEmpty() && chart.series.isNotEmpty()) {
+            TrendExportSheet(chart = chart, metric = state.metric) { showExport = false }
         }
     }
 

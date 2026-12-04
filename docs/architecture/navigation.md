@@ -43,7 +43,7 @@ flowchart TD
 - 新頂層目的地先擴充 `TopLevelDestination` 與 `AppRoute`，不要把 state 藏在 Navigation Bar／Rail Composable。
 - 外部入口先轉為 `AppLaunchTarget`；Widget、deep link 與通知不得在 UI 內另建 navigation state。
 - 不要在根層、登入頁或成績頁各自用 `BackHandler` 重複攔截 Predictive Back；交由 `NavDisplay`。
-- 成績頁的「成績單、分析」是 feature 內頂部雙分頁切換，置於學期／考試切換列下方並與 `HorizontalPager` 雙向同步，各頁保留獨立捲動位置；不再於底部主導覽列上方疊加浮動圓點膠囊，沿用全站標準 `LocalNavigationClearance`。點擊任一科目列開啟單科詳情 `ModalBottomSheet`，並可直達 `SubjectTrendRoute(initialSubject)` 或 `ScoreSimulatorRoute(focusSubject)`。
+- 成績頁的「成績、分析」是 feature 內頂部雙分頁切換，置於學期／考試切換列下方並與 `HorizontalPager` 雙向同步，各頁保留獨立捲動位置；不再於底部主導覽列上方疊加浮動圓點膠囊，沿用全站標準 `LocalNavigationClearance`。點擊任一科目列開啟單科詳情 `ModalBottomSheet`，並可直達 `SubjectTrendRoute(initialSubject)` 或 `ScoreSimulatorRoute(focusSubject)`。
 - 課表／成績／校園使用 RootFloatingScaffold，將品牌列與頂部安全間距放進捲動內容，不縮小 viewport；PocketBrand 與首頁共用 SVG 衍生向量、Outfit 與動態色彩規則。右側操作膠囊常駐，按鈕形狀固定。成績在捲動內容頂部顯示合併學期／考試選擇膠囊與前後段考快切按鈕，窄螢幕或大字體時上下排列。Guest／restore 保留品牌及個人入口，AuthGate 繼續負責私人資料。
 - 摺疊機書本姿勢（垂直且分隔畫面的摺痕）時，首頁與 RootFloatingScaffold 透過 `ui/FoldPosture.kt` 的 `centerOnFold()` 在較寬一側補白，讓內容中線對齊摺痕，偶數欄 grid 與 2×2 方塊的間隙落在摺痕上；任一半小於 280dp、桌面姿勢或完全展開時不調整。姿勢與內外螢幕切換只改排版，路由與捲動狀態保留。
 

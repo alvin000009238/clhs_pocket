@@ -172,7 +172,7 @@ class ScoreUiTest {
         settleUi()
 
         val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-        composeRule.onAllNodes(hasText("成績單") and tab).onFirst().assertIsDisplayed()
+        composeRule.onAllNodes(hasText("成績") and tab).onFirst().assertIsDisplayed()
         composeRule.onAllNodes(hasText("分析") and tab).onFirst().assertIsDisplayed()
         composeRule.onAllNodesWithContentDescription("選擇學期與考試").onFirst().assertIsDisplayed().performClick()
         settleUi()

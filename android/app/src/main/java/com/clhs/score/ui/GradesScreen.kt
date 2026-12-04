@@ -131,7 +131,7 @@ internal fun gradesAdaptiveLayoutForWidth(width: Dp): GradesAdaptiveLayout = whe
 }
 
 private enum class GradesDestination(val label: String) {
-    Report("成績單"),
+    Report("成績"),
     Analysis("分析"),
 }
 

@@ -1,0 +1,160 @@
+package com.clhs.score.ui
+
+import androidx.compose.ui.graphics.Color
+import com.clhs.score.viewmodel.TrendMetric
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.roundToInt
+
+class SubjectTrendExportTest {
+    private val fakeMeasure: (String, Float, Boolean) -> Float = { text, size, bold ->
+        val factor = if (bold) 0.68f else 0.62f
+        text.length * size * factor
+    }
+
+    private fun sampleChart(
+        exams: List<Pair<String, String>>,
+        series: List<ChartSeries>,
+        classAverageOverlay: List<Pair<Int, Double>> = emptyList(),
+        metric: TrendMetric = TrendMetric.RAW_SCORE,
+    ): MultiMetricChartData = MultiMetricChartData(
+        exams = exams,
+        series = series,
+        classAverageOverlay = classAverageOverlay,
+        minValue = if (metric == TrendMetric.CLASS_PERCENTILE) 0.0 else 50.0,
+        maxValue = 100.0,
+        yTicks = listOf(60.0, 80.0, 100.0),
+        invertY = metric == TrendMetric.CLASS_PERCENTILE || metric == TrendMetric.YEAR_PERCENTILE,
+        referenceLineValue = if (metric == TrendMetric.CLASS_PERCENTILE) 50.0 else 60.0,
+        referenceLineLabel = if (metric == TrendMetric.CLASS_PERCENTILE) "前 50%" else "及格 60",
+    )
+
+    @Test
+    fun maintainsLandscapeSixteenTenRatioWhenExamsAreFewOrSubjectsAreMany() {
+        val exams = listOf("114-上" to "第一次段考", "114-上" to "第二次段考", "114-上" to "期末考")
+        val manySeries = (1..8).map { i ->
+            ChartSeries(
+                id = "科$i",
+                label = "科目$i",
+                color = Color(0xFF36618E),
+                points = listOf(
+                    SeriesPoint(0, 70.0 + i, "科目$i", 72.0, "10/38"),
+                    SeriesPoint(1, 75.0 + i, "科目$i", 73.0, "8/38"),
+                    SeriesPoint(2, 80.0 + i, "科目$i", 74.0, "6/38"),
+                ),
+            )
+        }
+
+        val spec = buildTrendExportSpec(sampleChart(exams, manySeries), TrendMetric.RAW_SCORE, fakeMeasure)
+
+        assertTrue(
+            "Expected width (${spec.width}) >= 1.6 * height (${spec.height * 1.6f})",
+            spec.width >= spec.height * 1.6f,
+        )
+        assertEquals(8, spec.rows.size)
+        assertEquals("114-上 · 3 場考試", spec.scopeSummary)
+    }
+
+    @Test
+    fun extendsHorizontallyWhenManyExamsExceedSixteenTenWidth() {
+        val exams = (1..12).map { idx ->
+            val term = when {
+                idx <= 4 -> "112-下"
+                idx <= 8 -> "113-上"
+                else -> "113-下"
+            }
+            term to "第${(idx - 1) % 4 + 1}次段考"
+        }
+        val series = listOf(
+            ChartSeries(
+                id = "國文",
+                label = "國文",
+                color = Color(0xFF36618E),
+                points = exams.indices.map { i -> SeriesPoint(i, 70.0 + i, "國文", 72.0, null) },
+            ),
+        )
+
+        val spec = buildTrendExportSpec(sampleChart(exams, series), TrendMetric.RAW_SCORE, fakeMeasure)
+
+        assertTrue("Expected wide horizontal canvas", spec.width > spec.height * 2.0f)
+        assertTrue("Expected readable minimum column width", spec.columnWidth >= 108f)
+        assertEquals(3, spec.termSpans.size)
+        assertEquals(0 until 4, spec.termSpans[0].startIndex until spec.termSpans[0].endExclusive)
+        assertEquals(4 until 8, spec.termSpans[1].startIndex until spec.termSpans[1].endExclusive)
+        assertEquals(8 until 12, spec.termSpans[2].startIndex until spec.termSpans[2].endExclusive)
+        assertEquals("112-下～113-下 · 12 場考試", spec.scopeSummary)
+    }
+
+    @Test
+    fun tableValuesFollowSelectedMetricAndClassAverageOverlayUsesDashedIndicator() {
+        val exams = listOf("114-上" to "第一次段考", "114-上" to "第二次段考", "114-上" to "期末考")
+        val rawSeries = listOf(
+            ChartSeries(
+                id = "數學",
+                label = "數學",
+                color = Color(0xFFE65100),
+                points = listOf(
+                    SeriesPoint(0, 78.0, "數學A", 70.5, "8/38"),
+                    // examIndex 1 skipped -> dashed segment & missing cell
+                    SeriesPoint(2, 92.0, "選修數學甲", 71.0, "3/38"),
+                ),
+            ),
+        )
+        val rawSpec = buildTrendExportSpec(
+            sampleChart(exams, rawSeries, classAverageOverlay = listOf(0 to 70.5, 2 to 71.0)),
+            TrendMetric.RAW_SCORE,
+            fakeMeasure,
+        )
+
+        assertEquals(2, rawSpec.rows.size)
+        assertFalse(rawSpec.rows[0].isDashedIndicator)
+        assertEquals(mapOf(0 to "78.0", 2 to "92.0"), rawSpec.rows[0].values)
+        assertTrue(rawSpec.rows[1].isDashedIndicator)
+        assertEquals("班級平均", rawSpec.rows[1].label)
+        assertEquals(mapOf(0 to "70.5", 2 to "71.0"), rawSpec.rows[1].values)
+        assertTrue(rawSpec.hasDashedSeriesSegment)
+
+        val pctSeries = listOf(
+            ChartSeries(
+                id = "英文",
+                label = "英文",
+                color = Color(0xFF00897B),
+                points = listOf(
+                    SeriesPoint(0, 18.0, "英文", null, "7/38"),
+                    SeriesPoint(1, 12.0, "英文", null, "5/38"),
+                ),
+            ),
+        )
+        val pctSpec = buildTrendExportSpec(
+            sampleChart(exams, pctSeries, metric = TrendMetric.CLASS_PERCENTILE),
+            TrendMetric.CLASS_PERCENTILE,
+            fakeMeasure,
+        )
+
+        assertEquals(1, pctSpec.rows.size)
+        assertEquals(mapOf(0 to "前 18%", 1 to "前 12%"), pctSpec.rows[0].values)
+        assertFalse(pctSpec.hasDashedSeriesSegment)
+        assertEquals("班排%走勢", pctSpec.title)
+    }
+
+    @Test
+    fun pngScaleRespectsDimensionAndPixelLimitsForExtremeCharts() {
+        assertEquals(2f, computeTrendExportPngScale(960, 600), 0.001f)
+
+        val wideScale = computeTrendExportPngScale(6000, 700)
+        assertTrue((6000 * wideScale).roundToInt() <= 8192)
+        assertTrue((6000 * wideScale) * (700 * wideScale) <= 16_000_000f + 1f)
+
+        val hugeScale = computeTrendExportPngScale(5000, 2500)
+        assertTrue((5000 * hugeScale) * (2500 * hugeScale) <= 16_000_000f + 1f)
+    }
+
+    @Test
+    fun filenamesSanitizeMetricLabelsForPngAndPdf() {
+        assertEquals("歷次走勢圖-原始分.png", trendExportFilename(TrendMetric.RAW_SCORE, TrendExportFormat.PNG))
+        assertEquals("歷次走勢圖-班排百分比.pdf", trendExportFilename(TrendMetric.CLASS_PERCENTILE, TrendExportFormat.PDF))
+        assertEquals("歷次走勢圖-Z分數.png", trendExportFilename(TrendMetric.Z_SCORE, TrendExportFormat.PNG))
+    }
+}

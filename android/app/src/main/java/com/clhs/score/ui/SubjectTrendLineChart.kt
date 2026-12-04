@@ -107,7 +107,7 @@ data class TrendPointDetail(
     val color: Color,
 )
 
-private data class SeriesPoint(
+internal data class SeriesPoint(
     val examIndex: Int,
     val value: Double,
     val rawKey: String,
@@ -115,14 +115,14 @@ private data class SeriesPoint(
     val classRankLabel: String?,
 )
 
-private data class ChartSeries(
+internal data class ChartSeries(
     val id: String,
     val label: String,
     val color: Color,
     val points: List<SeriesPoint>,
 )
 
-private data class MultiMetricChartData(
+internal data class MultiMetricChartData(
     val exams: List<Pair<String, String>>,
     val series: List<ChartSeries>,
     val classAverageOverlay: List<Pair<Int, Double>>,
@@ -694,7 +694,7 @@ private fun ExamChartValuesPreview() {
     }
 }
 
-private fun buildMultiMetricChartData(
+internal fun buildMultiMetricChartData(
     reports: List<GradeReport>,
     selectedSubjectKeys: Set<String>,
     subjectColors: Map<String, Color>,
@@ -812,7 +812,7 @@ private fun buildTicks(minVal: Double, maxVal: Double, step: Double): List<Doubl
     return result
 }
 
-private fun formatYTick(value: Double, metric: TrendMetric): String = when (metric) {
+internal fun formatYTick(value: Double, metric: TrendMetric): String = when (metric) {
     TrendMetric.OVERALL_SUMMARY, TrendMetric.RAW_SCORE -> "%.0f".format(value)
     TrendMetric.CLASS_AVG_DIFF -> if (value > 0.05) "+%.0f".format(value) else "%.0f".format(value)
     TrendMetric.Z_SCORE -> if (value > 0.05) "+%.0f".format(value) else "%.0f".format(value)
