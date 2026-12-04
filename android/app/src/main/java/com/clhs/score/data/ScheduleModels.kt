@@ -9,7 +9,6 @@ import kotlinx.serialization.json.contentOrNull
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.temporal.TemporalAdjusters
 
 @Serializable
@@ -222,24 +221,12 @@ internal fun ScheduleReport.refreshAt(): LocalDateTime? {
     val startDate = weekStartDate
         ?.let { value -> runCatching { LocalDate.parse(value) }.getOrNull() }
         ?: return LocalDateTime.MIN
-    val datedItems = items.map { item ->
+    val lastClassDate = items.maxOfOrNull { item ->
         val dayOfWeek = runCatching { DayOfWeek.of(item.dayOfWeek) }.getOrNull()
             ?: return LocalDateTime.MIN
-        startDate.with(TemporalAdjusters.nextOrSame(dayOfWeek)) to item
+        startDate.with(TemporalAdjusters.nextOrSame(dayOfWeek))
     }
-    val lastClassDate = datedItems.maxOfOrNull { it.first }
-        ?: return startDate.plusWeeks(1).atStartOfDay()
-    val endTimes = datedItems.filter { it.first == lastClassDate }.map { (_, item) ->
-        PERIOD_TIMES.getOrNull(item.period - 1)
-            ?.end
-            ?.let { value -> runCatching { LocalTime.parse(value) }.getOrNull() }
-    }
-    val refreshTime = if (endTimes.any { it == null }) {
-        LocalTime.parse(PERIOD_TIMES.last().end)
-    } else {
-        endTimes.filterNotNull().maxOrNull() ?: return LocalDateTime.MIN
-    }
-    return lastClassDate.atTime(refreshTime)
+    return (lastClassDate?.plusDays(1) ?: startDate.plusWeeks(1)).atStartOfDay()
 }
 
 internal fun ScheduleReport.shouldRefreshAt(now: LocalDateTime): Boolean =

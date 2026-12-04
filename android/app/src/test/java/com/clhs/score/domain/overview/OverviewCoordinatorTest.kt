@@ -362,7 +362,7 @@ class OverviewCoordinatorTest {
     }
 
     @Test
-    fun currentWeekRefreshDelayUsesActualFridayClassEndWithSundayWeekStart() {
+    fun currentWeekRefreshDelayUsesSaturdayMidnightWhenFridayHasTheLastClass() {
         val report = ScheduleReport(
             yearTermValue = "114_2",
             classNo = "230",
@@ -373,17 +373,17 @@ class OverviewCoordinatorTest {
         )
 
         assertEquals(
-            55 * 60 * 1_000L,
+            8 * 60 * 60 * 1_000L,
             scheduleRefreshDelayMillis(report, LocalDateTime.parse("2026-09-04T16:00")),
         )
         assertEquals(
             0L,
-            scheduleRefreshDelayMillis(report, LocalDateTime.parse("2026-09-04T17:00")),
+            scheduleRefreshDelayMillis(report, LocalDateTime.parse("2026-09-05T00:00")),
         )
     }
 
     @Test
-    fun preloadedWeekConfirmsAtWeekStartThenWaitsUntilLastClassEnd() {
+    fun preloadedWeekConfirmsAtWeekStartThenWaitsUntilMidnightAfterLastClassDay() {
         val report = ScheduleReport("115_1", "230", ScheduleScope.CURRENT_WEEK,
             weekStartDate = "2026-11-16", weekEndDate = "2026-11-22",
             items = listOf(ScheduleItem(5, 8, "Math")))
@@ -396,9 +396,9 @@ class OverviewCoordinatorTest {
         assertTrue(scheduleNeedsRefresh(report, old, start))
         assertTrue(scheduleNeedsRefresh(report, null, start))
         assertFalse(scheduleNeedsRefresh(report, confirmed, start))
-        val lastEnd = LocalDateTime.parse("2026-11-20T16:55:00")
-        assertEquals(java.time.Duration.between(start, lastEnd).toMillis(), scheduleRefreshDelayMillis(report, start))
-        assertTrue(scheduleNeedsRefresh(report, confirmed, lastEnd))
+        val rollover = LocalDateTime.parse("2026-11-21T00:00:00")
+        assertEquals(java.time.Duration.between(start, rollover).toMillis(), scheduleRefreshDelayMillis(report, start))
+        assertTrue(scheduleNeedsRefresh(report, confirmed, rollover))
     }
 
     @Test
