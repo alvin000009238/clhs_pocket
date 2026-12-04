@@ -71,6 +71,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -88,6 +89,11 @@ internal fun examLabelContains(tap: Offset, pivot: Offset, width: Int, height: I
     val y = delta.y * cosAngle - delta.x * sinAngle
     val left = examLabelTopLeft(pivot, width, index).x
     return x in left..(left + width) && y in 0f..height.toFloat()
+}
+
+internal fun examLabelBandIndex(tap: Offset, plotBottom: Float, firstTick: Float, step: Float, examCount: Int): Int? {
+    if (tap.y < plotBottom || examCount == 0) return null
+    return if (examCount == 1) 0 else ((tap.x - firstTick) / step).roundToInt().coerceIn(0, examCount - 1)
 }
 
 data class TrendPointDetail(
@@ -341,7 +347,7 @@ fun SubjectTrendLineChart(
                                 val pivot = Offset(x, size.height - bottomPx + 8.dp.toPx())
                                 val labelSize = examLabels[index].size
                                 examLabelContains(offset, pivot, labelSize.width, labelSize.height, index)
-                            }
+                            } ?: examLabelBandIndex(offset, size.height - bottomPx, padLeft, stepX, examLabels.size)
                             if (labelIndex != null) {
                                 val examPoints = pointOrder.filter { (series, index) ->
                                     series.points[index].examIndex == labelIndex

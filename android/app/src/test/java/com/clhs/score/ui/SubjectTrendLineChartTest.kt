@@ -9,6 +9,17 @@ import org.junit.Test
 
 class SubjectTrendLineChartTest {
     @Test
+    fun examLabelBandSelectsNearestExamInWhitespaceBelowPlot() {
+        val plotBottom = 100f
+
+        assertEquals(1, examLabelBandIndex(Offset(90f, 136f), plotBottom, 20f, 70f, 3))
+        assertEquals(0, examLabelBandIndex(Offset(54f, 136f), plotBottom, 20f, 70f, 3))
+        assertEquals(1, examLabelBandIndex(Offset(56f, 136f), plotBottom, 20f, 70f, 3))
+        assertEquals(null, examLabelBandIndex(Offset(90f, 99f), plotBottom, 20f, 70f, 3))
+        assertEquals(0, examLabelBandIndex(Offset(90f, 136f), plotBottom, 20f, 0f, 1))
+    }
+
+    @Test
     fun rotatedExamLabelKeepsBothEndsInTheSameHitArea() {
         val pivot = Offset(100f, 100f)
         val leftEnd = Offset(50f, 142f)
