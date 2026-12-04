@@ -53,7 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.clhs.score.data.ExamDifficultySummary
-import com.clhs.score.data.hasValidScore
+import com.clhs.score.data.SimulatorCredits
 import com.clhs.score.data.GradeAnalysis
 import com.clhs.score.data.GradeSummaryDisplay
 import com.clhs.score.data.GradeTrend
@@ -104,7 +104,8 @@ internal fun GradesAnalysisTab(
             }
             ImprovementImpactCard(
                 impacts = improvementImpacts,
-                hasValidScores = analysis.subjects.any { it.subject.hasValidScore() },
+                hasCompleteScores = analysis.subjects.isNotEmpty() &&
+                    analysis.subjects.all { SimulatorCredits.subjectScore(it.subject) != null },
                 hasValidCredits = appliedCredits.isNotEmpty(),
                 needsCreditAttention = summaryDisplay.needsCreditAttention,
                 onOpenSimulatorForSubject = { onOpenScoreSimulator(it) },
@@ -583,7 +584,7 @@ internal fun ImprovementImpactCard(
     needsCreditAttention: Boolean,
     onOpenSimulatorForSubject: (String) -> Unit,
     onOpenCreditSettings: () -> Unit,
-    hasValidScores: Boolean = true,
+    hasCompleteScores: Boolean = true,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FlowRow(
@@ -605,7 +606,7 @@ internal fun ImprovementImpactCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             impacts.isEmpty() -> Text(
-                if (hasValidScores) "目前沒有提分項目" else "尚無可試算的成績",
+                if (hasCompleteScores) "目前沒有提分項目" else "成績不完整，暫無法試算加權平均",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

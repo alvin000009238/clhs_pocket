@@ -201,8 +201,8 @@ private fun GradesAnalysisMixedAvailabilityPreview() {
 @Composable
 private fun GradesAnalysisPreviewContent(
     reports: List<Pair<String, com.clhs.score.data.GradeReport>> = FakeData.trendReports(),
+    report: com.clhs.score.data.GradeReport = duplicateSubjectPreviewReport(),
 ) {
-    val report = duplicateSubjectPreviewReport()
     val analysis = buildGradeAnalysis(report, FakeData.previousReport(), "第二次段考")
     val credits = com.clhs.score.data.SimulatorCredits.defaultCredits(report.subjects).orEmpty()
     val trend = com.clhs.score.data.buildGradeTrend(reports)
@@ -226,6 +226,17 @@ private fun GradesAnalysisPreviewContent(
             }
         }
     }
+}
+
+@Preview(name = "Grade improvement missing score", widthDp = 390, heightDp = 1500)
+@Composable
+private fun GradeImprovementMissingScorePreview() {
+    val report = FakeData.latestReport()
+    GradesAnalysisPreviewContent(
+        report = report.copy(subjects = report.subjects.mapIndexed { index, subject ->
+            if (index == 1) subject.copy(scoreDisplay = "", score = null) else subject
+        }),
+    )
 }
 
 @Preview(name = "Grade improvement narrow", widthDp = 340)

@@ -524,21 +524,15 @@ fun buildImprovementImpacts(
     limit: Int = 3,
 ): List<ImprovementImpactItem> {
     if (appliedCredits.isEmpty()) return emptyList()
-    val validSubjects = analysis.subjects.filter { it.subject.hasValidScore() }
-    if (validSubjects.isEmpty()) return emptyList()
-    val subjectsWithCredits = validSubjects.map { item ->
-        val key = cleanSubjectName(item.subject.subjectName)
-        val credit = appliedCredits[key]?.takeIf { it in 1..SimulatorCredits.MAX_CREDITS } ?: return emptyList()
-        item to credit
-    }
-    val totalCredits = subjectsWithCredits.sumOf { it.second }
-    if (totalCredits <= 0) return emptyList()
-    val currentAverage = subjectsWithCredits.sumOf { (item, credit) ->
-        item.subject.scoreValue * credit
-    } / totalCredits
+    val subjects = analysis.subjects.map { it.subject }
+    if (subjects.any { cleanSubjectName(it.subjectName) !in appliedCredits }) return emptyList()
+    val baseline = SimulatorCredits.calculate(subjects, appliedCredits)
+    val currentAverage = baseline.weightedAverage ?: return emptyList()
 
-    return subjectsWithCredits.mapNotNull { (item, credit) ->
+    return analysis.subjects.mapNotNull { item ->
         val subject = item.subject
+        val subjectKey = cleanSubjectName(subject.subjectName)
+        val credit = appliedCredits.getValue(subjectKey)
         val score = subject.scoreValue
         if (score >= 99.95) return@mapNotNull null
         val standard = item.standard
@@ -552,18 +546,19 @@ fun buildImprovementImpacts(
             else -> Triple("滿分", 100.0, true)
         }
         val gap = (targetScore - score).coerceAtLeast(0.0)
-        if (gap < 0.5) return@mapNotNull null
-        val gainPer10 = 10.0 * credit.toDouble() / totalCredits.toDouble()
-        val potentialGain = gap * credit.toDouble() / totalCredits.toDouble()
+        if (gap < 0.5 || targetScore !in 0.0..100.0) return@mapNotNull null
+        val projectedAverage = SimulatorCredits.calculate(
+            subjects, appliedCredits, mapOf(subjectKey to targetScore.toBigDecimal()),
+        ).weightedAverage ?: return@mapNotNull null
         isStretchTarget to ImprovementImpactItem(
             subject = subject,
             credit = credit,
-            averageGainPer10Points = gainPer10,
+            averageGainPer10Points = 10.0 * credit / baseline.totalCredits,
             targetLabel = "$targetName ${targetScore.toString().removeSuffix(".0")}",
             targetScore = targetScore,
             gapToTarget = gap,
-            potentialAverageGain = potentialGain,
-            projectedAverage = currentAverage + potentialGain,
+            potentialAverageGain = (projectedAverage - currentAverage).toDouble(),
+            projectedAverage = projectedAverage.toDouble(),
         )
     }.sortedWith(
         compareBy<Pair<Boolean, ImprovementImpactItem>> { it.first }

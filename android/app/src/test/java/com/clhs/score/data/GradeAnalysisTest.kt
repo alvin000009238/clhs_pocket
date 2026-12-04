@@ -482,7 +482,7 @@ class GradeAnalysisTest {
     }
 
     @Test
-    fun improvementImpactCountsTheCreditsOfEveryReportedRow() {
+    fun improvementImpactsRequireUnambiguousSubjectNamesLikeTheSimulator() {
         val report = FakeData.latestReport()
         val subject = report.subjects.first().copy(scoreDisplay = "70", score = 70.0)
         val analysis = buildGradeAnalysis(report.copy(subjects = listOf(
@@ -491,9 +491,27 @@ class GradeAnalysisTest {
             subject.copy(subjectName = "國文"),
         )))
         val impacts = buildImprovementImpacts(analysis, mapOf("選修數學" to 2, "國文" to 4))
-        val math = impacts.filter { cleanSubjectName(it.subject.subjectName) == "選修數學" }
-        assertEquals(2, math.size)
-        math.forEach { assertEquals(2.5, it.averageGainPer10Points, 0.001) }
+        assertTrue(impacts.isEmpty())
+    }
+
+    @Test
+    fun improvementImpactsRequireValidScoresForAllSubjects() {
+        val report = FakeData.latestReport()
+        val first = report.subjects.first()
+        val second = report.subjects[1]
+        val credits = mapOf(first.subjectName to 4, second.subjectName to 4)
+        val fullReport = report.copy(subjects = listOf(first, second))
+        assertTrue(buildImprovementImpacts(buildGradeAnalysis(fullReport), credits).isNotEmpty())
+
+        val missingScores = listOf(
+            second.copy(scoreDisplay = "", score = null),
+            second.copy(absent = true),
+            second.copy(cheating = true),
+        )
+        missingScores.forEach { missingScore ->
+            val incompleteReport = report.copy(subjects = listOf(first, missingScore))
+            assertTrue(buildImprovementImpacts(buildGradeAnalysis(incompleteReport), credits).isEmpty())
+        }
     }
 
     @Test
