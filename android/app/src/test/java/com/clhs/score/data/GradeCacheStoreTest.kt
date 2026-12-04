@@ -581,7 +581,7 @@ class GradeCacheStoreTest {
 
     @Test
     fun manualBrowseOfExpiredCurrentWeekDoesNotOverwriteUpcomingOverviewPointer() = runTest {
-        val now = java.time.LocalDateTime.parse("2026-07-24T17:00:00")
+        val now = java.time.LocalDateTime.parse("2026-07-25T00:00:00")
         val store = testScheduleSnapshotStore { now }
         val currentExpired = ScheduleReport(
             yearTermValue = "114_2",
