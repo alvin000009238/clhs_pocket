@@ -459,3 +459,43 @@ private fun AnnouncementLoadingClearancePreview() {
         )
     }
 }
+
+@Preview(name = "Onboarding · 歡迎", widthDp = 390, heightDp = 844)
+@Preview(name = "Onboarding · 歡迎 · Dark", widthDp = 390, heightDp = 844, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun OnboardingWelcomePreview() {
+    ScoreTheme {
+        OnboardingScreen(step = 0)
+    }
+}
+
+@Preview(name = "Onboarding · 外觀", widthDp = 390, heightDp = 844)
+@Preview(name = "Onboarding · 外觀 · Dark", widthDp = 390, heightDp = 844, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Onboarding · 外觀 · 1.5x", widthDp = 360, heightDp = 844, fontScale = 1.5f)
+@Composable
+private fun OnboardingAppearancePreview() {
+    ScoreTheme {
+        OnboardingScreen(
+            step = 1,
+            settings = AppSettings(themeMode = com.clhs.score.data.ThemeMode.SYSTEM, dynamicColor = false),
+        )
+    }
+}
+
+@Preview(name = "Onboarding · 通知", widthDp = 390, heightDp = 844)
+@Preview(name = "Onboarding · 通知 · Dark", widthDp = 390, heightDp = 844, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun OnboardingNotificationsPreview() {
+    ScoreTheme {
+        OnboardingScreen(step = 2, initialNotificationsAllowed = false)
+    }
+}
+
+@Preview(name = "Onboarding · 帳號", widthDp = 390, heightDp = 844)
+@Preview(name = "Onboarding · 帳號 · Dark", widthDp = 390, heightDp = 844, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun OnboardingAccountPreview() {
+    ScoreTheme {
+        OnboardingScreen(step = 3)
+    }
+}
