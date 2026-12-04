@@ -461,7 +461,7 @@ class FakeGradeRepository(
         yearValue: String,
         examValue: String,
         forceRefresh: Boolean,
-    ): GradeReport = FakeData.reportFor(yearValue, examValue)
+    ): GradeReport = FakeData.reportFor(yearValue, examValue).mergeDuplicateSubjects()
 
     override suspend fun loadSimulatorCredits(
         session: AuthenticatedSession,

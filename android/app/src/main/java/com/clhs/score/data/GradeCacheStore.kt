@@ -191,7 +191,7 @@ class GradeCacheStore internal constructor(
         val serialized = loadCacheValue("grade report") {
             dataStore.data.map { prefs -> prefs[key] }.firstOrNull()
         } ?: return null
-        decodeCachedGradeReport(serialized)?.let { return it }
+        decodeCachedGradeReport(serialized)?.let { return it.mergeDuplicateSubjects() }
         recordDiagnostic("grade report cache expired or decode failed")
         removeCacheValue(key, "grade report")
         return null

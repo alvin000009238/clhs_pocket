@@ -33,7 +33,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.clhs.score.data.SubjectAnalysis
-import com.clhs.score.data.cleanSubjectName
 import com.clhs.score.data.hasValidClassAverage
 import com.clhs.score.data.hasValidScore
 import com.clhs.score.data.isFailing
@@ -296,7 +295,7 @@ private fun CompactSubjectRow(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = cleanSubjectName(subject.subjectName),
+                text = subject.displayName,
                 style = MaterialTheme.typography.titleMedium,
             )
             if (status != null) {

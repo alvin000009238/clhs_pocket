@@ -2,6 +2,8 @@ package com.clhs.score.ui
 
 import com.clhs.score.data.MockGradeSystem
 import com.clhs.score.data.SubjectAnalysis
+import com.clhs.score.data.buildGradeAnalysis
+import com.clhs.score.data.mergeDuplicateSubjects
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -26,6 +28,27 @@ class GradeSubjectBrowsingTest {
         distributionSummary = null,
         comparison = null,
     )
+
+    @Test
+    fun hidesDuplicateCourseRowsButKeepsDistinctResults() {
+        val first = subject("選修物理-力學", 58.0, flunk = true)
+        val duplicate = first.copy(subject = first.subject.copy(subjectName = "選修物理-電磁學"))
+        val otherRank = duplicate.copy(subject = duplicate.subject.copy(classRank = 2))
+        val otherScore = subject("選修物理-熱學", 85.0)
+        val subjects = listOf(first, duplicate, otherRank, otherScore)
+        val report = MockGradeSystem.generateReport().copy(
+            subjects = subjects.map { it.subject },
+            standards = emptyList(),
+        ).mergeDuplicateSubjects()
+        val merged = report.subjects.first()
+        assertEquals("選修物理", merged.displayName)
+        assertEquals(listOf("選修物理-力學", "選修物理-電磁學"), merged.mergedSubjectNames)
+        assertEquals(listOf(merged, otherRank.subject, otherScore.subject), report.subjects)
+
+        val analyses = buildGradeAnalysis(report).subjects
+        assertEquals(listOf(merged, otherRank.subject),
+            gradeSubjectsForDisplay(analyses, GradeSubjectSort.ScoreDescending, true).map { it.subject })
+    }
 
     @Test
     fun scoreSortKeepsMissingScoresLastAndTiesInSchoolOrder() {

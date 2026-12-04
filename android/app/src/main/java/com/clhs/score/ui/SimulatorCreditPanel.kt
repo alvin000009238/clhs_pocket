@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.clhs.score.data.GradeReport
 import com.clhs.score.data.SimulatorCredits
+import com.clhs.score.data.cleanSubjectName
 import com.clhs.score.viewmodel.SimulatorCreditUiState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -194,9 +195,10 @@ internal fun SimulatorCreditPanel(
             if (showInference) Text("固定", Modifier.width(48.dp), style = MaterialTheme.typography.labelMedium)
         }
         state.inputs.forEach { (subject, value) ->
+            val label = report.subjects.firstOrNull { cleanSubjectName(it.subjectName) == subject }?.displayName ?: subject
             val invalid = value.toIntOrNull()?.let { it !in 1..SimulatorCredits.MAX_CREDITS } ?: true
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(subject, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
                     value = value,
                     onValueChange = { if (it.length <= 2) onEdit(subject, it) },
@@ -205,7 +207,7 @@ internal fun SimulatorCreditPanel(
                     enabled = !busy,
                     isError = invalid,
                     supportingText = if (invalid) ({ Text("1～${SimulatorCredits.MAX_CREDITS}") }) else null,
-                    modifier = Modifier.width(88.dp).semantics { contentDescription = "$subject 合計學分" },
+                    modifier = Modifier.width(88.dp).semantics { contentDescription = "$label 合計學分" },
                 )
                 if (showInference) {
                     IconToggleButton(
@@ -215,7 +217,7 @@ internal fun SimulatorCreditPanel(
                     ) {
                         OutlinedRoundedSymbol(
                             icon = if (subject in state.fixedSubjects) "lock" else "lock_open",
-                            contentDescription = if (subject in state.fixedSubjects) "解除固定${subject}學分" else "固定${subject}學分",
+                            contentDescription = if (subject in state.fixedSubjects) "解除固定${label}學分" else "固定${label}學分",
                         )
                     }
                 }

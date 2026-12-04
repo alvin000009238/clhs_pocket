@@ -604,7 +604,7 @@ internal fun ImprovementImpactCard(
                                 modifier = Modifier.padding(end = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                Text(subjectName, style = MaterialTheme.typography.titleSmall)
+                                Text(item.subject.displayName, style = MaterialTheme.typography.titleSmall)
                                 Text(
                                     text = "目標 ${item.targetLabel}",
                                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),

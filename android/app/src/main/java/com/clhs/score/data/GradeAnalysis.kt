@@ -635,8 +635,8 @@ fun buildExamPairComparison(
             else -> null
         }
 
-        val baseName = baseIndex?.let(baseNames::get)
-        val targetName = targetIndex?.let(targetNames::get)
+        val baseName = baseSubject?.displayName
+        val targetName = targetSubject?.displayName
         ExamPairSubjectDiff(
             subjectName = targetName ?: requireNotNull(baseName),
             baseSubjectName = baseName?.takeIf { targetName != null && it != targetName },

@@ -286,7 +286,7 @@ internal fun ScoreSimulatorScreen(
         if (subject != null) {
             val originalScore = subject.takeIf { it.hasValidScore() }?.scoreValue
             ScoreDirectInputDialog(
-                subjectName = editKey,
+                subjectName = subject.displayName,
                 originalScore = originalScore,
                 currentScore = adjustedScores[editKey] ?: originalScore,
                 onConfirm = { newScore ->
@@ -843,7 +843,7 @@ private fun SubjectScoreSlider(
     onResetSubject: () -> Unit,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
-    val subjectName = cleanSubjectName(subject.subjectName)
+    val subjectName = subject.displayName
     val originalScore = subject.takeIf { it.hasValidScore() }?.scoreValue
     val diff = originalScore?.let { value - it }
     val displayedScore = if (hasScore) formatSimulatorScore(value) else "--"

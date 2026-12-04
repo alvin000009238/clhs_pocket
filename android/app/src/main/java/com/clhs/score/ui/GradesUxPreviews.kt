@@ -14,6 +14,7 @@ import com.clhs.score.data.FakeData
 import com.clhs.score.data.MockGradeSystem
 import com.clhs.score.data.buildGradeAnalysis
 import com.clhs.score.data.buildImprovementImpacts
+import com.clhs.score.data.mergeDuplicateSubjects
 import com.clhs.score.ui.theme.ScoreTheme
 import com.clhs.score.viewmodel.GradesUiState
 import com.clhs.score.viewmodel.SimulatorCreditUiState
@@ -101,7 +102,7 @@ private fun CreditSettingsStatePreview(state: SimulatorCreditUiState) {
 @Preview(name = "Grade subjects large text", widthDp = 320, heightDp = 900, fontScale = 2f)
 @Composable
 private fun GradeSubjectsBrowsingPreview() {
-    val report = FakeData.latestReport()
+    val report = duplicateSubjectPreviewReport()
     val analysis = buildGradeAnalysis(report, FakeData.previousReport(), "第二次段考")
     ScoreTheme {
         Surface {
@@ -115,12 +116,12 @@ private fun GradeSubjectsBrowsingPreview() {
     }
 }
 
-@Preview(name = "Subject detail light", widthDp = 390, heightDp = 844)
-@Preview(name = "Subject detail dark", widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Preview(name = "Subject detail large text", widthDp = 320, heightDp = 900, fontScale = 2f)
+@Preview(name = "Subject detail light", widthDp = 390, heightDp = 1150)
+@Preview(name = "Subject detail dark", widthDp = 390, heightDp = 1150, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Subject detail large text", widthDp = 320, heightDp = 2200, fontScale = 2f)
 @Composable
 private fun SubjectDetailSheetPreview() {
-    val report = FakeData.latestReport()
+    val report = duplicateSubjectPreviewReport()
     val analysis = buildGradeAnalysis(report, FakeData.previousReport(), "第二次段考")
     ScoreTheme {
         Surface {
@@ -135,6 +136,16 @@ private fun SubjectDetailSheetPreview() {
             }
         }
     }
+}
+
+private fun duplicateSubjectPreviewReport(): com.clhs.score.data.GradeReport {
+    val report = FakeData.latestReport()
+    val first = report.subjects.first()
+    val names = listOf("選修物理-力學", "選修物理-電磁學")
+    return report.copy(
+        subjects = names.map { first.copy(subjectName = it) } + report.subjects.drop(1),
+        standards = names.map { report.standards.first().copy(subjectName = it) } + report.standards.drop(1),
+    ).mergeDuplicateSubjects()
 }
 
 @Preview(name = "Grades analysis light", widthDp = 390, heightDp = 1500)
@@ -170,7 +181,7 @@ private fun GradesAnalysisMixedAvailabilityPreview() {
 private fun GradesAnalysisPreviewContent(
     reports: List<Pair<String, com.clhs.score.data.GradeReport>> = FakeData.trendReports(),
 ) {
-    val report = FakeData.latestReport()
+    val report = duplicateSubjectPreviewReport()
     val analysis = buildGradeAnalysis(report, FakeData.previousReport(), "第二次段考")
     val credits = com.clhs.score.data.SimulatorCredits.defaultCredits(report.subjects).orEmpty()
     val trend = com.clhs.score.data.buildGradeTrend(reports)
@@ -332,6 +343,10 @@ private fun ScoreSimulatorDuplicateSubjectsPreview() {
     val duplicate = original.copy(subjectName = "選修<br/>數學")
     ScoreSimulatorPreviewContent(report.copy(subjects = listOf(unpublished, original, duplicate)))
 }
+
+@Preview(name = "Score simulator merged subjects", widthDp = 390, heightDp = 900)
+@Composable
+private fun ScoreSimulatorMergedSubjectsPreview() = ScoreSimulatorPreviewContent(duplicateSubjectPreviewReport())
 
 @Composable
 private fun ScoreSimulatorPreviewContent(report: com.clhs.score.data.GradeReport) {

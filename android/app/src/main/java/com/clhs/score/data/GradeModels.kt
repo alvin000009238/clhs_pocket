@@ -1,6 +1,7 @@
 package com.clhs.score.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
 
 
@@ -34,6 +35,7 @@ data class GradeReport(
     val subjects: List<SubjectScore>,
     val standards: List<GradeStandard>,
     val rawResult: JsonObject,
+    @Transient internal val originalSubjectIndices: List<Int> = emptyList(),
 )
 
 @Serializable
@@ -78,7 +80,11 @@ data class SubjectScore(
     val flunk: Boolean,
     val absent: Boolean,
     val cheating: Boolean,
+    @Transient val mergedSubjectNames: List<String> = emptyList(),
 ) {
+    val displayName: String
+        get() = if (mergedSubjectNames.isEmpty()) cleanSubjectName(subjectName) else shortenSubjectName(subjectName)
+
     val scoreValue: Double
         get() = scoreDisplay.toDoubleOrNull() ?: score ?: 0.0
 
@@ -156,7 +162,28 @@ fun GradeReport.highestScore(): Double? = subjects.maxOfOrNull { it.scoreValue }
 
 fun GradeReport.standardFor(subject: SubjectScore, index: Int): GradeStandard? {
     val cleanName = cleanSubjectName(subject.subjectName)
-    return standards.firstOrNull { cleanSubjectName(it.subjectName) == cleanName } ?: standards.getOrNull(index)
+    return standards.firstOrNull { cleanSubjectName(it.subjectName) == cleanName }
+        ?: standards.getOrNull(originalSubjectIndices.getOrElse(index) { index })
+}
+
+internal fun GradeReport.mergeDuplicateSubjects(): GradeReport {
+    val groups = subjects.indices.groupBy { index ->
+        val subject = subjects[index]
+        val name = shortenSubjectName(subject.subjectName)
+        subject.copy(subjectName = name) to standardFor(subject, index)?.copy(subjectName = name)
+    }
+    if (groups.size == subjects.size) return this
+
+    val retainedIndices = groups.values.map { it.first() }
+    return copy(
+        subjects = groups.values.map { indices ->
+            val first = subjects[indices.first()]
+            if (indices.size == 1) first else first.copy(
+                mergedSubjectNames = indices.map { cleanSubjectName(subjects[it].subjectName) }.distinct(),
+            )
+        },
+        originalSubjectIndices = retainedIndices.map { originalSubjectIndices.getOrElse(it) { it } },
+    )
 }
 
 fun gradeLevel(score: Double, standard: GradeStandard): String {

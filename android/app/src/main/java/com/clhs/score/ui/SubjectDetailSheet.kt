@@ -109,7 +109,6 @@ internal fun SubjectDetailContent(
     onOpenSimulator: () -> Unit,
 ) {
     val subject = analysis.subject
-    val subjectName = cleanSubjectName(subject.subjectName)
     val validScore = subject.hasValidScore()
     val validAvg = subject.hasValidClassAverage()
     val status = when {
@@ -131,10 +130,17 @@ internal fun SubjectDetailContent(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = subjectName,
+                text = subject.displayName,
                 style = MaterialTheme.typography.headlineSmallEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
             )
+            subject.mergedSubjectNames.forEach { fullName ->
+                Text(
+                    text = fullName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (metadata.isNotEmpty()) {
                 Text(
                     text = metadata.joinToString(" · "),
