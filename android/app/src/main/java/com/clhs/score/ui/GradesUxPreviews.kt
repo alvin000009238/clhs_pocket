@@ -80,21 +80,30 @@ private fun CreditSettingsRecoveryPreview() {
 private fun CreditSettingsStatePreview(state: SimulatorCreditUiState) {
     ScoreTheme {
         Surface {
-            Column(Modifier.padding(24.dp)) {
-                SimulatorCreditPanel(
-                    report = MockGradeSystem.generateReport(),
-                    state = state,
-                    onEdit = { _, _ -> },
-                    onToggleFixed = {},
-                    onInfer = {},
-                    onCandidate = {},
-                    onSave = {},
-                    onReset = {},
-                    onRetry = {},
-                )
-            }
+            SimulatorCreditPanel(
+                report = MockGradeSystem.generateReport(),
+                state = state,
+                onEdit = { _, _ -> },
+                onToggleFixed = {},
+                onInfer = {},
+                onCandidate = {},
+                onSave = {},
+                onReset = {},
+                onRetry = {},
+            )
         }
     }
+}
+
+@Preview(name = "Credit settings", widthDp = 390, heightDp = 720)
+@Preview(name = "Credit settings large text", widthDp = 320, heightDp = 760, fontScale = 2f, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun CreditSettingsLoadedPreview() {
+    val report = MockGradeSystem.generateReport()
+    val credits = com.clhs.score.data.SimulatorCredits.defaultCredits(report.subjects).orEmpty()
+    CreditSettingsStatePreview(
+        SimulatorCreditUiState(isLoaded = true, inputs = credits.mapValues { it.value.toString() }),
+    )
 }
 
 @Preview(name = "Grade subjects", widthDp = 390, heightDp = 844)
