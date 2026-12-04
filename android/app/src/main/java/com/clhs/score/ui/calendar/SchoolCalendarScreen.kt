@@ -158,6 +158,9 @@ fun SchoolCalendarScreen(
     val today = now.toLocalDate()
     val snackbar = remember { SnackbarHostState() }
     val pullToRefresh = rememberPullToRefreshState()
+    val refreshIndicatorVisible by remember(pullToRefresh, uiState.isRefreshing) {
+        derivedStateOf { uiState.isRefreshing || pullToRefresh.distanceFraction > 0f }
+    }
     val scope = rememberCoroutineScope()
     val agendaListState = rememberLazyListState()
     val focus = LocalFocusManager.current
@@ -318,10 +321,11 @@ fun SchoolCalendarScreen(
                 val switchWidth = minOf(preferredWidth, centeredWidth.coerceAtLeast(112.dp), available)
                 val start = ((maxWidth - 60.dp - switchWidth) / 2).coerceIn(0.dp, available - switchWidth)
                 AnimatedVisibility(
-                    visible = !searchOpen && search.isEmpty() && !(agendaMode && listState.isScrollInProgress),
+                    visible = !refreshIndicatorVisible && !searchOpen && search.isEmpty() &&
+                        !(agendaMode && listState.isScrollInProgress),
                     modifier = Modifier.padding(start = start),
                     enter = fadeIn(tween(durationMillis = 320)),
-                    exit = fadeOut(tween(durationMillis = 320)),
+                    exit = fadeOut(tween(durationMillis = if (refreshIndicatorVisible) 100 else 320)),
                 ) {
                     CalendarModeSwitch(listMode, switchWidth) { showAgenda ->
                         if (searchText.isNotEmpty()) closeSearch()
@@ -333,6 +337,24 @@ fun SchoolCalendarScreen(
                             } else {
                                 resetDayScroll(selected)
                             }
+                        }
+                    }
+                }
+                AnimatedVisibility(
+                    visible = refreshIndicatorVisible && !searchOpen && switchWidth >= 48.dp,
+                    modifier = Modifier.padding(start = start).width(switchWidth).height(48.dp),
+                    enter = fadeIn(tween(durationMillis = 120, delayMillis = 100)),
+                    exit = fadeOut(tween(durationMillis = 100)),
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        val indicator = Modifier.size(40.dp).semantics { contentDescription = "重新整理行事曆" }
+                        if (uiState.isRefreshing) {
+                            ContainedLoadingIndicator(modifier = indicator)
+                        } else {
+                            ContainedLoadingIndicator(
+                                progress = { pullToRefresh.distanceFraction.coerceIn(0f, 1f) },
+                                modifier = indicator,
+                            )
                         }
                     }
                 }
@@ -581,11 +603,13 @@ fun SchoolCalendarScreen(
                         )),
                     ) { listContent(selected, emptyList()) }
                 }
-                PullToRefreshDefaults.LoadingIndicator(
-                    state = pullToRefresh,
-                    isRefreshing = uiState.isRefreshing,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = padding.calculateTopPadding() - 56.dp),
-                )
+                if (searchOpen) {
+                    PullToRefreshDefaults.LoadingIndicator(
+                        state = pullToRefresh,
+                        isRefreshing = uiState.isRefreshing,
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = padding.calculateTopPadding()),
+                    )
+                }
                 if (agendaMode && !searchOpen) {
                     CalendarScrollDate(listState, today, { agendaDate }, padding.calculateTopPadding() + 8.dp)
                 }
@@ -1255,9 +1279,14 @@ private fun CalendarSearchPreview() = CalendarPreview(search = "期中")
 @Composable
 private fun CalendarCollapsedSearchPreview() = CalendarPreview(search = "期中", searchExpanded = false)
 
+@Preview(name = "行事曆 · 重新整理深色", widthDp = 390, heightDp = 844, uiMode = 32)
+@Composable
+private fun CalendarRefreshingPreview() = CalendarPreview(refreshing = true)
+
 @Composable
 private fun CalendarPreview(listMode: Boolean = false, search: String = "", dayPanelExpanded: Boolean = false,
     searchExpanded: Boolean = search.isNotEmpty(),
+    refreshing: Boolean = false,
 ) {
     val today = LocalDate.now(SCHOOL_COURSE_ZONE)
     val month = YearMonth.from(today)
@@ -1281,6 +1310,7 @@ private fun CalendarPreview(listMode: Boolean = false, search: String = "", dayP
         SchoolCalendarScreen(
             uiState = SchoolCalendarUiState(
                 isInitialLoading = false,
+                isRefreshing = refreshing,
                 events = if (listMode) agendaExamples else FakeData.calendarEvents + examples + agendaExamples,
                 searchQuery = search,
                 personalEvents = listOf(PersonalCalendarEvent(
