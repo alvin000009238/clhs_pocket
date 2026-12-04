@@ -1,22 +1,34 @@
 package com.clhs.score.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -27,6 +39,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -38,6 +53,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
@@ -45,6 +63,7 @@ import com.clhs.score.data.GradeReport
 import com.clhs.score.data.cleanSubjectName
 import com.clhs.score.data.hasValidClassAverage
 import com.clhs.score.data.shortenSubjectName
+import com.clhs.score.ui.theme.ScoreTheme
 import com.clhs.score.viewmodel.TrendMetric
 import com.clhs.score.viewmodel.buildSubjectTrendSeries
 import com.clhs.score.viewmodel.trendAverage
@@ -198,6 +217,9 @@ fun SubjectTrendLineChart(
     }
     val paddingTop = 22.dp
     val paddingBottom = 48.dp
+    val plotStart = 26.dp
+    val plotEnd = 24.dp
+    val activeExamIndex = activePointKey?.second?.takeUnless { metric == TrendMetric.OVERALL_SUMMARY }
 
     Row(modifier = modifier) {
         // Fixed Y-axis canvas (never scrolls horizontally)
@@ -274,8 +296,8 @@ fun SubjectTrendLineChart(
                         }
                         .pointerInput(chartData, selectedBaseName) {
                             detectTapGestures { offset ->
-                                val padLeft = 26.dp.toPx()
-                                val padRight = 24.dp.toPx()
+                                val padLeft = plotStart.toPx()
+                                val padRight = plotEnd.toPx()
                                 val topPx = paddingTop.toPx()
                                 val bottomPx = paddingBottom.toPx()
                                 val chartWidth = (size.width - padLeft - padRight).coerceAtLeast(1f)
@@ -318,8 +340,8 @@ fun SubjectTrendLineChart(
                             }
                         },
                 ) {
-                    val padLeft = 26.dp.toPx()
-                    val padRight = 24.dp.toPx()
+                    val padLeft = plotStart.toPx()
+                    val padRight = plotEnd.toPx()
                     val topPx = paddingTop.toPx()
                     val bottomPx = paddingBottom.toPx()
                     val chartWidth = (size.width - padLeft - padRight).coerceAtLeast(1f)
@@ -447,6 +469,16 @@ fun SubjectTrendLineChart(
                         )
                     }
 
+                    activeExamIndex?.let { index ->
+                        val x = xFor(index)
+                        drawLine(
+                            color = onSurfaceVariant.copy(alpha = 0.65f),
+                            start = Offset(x, topPx),
+                            end = Offset(x, size.height - bottomPx),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                    }
+
                     // Draw series lines & dots
                     val orderedSeries = chartData.series.sortedBy { if (it.id == selectedBaseName) 1 else 0 }
                     val hasHighlight = selectedBaseName != null && metric != TrendMetric.OVERALL_SUMMARY
@@ -476,7 +508,7 @@ fun SubjectTrendLineChart(
                             val isActive = activePointKey == (s.id to pt.examIndex)
                             val r = if (isActive) dotR + 2.dp.toPx() else dotR
                             drawCircle(
-                                color = s.color.copy(alpha = lineAlpha),
+                                color = s.color.copy(alpha = if (pt.examIndex == activeExamIndex) 1f else lineAlpha),
                                 radius = r,
                                 center = Offset(cx, cy),
                             )
@@ -489,6 +521,110 @@ fun SubjectTrendLineChart(
                     }
                 }
             }
+
+            activeExamIndex?.let { examIndex ->
+                val plotWidth = requiredWidth - plotStart - plotEnd
+                val examOffset = if (chartData.exams.size > 1) {
+                    plotWidth * examIndex / (chartData.exams.size - 1)
+                } else {
+                    plotWidth / 2
+                }
+                val anchor = plotStart + examOffset - with(density) { scrollState.value.toDp() }
+                if (anchor in 0.dp..maxWidth) {
+                    val gap = 8.dp
+                    val cardWidth = minOf(144.dp, maxWidth)
+                    val left = if (maxWidth - anchor >= anchor) anchor + gap else anchor - gap - cardWidth
+                    val (term, exam) = chartData.exams[examIndex]
+                    val values = chartData.series.mapNotNull { series ->
+                        series.points.firstOrNull { it.examIndex == examIndex }?.let { point ->
+                            ExamChartValue(shortenSubjectName(point.rawKey), point.value, series.color)
+                        }
+                    }.sortedBy { if (chartData.invertY) it.value else -it.value }
+                    ExamChartValuesCard(
+                        examLabel = "$term $exam".trim(),
+                        values = values,
+                        metric = metric,
+                        maxHeight = (maxHeight - paddingTop - paddingBottom - gap * 2).coerceAtLeast(1.dp),
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .offset(x = left.coerceIn(0.dp, maxWidth - cardWidth), y = (paddingTop - paddingBottom) / 2)
+                            .width(cardWidth),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private data class ExamChartValue(val label: String, val value: Double, val color: Color)
+
+private object ExamCardScrollBoundary : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+        Offset(0f, available.y)
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        Velocity(0f, available.y)
+}
+
+@Composable
+private fun ExamChartValuesCard(
+    examLabel: String,
+    values: List<ExamChartValue>,
+    metric: TrendMetric,
+    maxHeight: Dp,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shadowElevation = 3.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .heightIn(max = maxHeight)
+                .nestedScroll(ExamCardScrollBoundary)
+                .verticalScroll(rememberScrollState())
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(examLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            values.forEach { value ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(6.dp).background(value.color, CircleShape))
+                    Text(value.label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        formatMetricValue(value.value, metric),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Preview(widthDp = 160, heightDp = 160)
+@Preview(widthDp = 160, heightDp = 160, fontScale = 1.6f)
+@Composable
+private fun ExamChartValuesPreview() {
+    ScoreTheme {
+        Box(Modifier.padding(8.dp)) {
+            ExamChartValuesCard(
+                examLabel = "114-上 第一次段考",
+                values = listOf(
+                    ExamChartValue("選修數學甲", 78.0, Color(0xFFE65100)),
+                    ExamChartValue("國文", 72.0, Color(0xFF36618E)),
+                    ExamChartValue("英文", 70.0, Color(0xFF008577)),
+                ),
+                metric = TrendMetric.RAW_SCORE,
+                maxHeight = 144.dp,
+                modifier = Modifier.width(144.dp),
+            )
         }
     }
 }
