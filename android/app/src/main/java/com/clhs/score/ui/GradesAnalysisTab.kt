@@ -540,7 +540,7 @@ private fun SubjectStrengthDiagnosisCard(
 @Composable
 private fun ExamDifficultySection(summary: ExamDifficultySummary) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        AnalysisSectionTitle("考卷難度")
+        AnalysisSectionTitle("突出指標")
         summary.hardestSubject?.let {
             DifficultyCard("班均最低", it.subjectName, "%.1f 分".format(it.classAverageValue))
         }
@@ -591,7 +591,7 @@ internal fun ImprovementImpactCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            AnalysisSectionTitle("提分試算")
+            AnalysisSectionTitle("單科提分試算")
             if (needsCreditAttention) {
                 TextButton(onClick = hapticClick(onOpenCreditSettings), shapes = ButtonDefaults.shapes()) {
                     Text("確認學分")
@@ -638,14 +638,17 @@ internal fun ImprovementImpactCard(
                             ) {
                                 Text(item.subject.displayName, style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    text = "目標 ${item.targetLabel}",
+                                    text = "${item.targetLabel} · 還差 ${"%.1f".format(item.gapToTarget)} 分",
                                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 )
                             }
-                            Text(
-                                text = "平均 +%.2f".format(item.potentialAverageGain),
-                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("達標後加權平均", style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    text = "%.2f（+%.2f）".format(item.projectedAverage, item.potentialAverageGain),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                )
+                            }
                         }
                     }
                 }

@@ -4,7 +4,6 @@ import android.os.Bundle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -51,7 +50,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -119,12 +117,11 @@ internal data class ScoreSimulatorEditorState(
             isCustomGroupEnabled = false,
             lockedSubjects = emptySet(),
         )
-        SimulatorMode.TargetReversal -> copy(isTargetReversalEnabled = true)
-        SimulatorMode.CustomGroup -> copy(
-            isCustomGroupEnabled = true,
-            isTargetReversalEnabled = false,
-            lockedSubjects = emptySet(),
+        SimulatorMode.TargetReversal -> copy(
+            isTargetReversalEnabled = !isTargetReversalEnabled,
+            lockedSubjects = if (isTargetReversalEnabled) emptySet() else lockedSubjects,
         )
+        SimulatorMode.CustomGroup -> copy(isCustomGroupEnabled = !isCustomGroupEnabled)
     }
 }
 
@@ -222,11 +219,6 @@ internal fun ScoreSimulatorScreen(
     val targetAverage = targetAverageStr.takeIf { it.matches(Regex("[0-9]{1,3}(\\.[0-9]{0,8})?")) }
         ?.toBigDecimalOrNull()?.takeIf { it >= BigDecimal.ZERO && it <= BigDecimal(100) }
 
-    val activeMode = when {
-        isTargetReversalEnabled -> SimulatorMode.TargetReversal
-        isCustomGroupEnabled -> SimulatorMode.CustomGroup
-        else -> SimulatorMode.Free
-    }
     val activeSubjects = if (isCustomGroupEnabled) checkedSubjects else reportSubjects
     val currentAverage = remember(report, activeSubjects, credits) {
         weightedAverageFor(report.subjects, emptyMap(), activeSubjects, credits)
@@ -236,9 +228,6 @@ internal fun ScoreSimulatorScreen(
     }
     val includedSubjects = report.subjects.filter { cleanSubjectName(it.subjectName) in activeSubjects }
     val activeCredits = credits.filterKeys { it in activeSubjects }
-    val totalActiveCredits = remember(includedSubjects, activeCredits) {
-        includedSubjects.sumOf { activeCredits[cleanSubjectName(it.subjectName)] ?: 1 }
-    }
     val currentCalculation = remember(includedSubjects, activeCredits) {
         SimulatorCredits.calculate(includedSubjects, activeCredits)
     }
@@ -253,6 +242,7 @@ internal fun ScoreSimulatorScreen(
     }
     val calculationAvailable = credits.isNotEmpty() &&
         currentCalculation.issue == null && adjustedCalculation.issue == null
+    val showCreditAction = needsCreditAttention || (!scopedCreditState.isLoading && credits.isEmpty())
 
     val listState = rememberLazyListState()
     val focusedKey = remember(focusSubject) { focusSubject?.let(::cleanSubjectName) }
@@ -338,7 +328,7 @@ internal fun ScoreSimulatorScreen(
                         onDismissRequest = { showMoreMenu = false },
                     ) {
                         PocketOverflowMenuItem(
-                            text = { Text("學分設定") },
+                            text = { Text(if (showCreditAction) "學分設定（待確認）" else "學分設定") },
                             leadingIcon = { OutlinedRoundedSymbol("school", contentDescription = null) },
                             onClick = {
                                 showMoreMenu = false
@@ -384,17 +374,37 @@ internal fun ScoreSimulatorScreen(
                 ) {
                     item(key = "sim_header") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "成績模擬器",
-                                style = MaterialTheme.typography.headlineSmallEmphasized,
-                            )
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "成績模擬器",
+                                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                                )
+                                if (showCreditAction) {
+                                    TextButton(onClick = hapticClick(onEditCredits), shapes = ButtonDefaults.shapes()) {
+                                        OutlinedRoundedSymbol(
+                                            "warning", size = 16.dp,
+                                            tint = ScoreTheme.semanticColors.warning, contentDescription = null,
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("確認學分")
+                                    }
+                                }
+                            }
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 SimulatorMode.entries.forEach { mode ->
                                     FilterChip(
-                                        selected = activeMode == mode,
+                                        selected = when (mode) {
+                                            SimulatorMode.Free -> !isCustomGroupEnabled && !isTargetReversalEnabled
+                                            SimulatorMode.TargetReversal -> isTargetReversalEnabled
+                                            SimulatorMode.CustomGroup -> isCustomGroupEnabled
+                                        },
                                         onClick = hapticClick {
                                             editorState = editorState.selectMode(mode)
                                         },
@@ -422,6 +432,7 @@ internal fun ScoreSimulatorScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .animateContentSize(animationSpec = PocketMotion.contentReflow()),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 AnimatedVisibility(visible = isTargetReversalEnabled) {
                                     Card(
@@ -435,6 +446,10 @@ internal fun ScoreSimulatorScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
+                                            // The outlined field reserves half a label line above its border.
+                                            val labelInset = with(density) {
+                                                MaterialTheme.typography.bodySmall.lineHeight.toDp() / 2
+                                            }
                                             OutlinedTextField(
                                                 value = targetAverageStr,
                                                 onValueChange = { if (it.length <= 12) editorState = editorState.copy(targetAverage = it) },
@@ -482,6 +497,7 @@ internal fun ScoreSimulatorScreen(
                                                     }
                                                 },
                                                 enabled = calculationAvailable && targetAverage != null,
+                                                modifier = Modifier.padding(top = labelInset),
                                                 shapes = ButtonDefaults.shapes(),
                                             ) {
                                                 Text("反推")
@@ -539,31 +555,19 @@ internal fun ScoreSimulatorScreen(
                                 val subjectKey = cleanSubjectName(subject.subjectName)
                                 val isFocused = subjectKey == focusedKey
                                 val credit = credits[subjectKey] ?: 1
-                                val gainPer10 = if (totalActiveCredits > 0 && subjectKey in activeSubjects) {
-                                    10.0 * credit.toDouble() / totalActiveCredits.toDouble()
-                                } else null
-
                                 Card(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .then(
-                                            if (isFocused) {
-                                                Modifier.border(
-                                                    width = 1.5.dp,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    shape = MaterialTheme.shapes.large,
-                                                )
-                                            } else Modifier,
-                                        ),
+                                    modifier = Modifier.weight(1f),
                                     shape = MaterialTheme.shapes.large,
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = if (isFocused) MaterialTheme.colorScheme.secondaryContainer
+                                        else MaterialTheme.colorScheme.surfaceContainer,
+                                    ),
                                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                                 ) {
-                                    Box(modifier = Modifier.padding(16.dp)) {
+                                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                                         SubjectScoreSlider(
                                             subject = subject,
                                             credit = credit,
-                                            gainPer10Points = gainPer10,
                                             value = adjustedScores[subjectKey] ?: subject.scoreValue,
                                             hasScore = subjectKey in adjustedScores || subject.hasValidScore(),
                                             isChecked = checkedSubjects.contains(subjectKey),
@@ -612,8 +616,6 @@ internal fun ScoreSimulatorScreen(
                         currentTotal = currentCalculation.weightedTotal?.stripTrailingZeros()?.toPlainString() ?: "--",
                         adjustedAverage = adjustedAverage,
                         adjustedTotal = adjustedCalculation.weightedTotal?.stripTrailingZeros()?.toPlainString() ?: "--",
-                        needsCreditAttention = needsCreditAttention || (!scopedCreditState.isLoading && credits.isEmpty()),
-                        onEditCredits = onEditCredits,
                         modifier = Modifier.onSizeChanged { summaryHeight = with(density) { it.height.toDp() } },
                     )
                 }
@@ -677,8 +679,6 @@ private fun SimulatorSummaryCard(
     currentTotal: String,
     adjustedAverage: Double,
     adjustedTotal: String,
-    needsCreditAttention: Boolean,
-    onEditCredits: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -746,28 +746,6 @@ private fun SimulatorSummaryCard(
                 )
             }
 
-            if (needsCreditAttention) {
-                Surface(
-                    onClick = hapticClick(onEditCredits),
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        OutlinedRoundedSymbol("warning", size = 16.dp, tint = ScoreTheme.semanticColors.warning, contentDescription = null)
-                        Text(
-                            text = "學分待確認",
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        OutlinedRoundedSymbol("keyboard_arrow_right", size = 16.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant, contentDescription = null)
-                    }
-                }
-            }
         }
     }
 }
@@ -829,7 +807,6 @@ private fun SwipeDismissibleSnackbarHost(snackbarHostState: SnackbarHostState) {
 private fun SubjectScoreSlider(
     subject: SubjectScore,
     credit: Int,
-    gainPer10Points: Double?,
     value: Double,
     hasScore: Boolean,
     isChecked: Boolean = true,
@@ -857,7 +834,7 @@ private fun SubjectScoreSlider(
         onValueChange(roundedScore)
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (showCheckbox) {
                 Checkbox(
@@ -898,21 +875,13 @@ private fun SubjectScoreSlider(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = buildString {
-                        append("$credit 學分")
-                        gainPer10Points?.let { append(" · 每 +10 分總均 +${"%.2f".format(it)}") }
-                    },
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = if (diff == null || abs(diff) < 0.000000005) {
-                        "原始 ${subject.scoreDisplay.ifBlank { "--" }}｜班均 ${subject.classAverageDisplay.ifBlank { "--" }}"
-                    } else {
-                        "原始 ${subject.scoreDisplay.ifBlank { "--" }}｜調整 ${if (diff >= 0) "+" else ""}${formatSimulatorScore(diff)} 分"
-                    },
+                    text = if (hasScore && originalScore == null) "$credit 學分 · 原始分數未公布"
+                    else if (originalScore != null && diff != null && abs(diff) >= 0.000000005) {
+                        "$credit 學分 · 原始 ${formatSimulatorScore(originalScore)} 分"
+                    }
+                    else "$credit 學分",
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = if (diff == null || abs(diff) < 0.000000005) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             TextButton(

@@ -193,6 +193,11 @@ fun SubjectTrendLineChart(
             primaryColor = primaryColor,
         )
     }
+    val termStarts = remember(chartData.exams) {
+        chartData.exams.indices.filter { index ->
+            index == 0 || chartData.exams[index].first != chartData.exams[index - 1].first
+        }
+    }
 
     val chartSummary = remember(chartData, metric) {
         val map = chartData.series.associate { s ->
@@ -420,39 +425,26 @@ fun SubjectTrendLineChart(
                     fun xFor(examIndex: Int): Float =
                         if (chartData.exams.size > 1) padLeft + stepX * examIndex else padLeft + chartWidth / 2f
 
+                    fun termBoundaryX(index: Int): Float = when (index) {
+                        0 -> 0f
+                        chartData.exams.size -> size.width
+                        else -> (xFor(index - 1) + xFor(index)) / 2f
+                    }
+
                     fun yFor(value: Double): Float {
                         val rawFrac = ((value - chartData.minValue) / range).toFloat().coerceIn(0f, 1f)
                         return if (chartData.invertY) topPx + chartHeight * rawFrac else topPx + chartHeight * (1f - rawFrac)
                     }
 
-                    // Alternating semester background bands
-                    if (chartData.exams.isNotEmpty()) {
-                        var startIdx = 0
-                        var bandIdx = 0
-                        val bands = listOf(surfaceVariant.copy(alpha = 0.36f), Color.Transparent)
-                        for (i in 0..chartData.exams.size) {
-                            val isLast = i == chartData.exams.size
-                            val isNewTerm = !isLast && i > 0 && chartData.exams[i].first != chartData.exams[i - 1].first
-                            if (isNewTerm || isLast) {
-                                val leftX = if (chartData.exams.size > 1) {
-                                    (xFor(startIdx) - stepX * 0.45f).coerceAtLeast(0f)
-                                } else 0f
-                                val rightX = if (chartData.exams.size > 1) {
-                                    val end = if (isLast) xFor(i - 1) + stepX * 0.45f else (xFor(i - 1) + xFor(i)) / 2f
-                                    end.coerceAtMost(size.width)
-                                } else size.width
-                                val w = (rightX - leftX).coerceAtLeast(0f)
-                                if (w > 0f) {
-                                    drawRect(
-                                        color = bands[bandIdx % bands.size],
-                                        topLeft = Offset(leftX, topPx),
-                                        size = Size(w, chartHeight),
-                                    )
-                                }
-                                startIdx = i
-                                bandIdx++
-                            }
-                        }
+                    // The tint and divider share the midpoint between exams from adjacent terms.
+                    for (bandIndex in termStarts.indices step 2) {
+                        val left = termBoundaryX(termStarts[bandIndex])
+                        val right = termBoundaryX(termStarts.getOrElse(bandIndex + 1) { chartData.exams.size })
+                        drawRect(
+                            color = surfaceVariant.copy(alpha = 0.36f),
+                            topLeft = Offset(left, topPx),
+                            size = Size(right - left, chartHeight),
+                        )
                     }
 
                     // Horizontal grid lines aligned with fixed Y ticks
@@ -484,7 +476,7 @@ fun SubjectTrendLineChart(
                     chartData.exams.forEachIndexed { idx, exam ->
                         val x = xFor(idx)
                         if (idx > 0 && exam.first != chartData.exams[idx - 1].first) {
-                            val divX = (xFor(idx - 1) + x) / 2f
+                            val divX = termBoundaryX(idx)
                             drawLine(
                                 color = gridColor.copy(alpha = 0.7f),
                                 start = Offset(divX, topPx),

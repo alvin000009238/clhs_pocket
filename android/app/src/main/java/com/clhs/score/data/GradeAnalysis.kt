@@ -51,6 +51,7 @@ data class ImprovementImpactItem(
     val targetScore: Double,
     val gapToTarget: Double,
     val potentialAverageGain: Double,
+    val projectedAverage: Double,
 )
 
 data class ExamPairSubjectDiff(
@@ -532,23 +533,23 @@ fun buildImprovementImpacts(
     }
     val totalCredits = subjectsWithCredits.sumOf { it.second }
     if (totalCredits <= 0) return emptyList()
+    val currentAverage = subjectsWithCredits.sumOf { (item, credit) ->
+        item.subject.scoreValue * credit
+    } / totalCredits
 
     return subjectsWithCredits.mapNotNull { (item, credit) ->
         val subject = item.subject
         val score = subject.scoreValue
         if (score >= 99.95) return@mapNotNull null
         val standard = item.standard
-        val (targetLabel, targetScore, isStretchTarget) = when {
-            subject.isFailing() -> Triple("及格 60", 60.0, false)
-            standard?.average != null && score < standard.average ->
-                Triple("均標 ${"%.0f".format(standard.average)}", standard.average, false)
-            standard?.front != null && score < standard.front ->
-                Triple("前標 ${"%.0f".format(standard.front)}", standard.front, false)
-            standard?.top != null && score < standard.top ->
-                Triple("頂標 ${"%.0f".format(standard.top)}", standard.top, false)
+        val (targetName, targetScore, isStretchTarget) = when {
+            subject.isFailing() -> Triple("及格", 60.0, false)
+            standard?.average != null && score < standard.average -> Triple("均標", standard.average, false)
+            standard?.front != null && score < standard.front -> Triple("前標", standard.front, false)
+            standard?.top != null && score < standard.top -> Triple("頂標", standard.top, false)
             subject.hasValidClassAverage() && score < subject.classAverageValue ->
-                Triple("班均 ${"%.0f".format(subject.classAverageValue)}", subject.classAverageValue, false)
-            else -> Triple("滿分 100", 100.0, true)
+                Triple("班均", subject.classAverageValue, false)
+            else -> Triple("滿分", 100.0, true)
         }
         val gap = (targetScore - score).coerceAtLeast(0.0)
         if (gap < 0.5) return@mapNotNull null
@@ -558,10 +559,11 @@ fun buildImprovementImpacts(
             subject = subject,
             credit = credit,
             averageGainPer10Points = gainPer10,
-            targetLabel = targetLabel,
+            targetLabel = "$targetName ${targetScore.toString().removeSuffix(".0")}",
             targetScore = targetScore,
             gapToTarget = gap,
             potentialAverageGain = potentialGain,
+            projectedAverage = currentAverage + potentialGain,
         )
     }.sortedWith(
         compareBy<Pair<Boolean, ImprovementImpactItem>> { it.first }

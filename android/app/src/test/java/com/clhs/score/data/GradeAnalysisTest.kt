@@ -360,6 +360,14 @@ class GradeAnalysisTest {
         // Subjects below a standard target (國文 / 英文 / 化學) must outrank already-above-頂標 選修數學甲
         assertTrue(impacts.none { it.targetLabel.startsWith("滿分") })
         assertTrue(impacts.none { it.subject.subjectName == "選修數學甲" })
+        impacts.forEach { impact ->
+            val calculation = SimulatorCredits.calculate(
+                report.subjects,
+                credits,
+                mapOf(cleanSubjectName(impact.subject.subjectName) to impact.targetScore.toBigDecimal()),
+            )
+            assertEquals(requireNotNull(calculation.weightedAverage).toDouble(), impact.projectedAverage, 0.0001)
+        }
 
         // Missing or empty credits return empty safely
         assertTrue(buildImprovementImpacts(analysis, emptyMap()).isEmpty())

@@ -301,7 +301,7 @@ private fun StandardsTable(analysis: GradeAnalysis) {
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
-                    StandardPositionBar(score = subject.scoreValue, standard = standard)
+                    ClassGradeStandards(score = subject.scoreValue, standard = standard)
                     Text(
                         text = "${subjectPercentLabel(subject.classRank, subject.classRankCount)} ・ 班排 ${formatRank(subject.classRank, subject.classRankCount)}",
                         style = MaterialTheme.typography.labelLarge,

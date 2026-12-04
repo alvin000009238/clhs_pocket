@@ -1,7 +1,6 @@
 package com.clhs.score.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,12 +32,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
@@ -185,7 +180,7 @@ internal fun SubjectCard(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     analysis.standard?.let { standard ->
-                        StandardPositionBar(
+                        ClassGradeStandards(
                             score = subject.scoreValue,
                             standard = standard,
                         )
@@ -409,69 +404,54 @@ private fun DistributionRow(item: com.clhs.score.data.ScoreDistribution, total: 
 }
 
 @Composable
-internal fun StandardPositionBar(
+internal fun ClassGradeStandards(
     score: Double?,
     standard: GradeStandard,
     showStandardDeviation: Boolean = true,
 ) {
-    val marks = listOfNotNull(
-        standard.bottom?.let { StandardMarkSpec("底", it) },
-        standard.back?.let { StandardMarkSpec("後", it) },
-        standard.average?.let { StandardMarkSpec("均", it) },
-        standard.front?.let { StandardMarkSpec("前", it) },
-        standard.top?.let { StandardMarkSpec("頂", it) },
+    val marks = listOf(
+        "底標" to standard.bottom,
+        "後標" to standard.back,
+        "均標" to standard.average,
+        "前標" to standard.front,
+        "頂標" to standard.top,
     )
-    val low = marks.minOfOrNull { it.value } ?: 0.0
-    val high = marks.maxOfOrNull { it.value }?.coerceAtLeast(low + 1.0) ?: 100.0
-    fun fraction(value: Double) = ((value - low) / (high - low)).coerceIn(0.0, 1.0).toFloat()
-    val scoreFraction = score?.let(::fraction)
+    val reached = score?.let { currentScore ->
+        marks.asReversed()
+            .filter { (_, value) -> value != null && currentScore >= value }
+            .maxByOrNull { (_, value) -> value ?: Double.NEGATIVE_INFINITY }
+    }
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("班級五標", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-        Canvas(Modifier.fillMaxWidth().height(24.dp)) {
-            val markerWidth = 12.dp.toPx().coerceAtMost(size.width)
-            val markerInset = markerWidth / 2
-            val trackHeight = 6.dp.toPx()
-            val trackTop = size.height - 12.dp.toPx() - trackHeight / 2
-            val trackRadius = CornerRadius(trackHeight / 2)
-            fun position(fraction: Float) = markerInset + (size.width - markerWidth) * fraction
-
-            drawRoundRect(
-                color = colors.outlineVariant,
-                topLeft = Offset(0f, trackTop),
-                size = Size(size.width, trackHeight),
-                cornerRadius = trackRadius,
-            )
-            if (scoreFraction != null) {
-                val x = position(scoreFraction)
-                drawRoundRect(
-                    color = colors.secondary,
-                    topLeft = Offset(0f, trackTop),
-                    size = Size(x, trackHeight),
-                    cornerRadius = trackRadius,
-                )
-                drawRoundRect(
-                    color = colors.primary,
-                    topLeft = Offset(x - markerInset, size.height - 20.dp.toPx()),
-                    size = Size(markerWidth, 16.dp.toPx()),
-                    cornerRadius = CornerRadius(markerInset),
-                )
-            }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             marks.forEach { mark ->
-                val x = position(fraction(mark.value))
-                drawLine(
-                    color = colors.outline,
-                    start = Offset(x, size.height - 2.dp.toPx()),
-                    end = Offset(x, size.height - 0.75.dp.toPx()),
-                    strokeWidth = 1.5.dp.toPx(),
-                    cap = StrokeCap.Round,
-                )
-            }
-        }
-        if (marks.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                marks.forEach { mark ->
-                    StandardMark(modifier = Modifier.weight(1f), label = mark.label, value = mark.value)
+                val (label, value) = mark
+                val isReached = mark == reached
+                val shape = MaterialTheme.shapes.medium
+                Column(
+                    modifier = Modifier.weight(1f)
+                        .background(if (isReached) colors.primaryContainer else Color.Transparent, shape)
+                        .semantics(mergeDescendants = true) {
+                            if (isReached) stateDescription = "本次已達"
+                        }
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isReached) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = value.formatCompactScore(),
+                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                        color = if (isReached) colors.onPrimaryContainer else colors.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
         }
@@ -479,32 +459,9 @@ internal fun StandardPositionBar(
             Text(
                 text = "標準差 ${standard.standardDeviation?.toString() ?: "--"}",
                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = colors.onSurfaceVariant,
             )
         }
-    }
-}
-
-private data class StandardMarkSpec(
-    val label: String,
-    val value: Double,
-)
-
-@Composable
-private fun StandardMark(modifier: Modifier, label: String, value: Double) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            text = value.formatCompactScore(),
-            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-            color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-        )
     }
 }
 

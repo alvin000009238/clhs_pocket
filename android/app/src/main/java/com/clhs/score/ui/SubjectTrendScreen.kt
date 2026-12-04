@@ -855,12 +855,13 @@ private fun SubjectFamilySelectionSheet(
                     }
                     val hasVariants = family.memberKeys.size > 1
                     val isExpanded = family.baseName in expandedFamilies
+                    val familyShapes = ListItemDefaults.segmentedShapes(
+                        index = 0,
+                        count = if (hasVariants && isExpanded) family.memberKeys.size + 1 else 1,
+                    )
                     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                         SegmentedListItem(
-                            shapes = ListItemDefaults.segmentedShapes(
-                                index = 0,
-                                count = if (hasVariants && isExpanded) family.memberKeys.size + 1 else 1,
-                            ),
+                            shapes = familyShapes,
                             leadingContent = { TriStateCheckbox(state = checkedState, onClick = null) },
                             supportingContent = if (hasVariants) {
                                 { Text("包含 ${family.memberKeys.joinToString("、")}", style = MaterialTheme.typography.bodySmall) }
@@ -887,11 +888,13 @@ private fun SubjectFamilySelectionSheet(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             ),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                            modifier = Modifier.fillMaxWidth().triStateToggleable(
-                                state = checkedState,
-                                role = Role.Checkbox,
-                                onClick = { onToggleFamily(family) },
-                            ),
+                            modifier = Modifier.fillMaxWidth()
+                                .clip(familyShapes.shape)
+                                .triStateToggleable(
+                                    state = checkedState,
+                                    role = Role.Checkbox,
+                                    onClick = { onToggleFamily(family) },
+                                ),
                         ) {
                             Text(text = family.baseName, fontWeight = FontWeight.SemiBold)
                         }
@@ -946,10 +949,13 @@ private fun SubjectTrendContentPreview() {
     com.clhs.score.ui.theme.ScoreTheme {
         SubjectTrendContent(
             state = SubjectTrendUiState(
-                selectedYearValues = setOf("114_1"),
+                selectedYearValues = setOf("113_2", "114_1"),
                 selectedSubjectKeys = setOf("國文", "英文", "選修數學甲"),
                 metric = TrendMetric.RAW_SCORE,
-                reports = com.clhs.score.data.FakeData.trendReports().map { it.second },
+                reports = listOf(
+                    com.clhs.score.data.FakeData.reportFor("113_2", "113_2_E2"),
+                    com.clhs.score.data.FakeData.reportFor("113_2", "113_2_E3"),
+                ) + com.clhs.score.data.FakeData.trendReports().map { it.second },
             ),
             structure = com.clhs.score.data.FakeData.structure,
             onBack = {},

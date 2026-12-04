@@ -285,7 +285,7 @@ internal fun SubjectDetailContent(
                         }
                     }
                     val score = subject.scoreValue.takeIf { validScore }
-                    StandardPositionBar(score = score, standard = standard, showStandardDeviation = false)
+                    ClassGradeStandards(score = score, standard = standard, showStandardDeviation = false)
                     Spacer(Modifier.height(4.dp))
                     CompactDistributionHistogram(score = score, standard = standard)
                 } else {

@@ -42,4 +42,23 @@ class ScoreSimulatorAdaptiveLayoutTest {
         assertFalse(reversal.selectMode(SimulatorMode.Free).isCustomGroupEnabled)
     }
 
+    @Test
+    fun reversalAndCustomGroupCanBeTurnedOffIndependently() {
+        val combined = ScoreSimulatorEditorState(
+            adjustedScores = mapOf("國文" to 86.0),
+            checkedSubjects = setOf("國文"),
+            lockedSubjects = setOf("國文"),
+            isCustomGroupEnabled = true,
+            isTargetReversalEnabled = true,
+            targetAverage = "85",
+        )
+
+        val reversalOnly = combined.selectMode(SimulatorMode.CustomGroup)
+        assertEquals(combined.copy(isCustomGroupEnabled = false), reversalOnly)
+        assertEquals(combined, reversalOnly.selectMode(SimulatorMode.CustomGroup))
+
+        val customOnly = combined.selectMode(SimulatorMode.TargetReversal)
+        assertEquals(combined.copy(isTargetReversalEnabled = false, lockedSubjects = emptySet()), customOnly)
+    }
+
 }

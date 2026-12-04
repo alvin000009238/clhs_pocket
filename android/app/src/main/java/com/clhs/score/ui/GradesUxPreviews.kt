@@ -389,6 +389,7 @@ private fun ScoreSimulatorPreviewContent(report: com.clhs.score.data.GradeReport
             snackbarHostState = androidx.compose.material3.SnackbarHostState(),
             onEditCredits = {},
             onBack = {},
+            needsCreditAttention = true,
         )
     }
 }
