@@ -44,6 +44,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -83,6 +86,7 @@ import com.clhs.score.viewmodel.buildSubjectFamilyOptions
 import com.clhs.score.viewmodel.buildTrendSummaries
 import com.clhs.score.viewmodel.trendAverage
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 internal fun subjectTrendUsesSplitLayout(width: Dp): Boolean =
     gradesAdaptiveLayoutForWidth(width) != GradesAdaptiveLayout.SingleColumn
@@ -126,6 +130,13 @@ internal fun SubjectTrendContent(
     var showSubjectBottomSheet by remember { mutableStateOf(false) }
     var showYearTermBottomSheet by remember { mutableStateOf(false) }
     var showExport by rememberSaveable { mutableStateOf(false) }
+    var exportProcessId by rememberSaveable { mutableStateOf<String?>(null) }
+    val isExportSheetOpen = showExport && exportProcessId == TrendExportProcessToken.id
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    val exportController = rememberTrendExportSaveController { message ->
+        coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+    }
     var selectedBaseName by remember { mutableStateOf<String?>(null) }
     var selectedPointDetail by remember(state.metric, state.reports, state.selectedSubjectKeys) {
         mutableStateOf<TrendPointDetail?>(null)
@@ -389,9 +400,14 @@ internal fun SubjectTrendContent(
     FloatingSubpageLayout(
         onBack = onBack,
         contentMaxWidth = 1200.dp,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         actions = {
             TextButton(
-                onClick = hapticClick { showExport = true },
+                onClick = hapticClick {
+                    exportController.clearStatus()
+                    exportProcessId = TrendExportProcessToken.id
+                    showExport = true
+                },
                 enabled = canExport,
                 shapes = ButtonDefaults.shapes(),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
@@ -504,7 +520,7 @@ internal fun SubjectTrendContent(
         }
     }
 
-    if (showExport && canExport) {
+    if (isExportSheetOpen && canExport) {
         val primary = MaterialTheme.colorScheme.primary
         val chart = remember(state.reports, state.selectedSubjectKeys, subjectColors, state.metric, state.showClassAverageOverlay, primary) {
             buildMultiMetricChartData(
@@ -517,7 +533,14 @@ internal fun SubjectTrendContent(
             )
         }
         if (chart.exams.isNotEmpty() && chart.series.isNotEmpty()) {
-            TrendExportSheet(chart = chart, metric = state.metric) { showExport = false }
+            TrendExportSheet(
+                chart = chart,
+                metric = state.metric,
+                saveController = exportController,
+            ) {
+                showExport = false
+                exportProcessId = null
+            }
         }
     }
 

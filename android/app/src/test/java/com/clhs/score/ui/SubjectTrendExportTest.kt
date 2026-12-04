@@ -2,13 +2,20 @@ package com.clhs.score.ui
 
 import androidx.compose.ui.graphics.Color
 import com.clhs.score.viewmodel.TrendMetric
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 import kotlin.math.roundToInt
 
 class SubjectTrendExportTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
     private val fakeMeasure: (String, Float, Boolean) -> Float = { text, size, bold ->
         val factor = if (bold) 0.68f else 0.62f
         text.length * size * factor
@@ -156,5 +163,64 @@ class SubjectTrendExportTest {
         assertEquals("歷次走勢圖-原始分.png", trendExportFilename(TrendMetric.RAW_SCORE, TrendExportFormat.PNG))
         assertEquals("歷次走勢圖-班排百分比.pdf", trendExportFilename(TrendMetric.CLASS_PERCENTILE, TrendExportFormat.PDF))
         assertEquals("歷次走勢圖-Z分數.png", trendExportFilename(TrendMetric.Z_SCORE, TrendExportFormat.PNG))
+    }
+
+    @Test
+    fun stagedPendingExportDeliversExactPreRenderedBytesAcrossRecreatedInstanceAndCleansUp() {
+        val shareDir = File(tempFolder.root, "trend-exports")
+        val pendingDir = File(tempFolder.root, "trend-export-pending")
+        val preDeathStaging = TrendExportStaging(shareDir, pendingDir)
+        val expectedBytes = "PNG-previewed-chart-bytes".encodeToByteArray()
+
+        val relativePath = preDeathStaging.stagePending("歷次走勢圖-原始分.png") { output ->
+            output.write(expectedBytes)
+        }
+
+        // Simulate process death by constructing a brand-new staging instance that only has the saved relative path.
+        val recreatedStaging = TrendExportStaging(shareDir, pendingDir)
+        var copiedBytes: ByteArray? = null
+        val consumed = recreatedStaging.consumePending(relativePath) { file ->
+            copiedBytes = file.readBytes()
+        }
+
+        assertTrue(consumed)
+        assertArrayEquals(expectedBytes, copiedBytes)
+        assertNull(recreatedStaging.resolvePending(relativePath))
+        assertTrue(pendingDir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun missingOrEscapedPendingExportDoesNotInvokeCopy() {
+        val shareDir = File(tempFolder.root, "trend-exports")
+        val pendingDir = File(tempFolder.root, "trend-export-pending")
+        val outsideFile = File(tempFolder.root, "secret.txt").apply { writeText("outside") }
+        val staging = TrendExportStaging(shareDir, pendingDir)
+
+        var invoked = false
+        assertFalse(staging.consumePending("missing-dir/chart.png") { invoked = true })
+        assertFalse(staging.consumePending("../${outsideFile.name}") { invoked = true })
+        assertFalse(invoked)
+        assertTrue(outsideFile.exists())
+    }
+
+    @Test
+    fun discardPendingDeletesStagedArtifactAndExpirySweepRemovesStaleEntriesOnly() {
+        val shareDir = File(tempFolder.root, "trend-exports")
+        val pendingDir = File(tempFolder.root, "trend-export-pending")
+        var clock = 10_000_000_000L
+        val staging = TrendExportStaging(shareDir, pendingDir, nowMillis = { clock })
+
+        val cancelledPath = staging.stagePending("cancelled.png") { it.write(byteArrayOf(1, 2, 3)) }
+        staging.discardPending(cancelledPath)
+        assertNull(staging.resolvePending(cancelledPath))
+        assertTrue(pendingDir.listFiles().orEmpty().isEmpty())
+
+        val stalePath = staging.stagePending("stale.pdf") { it.write(byteArrayOf(4, 5, 6)) }
+        val staleParent = checkNotNull(staging.resolvePending(stalePath)).parentFile!!
+        staleParent.setLastModified(clock - 25L * 60 * 60 * 1000)
+
+        val freshPath = staging.stagePending("fresh.pdf") { it.write(byteArrayOf(7, 8, 9)) }
+        assertNull(staging.resolvePending(stalePath))
+        assertTrue(staging.resolvePending(freshPath)?.isFile == true)
     }
 }

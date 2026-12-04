@@ -10,6 +10,8 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -292,7 +294,7 @@ internal fun buildTrendExportSpec(
     )
 }
 
-private class TrendExportDocument(
+internal class TrendExportDocument(
     private val chart: MultiMetricChartData,
     private val metric: TrendMetric,
 ) {
@@ -738,84 +740,183 @@ private class TrendExportDocument(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun TrendExportSheet(
-    chart: MultiMetricChartData,
-    metric: TrendMetric,
-    onDismiss: () -> Unit,
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val document = remember(chart, metric) { TrendExportDocument(chart, metric) }
-    var format by rememberSaveable { mutableStateOf(TrendExportFormat.PNG) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var savedFormat by remember { mutableStateOf<TrendExportFormat?>(null) }
+internal object TrendExportProcessToken {
+    val id: String = UUID.randomUUID().toString()
+}
 
-    fun saveToUri(uri: android.net.Uri, targetFormat: TrendExportFormat) {
-        busy = true
-        error = null
-        savedFormat = null
-        scope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    val stream = requireNotNull(context.contentResolver.openOutputStream(uri))
-                    BufferedOutputStream(stream).use { output ->
-                        document.write(targetFormat, output)
-                        output.flush()
-                    }
-                }
-                savedFormat = targetFormat
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                error = "無法儲存圖表，請再試一次"
-            } finally {
-                busy = false
+internal class TrendExportStaging(
+    private val shareDir: File,
+    private val pendingDir: File,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
+) {
+    fun stagePending(filename: String, write: (OutputStream) -> Unit): String {
+        val pendingRoot = pendingDir.apply { mkdirs() }
+        sweepExpired(pendingRoot)
+        val folderName = UUID.randomUUID().toString()
+        val directory = File(pendingRoot, folderName)
+        check(directory.mkdir())
+        val artifact = File(directory, filename)
+        try {
+            BufferedOutputStream(artifact.outputStream()).use { output ->
+                write(output)
+                output.flush()
             }
+            return "$folderName/$filename"
+        } catch (error: Exception) {
+            directory.deleteRecursively()
+            throw error
         }
     }
 
-    fun shareExport(targetFormat: TrendExportFormat) {
+    fun resolvePending(relativePath: String): File? {
+        if (relativePath.isBlank()) return null
+        val pendingRoot = pendingDir.canonicalFile
+        val candidate = File(pendingRoot, relativePath).canonicalFile
+        if (!candidate.toPath().startsWith(pendingRoot.toPath())) return null
+        return candidate.takeIf { it.isFile }
+    }
+
+    fun consumePending(relativePath: String, copyTo: (File) -> Unit): Boolean {
+        val file = resolvePending(relativePath) ?: return false
+        return try {
+            copyTo(file)
+            true
+        } finally {
+            deletePendingParent(file)
+        }
+    }
+
+    fun discardPending(relativePath: String?) {
+        val file = relativePath?.let(::resolvePending) ?: return
+        deletePendingParent(file)
+    }
+
+    fun createShareFile(filename: String, write: (OutputStream) -> Unit): File {
+        val root = shareDir.apply { mkdirs() }
+        sweepExpired(root)
+        val directory = File(root, UUID.randomUUID().toString())
+        check(directory.mkdir())
+        val artifact = File(directory, filename)
+        try {
+            BufferedOutputStream(artifact.outputStream()).use { output ->
+                write(output)
+                output.flush()
+            }
+            return artifact
+        } catch (error: Exception) {
+            directory.deleteRecursively()
+            throw error
+        }
+    }
+
+    private fun deletePendingParent(file: File) {
+        val pendingRoot = pendingDir.canonicalFile
+        val parent = file.parentFile?.canonicalFile
+        if (parent != null && parent != pendingRoot && parent.toPath().startsWith(pendingRoot.toPath())) {
+            parent.deleteRecursively()
+        } else {
+            file.delete()
+        }
+    }
+
+    private fun sweepExpired(directory: File) {
+        val expiry = nowMillis() - EXPIRY_MILLIS
+        directory.listFiles()
+            ?.filter { it.lastModified() < expiry }
+            ?.forEach { it.deleteRecursively() }
+    }
+
+    private companion object {
+        const val EXPIRY_MILLIS = 24L * 60 * 60 * 1000
+    }
+}
+
+internal class TrendExportSaveController(
+    val busy: Boolean,
+    val savedFormat: TrendExportFormat?,
+    val error: String?,
+    val clearStatus: () -> Unit,
+    val startSave: (TrendExportDocument, TrendMetric, TrendExportFormat) -> Unit,
+    val share: (TrendExportDocument, TrendMetric, TrendExportFormat) -> Unit,
+)
+
+@Composable
+internal fun rememberTrendExportSaveController(
+    onProcessDeathFeedback: (String) -> Unit,
+): TrendExportSaveController {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val staging = remember(context) {
+        TrendExportStaging(
+            shareDir = File(context.cacheDir, "trend-exports"),
+            pendingDir = File(context.cacheDir, "trend-export-pending"),
+        )
+    }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var savedFormat by remember { mutableStateOf<TrendExportFormat?>(null) }
+    var pendingRelativePath by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingFormatName by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingProcessId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    fun deliverDocumentResult(uri: Uri?, fallbackFormat: TrendExportFormat) {
+        val stagedPath = pendingRelativePath
+        val targetFormat = pendingFormatName
+            ?.let { name -> TrendExportFormat.entries.firstOrNull { it.name == name } }
+            ?: fallbackFormat
+        val isSameProcess = pendingProcessId == TrendExportProcessToken.id
+        pendingRelativePath = null
+        pendingFormatName = null
+        pendingProcessId = null
+
+        if (uri == null) {
+            if (stagedPath != null) {
+                scope.launch(Dispatchers.IO + NonCancellable) { staging.discardPending(stagedPath) }
+            }
+            busy = false
+            return
+        }
+
         busy = true
         error = null
         savedFormat = null
         scope.launch {
-            var folder: File? = null
-            var launched = false
             try {
-                val file = withContext(Dispatchers.IO) {
-                    val root = File(context.cacheDir, "trend-exports").apply { mkdirs() }
-                    val expiry = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
-                    root.listFiles()?.filter { it.lastModified() < expiry }?.forEach { it.deleteRecursively() }
-                    val directory = File(root, UUID.randomUUID().toString())
-                    check(directory.mkdir())
-                    folder = directory
-                    File(directory, trendExportFilename(metric, targetFormat)).also { artifact ->
-                        BufferedOutputStream(artifact.outputStream()).use { output ->
-                            document.write(targetFormat, output)
-                            output.flush()
+                val copied = if (stagedPath != null) {
+                    withContext(Dispatchers.IO) {
+                        staging.consumePending(stagedPath) { stagedFile ->
+                            val stream = requireNotNull(context.contentResolver.openOutputStream(uri))
+                            BufferedOutputStream(stream).use { output ->
+                                stagedFile.inputStream().use { input -> input.copyTo(output) }
+                                output.flush()
+                            }
                         }
                     }
+                } else {
+                    false
                 }
-                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = targetFormat.mime
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    clipData = ClipData.newUri(context.contentResolver, file.name, uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (copied) {
+                    if (isSameProcess) {
+                        savedFormat = targetFormat
+                    } else {
+                        onProcessDeathFeedback("已儲存 ${targetFormat.displayLabel}")
+                    }
+                } else {
+                    withContext(Dispatchers.IO + NonCancellable) {
+                        runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                    }
+                    val message = "匯出暫存已失效，請重新儲存"
+                    if (isSameProcess) error = message else onProcessDeathFeedback(message)
                 }
-                context.startActivity(Intent.createChooser(sendIntent, "分享歷次走勢圖"))
-                launched = true
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                error = "無法開啟分享，請再試一次"
-            } finally {
-                if (!launched) {
-                    withContext(Dispatchers.IO + NonCancellable) { folder?.deleteRecursively() }
+                withContext(Dispatchers.IO + NonCancellable) {
+                    runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
                 }
+                val message = "無法儲存圖表，請再試一次"
+                if (isSameProcess) error = message else onProcessDeathFeedback(message)
+            } finally {
                 busy = false
             }
         }
@@ -824,13 +925,115 @@ internal fun TrendExportSheet(
     val savePngLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(TrendExportFormat.PNG.mime),
     ) { uri ->
-        if (uri != null) saveToUri(uri, TrendExportFormat.PNG)
+        deliverDocumentResult(uri, TrendExportFormat.PNG)
     }
     val savePdfLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(TrendExportFormat.PDF.mime),
     ) { uri ->
-        if (uri != null) saveToUri(uri, TrendExportFormat.PDF)
+        deliverDocumentResult(uri, TrendExportFormat.PDF)
     }
+
+    return TrendExportSaveController(
+        busy = busy,
+        savedFormat = savedFormat,
+        error = error,
+        clearStatus = {
+            savedFormat = null
+            error = null
+        },
+        startSave = { document, metric, targetFormat ->
+            if (!busy) {
+                val previousPending = pendingRelativePath
+                busy = true
+                error = null
+                savedFormat = null
+                scope.launch {
+                    var stagedPath: String? = null
+                    var launched = false
+                    try {
+                        val filename = trendExportFilename(metric, targetFormat)
+                        stagedPath = withContext(Dispatchers.IO) {
+                            staging.discardPending(previousPending)
+                            staging.stagePending(filename) { output ->
+                                document.write(targetFormat, output)
+                            }
+                        }
+                        pendingRelativePath = stagedPath
+                        pendingFormatName = targetFormat.name
+                        pendingProcessId = TrendExportProcessToken.id
+                        when (targetFormat) {
+                            TrendExportFormat.PNG -> savePngLauncher.launch(filename)
+                            TrendExportFormat.PDF -> savePdfLauncher.launch(filename)
+                        }
+                        launched = true
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        pendingRelativePath = null
+                        pendingFormatName = null
+                        pendingProcessId = null
+                        error = if (stagedPath == null) "無法匯出圖表，請再試一次" else "無法開啟檔案儲存位置"
+                    } finally {
+                        if (!launched) {
+                            stagedPath?.let { path ->
+                                withContext(Dispatchers.IO + NonCancellable) { staging.discardPending(path) }
+                            }
+                            busy = false
+                        }
+                    }
+                }
+            }
+        },
+        share = { document, metric, targetFormat ->
+            if (!busy) {
+                busy = true
+                error = null
+                savedFormat = null
+                scope.launch {
+                    var file: File? = null
+                    var launched = false
+                    try {
+                        val sharedFile = withContext(Dispatchers.IO) {
+                            staging.createShareFile(trendExportFilename(metric, targetFormat)) { output ->
+                                document.write(targetFormat, output)
+                            }
+                        }
+                        file = sharedFile
+                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", sharedFile)
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = targetFormat.mime
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            clipData = ClipData.newUri(context.contentResolver, sharedFile.name, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(sendIntent, "分享歷次走勢圖"))
+                        launched = true
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        error = "無法開啟分享，請再試一次"
+                    } finally {
+                        if (!launched) {
+                            withContext(Dispatchers.IO + NonCancellable) { file?.parentFile?.deleteRecursively() }
+                        }
+                        busy = false
+                    }
+                }
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun TrendExportSheet(
+    chart: MultiMetricChartData,
+    metric: TrendMetric,
+    saveController: TrendExportSaveController,
+    onDismiss: () -> Unit,
+) {
+    val document = remember(chart, metric) { TrendExportDocument(chart, metric) }
+    var format by rememberSaveable { mutableStateOf(TrendExportFormat.PNG) }
 
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
@@ -838,7 +1041,7 @@ internal fun TrendExportSheet(
     )
 
     ModalBottomSheet(
-        onDismissRequest = { if (!busy) onDismiss() },
+        onDismissRequest = { if (!saveController.busy) onDismiss() },
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         dragHandle = { BottomSheetDefaults.DragHandle() },
@@ -846,28 +1049,16 @@ internal fun TrendExportSheet(
         TrendExportSheetContent(
             document = document,
             format = format,
-            busy = busy,
-            savedFormat = savedFormat,
-            error = error,
+            busy = saveController.busy,
+            savedFormat = saveController.savedFormat,
+            error = saveController.error,
             onSelectFormat = {
                 format = it
-                savedFormat = null
-                error = null
+                saveController.clearStatus()
             },
-            onDismiss = { if (!busy) onDismiss() },
-            onShare = { shareExport(format) },
-            onSave = {
-                error = null
-                try {
-                    val filename = trendExportFilename(metric, format)
-                    when (format) {
-                        TrendExportFormat.PNG -> savePngLauncher.launch(filename)
-                        TrendExportFormat.PDF -> savePdfLauncher.launch(filename)
-                    }
-                } catch (_: Exception) {
-                    error = "無法開啟檔案儲存位置"
-                }
-            },
+            onDismiss = { if (!saveController.busy) onDismiss() },
+            onShare = { saveController.share(document, metric, format) },
+            onSave = { saveController.startSave(document, metric, format) },
         )
     }
 }
