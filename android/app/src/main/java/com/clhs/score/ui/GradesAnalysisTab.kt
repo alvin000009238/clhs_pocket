@@ -39,10 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
@@ -246,24 +244,24 @@ private fun TrendOverviewCard(
                                     val x = padX + stepX * idx
                                     val frac = ((value - minVal) / range).toFloat().coerceIn(0f, 1f)
                                     val y = padY + plotH * (1f - frac)
-                                    Offset(x, y)
+                                    idx to Offset(x, y)
                                 }
 
-                                val path = Path().apply {
-                                    coords.forEachIndexed { idx, pos ->
-                                        if (idx == 0) moveTo(pos.x, pos.y) else lineTo(pos.x, pos.y)
-                                    }
-                                }
-                                drawPath(
-                                    path = path,
-                                    color = lineColor,
-                                    style = Stroke(
-                                        width = 3.dp.toPx(),
+                                coords.zipWithNext { (startIndex, start), (endIndex, end) ->
+                                    drawLine(
+                                        color = lineColor,
+                                        start = start,
+                                        end = end,
+                                        strokeWidth = 3.dp.toPx(),
                                         cap = StrokeCap.Round,
-                                        join = StrokeJoin.Round,
-                                    ),
-                                )
-                                coords.forEachIndexed { idx, pos ->
+                                        pathEffect = if (endIndex - startIndex > 1) {
+                                            PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+                                        } else {
+                                            null
+                                        },
+                                    )
+                                }
+                                coords.forEachIndexed { idx, (_, pos) ->
                                     val isLatest = idx == coords.lastIndex
                                     drawCircle(
                                         color = lineColor,

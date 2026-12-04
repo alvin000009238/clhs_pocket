@@ -71,6 +71,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 data class TrendPointDetail(
     val examTerm: String,
@@ -259,12 +260,78 @@ fun SubjectTrendLineChart(
         // Horizontally scrollable plot area
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxHeight()) {
             val minSpacing = 74.dp
+            val viewportWidth = maxWidth
+            val viewportHeight = maxHeight
             val requiredWidth = max(
-                maxWidth,
+                viewportWidth,
                 minSpacing * max(1, chartData.exams.size - 1) + 60.dp,
             )
 
-            Box(modifier = Modifier.fillMaxSize().horizontalScroll(scrollState)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .horizontalScroll(scrollState)
+                    .width(requiredWidth)
+                    .pointerInput(chartData, selectedBaseName) {
+                        detectTapGestures { offset ->
+                            val padLeft = plotStart.toPx()
+                            val padRight = plotEnd.toPx()
+                            val topPx = paddingTop.toPx()
+                            val bottomPx = paddingBottom.toPx()
+                            val chartWidth = (size.width - padLeft - padRight).coerceAtLeast(1f)
+                            val chartHeight = (size.height - topPx - bottomPx).coerceAtLeast(1f)
+                            val stepX = if (chartData.exams.size > 1) chartWidth / (chartData.exams.size - 1) else 0f
+                            val range = (chartData.maxValue - chartData.minValue).coerceAtLeast(0.001)
+
+                            if (offset.y >= size.height - bottomPx && stepX > 0f) {
+                                val examIndex = ((offset.x - padLeft) / stepX).roundToInt()
+                                    .coerceIn(chartData.exams.indices)
+                                val examPoints = pointOrder.filter { (series, index) ->
+                                    series.points[index].examIndex == examIndex
+                                }
+                                val match = examPoints.firstOrNull { (series, _) -> series.id == selectedBaseName }
+                                    ?: examPoints.firstOrNull()
+                                if (match != null) {
+                                    selectPoint(match.first, match.second)
+                                    return@detectTapGestures
+                                }
+                            }
+
+                            var bestSeries: ChartSeries? = null
+                            var bestPointIdx = -1
+                            var minDistSq = Float.MAX_VALUE
+
+                            val orderedSeries = chartData.series.sortedBy { if (it.id == selectedBaseName) 1 else 0 }
+                            orderedSeries.forEach { s ->
+                                s.points.forEachIndexed { ptIdx, pt ->
+                                    val px = if (chartData.exams.size > 1) padLeft + stepX * pt.examIndex else padLeft + chartWidth / 2f
+                                    val rawFrac = ((pt.value - chartData.minValue) / range).toFloat().coerceIn(0f, 1f)
+                                    val py = if (chartData.invertY) topPx + chartHeight * rawFrac else topPx + chartHeight * (1f - rawFrac)
+                                    val dx = offset.x - px
+                                    val dy = offset.y - py
+                                    val distSq = dx * dx + dy * dy
+                                    if (distSq <= minDistSq) {
+                                        minDistSq = distSq
+                                        bestSeries = s
+                                        bestPointIdx = ptIdx
+                                    }
+                                }
+                            }
+
+                            val tolerance = 32.dp.toPx()
+                            val matchedSeries = bestSeries
+                            if (matchedSeries != null && bestPointIdx >= 0 && minDistSq <= tolerance * tolerance) {
+                                selectPoint(matchedSeries, bestPointIdx)
+                            } else {
+                                activePointKey = null
+                                onPointSelected(null)
+                                if (metric != TrendMetric.OVERALL_SUMMARY) {
+                                    onBaseNameSelected(null)
+                                }
+                            }
+                        }
+                    },
+            ) {
                 Canvas(
                     modifier = Modifier
                         .width(requiredWidth)
@@ -291,51 +358,6 @@ fun SubjectTrendLineChart(
                                         selectPoint(series, index)
                                         true
                                     })
-                                }
-                            }
-                        }
-                        .pointerInput(chartData, selectedBaseName) {
-                            detectTapGestures { offset ->
-                                val padLeft = plotStart.toPx()
-                                val padRight = plotEnd.toPx()
-                                val topPx = paddingTop.toPx()
-                                val bottomPx = paddingBottom.toPx()
-                                val chartWidth = (size.width - padLeft - padRight).coerceAtLeast(1f)
-                                val chartHeight = (size.height - topPx - bottomPx).coerceAtLeast(1f)
-                                val stepX = if (chartData.exams.size > 1) chartWidth / (chartData.exams.size - 1) else 0f
-                                val range = (chartData.maxValue - chartData.minValue).coerceAtLeast(0.001)
-
-                                var bestSeries: ChartSeries? = null
-                                var bestPointIdx = -1
-                                var minDistSq = Float.MAX_VALUE
-
-                                val orderedSeries = chartData.series.sortedBy { if (it.id == selectedBaseName) 1 else 0 }
-                                orderedSeries.forEach { s ->
-                                    s.points.forEachIndexed { ptIdx, pt ->
-                                        val px = if (chartData.exams.size > 1) padLeft + stepX * pt.examIndex else padLeft + chartWidth / 2f
-                                        val rawFrac = ((pt.value - chartData.minValue) / range).toFloat().coerceIn(0f, 1f)
-                                        val py = if (chartData.invertY) topPx + chartHeight * rawFrac else topPx + chartHeight * (1f - rawFrac)
-                                        val dx = offset.x - px
-                                        val dy = offset.y - py
-                                        val distSq = dx * dx + dy * dy
-                                        if (distSq <= minDistSq) {
-                                            minDistSq = distSq
-                                            bestSeries = s
-                                            bestPointIdx = ptIdx
-                                        }
-                                    }
-                                }
-
-                                val tolerance = 32.dp.toPx()
-                                val matchedSeries = bestSeries
-                                if (matchedSeries != null && bestPointIdx >= 0 && minDistSq <= tolerance * tolerance) {
-                                    selectPoint(matchedSeries, bestPointIdx)
-                                } else {
-                                    activePointKey = null
-                                    onPointSelected(null)
-                                    if (metric != TrendMetric.OVERALL_SUMMARY) {
-                                        onBaseNameSelected(null)
-                                    }
                                 }
                             }
                         },
@@ -520,36 +542,36 @@ fun SubjectTrendLineChart(
                         }
                     }
                 }
-            }
-
-            activeExamIndex?.let { examIndex ->
-                val plotWidth = requiredWidth - plotStart - plotEnd
-                val examOffset = if (chartData.exams.size > 1) {
-                    plotWidth * examIndex / (chartData.exams.size - 1)
-                } else {
-                    plotWidth / 2
-                }
-                val anchor = plotStart + examOffset - with(density) { scrollState.value.toDp() }
-                if (anchor in 0.dp..maxWidth) {
-                    val gap = 8.dp
-                    val cardWidth = minOf(144.dp, maxWidth)
-                    val left = if (maxWidth - anchor >= anchor) anchor + gap else anchor - gap - cardWidth
-                    val (term, exam) = chartData.exams[examIndex]
-                    val values = chartData.series.mapNotNull { series ->
-                        series.points.firstOrNull { it.examIndex == examIndex }?.let { point ->
-                            ExamChartValue(shortenSubjectName(point.rawKey), point.value, series.color)
-                        }
-                    }.sortedBy { if (chartData.invertY) it.value else -it.value }
-                    ExamChartValuesCard(
-                        examLabel = "$term $exam".trim(),
-                        values = values,
-                        metric = metric,
-                        maxHeight = (maxHeight - paddingTop - paddingBottom - gap * 2).coerceAtLeast(1.dp),
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .offset(x = left.coerceIn(0.dp, maxWidth - cardWidth), y = (paddingTop - paddingBottom) / 2)
-                            .width(cardWidth),
-                    )
+                activeExamIndex?.let { examIndex ->
+                    val plotWidth = requiredWidth - plotStart - plotEnd
+                    val examOffset = if (chartData.exams.size > 1) {
+                        plotWidth * examIndex / (chartData.exams.size - 1)
+                    } else {
+                        plotWidth / 2
+                    }
+                    val scrollOffset = with(density) { scrollState.value.toDp() }
+                    val anchor = plotStart + examOffset - scrollOffset
+                    if (anchor in 0.dp..viewportWidth) {
+                        val gap = 8.dp
+                        val cardWidth = minOf(144.dp, viewportWidth)
+                        val left = if (viewportWidth - anchor >= anchor) anchor + gap else anchor - gap - cardWidth
+                        val (term, exam) = chartData.exams[examIndex]
+                        val values = chartData.series.mapNotNull { series ->
+                            series.points.firstOrNull { it.examIndex == examIndex }?.let { point ->
+                                ExamChartValue(shortenSubjectName(point.rawKey), point.value, series.color)
+                            }
+                        }.sortedBy { if (chartData.invertY) it.value else -it.value }
+                        ExamChartValuesCard(
+                            examLabel = "$term $exam".trim(),
+                            values = values,
+                            metric = metric,
+                            maxHeight = (viewportHeight - paddingTop - paddingBottom - gap * 2).coerceAtLeast(1.dp),
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .offset(x = scrollOffset + left.coerceIn(0.dp, viewportWidth - cardWidth), y = (paddingTop - paddingBottom) / 2)
+                                .width(cardWidth),
+                        )
+                    }
                 }
             }
         }

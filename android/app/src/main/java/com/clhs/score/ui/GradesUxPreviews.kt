@@ -158,8 +158,8 @@ private fun GradesAnalysisRankOnlyPreview() {
 private fun GradesAnalysisMixedAvailabilityPreview() {
     val reports = FakeData.trendReports().map { (name, exam) ->
         name to when (name) {
-            "第一次段考" -> exam.copy(examSummary = exam.examSummary?.copy(averageScoreDisplay = "--"))
-            "第二次段考" -> exam.copy(examSummary = exam.examSummary?.copy(classRank = null))
+            "第一次段考" -> exam.copy(examSummary = exam.examSummary?.copy(classRank = null))
+            "第二次段考" -> exam.copy(examSummary = exam.examSummary?.copy(averageScoreDisplay = "--"))
             else -> exam
         }
     }
