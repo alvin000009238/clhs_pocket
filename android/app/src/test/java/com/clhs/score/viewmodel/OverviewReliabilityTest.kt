@@ -162,11 +162,11 @@ class OverviewReliabilityTest {
         } finally { result.complete(report("current")) }
     }
 
-    @Test fun overviewAdvancesAtActualFinalClassEndAndKeepsPreparedNextWeekOnReturn() = runBlocking<Unit> {
+    @Test fun overviewAdvancesAtMidnightAfterFinalClassDayAndKeepsPreparedNextWeekOnReturn() = runBlocking<Unit> {
         val scheduler = TestCoroutineScheduler()
         dispatcher = UnconfinedTestDispatcher(scheduler)
         Dispatchers.setMain(dispatcher)
-        val beforeEnd = Instant.parse("2026-08-24T00:59:59Z")
+        val beforeEnd = Instant.parse("2026-08-24T15:59:59Z")
         val millis = AtomicLong(beforeEnd.toEpochMilli())
         clock = object : Clock() {
             override fun getZone(): ZoneId = SCHOOL_ZONE
@@ -178,7 +178,7 @@ class OverviewReliabilityTest {
         readOverviewSchedule = { CachedScheduleReport(current, beforeEnd.toEpochMilli()) }
         fetchScheduleReport = { readOverviewSchedule = { CachedScheduleReport(next, clock.millis()) }; next }
         val vm = viewModel()
-        withContext(Dispatchers.Default) { awaitState(vm) { it.hero?.courseName == "current" } }
+        withContext(Dispatchers.Default) { awaitState(vm) { it.hasSchedule && !it.isScheduleRefreshing } }
         assertTrue(fetchTargets.isEmpty())
         millis.addAndGet(1_000)
         scheduler.advanceTimeBy(1_000)
@@ -192,7 +192,7 @@ class OverviewReliabilityTest {
     }
 
     @Test fun futureBootstrapValidatesTodayThenAdvancesOnceAndPreservesFirstResultIfAdvanceFails() = runBlocking<Unit> {
-        clock = Clock.fixed(Instant.parse("2026-08-24T01:00:00Z"), SCHOOL_ZONE)
+        clock = Clock.fixed(Instant.parse("2026-08-24T16:00:00Z"), SCHOOL_ZONE)
         val next = report("next").copy(weekStartDate = "2026-08-31", weekEndDate = "2026-09-06")
         readSchedule = { CachedScheduleReport(next, clock.millis()) }
         val current = report("finished current")
@@ -200,7 +200,7 @@ class OverviewReliabilityTest {
         fetchScheduleReport = { if (attempts.incrementAndGet() == 1) current else throw IOException("next week unavailable") }
         val vm = viewModel()
         val failed = awaitState(vm) { it.scheduleFailed }
-        assertEquals(listOf(LocalDate.parse("2026-08-24"), LocalDate.parse("2026-08-31")), fetchTargets)
+        assertEquals(listOf(LocalDate.parse("2026-08-25"), LocalDate.parse("2026-08-31")), fetchTargets)
         assertTrue(failed.hasSchedule)
         assertNull(failed.hero)
         assertEquals(2, attempts.get())

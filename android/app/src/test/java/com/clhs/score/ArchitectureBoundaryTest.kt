@@ -212,7 +212,7 @@ class ArchitectureBoundaryTest {
     fun scheduleWidgetDoesNotDependOnAuthenticationState() {
         val source = readSource("app/src/main/java/com/clhs/score/widget/ScheduleWidget.kt")
 
-        assertTrue(source.contains("loadWidgetScheduleReport()"))
+        assertTrue(source.contains("loadWidgetScheduleReports()"))
 
         val forbiddenTerms = listOf(
             "SessionStore",
@@ -392,7 +392,7 @@ class ArchitectureBoundaryTest {
         assertTrue(source.contains("activeWidgetIds(context)"))
         assertTrue(source.contains("shouldScheduleWidgetAlarm(activeCount)"))
         val widgetSource = readSource("app/src/main/java/com/clhs/score/widget/ScheduleWidget.kt")
-        assertTrue(widgetSource.contains("cacheStore.loadWidgetScheduleReport()"))
+        assertTrue(widgetSource.contains("cacheStore.loadWidgetScheduleReports()"))
     }
 
     @Test
