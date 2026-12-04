@@ -797,9 +797,6 @@ private fun ExamPickerBottomSheet(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = onDismiss) {
-                    OutlinedRoundedSymbol(icon = "close", contentDescription = "關閉選擇器")
-                }
             }
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),

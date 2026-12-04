@@ -131,7 +131,19 @@ private fun GradeSubjectsBrowsingPreview() {
 @Composable
 private fun SubjectDetailSheetPreview() {
     val report = duplicateSubjectPreviewReport()
-    val analysis = buildGradeAnalysis(report, FakeData.previousReport(), "第二次段考")
+    val subjectName = report.subjects.first().subjectName
+    val closeStandardsReport = report.copy(standards = report.standards.map { standard ->
+        if (standard.subjectName == subjectName) {
+            standard.copy(bottom = 43.0, back = 53.0, average = 67.0, front = 82.0, top = 87.0)
+        } else {
+            standard
+        }
+    })
+    val previous = FakeData.previousReport()
+    val matchingPrevious = previous.copy(subjects = previous.subjects.map { subject ->
+        if (subject.subjectName == "國文") subject.copy(subjectName = subjectName) else subject
+    })
+    val analysis = buildGradeAnalysis(closeStandardsReport, matchingPrevious, "第二次段考")
     ScoreTheme {
         Surface {
             Column {

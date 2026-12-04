@@ -1,6 +1,7 @@
 package com.clhs.score.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,15 +33,19 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.clhs.score.data.GradeStandard
@@ -55,7 +60,6 @@ import com.clhs.score.ui.theme.ScoreTheme
 import com.clhs.score.ui.theme.PocketMotion
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.math.roundToInt
 
 internal object SubjectCardBringIntoViewSpec : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
@@ -419,37 +423,58 @@ internal fun StandardPositionBar(
     )
     val low = marks.minOfOrNull { it.value } ?: 0.0
     val high = marks.maxOfOrNull { it.value }?.coerceAtLeast(low + 1.0) ?: 100.0
-    val fraction = score?.let { ((it - low) / (high - low)).coerceIn(0.0, 1.0).toFloat() }
+    fun fraction(value: Double) = ((value - low) / (high - low)).coerceIn(0.0, 1.0).toFloat()
+    val scoreFraction = score?.let(::fraction)
+    val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("班級五標", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (fraction == null) {
-            Box(
-                Modifier.fillMaxWidth().height(6.dp)
-                    .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(999.dp)),
+        Text("班級五標", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+        Canvas(Modifier.fillMaxWidth().height(24.dp)) {
+            val markerWidth = 12.dp.toPx().coerceAtMost(size.width)
+            val markerInset = markerWidth / 2
+            val trackHeight = 6.dp.toPx()
+            val trackTop = size.height - 12.dp.toPx() - trackHeight / 2
+            val trackRadius = CornerRadius(trackHeight / 2)
+            fun position(fraction: Float) = markerInset + (size.width - markerWidth) * fraction
+
+            drawRoundRect(
+                color = colors.outlineVariant,
+                topLeft = Offset(0f, trackTop),
+                size = Size(size.width, trackHeight),
+                cornerRadius = trackRadius,
             )
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .weight(fraction.coerceAtLeast(0.001f))
-                        .height(6.dp)
-                        .background(MaterialTheme.colorScheme.secondary, RoundedCornerShape(999.dp)),
+            if (scoreFraction != null) {
+                val x = position(scoreFraction)
+                drawRoundRect(
+                    color = colors.secondary,
+                    topLeft = Offset(0f, trackTop),
+                    size = Size(x, trackHeight),
+                    cornerRadius = trackRadius,
                 )
-                Box(
-                    modifier = Modifier
-                        .width(12.dp)
-                        .height(20.dp)
-                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(999.dp)),
+                drawRoundRect(
+                    color = colors.primary,
+                    topLeft = Offset(x - markerInset, size.height - 20.dp.toPx()),
+                    size = Size(markerWidth, 16.dp.toPx()),
+                    cornerRadius = CornerRadius(markerInset),
                 )
-                Box(
-                    modifier = Modifier
-                        .weight((1f - fraction).coerceAtLeast(0.001f))
-                        .height(6.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(999.dp)),
+            }
+            marks.forEach { mark ->
+                val x = position(fraction(mark.value))
+                drawLine(
+                    color = colors.outline,
+                    start = Offset(x, size.height - 2.dp.toPx()),
+                    end = Offset(x, size.height - 0.75.dp.toPx()),
+                    strokeWidth = 1.5.dp.toPx(),
+                    cap = StrokeCap.Round,
                 )
             }
         }
-        ProportionalStandardMarks(marks = marks, low = low, high = high)
+        if (marks.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                marks.forEach { mark ->
+                    StandardMark(modifier = Modifier.weight(1f), label = mark.label, value = mark.value)
+                }
+            }
+        }
         if (showStandardDeviation) {
             Text(
                 text = "標準差 ${standard.standardDeviation?.toString() ?: "--"}",
@@ -466,48 +491,7 @@ private data class StandardMarkSpec(
 )
 
 @Composable
-private fun ProportionalStandardMarks(marks: List<StandardMarkSpec>, low: Double, high: Double) {
-    val range = (high - low).takeIf { it > 0.0 } ?: 1.0
-    Layout(
-        modifier = Modifier.fillMaxWidth(),
-        content = {
-            marks.forEach { mark ->
-                StandardMark(modifier = Modifier, label = mark.label, value = mark.value)
-            }
-        },
-    ) { measurables, constraints ->
-        val placeables = measurables.map { measurable ->
-            measurable.measure(constraints.copy(minWidth = 0))
-        }
-        val width = constraints.maxWidth
-        val rowHeight = placeables.maxOfOrNull { it.height } ?: 0
-        val gap = 6.dp.roundToPx()
-        val positions = placeables.mapIndexed { index, placeable ->
-            val fraction = ((marks[index].value - low) / range).coerceIn(0.0, 1.0)
-            (fraction * width - placeable.width / 2.0)
-                .roundToInt()
-                .coerceIn(0, (width - placeable.width).coerceAtLeast(0))
-        }
-        val rowEnds = mutableListOf<Int>()
-        val rows = IntArray(placeables.size)
-        positions.indices.sortedBy { positions[it] }.forEach { index ->
-            val x = positions[index]
-            val row = rowEnds.indexOfFirst { end -> end + gap <= x }
-                .takeIf { it >= 0 } ?: rowEnds.size
-            val end = x + placeables[index].width
-            if (row == rowEnds.size) rowEnds.add(end) else rowEnds[row] = end
-            rows[index] = row
-        }
-        layout(width, rowHeight * rowEnds.size) {
-            placeables.forEachIndexed { index, placeable ->
-                placeable.placeRelative(positions[index], rows[index] * rowHeight)
-            }
-        }
-    }
-}
-
-@Composable
-private fun StandardMark(modifier: Modifier, label: String, value: Double?) {
+private fun StandardMark(modifier: Modifier, label: String, value: Double) {
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -519,6 +503,7 @@ private fun StandardMark(modifier: Modifier, label: String, value: Double?) {
             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
         )
     }
 }

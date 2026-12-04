@@ -668,7 +668,7 @@ private fun TrendSummaryCard(
                 if (twoRows) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SummaryStatChip("最新", formatMetricValue(summary.latest, effectiveMetric), Modifier.weight(1f))
+                            SummaryStatChip("最近", formatMetricValue(summary.latest, effectiveMetric), Modifier.weight(1f))
                             SummaryStatChip("平均", formatMetricValue(summary.average, effectiveMetric), Modifier.weight(1f))
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -681,7 +681,7 @@ private fun TrendSummaryCard(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        SummaryStatChip("最新", formatMetricValue(summary.latest, effectiveMetric), Modifier.weight(1f))
+                        SummaryStatChip("最近", formatMetricValue(summary.latest, effectiveMetric), Modifier.weight(1f))
                         SummaryStatChip("平均", formatMetricValue(summary.average, effectiveMetric), Modifier.weight(1f))
                         SummaryStatChip("最佳", formatMetricValue(summary.best, effectiveMetric), Modifier.weight(1f))
                         SummaryStatChip("標準差", sdText, Modifier.weight(1f))

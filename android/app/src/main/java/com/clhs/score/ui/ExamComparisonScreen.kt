@@ -60,7 +60,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clhs.score.data.ExamPairComparison
@@ -470,86 +470,78 @@ private fun ExamPairSubjectRow(
     index: Int,
     count: Int,
 ) {
+    val scoreTransition = when {
+        diff.baseScore != null && diff.targetScore != null ->
+            "%.1f → %.1f".format(diff.baseScore, diff.targetScore)
+        !diff.isInTarget -> diff.baseScore?.let { "僅基準有此科 · %.1f".format(it) } ?: "僅基準有此科"
+        !diff.isInBase -> diff.targetScore?.let { "僅對照有此科 · %.1f".format(it) } ?: "僅對照有此科"
+        diff.baseScore != null -> "%.1f → 缺分".format(diff.baseScore)
+        diff.targetScore != null -> "缺分 → %.1f".format(diff.targetScore)
+        else -> "兩次皆缺分"
+    }
     SegmentedListItem(
         shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
         colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         modifier = Modifier.fillMaxWidth(),
-        supportingContent = {
-            Column(
-                modifier = Modifier.padding(top = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = diff.subjectName,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                val scoreTransition = when {
-                    diff.baseScore != null && diff.targetScore != null ->
-                        "${"%.1f".format(diff.baseScore)} → ${"%.1f".format(diff.targetScore)}"
-                    !diff.isInTarget -> diff.baseScore?.let { "僅基準有此科 · ${"%.1f".format(it) }" }
-                        ?: "僅基準有此科"
-                    !diff.isInBase -> diff.targetScore?.let { "僅對照有此科 · ${"%.1f".format(it) }" }
-                        ?: "僅對照有此科"
-                    diff.baseScore != null -> "${"%.1f".format(diff.baseScore) } → 缺分"
-                    diff.targetScore != null -> "缺分 → ${"%.1f".format(diff.targetScore) }"
-                    else -> "兩次皆缺分"
-                }
                 Text(
-                    text = scoreTransition,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    scoreTransition,
+                    Modifier.padding(end = 12.dp),
+                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                 )
-                val metaParts = buildList {
-                    if (diff.baseClassAverage != null && diff.targetClassAverage != null) {
-                        add("班均 ${"%.1f".format(diff.baseClassAverage)}→${"%.1f".format(diff.targetClassAverage)}")
-                    }
-                    diff.diffDelta?.let { dd ->
-                        add("班均差 ${if (dd > 0.05) "+" else ""}${"%.1f".format(dd)}")
-                    }
-                    diff.classRankDelta?.let { rd ->
-                        add(rankDeltaText("班排", rd))
-                    }
-                }
-                if (metaParts.isNotEmpty()) {
+                diff.scoreDelta?.let { delta ->
                     Text(
-                        text = metaParts.joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                diff.baseSubjectName?.let { oldName ->
-                    Text(
-                        text = "基準科名 $oldName",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = "%+.1f 分".format(if (abs(delta) < 0.05) 0.0 else delta),
+                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold,
+                        color = semanticDiffColor(delta),
                     )
                 }
             }
-        },
-        trailingContent = {
-            diff.scoreDelta?.let { delta ->
-                val color = semanticDiffColor(delta)
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = "${if (delta > 0.05) "+" else if (delta < -0.05) "-" else ""}${"%.1f".format(abs(delta))}",
-                        style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
-                        color = color,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                    Text(
-                        text = "分",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            if (diff.baseClassAverage != null && diff.targetClassAverage != null) {
+                ComparisonSubjectMetric("班級平均", "%.1f → %.1f".format(diff.baseClassAverage, diff.targetClassAverage))
             }
-        },
+            diff.diffDelta?.let { delta ->
+                ComparisonSubjectMetric("相對班均變化", "%+.1f 分".format(if (abs(delta) < 0.05) 0.0 else delta))
+            }
+            diff.classRankDelta?.let { delta ->
+                ComparisonSubjectMetric("班級排名", rankDeltaText("", delta))
+            }
+            diff.baseSubjectName?.let { ComparisonSubjectMetric("基準科名", it) }
+        }
+    }
+}
+
+@Composable
+private fun ComparisonSubjectMetric(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            text = diff.subjectName,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            value,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            textAlign = TextAlign.End,
         )
     }
 }
@@ -599,9 +591,6 @@ private fun ExamRefSelectionSheet(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = onDismiss) {
-                    OutlinedRoundedSymbol(icon = "close", contentDescription = "關閉")
-                }
             }
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),

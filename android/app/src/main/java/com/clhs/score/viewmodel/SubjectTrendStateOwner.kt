@@ -32,10 +32,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 
 enum class TrendMetric(val label: String) {
-    OVERALL_SUMMARY("總覽"),
+    OVERALL_SUMMARY("加權平均"),
     RAW_SCORE("原始分"),
     CLASS_AVG_DIFF("班均差"),
-    Z_SCORE("Z 分數"),
+    Z_SCORE("標準分數"),
     CLASS_PERCENTILE("班排%"),
     YEAR_PERCENTILE("校排%"),
 }

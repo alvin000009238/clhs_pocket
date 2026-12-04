@@ -170,6 +170,17 @@ internal fun SubjectDetailContent(
                                 style = MaterialTheme.typography.displaySmallEmphasized.copy(fontFeatureSettings = "tnum"),
                                 color = if (status != null) ScoreTheme.semanticColors.negative else MaterialTheme.colorScheme.onPrimaryContainer,
                             )
+                            analysis.comparison?.scoreDelta?.takeIf { validScore }?.let { delta ->
+                                val comparison = when {
+                                    delta > 0.05 -> "高於上次 %.1f 分".format(delta)
+                                    delta < -0.05 -> "低於上次 %.1f 分".format(abs(delta))
+                                    else -> "與上次相同"
+                                }
+                                Text(
+                                    text = comparison,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                )
+                            }
                         }
                     }
                     val avgBlock: @Composable (Modifier) -> Unit = { modifier ->
@@ -287,68 +298,6 @@ internal fun SubjectDetailContent(
             }
         }
 
-        // Previous exam comparison block
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainer,
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = "較上次",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                val comp = analysis.comparison
-                if (comp != null) {
-                    val deltaColor = semanticDiffColor(comp.scoreDelta)
-                    val scoreLine = if (comp.previousScore != null && validScore) {
-                        "上次 ${"%.1f".format(comp.previousScore)} → 本次 ${"%.1f".format(subject.scoreValue)}"
-                    } else {
-                        "較上一考變化"
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = scoreLine,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = "${if (comp.scoreDelta > 0.05) "+" else ""}${"%.1f".format(comp.scoreDelta)} 分",
-                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                            color = deltaColor,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    comp.diffDelta?.let { dd ->
-                        val note = when {
-                            comp.scoreDelta < -0.5 && dd > 1.0 -> "（分數下降，相對班級仍進步）"
-                            comp.scoreDelta > 0.5 && dd < -1.0 -> "（分數上升，相對班級略回落）"
-                            else -> ""
-                        }
-                        Text(
-                            text = "班均差 ${if (dd > 0.05) "+" else ""}${"%.1f".format(dd)} 分$note",
-                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                } else {
-                    Text(
-                        text = "無上次紀錄",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-
         // Quick action buttons
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val stackActions = maxWidth < 300.dp * density.fontScale
@@ -397,8 +346,6 @@ internal fun CompactDistributionHistogram(
     val distributions = scoreDistributions(score, standard).asReversed()
     val total = distributions.sumOf { it.count }
     val maxCount = distributions.maxOfOrNull { it.count }?.coerceAtLeast(1) ?: 1
-    val mine = distributions.firstOrNull { it.isMine }
-    val minePercent = mine?.takeIf { total > 0 }?.let { ((it.count.toFloat() / total) * 100f).toInt() }
     val summary = distributions.joinToString("；") { "${it.label} ${it.count} 人${if (it.isMine) "（我的級距）" else ""}" }
 
     Column(
@@ -407,26 +354,11 @@ internal fun CompactDistributionHistogram(
             .semantics { contentDescription = "分數分布直方圖。$summary" },
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = "分數分布（共 $total 人）",
-                modifier = Modifier.padding(end = 8.dp),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (mine != null && minePercent != null) {
-                Text(
-                    text = "我的級距 ${mine.label}（$minePercent%）",
-                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
+        Text(
+            text = "分數分布（共 $total 人）",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         val density = LocalDensity.current
         BoxWithConstraints {
             if (maxWidth < 240.dp * density.fontScale) {
@@ -495,6 +427,30 @@ internal fun CompactDistributionHistogram(
                             )
                         }
                     }
+                }
+            }
+        }
+        val lowCounts = listOf(
+            standard.above40Count, standard.above30Count, standard.above20Count,
+            standard.above10Count, standard.above0Count,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            lowCounts.forEachIndexed { index, count ->
+                val low = 40 - index * 10
+                val highlighted = score != null && score >= low && score < low + 10
+                val color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        "$low–${low + 9} 分",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = color,
+                        fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                    Text(
+                        "$count 人",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = color,
+                    )
                 }
             }
         }

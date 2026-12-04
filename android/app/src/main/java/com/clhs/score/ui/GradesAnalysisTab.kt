@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,8 +47,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.clhs.score.data.ExamDifficultySummary
 import com.clhs.score.data.hasValidScore
@@ -276,6 +279,20 @@ private fun TrendOverviewCard(
                                 }
                             }
                             if (stackPoints) {
+                                val textMeasurer = rememberTextMeasurer()
+                                val scoreStyle = MaterialTheme.typography.titleSmall.copy(
+                                    fontFeatureSettings = "tnum",
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                val rankStyle = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
+                                val scoreWidth = with(density) {
+                                    exams.maxOf { textMeasurer.measure(trendExamScore(it), style = scoreStyle).size.width }.toDp()
+                                }
+                                val rankWidth = with(density) {
+                                    exams.mapNotNull { it.classRank }.maxOfOrNull {
+                                        textMeasurer.measure("班排 $it", style = rankStyle).size.width
+                                    }?.toDp() ?: 0.dp
+                                }
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     exams.forEachIndexed { idx, pt ->
                                         Row(
@@ -289,7 +306,12 @@ private fun TrendOverviewCard(
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = colors.onTertiaryContainer,
                                             )
-                                            TrendExamValues(pt, isLatest = idx == exams.lastIndex)
+                                            TrendExamValues(
+                                                pt,
+                                                isLatest = idx == exams.lastIndex,
+                                                scoreWidth = scoreWidth,
+                                                rankWidth = rankWidth,
+                                            )
                                         }
                                     }
                                 }
@@ -330,14 +352,23 @@ private fun TrendOverviewCard(
     }
 }
 
+private fun trendExamScore(point: GradeTrendPoint): String =
+    point.weightedAverage?.let { "%.1f".format(it) } ?: "--"
+
 @Composable
-private fun TrendExamValues(point: GradeTrendPoint, isLatest: Boolean) {
+private fun TrendExamValues(
+    point: GradeTrendPoint,
+    isLatest: Boolean,
+    scoreWidth: Dp? = null,
+    rankWidth: Dp? = null,
+) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = point.weightedAverage?.let { "%.1f".format(it) } ?: "--",
+            text = trendExamScore(point),
+            modifier = if (scoreWidth != null) Modifier.width(scoreWidth) else Modifier,
             style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
             fontWeight = if (isLatest) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
@@ -345,10 +376,11 @@ private fun TrendExamValues(point: GradeTrendPoint, isLatest: Boolean) {
         point.classRank?.let { rank ->
             Text(
                 text = "班排 $rank",
+                modifier = if (rankWidth != null) Modifier.width(rankWidth) else Modifier,
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 maxLines = 1,
             )
-        }
+        } ?: rankWidth?.takeIf { it > 0.dp }?.let { Spacer(Modifier.width(it)) }
     }
 }
 
@@ -369,7 +401,7 @@ private fun SubjectStrengthDiagnosisCard(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AnalysisSectionTitle("各科相對表現")
         Text(
-            text = if (usesZScore) "Z 分數 · 0 代表班級平均" else "分數減去班級平均",
+            text = if (usesZScore) "各科的標準分數，數值以班級標準差為單位。" else "＋高於班均，－低於班均。數值是相差的分數。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -480,10 +512,10 @@ private fun SubjectStrengthDiagnosisCard(
                         ) {
                             Text(
                                 text = shortenSubjectName(item.subject.subjectName),
-                                modifier = Modifier.width(72.dp),
+                                modifier = Modifier.width(96.dp),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             divergingBar(Modifier.weight(1f))

@@ -143,7 +143,7 @@ class SubjectTrendExportTest {
         assertEquals(1, pctSpec.rows.size)
         assertEquals(mapOf(0 to "前 18%", 1 to "前 12%"), pctSpec.rows[0].values)
         assertFalse(pctSpec.hasDashedSeriesSegment)
-        assertEquals("班排%走勢", pctSpec.title)
+        assertEquals("班排%走勢圖", pctSpec.title)
     }
 
     @Test
@@ -162,7 +162,7 @@ class SubjectTrendExportTest {
     fun filenamesSanitizeMetricLabelsForPngAndPdf() {
         assertEquals("歷次走勢圖-原始分.png", trendExportFilename(TrendMetric.RAW_SCORE, TrendExportFormat.PNG))
         assertEquals("歷次走勢圖-班排百分比.pdf", trendExportFilename(TrendMetric.CLASS_PERCENTILE, TrendExportFormat.PDF))
-        assertEquals("歷次走勢圖-Z分數.png", trendExportFilename(TrendMetric.Z_SCORE, TrendExportFormat.PNG))
+        assertEquals("歷次走勢圖-標準分數.png", trendExportFilename(TrendMetric.Z_SCORE, TrendExportFormat.PNG))
     }
 
     @Test

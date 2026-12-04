@@ -41,7 +41,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
@@ -135,10 +134,7 @@ internal data class TrendExportSpec(
     fun columnCenterX(examIndex: Int): Float = left + columnWidth * (examIndex + 0.5f)
 }
 
-internal fun trendExportTitle(metric: TrendMetric): String = when (metric) {
-    TrendMetric.OVERALL_SUMMARY -> "總覽走勢（加權平均）"
-    else -> "${metric.label}走勢"
-}
+internal fun trendExportTitle(metric: TrendMetric): String = "${metric.label}走勢圖"
 
 internal fun trendExportFilename(metric: TrendMetric, format: TrendExportFormat): String {
     val safeLabel = metric.label
@@ -1031,11 +1027,13 @@ internal fun TrendExportSheet(
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        confirmValueChange = { it != SheetValue.Hidden || !saveController.busy },
     )
 
     ModalBottomSheet(
         onDismissRequest = { if (!saveController.busy) onDismiss() },
         sheetState = sheetState,
+        sheetGesturesEnabled = !saveController.busy,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         dragHandle = { BottomSheetDefaults.DragHandle() },
     ) {
@@ -1049,7 +1047,6 @@ internal fun TrendExportSheet(
                 format = it
                 saveController.clearStatus()
             },
-            onDismiss = { if (!saveController.busy) onDismiss() },
             onShare = { saveController.share(document, metric, format) },
             onSave = { saveController.startSave(document, metric, format) },
         )
@@ -1065,7 +1062,6 @@ private fun TrendExportSheetContent(
     savedFormat: TrendExportFormat?,
     error: String?,
     onSelectFormat: (TrendExportFormat) -> Unit,
-    onDismiss: () -> Unit,
     onShare: () -> Unit,
     onSave: () -> Unit,
 ) {
@@ -1095,15 +1091,6 @@ private fun TrendExportSheetContent(
                         .joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            IconButton(
-                onClick = hapticClick(onDismiss),
-                enabled = !busy,
-            ) {
-                OutlinedRoundedSymbol(
-                    icon = "close",
-                    contentDescription = "關閉匯出預覽",
                 )
             }
         }
@@ -1203,7 +1190,7 @@ private fun TrendExportSheetContent(
             // Quiet caption / status feedback
             if (previewScrollState.maxValue > 0) {
                 Text(
-                    text = "左右滑動預覽完整橫向圖表與逐場數值表",
+                    text = "左右滑動預覽完整圖表",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1357,7 +1344,6 @@ private fun TrendExportSheetPreview() {
                 savedFormat = null,
                 error = null,
                 onSelectFormat = {},
-                onDismiss = {},
                 onShare = {},
                 onSave = {},
             )
