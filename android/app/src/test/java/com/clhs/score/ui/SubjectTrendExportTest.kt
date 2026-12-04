@@ -190,17 +190,24 @@ class SubjectTrendExportTest {
     }
 
     @Test
-    fun missingOrEscapedPendingExportDoesNotInvokeCopy() {
+    fun missingOrEscapedPendingExportDoesNotInvokeCopyOrModifyExistingDestination() {
         val shareDir = File(tempFolder.root, "trend-exports")
         val pendingDir = File(tempFolder.root, "trend-export-pending")
         val outsideFile = File(tempFolder.root, "secret.txt").apply { writeText("outside") }
+        val existingDestination = File(tempFolder.root, "existing-chart.png").apply {
+            writeBytes("existing-chart-content".encodeToByteArray())
+        }
         val staging = TrendExportStaging(shareDir, pendingDir)
 
         var invoked = false
-        assertFalse(staging.consumePending("missing-dir/chart.png") { invoked = true })
+        assertFalse(staging.consumePending("missing-dir/chart.png") {
+            invoked = true
+            existingDestination.writeBytes(it.readBytes())
+        })
         assertFalse(staging.consumePending("../${outsideFile.name}") { invoked = true })
         assertFalse(invoked)
         assertTrue(outsideFile.exists())
+        assertArrayEquals("existing-chart-content".encodeToByteArray(), existingDestination.readBytes())
     }
 
     @Test

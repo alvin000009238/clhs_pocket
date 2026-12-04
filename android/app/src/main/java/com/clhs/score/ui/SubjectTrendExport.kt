@@ -11,7 +11,6 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
-import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -885,7 +884,7 @@ internal fun rememberTrendExportSaveController(
                 val copied = if (stagedPath != null) {
                     withContext(Dispatchers.IO) {
                         staging.consumePending(stagedPath) { stagedFile ->
-                            val stream = requireNotNull(context.contentResolver.openOutputStream(uri))
+                            val stream = requireNotNull(context.contentResolver.openOutputStream(uri, "wt"))
                             BufferedOutputStream(stream).use { output ->
                                 stagedFile.inputStream().use { input -> input.copyTo(output) }
                                 output.flush()
@@ -902,18 +901,12 @@ internal fun rememberTrendExportSaveController(
                         onProcessDeathFeedback("已儲存 ${targetFormat.displayLabel}")
                     }
                 } else {
-                    withContext(Dispatchers.IO + NonCancellable) {
-                        runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
-                    }
                     val message = "匯出暫存已失效，請重新儲存"
                     if (isSameProcess) error = message else onProcessDeathFeedback(message)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                withContext(Dispatchers.IO + NonCancellable) {
-                    runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
-                }
                 val message = "無法儲存圖表，請再試一次"
                 if (isSameProcess) error = message else onProcessDeathFeedback(message)
             } finally {
