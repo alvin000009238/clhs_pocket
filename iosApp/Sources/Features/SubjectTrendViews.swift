@@ -167,13 +167,8 @@ struct SubjectTrendView: View {
                         Label(loadMessage, systemImage: "exclamationmark.triangle")
                             .font(.footnote).foregroundStyle(PocketColor.negative)
                     }
-                    TrendLineChart(chart: chart, highlighted: highlighted, selected: selection?.exam) { exam in
-                        selection = exam.flatMap { index in
-                            let line = chart.series.first { $0.id == highlighted } ?? chart.series.first { line in
-                                line.points.contains { $0.examIndex == index }
-                            }
-                            return line.map { ($0.id, index) }
-                        }
+                    TrendLineChart(chart: chart, highlighted: highlighted, selected: selection) { series, exam in
+                        selection = (series, exam)
                     }
                     .frame(height: height)
                     if state.metric != .overallSummary { legend }
@@ -310,15 +305,27 @@ private struct TrendSummaryCard: View {
 struct TrendLineChart: View {
     let chart: PocketTrendChart
     var highlighted: String?
-    var selected: Int32?
-    var onSelect: ((Int32?) -> Void)?
-    @State private var rawSelection: Int?
+    var selected: (series: String, exam: Int32)?
+    /// The tapped point: the nearest point of any line (only the highlighted one when set), as Android hit-tests.
+    var onSelect: ((String, Int32) -> Void)?
 
     private func plotted(_ value: Double) -> Double {
         chart.invertY ? chart.maxValue + chart.minValue - value : value
     }
 
     private func opacity(_ id: String) -> Double { highlighted == nil || highlighted == id ? 1 : 0.2 }
+
+    private func nearest(to location: CGPoint, in proxy: ChartProxy) -> (series: String, exam: Int32)? {
+        var best: (series: String, exam: Int32, distance: CGFloat)?
+        for line in chart.series where highlighted == nil || highlighted == line.id {
+            for point in line.points {
+                guard let position = proxy.position(forX: Int(point.examIndex), y: plotted(point.value)) else { continue }
+                let distance = hypot(position.x - location.x, position.y - location.y)
+                if distance < best?.distance ?? .infinity { best = (line.id, point.examIndex, distance) }
+            }
+        }
+        return best.map { ($0.series, $0.exam) }
+    }
 
     var body: some View {
         Chart {
@@ -348,11 +355,11 @@ struct TrendLineChart: View {
                 ForEach(line.points, id: \.examIndex) { point in
                     PointMark(x: .value("考試", Int(point.examIndex)), y: .value("數值", plotted(point.value)))
                         .foregroundStyle(tint)
-                        .symbolSize(selected == point.examIndex ? 110 : 50)
+                        .symbolSize(selected?.series == line.id && selected?.exam == point.examIndex ? 110 : 50)
                 }
             }
             if let selected {
-                RuleMark(x: .value("考試", Int(selected))).foregroundStyle(PocketColor.outline.opacity(0.6))
+                RuleMark(x: .value("考試", Int(selected.exam))).foregroundStyle(PocketColor.outline.opacity(0.6))
             }
         }
         .chartXScale(domain: -0.4...(Double(max(chart.exams.count, 1)) - 0.4))
@@ -377,11 +384,19 @@ struct TrendLineChart: View {
                 }
             }
         }
-        .chartXSelection(value: $rawSelection)
-        .onChange(of: rawSelection) { _, value in
-            guard let onSelect, let value else { return }
-            let index = min(max(value, 0), chart.exams.count - 1)
-            onSelect(Int32(index))
+        .chartOverlay { proxy in
+            if let onSelect {
+                GeometryReader { geometry in
+                    Rectangle().fill(.clear).contentShape(.rect)
+                        .onTapGesture { location in
+                            guard let frame = proxy.plotFrame else { return }
+                            let origin = geometry[frame].origin
+                            if let hit = nearest(to: CGPoint(x: location.x - origin.x, y: location.y - origin.y), in: proxy) {
+                                onSelect(hit.series, hit.exam)
+                            }
+                        }
+                }
+            }
         }
         .accessibilityLabel(chart.description_)
         .accessibilityChartDescriptor(TrendChartDescriptor(chart: chart))
