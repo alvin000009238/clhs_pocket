@@ -24,6 +24,7 @@ private var trendMetrics: [PocketTrendMetric] {
 /// Android's 歷次走勢圖 (`SubjectTrendScreen`): metric chips, one chart, the tapped exam's detail,
 /// 統計摘要 and the term/subject filters; 匯出圖表 shares the chart with its value table.
 struct SubjectTrendView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
     let subject: String?
@@ -184,7 +185,7 @@ struct SubjectTrendView: View {
     }
 
     private var legend: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), alignment: .leading)], alignment: .leading, spacing: 8) {
+        TrendLegendFlow(spacing: 8) {
             ForEach(state.legend(), id: \.baseName) { item in
                 let isOn = highlighted == item.baseName
                 Button {
@@ -193,10 +194,11 @@ struct SubjectTrendView: View {
                     HStack(spacing: 6) {
                         Circle().fill(TrendPalette.color(item.colorIndex)).frame(width: 10, height: 10)
                         Text(item.label).font(.subheadline.weight(isOn ? .semibold : .regular)).foregroundStyle(PocketColor.onSurface)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     }
                     .padding(.horizontal, 10)
-                    .frame(minHeight: 36)
-                    .background(isOn ? PocketColor.primary.opacity(0.14) : .clear, in: .capsule)
+                    .frame(minHeight: 44)
+                    .background(isOn ? TrendPalette.color(item.colorIndex).opacity(0.18) : PocketColor.surfaceLow, in: .capsule)
                     .contentShape(.capsule)
                 }
                 .buttonStyle(.plain)
@@ -247,7 +249,7 @@ struct SubjectTrendView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("trend-years")
                 if state.metric != .overallSummary {
-                    let count = state.selectedSubjectKeys.count
+                    let count = state.legend().count
                     Button(count == 0 ? "選擇科目" : "選擇科目（\(count)）", systemImage: "books.vertical") { showsSubjects = true }
                         .buttonStyle(.bordered)
                         .frame(maxWidth: .infinity)
@@ -354,6 +356,71 @@ struct TrendLineChart: View {
         return line.map { ($0.id, Int32(exam)) }
     }
 
+    /// Exams that open a term, as Android's `termStarts`.
+    static func termStarts(_ exams: [PocketTrendExam]) -> [Int] {
+        exams.indices.filter { $0 == 0 || exams[$0].termLabel != exams[$0 - 1].termLabel }
+    }
+
+    /// As Android, a term starts halfway between its first exam and the previous term's last one.
+    static func termBoundary(_ index: Int, xs: [CGFloat], width: CGFloat) -> CGFloat {
+        index <= 0 ? 0 : index >= xs.count ? width : (xs[index - 1] + xs[index]) / 2
+    }
+
+    @ScaledMetric(relativeTo: .caption2) private var labelBand: CGFloat = 46
+
+    private func examXs(_ proxy: ChartProxy) -> [CGFloat] {
+        chart.exams.indices.map { proxy.position(forX: $0) ?? 0 }
+    }
+
+    /// Android's alternate-term tint and term dividers.
+    private func termBands(_ proxy: ChartProxy, _ geometry: GeometryProxy) -> some View {
+        let plot = proxy.plotFrame.map { geometry[$0] } ?? .zero
+        let xs = examXs(proxy)
+        let starts = Self.termStarts(chart.exams)
+        return Canvas { context, _ in
+            for band in stride(from: 0, to: starts.count, by: 2) {
+                let left = Self.termBoundary(starts[band], xs: xs, width: plot.width)
+                let right = Self.termBoundary(band + 1 < starts.count ? starts[band + 1] : xs.count, xs: xs, width: plot.width)
+                context.fill(Path(CGRect(x: plot.minX + left, y: plot.minY, width: right - left, height: plot.height)),
+                             with: .color(PocketColor.onSurfaceVariant.opacity(0.07)))
+            }
+            for start in starts.dropFirst() {
+                let x = plot.minX + Self.termBoundary(start, xs: xs, width: plot.width)
+                var line = Path()
+                line.move(to: CGPoint(x: x, y: plot.minY))
+                line.addLine(to: CGPoint(x: x, y: plot.maxY))
+                context.stroke(line, with: .color(PocketColor.outline.opacity(0.5)), lineWidth: 1)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// Android's term headers above the plot and exam names slanted by 36° under it.
+    private func axisLabels(_ proxy: ChartProxy, _ geometry: GeometryProxy) -> some View {
+        let plot = proxy.plotFrame.map { geometry[$0] } ?? .zero
+        let xs = examXs(proxy)
+        let exams = chart.exams
+        let starts = Self.termStarts(exams)
+        return Canvas { context, size in
+            for start in starts {
+                let text = context.resolve(Text(exams[start].termLabel).font(.caption2.weight(.semibold)).foregroundStyle(PocketColor.onSurfaceVariant))
+                let measured = text.measure(in: size)
+                let x = min(max(plot.minX + xs[start] - 10, 4), max(size.width - measured.width - 4, 4))
+                context.draw(text, at: CGPoint(x: x, y: plot.minY + 2), anchor: .topLeading)
+            }
+            for (index, exam) in exams.enumerated() {
+                let text = context.resolve(Text(exam.examName).font(.caption2).foregroundStyle(PocketColor.onSurfaceVariant))
+                let measured = text.measure(in: size)
+                var label = context
+                label.translateBy(x: plot.minX + xs[index], y: plot.maxY + 8)
+                label.rotate(by: .degrees(-36))
+                label.draw(text, at: CGPoint(x: -measured.width * (index == 0 ? 0.55 : 0.85), y: 0), anchor: .topLeading)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
     private func opacity(_ id: String) -> Double { active == nil || active == id ? 1 : 0.2 }
 
     /// The closest point of any line; on a tie the highlighted line wins, as Android hit-tests.
@@ -413,14 +480,13 @@ struct TrendLineChart: View {
         .chartXScale(domain: -0.4...(Double(max(chart.exams.count, 1)) - 0.4))
         .chartYScale(domain: chart.minValue...chart.maxValue)
         .chartXAxis {
-            AxisMarks(values: Array(0..<chart.exams.count)) { value in
-                AxisValueLabel {
-                    if let index = value.as(Int.self), index < chart.exams.count {
-                        let exam = chart.exams[index]
-                        Text(exam.examName.replacingOccurrences(of: "段考", with: "")).font(.caption2)
-                    }
-                }
+            // The slanted names are drawn by `axisLabels`; this only keeps their room under the plot.
+            AxisMarks(values: Array(0..<chart.exams.count)) { _ in
+                AxisValueLabel { Color.clear.frame(width: 1, height: labelBand) }
             }
+        }
+        .chartBackground { proxy in
+            GeometryReader { geometry in termBands(proxy, geometry) }
         }
         .chartYAxis {
             AxisMarks(position: .leading, values: chart.ticks.map { plotted($0.value) }) { value in
@@ -433,8 +499,9 @@ struct TrendLineChart: View {
             }
         }
         .chartOverlay { proxy in
-            if let onSelect {
-                GeometryReader { geometry in
+            GeometryReader { geometry in
+                axisLabels(proxy, geometry)
+                if let onSelect {
                     Rectangle().fill(.clear).contentShape(.rect)
                         .onTapGesture { location in
                             guard let frame = proxy.plotFrame else { return }
@@ -452,6 +519,8 @@ struct TrendLineChart: View {
                 }
             }
         }
+        // As Android's fixed 10sp axis text: larger sizes would overlap the slanted names and squeeze the plot.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .accessibilityLabel(chart.description_)
         .accessibilityChartDescriptor(TrendChartDescriptor(chart: chart))
         .accessibilityIdentifier("trend-chart")
@@ -699,5 +768,44 @@ private struct TrendExportPage: View {
         }
         .padding(32)
         .background(.white)
+    }
+}
+
+/// Legend chips that wrap to the next row, as Android's `FlowRow`.
+private struct TrendLegendFlow: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        let rows = rows(width: width, subviews: subviews)
+        let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(rows.count - 1, 0))
+        return CGSize(width: proposal.width ?? rows.map(\.width).max() ?? 0, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(width: bounds.width, subviews: subviews) {
+            var x = bounds.minX
+            for (index, size) in row.items {
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + spacing
+        }
+    }
+
+    private func rows(width: CGFloat, subviews: Subviews) -> [(items: [(Int, CGSize)], width: CGFloat, height: CGFloat)] {
+        var rows: [(items: [(Int, CGSize)], width: CGFloat, height: CGFloat)] = []
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            if let last = rows.last, !last.items.isEmpty, last.width + spacing + size.width <= width {
+                rows[rows.count - 1].items.append((index, size))
+                rows[rows.count - 1].width += spacing + size.width
+                rows[rows.count - 1].height = max(last.height, size.height)
+            } else {
+                rows.append(([(index, size)], size.width, size.height))
+            }
+        }
+        return rows
     }
 }
