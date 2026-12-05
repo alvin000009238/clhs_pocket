@@ -533,10 +533,22 @@ final class LiveDataController {
 
     /// The simulator credits stored for this exam and account, for `PocketSimulator.restoreCredits`.
     func simulatorCredits(examValue: String) async -> String? {
+        try? await storedSimulatorCredits(examValue: examValue)
+    }
+
+    /// nil when nothing is stored; throws when the stored credits could not be read, so an editor
+    /// does not offer defaults that would overwrite them.
+    func storedSimulatorCredits(examValue: String) async throws(PocketError) -> String? {
         guard let session, let year = PocketLive.shared.yearValueOf(examValue: examValue),
-              let code = PocketLive.shared.examCodeOf(examValue: examValue) else { return nil }
-        return try? await backend.call {
-            try await $0.simulatorCredits(session: session, yearValue: year, examValue: code, token: $1)
+              let code = PocketLive.shared.examCodeOf(examValue: examValue) else {
+            throw PocketError(kind: .storage, message: "尚未登入，無法讀取學分")
+        }
+        do {
+            return try await backend.call {
+                try await $0.simulatorCredits(session: session, yearValue: year, examValue: code, token: $1)
+            }
+        } catch {
+            throw PocketError(error)
         }
     }
 
