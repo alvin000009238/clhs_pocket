@@ -712,11 +712,6 @@ struct PersonalEventEditor: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { if isDirty { confirmingDiscard = true } else { dismiss() } }
                         .accessibilityIdentifier("editor-cancel")
-                        .confirmationDialog("捨棄這些變更？", isPresented: $confirmingDiscard, titleVisibility: .visible) {
-                            Button("捨棄變更", role: .destructive) { dismiss() }
-                                .accessibilityIdentifier("editor-discard")
-                            Button("繼續編輯", role: .cancel) {}
-                        }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("儲存") { save() }
@@ -725,6 +720,12 @@ struct PersonalEventEditor: View {
                 }
             }
             .interactiveDismissDisabled(isDirty)
+            // Anchored to the form: an iPad sheet's toolbar item never presents the popover.
+            .confirmationDialog("捨棄這些變更？", isPresented: $confirmingDiscard, titleVisibility: .visible) {
+                Button("捨棄變更", role: .destructive) { dismiss() }
+                    .accessibilityIdentifier("editor-discard")
+                Button("繼續編輯", role: .cancel) {}
+            }
             .alert("無法儲存", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
                 if failure != "這筆行程已移除或目前未收錄。" { Button("重試") { save() } }
                 Button("好", role: .cancel) {}
