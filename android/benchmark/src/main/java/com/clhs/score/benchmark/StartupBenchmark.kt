@@ -27,7 +27,7 @@ class StartupBenchmark {
     fun topLevelNavigationAndScheduleScroll() = benchmarkRule.measureRepeated(
         packageName = TARGET_PACKAGE,
         metrics = listOf(FrameTimingMetric()),
-        iterations = 5,
+        iterations = benchmarkIterations,
         startupMode = StartupMode.WARM,
         setupBlock = { ensureDemoSession() },
     ) {
@@ -43,10 +43,11 @@ class StartupBenchmark {
     private fun measureStartup(startupMode: StartupMode) = benchmarkRule.measureRepeated(
         packageName = TARGET_PACKAGE,
         metrics = listOf(StartupTimingMetric()),
-        iterations = 5,
+        iterations = benchmarkIterations,
         startupMode = startupMode,
         setupBlock = { ensureDemoSession() },
     ) {
         startActivityAndWait()
+        awaitFullyDrawnFrame()
     }
 }

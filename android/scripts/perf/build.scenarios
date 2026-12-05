@@ -1,0 +1,100 @@
+# Gradle Profiler scenarios. Run from android/:
+#   gradle-profiler --benchmark --gradle-user-home ~/.gradle --project-dir . --scenario-file scripts/perf/build.scenarios \
+#     --output-dir build/perf/gradle/<label> <scenario...>
+default-scenarios = ["up_to_date", "config_cache_miss", "incremental_non_abi", "incremental_abi", "clean_demo_debug"]
+
+up_to_date {
+    title = "assembleDemoDebug, no change"
+    tasks = [":app:assembleDemoDebug"]
+    warm-ups = 3
+    iterations = 10
+}
+
+config_cache_miss {
+    title = "Configuration only (configuration cache discarded)"
+    tasks = ["help"]
+    clear-configuration-cache-state-before = BUILD
+    warm-ups = 3
+    iterations = 10
+}
+
+incremental_non_abi {
+    title = "assembleDemoDebug after non-ABI Kotlin change"
+    tasks = [":app:assembleDemoDebug"]
+    gradle-args = ["--no-build-cache"]
+    apply-non-abi-change-to = "app/src/main/java/com/clhs/score/data/SettingsRepository.kt"
+    warm-ups = 3
+    iterations = 10
+}
+
+incremental_abi {
+    title = "assembleDemoDebug after ABI Kotlin change"
+    tasks = [":app:assembleDemoDebug"]
+    gradle-args = ["--no-build-cache"]
+    apply-abi-change-to = "app/src/main/java/com/clhs/score/data/SettingsRepository.kt"
+    warm-ups = 3
+    iterations = 10
+}
+
+clean_demo_debug {
+    title = "clean assembleDemoDebug (warm daemon)"
+    tasks = [":app:assembleDemoDebug"]
+    gradle-args = ["--no-build-cache"]
+    cleanup-tasks = ["clean"]
+    warm-ups = 2
+    iterations = 6
+}
+
+clean_production_release {
+    title = "clean assembleProductionRelease (warm daemon, R8)"
+    tasks = [":app:assembleProductionRelease"]
+    gradle-args = ["--no-build-cache"]
+    cleanup-tasks = ["clean"]
+    warm-ups = 1
+    iterations = 4
+}
+
+clean_demo_debug_cache_hit {
+    title = "clean assembleDemoDebug, local build cache hit"
+    tasks = [":app:assembleDemoDebug"]
+    gradle-args = ["--build-cache"]
+    cleanup-tasks = ["clean"]
+    warm-ups = 2
+    iterations = 6
+}
+
+clean_demo_debug_cache_miss {
+    title = "clean assembleDemoDebug, build cache enabled, every task re-executed and stored (miss)"
+    tasks = [":app:assembleDemoDebug"]
+    gradle-args = ["--build-cache", "--rerun-tasks"]
+    cleanup-tasks = ["clean"]
+    warm-ups = 2
+    iterations = 6
+}
+
+clean_production_release_cache_hit {
+    title = "clean assembleProductionRelease, local build cache hit"
+    tasks = [":app:assembleProductionRelease"]
+    gradle-args = ["--build-cache"]
+    cleanup-tasks = ["clean"]
+    warm-ups = 1
+    iterations = 4
+}
+
+incremental_non_abi_cache {
+    title = "assembleDemoDebug after non-ABI Kotlin change, build cache enabled"
+    tasks = [":app:assembleDemoDebug"]
+    gradle-args = ["--build-cache"]
+    apply-non-abi-change-to = "app/src/main/java/com/clhs/score/data/SettingsRepository.kt"
+    warm-ups = 3
+    iterations = 10
+}
+
+incremental_abi_cache {
+    title = "assembleDemoDebug after ABI Kotlin change, build cache enabled"
+    tasks = [":app:assembleDemoDebug"]
+    gradle-args = ["--build-cache"]
+    apply-abi-change-to = "app/src/main/java/com/clhs/score/data/SettingsRepository.kt"
+    warm-ups = 3
+    iterations = 10
+}

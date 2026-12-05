@@ -1,0 +1,17 @@
+scenario,assembleDemoDebug, no change,Configuration only (configuration cache discarded),assembleDemoDebug after non-ABI Kotlin change,assembleDemoDebug after ABI Kotlin change,clean assembleDemoDebug (warm daemon),clean assembleProductionRelease (warm daemon, R8)
+version,Gradle 9.8.2,Gradle 9.8.2,Gradle 9.8.2,Gradle 9.8.2,Gradle 9.8.2,Gradle 9.8.2
+tasks,:app:assembleDemoDebug,help,:app:assembleDemoDebug,:app:assembleDemoDebug,:app:assembleDemoDebug,:app:assembleProductionRelease
+value,total execution time,total execution time,total execution time,total execution time,total execution time,total execution time
+warm-up build #1,84239.16,9187.97,24472.45,23677.58,77768.12,144696.49
+warm-up build #2,440.91,576.93,3559.35,3919.57,35392.38,104345.02
+warm-up build #3,349.45,558.98,2961.48,3122.77,33940.95,101683.43
+measured build #1,275.24,457.27,2911.63,3220.15,32216.43,105567.75
+measured build #2,241.48,375.58,2574.31,2752.14,31676.71,104808.49
+measured build #3,220.14,420.32,2359.34,2619.06,34064.60,
+measured build #4,227.21,470.65,2459.87,2719.40,33154.76,
+measured build #5,250.34,343.01,2278.19,2503.77,30481.77,
+measured build #6,267.84,385.38,2132.95,2259.63,,
+measured build #7,188.60,403.46,2154.02,2319.84,,
+measured build #8,207.17,338.59,2148.75,2452.97,,
+measured build #9,194.21,336.50,2103.95,2246.60,,
+measured build #10,183.54,382.93,2122.41,2083.62,,
