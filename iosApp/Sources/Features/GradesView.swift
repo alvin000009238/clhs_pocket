@@ -116,12 +116,12 @@ struct GradesView: View {
             // Android's grades overflow menu.
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button("學分設定", systemImage: "number") { creditsExam = CreditsExam(examValue: report.examValue) }
+                    Button("學分設定", systemImage: "gearshape") { creditsExam = CreditsExam(examValue: report.examValue) }
                         .disabled(!report.isLoaded)
                         .accessibilityIdentifier("grades-menu-credits")
                     Button("段考更新提醒", systemImage: "bell") { showsReminders = true }
                         .accessibilityIdentifier("grades-menu-reminders")
-                    Button("匯出成績", systemImage: "square.and.arrow.down") { showsExport = true }
+                    Button("匯出成績", systemImage: "arrow.down.to.line") { showsExport = true }
                         .disabled(source.gradeTerms().isEmpty)
                         .accessibilityIdentifier("grades-menu-export")
                 } label: {
