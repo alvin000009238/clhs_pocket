@@ -173,8 +173,8 @@ struct SubjectTrendView: View {
                         Label(loadMessage, systemImage: "exclamationmark.triangle")
                             .font(.footnote).foregroundStyle(PocketColor.negative)
                     }
-                    TrendLineChart(chart: chart, highlighted: highlighted, selected: selection) { series, exam in
-                        selection = (series, exam)
+                    TrendLineChart(chart: chart, highlighted: highlighted, selected: selection) { hit in
+                        selection = hit
                     }
                     .frame(height: height)
                     if state.metric != .overallSummary { legend }
@@ -312,8 +312,23 @@ struct TrendLineChart: View {
     let chart: PocketTrendChart
     var highlighted: String?
     var selected: (series: String, exam: Int32)?
-    /// The tapped point: the nearest point of any line (only the highlighted one when set), as Android hit-tests.
-    var onSelect: ((String, Int32) -> Void)?
+    /// The tapped point, or nil when the tap hits nothing, as Android's `onPointSelected`.
+    var onSelect: (((series: String, exam: Int32)?) -> Void)?
+
+    /// A point near the tap and its distance from it.
+    struct Candidate { let series: String; let exam: Int32; let distance: CGFloat }
+
+    /// Android's order: a point under the finger, then the tapped exam label, then a point within 32pt, else nothing.
+    static func resolve(
+        nearest: Candidate?,
+        hitRadius: CGFloat,
+        labelPoint: (series: String, exam: Int32)?
+    ) -> (series: String, exam: Int32)? {
+        if let nearest, nearest.distance <= hitRadius { return (nearest.series, nearest.exam) }
+        if let labelPoint { return labelPoint }
+        if let nearest, nearest.distance <= 32 { return (nearest.series, nearest.exam) }
+        return nil
+    }
 
     private func plotted(_ value: Double) -> Double {
         chart.invertY ? chart.maxValue + chart.minValue - value : value
@@ -341,16 +356,23 @@ struct TrendLineChart: View {
 
     private func opacity(_ id: String) -> Double { active == nil || active == id ? 1 : 0.2 }
 
-    private func nearest(to location: CGPoint, in proxy: ChartProxy) -> (series: String, exam: Int32)? {
-        var best: (series: String, exam: Int32, distance: CGFloat)?
-        for line in chart.series where active == nil || active == line.id {
+    /// The closest point of any line; on a tie the highlighted line wins, as Android hit-tests.
+    private func nearest(to location: CGPoint, in proxy: ChartProxy) -> Candidate? {
+        var best: Candidate?
+        for line in chart.series.sorted(by: { $1.id == active && $0.id != active }) {
             for point in line.points {
                 guard let position = proxy.position(for: (x: Int(point.examIndex), y: plotted(point.value))) else { continue }
                 let distance = hypot(position.x - location.x, position.y - location.y)
-                if distance < best?.distance ?? .infinity { best = (line.id, point.examIndex, distance) }
+                if distance <= best?.distance ?? .infinity { best = Candidate(series: line.id, exam: point.examIndex, distance: distance) }
             }
         }
-        return best.map { ($0.series, $0.exam) }
+        return best
+    }
+
+    /// The drawn dot's radius, as Android's 4.2pt (5.5pt highlighted) plus 2pt when selected.
+    private func dotRadius(_ candidate: Candidate) -> CGFloat {
+        (candidate.series == active ? 5.5 : 4.2)
+            + (selected?.series == candidate.series && selected?.exam == candidate.exam ? 2 : 0)
     }
 
     var body: some View {
@@ -418,13 +440,14 @@ struct TrendLineChart: View {
                             guard let frame = proxy.plotFrame else { return }
                             let plot = geometry[frame]
                             let local = CGPoint(x: location.x - plot.minX, y: location.y - plot.minY)
+                            let near = nearest(to: local, in: proxy)
                             // Below the plot are the exam labels: the column picks the exam, not the closest point.
-                            let hit = location.y > plot.maxY
+                            let labelPoint = location.y > plot.maxY
                                 ? proxy.value(atX: local.x, as: Double.self)
                                     .flatMap { Self.examColumn(at: $0, examCount: chart.exams.count) }
                                     .flatMap { Self.point(inExam: $0, chart: chart, highlighted: highlighted) }
-                                : nearest(to: local, in: proxy)
-                            if let hit { onSelect(hit.series, hit.exam) }
+                                : nil
+                            onSelect(Self.resolve(nearest: near, hitRadius: near.map(dotRadius) ?? 0, labelPoint: labelPoint))
                         }
                 }
             }
