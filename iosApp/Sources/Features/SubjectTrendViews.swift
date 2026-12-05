@@ -319,7 +319,7 @@ struct TrendLineChart: View {
         var best: (series: String, exam: Int32, distance: CGFloat)?
         for line in chart.series where highlighted == nil || highlighted == line.id {
             for point in line.points {
-                guard let position = proxy.position(forX: Int(point.examIndex), y: plotted(point.value)) else { continue }
+                guard let position = proxy.position(for: (x: Int(point.examIndex), y: plotted(point.value))) else { continue }
                 let distance = hypot(position.x - location.x, position.y - location.y)
                 if distance < best?.distance ?? .infinity { best = (line.id, point.examIndex, distance) }
             }
