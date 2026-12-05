@@ -299,7 +299,7 @@ suspend fun syncAllScheduleWidgets(
     alarmReason: String = "widget_sync",
 ) = withContext(Dispatchers.IO) {
     scheduleWidgetSyncMutex.withLock {
-        var report: ScheduleReport? = null
+        val activeReports = mutableSetOf<ScheduleReport>()
         var glanceIdCount = 0
         var syncResult = "success"
         val cacheStore = GradeCacheStore(context)
@@ -312,8 +312,10 @@ suspend fun syncAllScheduleWidgets(
                 return@withLock
             }
 
-            report = cacheStore.loadWidgetScheduleReport()
-            val reportStr = report?.let { WidgetJson.encodeToString(it) }
+            val reports = cacheStore.loadWidgetScheduleReports()
+            val defaultReport = reports?.default?.let { WidgetJson.encodeToString(it) }
+            val afterLastClassReport = if (reports?.afterLastClass == reports?.default) defaultReport
+                else reports?.afterLastClass?.let { WidgetJson.encodeToString(it) }
             val appSettings = settings ?: SettingsRepository(context).settings.first()
             val legacyPreferences = cacheStore.loadLegacyWidgetPreferences()
             val widget = ScheduleWidget()
@@ -321,7 +323,13 @@ suspend fun syncAllScheduleWidgets(
             glanceIds.forEachIndexed { index, glanceId ->
                 try {
                     updateAppWidgetState(context, glanceId) { state ->
-                        state.syncScheduleWidgetState(reportStr, appSettings, legacyPreferences)
+                        val afterLastClass = state[WidgetAfterLastClassKey] == true
+                        reports?.forPreference(afterLastClass)?.let(activeReports::add)
+                        state.syncScheduleWidgetState(
+                            if (afterLastClass) afterLastClassReport else defaultReport,
+                            appSettings,
+                            legacyPreferences,
+                        )
                     }
                     widget.update(context, glanceId)
                     AlarmDebugLog.event(context, "widget", "update_result", "result" to "success",
@@ -352,11 +360,11 @@ suspend fun syncAllScheduleWidgets(
             // Receiver timeouts cancel the sync; still give the normal boundary alarm a bounded rearm.
             withContext(NonCancellable) {
                 withTimeout(1_000) {
-                    WidgetUpdateReceiver.scheduleNextUpdate(context, report, reason = alarmReason)
+                    WidgetUpdateReceiver.scheduleNextUpdate(context, activeReports, reason = alarmReason)
                 }
             }
             AlarmDebugLog.event(context, "widget", "sync_finish",
-                "activeGlanceIdCount" to glanceIdCount, "dataAvailable" to (report != null),
+                "activeGlanceIdCount" to glanceIdCount, "dataAvailable" to activeReports.isNotEmpty(),
                 "result" to syncResult, "success" to (syncResult == "success" || syncResult == "no_active_widget"))
         }
     }
