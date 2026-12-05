@@ -3,7 +3,17 @@ import Foundation
 
 /// One event on the calendar: a school event, a personal event or a home countdown.
 struct CalendarItem: Identifiable, Hashable {
-    enum Source: Hashable { case school, personal, countdown }
+    enum Source: Hashable {
+        case school, personal, countdown
+
+        var label: String {
+            switch self {
+            case .school: "學校"
+            case .personal: "個人"
+            case .countdown: "倒數"
+            }
+        }
+    }
 
     let id: String
     /// School event id, personal event id or countdown widget id.

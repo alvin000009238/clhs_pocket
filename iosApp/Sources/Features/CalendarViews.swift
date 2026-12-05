@@ -18,6 +18,9 @@ struct CalendarListView: View {
     @State private var editor: PersonalEventEditor.Request?
     @State private var jumping = false
     @State private var agendaTarget: Date?
+    /// Android's collapsible month panel: collapsed shows only the selected week above the day.
+    @State private var monthCollapsed = false
+    @State private var refreshing = false
 
     private var today: Date { SchoolCalendar.startOfDay(model.now) }
     private var selectedDay: Date { selected ?? today }
@@ -56,18 +59,20 @@ struct CalendarListView: View {
                     modePicker.padding(.horizontal, 16).padding(.top, 8)
                     readFailure.padding(.horizontal, 16)
                     agendaList(items)
+                        .refreshable { await refresh() }
                 }
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         modePicker
                         readFailure
-                        monthCard(items)
-                        dayList(items)
+                        monthCard(items, collapsible: true)
+                        dayList(items, collapsible: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .pocketPage()
                 }
+                .refreshable { await refresh() }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
@@ -100,15 +105,29 @@ struct CalendarListView: View {
         .sheet(isPresented: $jumping) { jumpSheet }
         .sensoryFeedback(.selection, trigger: selected)
         .sensoryFeedback(.selection, trigger: mode)
+        .sensoryFeedback(.impact(weight: .light), trigger: monthCollapsed)
+        .overlay(alignment: .top) {
+            if refreshing {
+                ProgressView().progressViewStyle(.linear).tint(PocketColor.primary)
+                    .accessibilityLabel("重新整理行事曆")
+            }
+        }
+    }
+
+    private func refresh() async {
+        refreshing = true
+        await model.refreshPublicData()
+        model.personalCalendar.reload()
+        refreshing = false
+    }
+
+    private func setCollapsed(_ collapsed: Bool) {
+        guard collapsed != monthCollapsed else { return }
+        withAnimation(.snappy) { monthCollapsed = collapsed }
     }
 
     private var modePicker: some View {
-        Picker("檢視方式", selection: $mode) {
-            Text("月曆").tag(0)
-            Text("列表").tag(1)
-        }
-        .pickerStyle(.segmented)
-        .accessibilityIdentifier("calendar-mode")
+        CalendarModeSwitch(mode: $mode)
     }
 
     @ViewBuilder
@@ -148,10 +167,12 @@ struct CalendarListView: View {
 
     // MARK: Month
 
-    private func monthCard(_ items: [CalendarItem]) -> some View {
+    private func monthCard(_ items: [CalendarItem], collapsible: Bool = false) -> some View {
         let parts = SchoolCalendar.components(month)
         let days = CalendarAgenda.monthDays(year: parts.year, month: parts.month)
         let weeks = days.count / 7
+        let selectedWeek = days.firstIndex(of: selectedDay).map { $0 / 7 }
+        let shownWeeks = collapsible && monthCollapsed && selectedWeek != nil ? [selectedWeek!] : Array(0..<weeks)
         return PocketCard(padding: 12) {
             VStack(spacing: 10) {
                 HStack(spacing: 8) {
@@ -198,7 +219,7 @@ struct CalendarListView: View {
                 }
                 .accessibilityHidden(true)
                 VStack(spacing: 2) {
-                    ForEach(0..<weeks, id: \.self) { week in
+                    ForEach(shownWeeks, id: \.self) { week in
                         weekRow(Array(days[week * 7..<week * 7 + 7]), month: parts.month, items: items)
                     }
                 }
@@ -275,15 +296,36 @@ struct CalendarListView: View {
 
     // MARK: Lists
 
-    private func dayList(_ items: [CalendarItem]) -> some View {
+    private func dayList(_ items: [CalendarItem], collapsible: Bool = false) -> some View {
         let dayItems = CalendarAgenda.items(items, on: selectedDay)
         return VStack(alignment: .leading, spacing: 8) {
-            Text(CalendarAgenda.header(selectedDay))
-                .font(PocketFont.cardTitle)
-                .foregroundStyle(PocketColor.onSurface)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("calendar-day-header")
-                .padding(.horizontal, 4)
+            HStack(spacing: 4) {
+                Text(selectedDay == today ? "今天 · \(CalendarAgenda.header(selectedDay))" : CalendarAgenda.header(selectedDay))
+                    .font(PocketFont.cardTitle)
+                    .foregroundStyle(PocketColor.onSurface)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("calendar-day-header")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Group {
+                    Button("前一天", systemImage: "chevron.left") { select(SchoolCalendar.adding(days: -1, to: selectedDay)) }
+                    Button("後一天", systemImage: "chevron.right") { select(SchoolCalendar.adding(days: 1, to: selectedDay)) }
+                    if collapsible {
+                        Button(monthCollapsed ? "顯示整月" : "展開當日行程",
+                               systemImage: monthCollapsed ? "chevron.down" : "chevron.up") { setCollapsed(!monthCollapsed) }
+                            .accessibilityIdentifier("calendar-panel-toggle")
+                    }
+                }
+                .labelStyle(.iconOnly)
+                .font(.body.weight(.semibold))
+                .frame(minWidth: 44, minHeight: 44)
+                .foregroundStyle(PocketColor.onSurfaceVariant)
+            }
+            .padding(.leading, 4)
+            .contentShape(.rect)
+            .gesture(collapsible ? DragGesture(minimumDistance: 16).onEnded { value in
+                guard abs(value.translation.height) > abs(value.translation.width) else { return }
+                setCollapsed(value.translation.height < 0)
+            } : nil)
             CalendarItemRows(items: dayItems, day: selectedDay) { detail = $0 }
         }
     }
@@ -369,14 +411,14 @@ struct CalendarListView: View {
         let results = CalendarAgenda.search(items, query: query, now: model.now)
         VStack(alignment: .leading, spacing: 12) {
             if results.upcoming.isEmpty && results.past.isEmpty {
-                ContentUnavailableView.search(text: query)
+                ContentUnavailableView("找不到符合「\(query)」的行程", systemImage: "magnifyingglass")
             }
             if !results.upcoming.isEmpty {
-                Text("即將到來").font(.subheadline.weight(.semibold)).padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
+                Text("即將到來與進行中").font(.subheadline.weight(.semibold)).padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
                 CalendarItemRows(items: results.upcoming, day: nil) { detail = $0 }
             }
             if !results.past.isEmpty {
-                Text("已結束").font(.subheadline.weight(.semibold)).padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
+                Text("過往行程").font(.subheadline.weight(.semibold)).padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
                 CalendarItemRows(items: results.past, day: nil) { detail = $0 }
             }
         }
@@ -474,10 +516,18 @@ struct CalendarItemRows: View {
                     .font(.body.weight(.medium))
                     .foregroundStyle(PocketColor.onSurface)
                     .multilineTextAlignment(.leading)
-                Text(supporting)
-                    .font(.footnote)
-                    .monospacedDigit()
-                    .foregroundStyle(PocketColor.onSurfaceVariant)
+                HStack(spacing: 6) {
+                    Text(item.source.label)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(accent(item.source))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(accent(item.source).opacity(0.12), in: .capsule)
+                    Text(supporting)
+                        .font(.footnote)
+                        .monospacedDigit()
+                        .foregroundStyle(PocketColor.onSurfaceVariant)
+                }
             }
             Spacer(minLength: 8)
         }
@@ -724,7 +774,8 @@ struct PersonalEventEditor: View {
             }
             .interactiveDismissDisabled(isDirty)
             .alert("無法儲存", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-                Button("好") {}
+                if failure != "這筆行程已移除或目前未收錄。" { Button("重試") { save() } }
+                Button("好", role: .cancel) {}
             } message: {
                 Text(failure ?? "")
             }
@@ -804,5 +855,58 @@ struct PersonalEventDraft: Equatable {
             : .timed(startMillis: Int64((start.timeIntervalSince1970 * 1000).rounded()),
                      endMillis: Int64((end.timeIntervalSince1970 * 1000).rounded()))
         return PersonalCalendarEvent(id: id, title: title, time: time, location: location, note: note)
+    }
+}
+
+/// Android's 月曆／日曆 switch: a capsule whose thumb can be tapped or dragged across.
+struct CalendarModeSwitch: View {
+    @Binding var mode: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drag: CGFloat?
+
+    var body: some View {
+        GeometryReader { proxy in
+            let half = max(proxy.size.width / 2, 1)
+            let position = drag ?? CGFloat(mode)
+            ZStack(alignment: .leading) {
+                Capsule().fill(PocketColor.primaryContainer)
+                    .frame(width: half - 10)
+                    .padding(.vertical, 6)
+                    .offset(x: 5 + half * position)
+                HStack(spacing: 0) {
+                    segment("月曆", tag: 0, id: "calendar-mode-month")
+                    segment("日曆", tag: 1, id: "calendar-mode-agenda")
+                }
+            }
+            .contentShape(.capsule)
+            .gesture(DragGesture(minimumDistance: 8).onChanged { value in
+                drag = min(1, max(0, CGFloat(mode) + value.translation.width / half))
+            }.onEnded { _ in
+                let next = (drag ?? CGFloat(mode)) >= 0.5 ? 1 : 0
+                drag = nil
+                withAnimation(reduceMotion ? nil : .snappy) { mode = next }
+            })
+        }
+        .frame(height: 48)
+        .background(PocketColor.surface, in: .capsule)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("calendar-mode")
+    }
+
+    private func segment(_ title: String, tag: Int, id: String) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .snappy) { mode = tag }
+        } label: {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .foregroundStyle(mode == tag ? PocketColor.onPrimaryContainer : PocketColor.onSurfaceVariant)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(mode == tag ? [.isSelected] : [])
+        .accessibilityIdentifier(id)
     }
 }
