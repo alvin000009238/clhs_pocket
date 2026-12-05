@@ -380,6 +380,13 @@ object PocketSchedules {
         return target.takeIf { PocketData.current.schedule(ScheduleScope.CURRENT_WEEK, it, classValue, yearValue) != null }
     }
 
+    /**
+     * The school week offset (from today's calendar week) for the week shown [weekOffset] weeks after the
+     * automatic week. Once the week has rolled over, the automatic week is already next week.
+     */
+    fun requestWeekOffset(clock: PocketClock, weekOffset: Int, classValue: String, yearValue: String): Int =
+        weekOffset + if (rolloverTarget(clock.date(), clock.dateTime(), classValue, yearValue) != null) 1 else 0
+
     /** Whether the loaded week has ended in Taipei time, so next week should be fetched as well. */
     fun needsNextWeek(report: ScheduleReport): Boolean = report.shouldRefreshAt(schoolNow())
 }
