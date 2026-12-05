@@ -73,7 +73,10 @@ struct GradesView: View {
         }
         .refreshable { await reload(report) }
         .sensoryFeedback(.selection, trigger: examValue)
-        .onChange(of: model.gradesFocus) { examValue = nil; tab = 0 }
+        .onChange(of: model.gradesFocus, initial: true) {
+            // A grade alert opens 成績 on the newest exam, also when this page is created after it.
+            if model.takeGradesFocus() { examValue = nil; tab = 0 }
+        }
         .sensoryFeedback(.selection, trigger: tab)
         .task(id: report.examValue) {
             creditsJson = await model.account?.simulatorCredits(examValue: report.examValue)

@@ -539,7 +539,13 @@ final class AppModel {
     }
 
     /// An alert opens its tab at the root: 成績 on the newest exam, 課表 on the changed week.
-    private(set) var gradesFocus = 0
+    /// Set by a grade alert until 成績 takes it once, so a 成績 page created afterwards still sees it.
+    private(set) var gradesFocus = false
+
+    func takeGradesFocus() -> Bool {
+        defer { gradesFocus = false }
+        return gradesFocus
+    }
     /// Random, renewed on sign-out and 刪除所有資料: hidden home alerts kept for state restoration
     /// are keyed by it, so they never outlive the account and never store who the student is.
     private(set) var alertScope = ""
@@ -560,7 +566,7 @@ final class AppModel {
         let grades = alert.destination == PocketAlertRow.companion.GRADES
         let tab: PocketTab = grades ? .grades : .schedule
         paths[tab] = []
-        if grades { gradesFocus += 1 } else { scheduleFocus = alert.date }
+        if grades { gradesFocus = true } else { scheduleFocus = alert.date }
         if tab != selectedTab { select(tab) }
     }
 
