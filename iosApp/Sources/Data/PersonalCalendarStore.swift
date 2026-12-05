@@ -89,9 +89,12 @@ struct PersonalCalendarEvent: Codable, Hashable, Identifiable, Sendable {
         }
     }
 
-    var isValid: Bool {
+    var isValid: Bool { isValid(titleLimit: Self.titleLimit) }
+
+    /// Imported countdowns keep their original title, so their limit is lifted (Android's validate(titleLimit)).
+    func isValid(titleLimit: Int) -> Bool {
         guard UUID(uuidString: id) != nil, id == id.lowercased(),
-              !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, title.count <= Self.titleLimit,
+              !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, title.count <= titleLimit,
               location.count <= Self.locationLimit, note.count <= Self.noteLimit,
               let bounds else { return false }
         return bounds.end > bounds.start
@@ -112,12 +115,15 @@ final class PersonalCalendarStore {
     private struct File: Codable {
         var version: Int
         var events: [PersonalCalendarEvent]
+        var importedCountdownIds: [String]?
     }
 
     static let version = 1
 
     private(set) var events: [PersonalCalendarEvent] = []
     private(set) var readFailed = false
+    /// Every legacy countdown id imported so far, stored with the events like Android's imported_countdown_ids.
+    private(set) var importedCountdownIds: Set<String> = []
     @ObservationIgnored private let url: URL
 
     init(url: URL) {
@@ -136,17 +142,22 @@ final class PersonalCalendarStore {
     func reload() {
         guard FileManager.default.fileExists(atPath: url.path) else {
             events = []
+            importedCountdownIds = []
             readFailed = false
             return
         }
         do {
             let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
-            guard file.version == Self.version, file.events.allSatisfy(\.isValid),
+            let imported = Set(file.importedCountdownIds ?? [])
+            guard file.version == Self.version,
+                  file.events.allSatisfy({ $0.isValid(titleLimit: imported.contains($0.id) ? .max : PersonalCalendarEvent.titleLimit) }),
                   Set(file.events.map(\.id)).count == file.events.count else { throw StoreError.unreadable }
             events = file.events
+            importedCountdownIds = imported
             readFailed = false
         } catch {
             events = []
+            importedCountdownIds = []
             readFailed = true
         }
     }
@@ -158,7 +169,9 @@ final class PersonalCalendarStore {
         var event = event
         event.title = event.title.trimmingCharacters(in: .whitespacesAndNewlines)
         event.location = event.location.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard event.isValid else { throw StoreError.invalid }
+        let existing = self.event(id: event.id)
+        guard event.isValid(titleLimit: max(PersonalCalendarEvent.titleLimit, existing?.title.count ?? 0))
+        else { throw StoreError.invalid }
         var next = events
         if let index = next.firstIndex(where: { $0.id == event.id }) {
             guard !isNew else { throw StoreError.conflict }
@@ -167,15 +180,34 @@ final class PersonalCalendarStore {
             guard isNew else { throw StoreError.missing }
             next.append(event)
         }
-        try write(next)
+        try write(next, imported: importedCountdownIds)
         events = next
+    }
+
+    /// Android's importLegacyCountdowns: one write adds the events not stored yet and records every
+    /// imported id. Titles keep their original length. An id imported before is never added again, so
+    /// restoring an old backup does not bring back events the student deleted.
+    func importLegacyCountdowns(_ imports: [PersonalCalendarEvent]) throws {
+        guard !imports.isEmpty else { return }
+        guard !readFailed else { throw StoreError.unreadable }
+        guard imports.allSatisfy({ $0.isValid(titleLimit: .max) }) else { throw StoreError.invalid }
+        var seen = Set<String>()
+        let pending = imports.filter { seen.insert($0.id).inserted && !importedCountdownIds.contains($0.id) }
+        guard !pending.isEmpty else { return }
+        let existing = Set(events.map(\.id))
+        let added = pending.filter { !existing.contains($0.id) }
+        let imported = importedCountdownIds.union(pending.map(\.id))
+        guard !added.isEmpty || imported != importedCountdownIds else { return }
+        try write(events + added, imported: imported)
+        events += added
+        importedCountdownIds = imported
     }
 
     func delete(id: String) throws {
         guard !readFailed else { throw StoreError.unreadable }
         let next = events.filter { $0.id != id }
         guard next.count != events.count else { return }
-        try write(next)
+        try write(next, imported: importedCountdownIds)
         events = next
     }
 
@@ -185,14 +217,17 @@ final class PersonalCalendarStore {
             do { try FileManager.default.removeItem(at: url) } catch { throw StoreError.io }
         }
         events = []
+        importedCountdownIds = []
         readFailed = false
     }
 
-    private func write(_ events: [PersonalCalendarEvent]) throws {
+    private func write(_ events: [PersonalCalendarEvent], imported: Set<String>) throws {
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
-            let data = try encoder.encode(File(version: Self.version, events: events))
+            let file = File(version: Self.version, events: events,
+                            importedCountdownIds: imported.isEmpty ? nil : imported.sorted())
+            let data = try encoder.encode(file)
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             var values = URLResourceValues()
