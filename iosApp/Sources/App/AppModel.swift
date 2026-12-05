@@ -502,7 +502,8 @@ final class AppModel {
     /// Android #288: an app left open past the week's last class day loads next week at Taipei
     /// 00:00, once per week; an unpublished next week keeps the current one.
     private func loadNextWeekIfDue() {
-        guard let live = account, let week = PocketSchedules.shared.weekAwaitingNext(clock: storedClock),
+        // The school session is not used behind App Lock; RootView runs this again after unlock.
+        guard !lock.isLocked, let live = account, let week = PocketSchedules.shared.weekAwaitingNext(clock: storedClock),
               week != nextWeekRequestedFor else { return }
         nextWeekRequestedFor = week
         let choice = live.scheduleChoice
