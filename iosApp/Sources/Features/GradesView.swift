@@ -46,16 +46,11 @@ struct GradesView: View {
                 } else {
                     PocketColumns {
                         VStack(spacing: PocketMetrics.cardSpacing) {
-                            if report.trend.count > 1 {
-                                GradeTrendCard(report: report)
-                            } else {
-                                PocketCard {
-                                    Text("需至少 2 次段考的加權平均")
-                                        .font(.subheadline)
-                                        .foregroundStyle(PocketColor.onSurfaceVariant)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
+                            NavigationLink(value: PocketRoute.subjectTrend()) {
+                                TrendOverviewCard(examValue: report.examValue)
                             }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("trend-overview")
                             AnalysisCard(analysis: PocketGrades.shared.analysis(examValue: report.examValue, unused: false))
                             if !report.strengths.isEmpty || !report.weaknesses.isEmpty {
                                 InsightCard(strengths: report.strengths, weaknesses: report.weaknesses)
@@ -479,64 +474,104 @@ struct GradeHeroBackground: View {
     }
 }
 
-private struct GradeTrendCard: View {
-    let report: PocketGradeReport
+/// Android's 「本學期加權平均」 (`TrendOverviewCard`): the term's weighted averages up to this exam
+/// as a small line, each exam's value and class rank below; the whole card opens 歷次走勢圖.
+private struct TrendOverviewCard: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let examValue: String
+    @State private var revision = 0
+    @State private var width: CGFloat = 0
 
     var body: some View {
-        let values = report.trend.map(\.average)
-        let low = (values.min() ?? 0) - 3
-        let high = (values.max() ?? 100) + 3
-        PocketCard {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("本學期平均走勢")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(PocketColor.onSurfaceVariant)
-                Chart(report.trend, id: \.examName) { point in
-                    AreaMark(
-                        x: .value("考試", point.examName),
-                        yStart: .value("基準", low),
-                        yEnd: .value("平均", point.average)
-                    )
-                    .interpolationMethod(.monotone)
-                    .foregroundStyle(
-                        .linearGradient(
-                            colors: [PocketColor.primary.opacity(0.22), PocketColor.primary.opacity(0)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    LineMark(x: .value("考試", point.examName), y: .value("平均", point.average))
-                        .interpolationMethod(.monotone)
-                        .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .foregroundStyle(PocketColor.primary)
-                    PointMark(x: .value("考試", point.examName), y: .value("平均", point.average))
-                        .symbolSize(point.examName == report.examTitle ? 130 : 60)
-                        .foregroundStyle(PocketColor.primary)
-                        .annotation(position: .top, spacing: 6) {
-                            Text(point.averageText)
-                                .font(.caption.weight(.semibold))
-                                .monospacedDigit()
-                                .foregroundStyle(PocketColor.onSurface)
-                        }
+        let _ = revision
+        let overview = PocketSubjectTrendState.companion.overview(examKey: examValue)
+        let points = overview.drawable
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("本學期加權平均").font(.headline)
+                Spacer(minLength: 8)
+                HStack(spacing: 2) {
+                    Text("歷次走勢")
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
                 }
-                .chartYScale(domain: low...high)
-                .chartYAxis(.hidden)
-                .chartXAxis {
-                    AxisMarks { _ in
-                        AxisValueLabel()
-                            .font(.caption)
-                            .foregroundStyle(PocketColor.onSurfaceVariant)
+                .font(.subheadline.weight(.semibold))
+                .accessibilityHidden(true)
+            }
+            if overview.isLoading, points.count < 2 {
+                RoundedRectangle(cornerRadius: 12).fill(PocketColor.onTertiaryContainer.opacity(0.08)).frame(height: 72)
+                Text("正在載入歷次趨勢…").font(.footnote)
+            } else if points.count >= 2 {
+                line(points)
+                    .frame(height: 76)
+                    .accessibilityElement()
+                    .accessibilityLabel("本學期加權平均折線圖：" + overview.description_)
+                values(overview.points, stacked: width < 320 || typeSize.isAccessibilitySize)
+            } else {
+                Text("需至少 2 次段考的加權平均").font(.subheadline)
+            }
+        }
+        .foregroundStyle(PocketColor.onTertiaryContainer)
+        .padding(PocketMetrics.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PocketColor.tertiaryContainer, in: UnevenRoundedRectangle(
+            topLeadingRadius: 28, bottomLeadingRadius: 28, bottomTrailingRadius: 12, topTrailingRadius: 28, style: .continuous
+        ))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("開啟歷次走勢圖")
+        .task(id: examValue) {
+            await model.account?.loadReports(examValues: overview.examKeys)
+            if !Task.isCancelled { revision += 1 }
+        }
+    }
+
+    private func line(_ points: [PocketTrendOverviewPoint]) -> some View {
+        let values = points.compactMap { $0.average?.doubleValue }
+        let low = (values.min() ?? 0) - 2
+        let high = (values.max() ?? 100) + 2
+        return Chart(Array(points.enumerated()), id: \.offset) { index, point in
+            if let average = point.average?.doubleValue {
+                LineMark(x: .value("考試", index), y: .value("平均", average))
+                    .foregroundStyle(PocketColor.tertiary)
+                    .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
+                PointMark(x: .value("考試", index), y: .value("平均", average))
+                    .foregroundStyle(PocketColor.tertiary)
+                    .symbolSize(index == points.count - 1 ? 90 : 36)
+            }
+        }
+        .chartXScale(domain: -0.3...(Double(points.count) - 0.7))
+        .chartYScale(domain: low...high)
+        .chartXAxis(.hidden)
+        .chartYAxis(.hidden)
+    }
+
+    @ViewBuilder private func values(_ points: [PocketTrendOverviewPoint], stacked: Bool) -> some View {
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+        layout {
+            ForEach(Array(points.enumerated()), id: \.offset) { index, point in
+                let latest = index == points.count - 1
+                let rank = point.classRank.map { "班排 \($0)" }
+                if stacked {
+                    HStack {
+                        Text(point.examName).font(.footnote)
+                        Spacer(minLength: 8)
+                        Text(point.averageText).font(.subheadline.weight(latest ? .bold : .medium)).monospacedDigit()
+                        if let rank { Text(rank).font(.caption) }
                     }
+                } else {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(point.examName).font(.caption).lineLimit(1)
+                        Text(point.averageText).font(.subheadline.weight(latest ? .bold : .medium)).monospacedDigit()
+                        if let rank { Text(rank).font(.caption2) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(height: 132)
-                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                .accessibilityLabel("本學期平均走勢：" + report.trend.map { "\($0.examName) \($0.averageText)" }.joined(separator: "，"))
             }
         }
     }
 }
 
-/// Android's 匯出成績: choose exams, then share them as a CSV file.
 private struct GradeExportSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
