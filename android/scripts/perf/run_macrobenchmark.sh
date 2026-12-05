@@ -8,6 +8,7 @@ iterations="${2:-15}"
 filter="${3:-com.clhs.score.benchmark.StartupBenchmark}"
 : "${ANDROID_SERIAL:?pin the device with ANDROID_SERIAL}"
 out="build/perf/macro/$label"
+rm -rf "$out"
 mkdir -p "$out"
 status=0
 results=benchmark/build/outputs/connected_android_test_additional_output
@@ -23,6 +24,7 @@ fi
   $suppress --console=plain | tee "$out/gradle.log" || status=$?
 # Keep results of passing tests even when another test in the class fails.
 json="$(find "$results" -name '*benchmarkData.json' | head -1)"
+[ -n "$json" ] || { echo "no benchmarkData.json produced" >&2; exit "$(( status ? status : 1 ))"; }
 cp "$json" "$out/benchmarkData.json"
 find "$results" -name '*.perfetto-trace' -exec cp {} "$out/" \; 2>/dev/null || true
 python3 scripts/perf/summarize_macrobenchmark.py "$out/benchmarkData.json" --csv "$out/summary.csv" | tee "$out/summary.md"
