@@ -91,13 +91,6 @@ final class DuoTourUITests: XCTestCase {
         tap(app.buttons["grades-simulator"], "simulator"); capture("21-simulator")
         rotate(other); capture("21b-simulator-rotated"); rotate(orientation)
         back()
-        for _ in 0..<4 where !app.buttons["grades-subject-trend"].isHittable { app.swipeDown() }
-        tap(app.buttons["grades-subject-trend"], "trend")
-        if app.buttons["trend-empty-action"].waitForExistence(timeout: 3) {
-            app.buttons["trend-empty-action"].tap()
-            app.buttons["trend-option-數學"].tap(); app.buttons["trend-option-國文"].tap(); app.buttons["trend-apply"].tap(); sleep(1)
-        }
-        capture("22-trend")
         back()
 
         tab("校園").tap(); sleep(1); capture("30-campus")
