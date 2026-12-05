@@ -81,7 +81,7 @@ class AppNavigationStateTest {
                     entry<OverviewRoute> { Text("首頁") }
                     entry<ScheduleRoute> { Text("課表首頁") }
                     entry<GradesRoute> {
-                        Button(onClick = { navigator.navigate(ScoreSimulatorRoute) }) {
+                        Button(onClick = { navigator.navigate(ScoreSimulatorRoute()) }) {
                             Text("成績首頁")
                         }
                     }
@@ -123,7 +123,7 @@ class AppNavigationStateTest {
                     entry<OverviewRoute> { Text("首頁") }
                     entry<ScheduleRoute> { Text("課表首頁") }
                     entry<GradesRoute> {
-                        Button(onClick = { navigator.navigate(ScoreSimulatorRoute) }) {
+                        Button(onClick = { navigator.navigate(ScoreSimulatorRoute()) }) {
                             Text("成績首頁")
                         }
                     }
@@ -168,7 +168,7 @@ class AppNavigationStateTest {
             composeRule.runOnIdle { navigator.selectTopLevel(destination) }
             composeRule.onNodeWithContentDescription(destination.label).assertIsDisplayed()
         }
-        listOf<AppRoute>(SchoolAnnouncementDetailRoute("example"), ScoreSimulatorRoute,
+        listOf<AppRoute>(SchoolAnnouncementDetailRoute("example"), ScoreSimulatorRoute(), ExamComparisonRoute(),
             PersonalRoute, ScheduleCustomizationsRoute).forEach { child ->
             composeRule.runOnIdle { navigator.navigate(child) }
             TopLevelDestination.entries.forEach {

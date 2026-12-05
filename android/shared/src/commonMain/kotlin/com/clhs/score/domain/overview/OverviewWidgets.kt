@@ -10,8 +10,22 @@ import com.clhs.score.shared.time.durationUntil
 import com.clhs.score.shared.time.parseLocalDate
 import com.clhs.score.shared.time.parseLocalTime
 import com.clhs.score.shared.time.randomUuidString
+import com.clhs.score.shared.time.LocalDateTime
+import com.clhs.score.shared.time.NANOS_PER_MINUTE
+import com.clhs.score.shared.time.compareTo
+import com.clhs.score.shared.time.hourMinuteText
+import com.clhs.score.shared.time.localTimeOf
+import com.clhs.score.shared.time.schoolEpochMillis
+import com.clhs.score.shared.time.shiftDays
+import com.clhs.score.shared.time.shiftNanos
+import com.clhs.score.shared.time.timePart
+import com.clhs.score.shared.time.yearNumber
+import com.clhs.score.shared.text.isCanonicalUuid
+import com.clhs.score.shared.text.nameUuidFromBytes
 import com.clhs.score.data.AppSettings
 import com.clhs.score.data.OverviewPreferences
+import com.clhs.score.data.PersonalCalendarEvent
+import com.clhs.score.data.PersonalCalendarTime
 import com.clhs.score.data.SchoolCalendarEvent
 import com.clhs.score.data.WeatherLocation
 import com.clhs.score.data.WeatherSource
@@ -37,6 +51,7 @@ sealed interface OverviewWidgetConfig {
     ) : OverviewWidgetConfig
     @Serializable @SerialName("youbike") data class YouBike(val station: YouBikeStation = YouBikeStation.SCHOOL) : OverviewWidgetConfig
     @Serializable @SerialName("school_event") data class SchoolEvent(val eventId: String, val title: String = "") : OverviewWidgetConfig
+    @Serializable @SerialName("personal_event") data class PersonalEvent(val eventId: String) : OverviewWidgetConfig
     @Serializable @SerialName("custom_countdown") data class CustomCountdown(
         val title: String, val date: String, val time: String? = null,
     ) : OverviewWidgetConfig
@@ -71,7 +86,8 @@ data class OverviewWidgetInstance(
         when (type) {
             "weather" -> config is OverviewWidgetConfig.Weather
             "youbike" -> config is OverviewWidgetConfig.YouBike
-            "countdown" -> config is OverviewWidgetConfig.SchoolEvent || config is OverviewWidgetConfig.CustomCountdown
+            "countdown" -> config is OverviewWidgetConfig.SchoolEvent || config is OverviewWidgetConfig.PersonalEvent ||
+                config is OverviewWidgetConfig.CustomCountdown
             "calendar", "announcements" -> config is OverviewWidgetConfig.ListItems
             "schedule", "alerts", "date_time" -> config is OverviewWidgetConfig.None
             else -> false
@@ -102,6 +118,7 @@ private fun OverviewWidgetConfig.isValid(): Boolean = when (this) {
         station.latitude.let { latitude -> latitude == null || (latitude.isFinite() && latitude in -90.0..90.0) } &&
         station.longitude.let { longitude -> longitude == null || (longitude.isFinite() && longitude in -180.0..180.0) }
     is OverviewWidgetConfig.SchoolEvent -> eventId.isNotBlank()
+    is OverviewWidgetConfig.PersonalEvent -> isCanonicalUuid(eventId)
     is OverviewWidgetConfig.CustomCountdown -> title.isNotBlank() && runCatching {
         parseLocalDate(date)
         time?.let(::parseLocalTime)
@@ -134,7 +151,8 @@ object OverviewWidgetDefinitions {
 
 fun defaultOverviewWidgets(): List<OverviewWidgetInstance> = listOf(
     OverviewWidgetInstance.create("schedule"),
-    OverviewWidgetInstance.create("alerts"),
+    OverviewWidgetInstance.create("weather", OverviewWidgetConfig.Weather())
+        .copy(size = OverviewWidgetSize(4, 1)),
     OverviewWidgetInstance.create("calendar", OverviewWidgetConfig.ListItems(3)),
     OverviewWidgetInstance.create("announcements", OverviewWidgetConfig.ListItems(2)),
 )
@@ -251,22 +269,61 @@ object OverviewLayoutEngine {
     }
 }
 
+fun previousLegacyCountdownPersonalEventId(widgetId: String): String =
+    nameUuidFromBytes("clhs-pocket:legacy-countdown:$widgetId".encodeToByteArray())
+
+fun OverviewWidgetInstance.legacyPersonalCalendarEvent(): PersonalCalendarEvent? {
+    val config = config() as? OverviewWidgetConfig.CustomCountdown ?: return null
+    val date = parseLocalDate(config.date)
+    if (date.yearNumber() !in -10000..9999) return null
+    val nextDay = date.shiftDays(1)
+    val time = if (config.time == null) {
+        PersonalCalendarTime.AllDay(date.toString(), nextDay.toString())
+    } else {
+        val start = date.at(parseLocalTime(config.time))
+        val oneMinuteLater = start.shiftNanos(NANOS_PER_MINUTE)
+        val nextMidnight = nextDay.at(localTimeOf(0, 0))
+        val endLocal = if (oneMinuteLater < nextMidnight) oneMinuteLater else nextMidnight
+        val startMillis = start.schoolEpochMillis()
+        PersonalCalendarTime.Timed(startMillis, maxOf(endLocal.schoolEpochMillis(), startMillis + 1))
+    }
+    val identity = OverviewLayoutJson.encodeToString(
+        config.copy(date = date.toString(), time = config.time?.let { parseLocalTime(it).hourMinuteText() }),
+    )
+    val eventId = nameUuidFromBytes("clhs-pocket:legacy-countdown-v2:${id.length}:$id:$identity".encodeToByteArray())
+    return PersonalCalendarEvent(eventId, config.title, time)
+}
+
+fun OverviewWidgetInstance.withMigratedCountdown(reference: OverviewWidgetConfig.PersonalEvent?): OverviewWidgetInstance =
+    if (reference != null && legacyPersonalCalendarEvent()?.id == reference.eventId) withConfig(reference) else this
+
 fun OverviewWidgetInstance.countdownItem(state: OverviewState): OverviewItem? = when (val config = config()) {
     is OverviewWidgetConfig.SchoolEvent -> state.withPreferences(OverviewPreferences(countdownEventIds = setOf(config.eventId)))
         .countdowns.firstOrNull()?.copy(id = id)
-    is OverviewWidgetConfig.CustomCountdown -> runCatching {
-        val date = parseLocalDate(config.date)
-        val time = config.time?.let(::parseLocalTime)
-        val label = if (time == null) {
-            val days = state.now.datePart().daysUntil(date)
-            when { days < 0 -> "已到期"; days == 0L -> "今天"; else -> "$days 天" }
-        } else {
-            val remaining = state.now.durationUntil(date.at(time))
-            if (remaining <= Duration.ZERO) "已到期" else remainingLabel(remaining)
-        }
-        OverviewItem(id, OverviewPriority.P1, OverviewItemKind.CalendarEvent, config.title,
-            config.date + (config.time?.let { " $it" } ?: ""), label, "calendar_today", OverviewDestination.Calendar,
-            displayDate = date)
-    }.getOrNull()
+    is OverviewWidgetConfig.PersonalEvent -> state.personalCalendarEvents.firstOrNull { it.id == config.eventId }?.let { event ->
+        personalCountdownItem(event.id, event.title, event.start, event.isAllDay, state.now)
+    }
+    is OverviewWidgetConfig.CustomCountdown -> legacyPersonalCalendarEvent()?.asCalendarEvent()?.let { event ->
+        personalCountdownItem(event.id, config.title, event.start, event.isAllDay, state.now)
+    }
     else -> null
+}
+
+private fun OverviewWidgetInstance.personalCountdownItem(
+    eventId: String, title: String, start: LocalDateTime, allDay: Boolean, now: LocalDateTime,
+): OverviewItem {
+    val date = start.datePart()
+    val label = if (allDay) {
+        val days = now.datePart().daysUntil(date)
+        when { days < 0 -> "已到期"; days == 0L -> "今天"; else -> "$days 天" }
+    } else {
+        val remaining = now.durationUntil(start)
+        when { remaining <= Duration.ZERO -> "已到期"
+            remaining.inWholeDays > 0 -> "${remaining.inWholeDays} 天"
+            remaining.inWholeHours > 0 -> "${remaining.inWholeHours} 小時"
+            else -> "${remaining.inWholeMinutes.coerceAtLeast(1)} 分鐘" }
+    }
+    return OverviewItem(id, OverviewPriority.P1, OverviewItemKind.CalendarEvent, title,
+        if (allDay) date.toString() else "$date ${start.timePart().hourMinuteText()}", label, "calendar_today",
+        OverviewDestination.PersonalCalendarEvent(eventId, fromCountdown = true), displayDate = date)
 }

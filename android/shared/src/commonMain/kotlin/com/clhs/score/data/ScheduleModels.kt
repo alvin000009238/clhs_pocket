@@ -191,24 +191,13 @@ fun ScheduleReport.refreshAt(): LocalDateTime? {
     val startDate = weekStartDate
         ?.let { value -> runCatching { parseLocalDate(value) }.getOrNull() }
         ?: return LOCAL_DATE_TIME_MIN
-    val datedItems = items.map { item ->
+    val lastClassDate = items.maxOfOrNull { item ->
         val dayOfWeek = runCatching { dayOfWeekOf(item.dayOfWeek) }.getOrNull()
             ?: return LOCAL_DATE_TIME_MIN
-        startDate.nextOrSame(dayOfWeek) to item
+        startDate.nextOrSame(dayOfWeek).epochDay()
     }
-    val lastClassDate = datedItems.maxByOrNull { it.first.epochDay() }?.first
-        ?: return startDate.shiftDays(7).at(localTimeOf(0, 0))
-    val endTimes = datedItems.filter { it.first == lastClassDate }.map { (_, item) ->
-        PERIOD_TIMES.getOrNull(item.period - 1)
-            ?.end
-            ?.let { value -> runCatching { parseLocalTime(value) }.getOrNull() }
-    }
-    val refreshTime = if (endTimes.any { it == null }) {
-        parseLocalTime(PERIOD_TIMES.last().end)
-    } else {
-        endTimes.filterNotNull().maxOrNull() ?: return LOCAL_DATE_TIME_MIN
-    }
-    return lastClassDate.at(refreshTime)
+    return (lastClassDate?.let { startDate.shiftDays(it - startDate.epochDay() + 1) } ?: startDate.shiftDays(7))
+        .at(localTimeOf(0, 0))
 }
 
 fun ScheduleReport.shouldRefreshAt(now: LocalDateTime): Boolean =

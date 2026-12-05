@@ -112,7 +112,8 @@ class PocketDashboardTabletTest {
     /** The alert panel floats above the grid, so a move position never counts its stored widget. */
     @Test
     fun movesCountOnlyTheGridNotTheAlertPanel() {
-        val layout = PocketDashboard.defaultLayout()
+        // Android's default layout no longer includes the alert widget; add it so the panel is present.
+        val layout = PocketDashboard.add(PocketDashboard.defaultLayout(), "alerts", clock)
         assertTrue(PocketDashboard.instances(layout).any { it.enabled && it.type == "alerts" })
         fun shown(value: String) = PocketDashboard.widgets(value, 4, clock, signedIn = true, unreadIds = emptySet(), bookmarkedIds = emptySet())
             .map { it.id }

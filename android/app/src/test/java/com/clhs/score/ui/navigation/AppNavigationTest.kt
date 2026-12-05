@@ -11,6 +11,26 @@ import org.junit.Test
 
 class AppNavigationTest {
     @Test
+    fun personalCalendarOpenedFromOverviewReturnsToOverview() {
+        val state = navigationStateForTest()
+        val navigator = AppNavigator(state)
+        val schoolCalendar = SchoolCalendarRoute()
+        navigator.navigate(schoolCalendar)
+        navigator.selectTopLevel(TopLevelDestination.Overview)
+
+        for (launch in listOf(PersonalCalendarLaunch.Create, PersonalCalendarLaunch.Detail("event"))) {
+            val route = SchoolCalendarRoute(personal = launch)
+            navigator.navigate(route)
+            assertEquals(listOf(OverviewRoute, route), state.currentBackStack.toList())
+            assertTrue(navigator.goBack())
+            assertEquals(OverviewRoute, state.currentRoute)
+        }
+
+        navigator.selectTopLevel(TopLevelDestination.Campus)
+        assertEquals(schoolCalendar, state.currentRoute)
+    }
+
+    @Test
     fun reopeningAnnouncementRoutesReturnsToExistingEntries() {
         val state = navigationStateForTest()
         val navigator = AppNavigator(state)
@@ -113,11 +133,11 @@ class AppNavigationTest {
         val state = navigationStateForTest()
         val navigator = AppNavigator(state)
 
-        navigator.navigate(ScoreSimulatorRoute)
+        navigator.navigate(ScoreSimulatorRoute())
         navigator.selectTopLevel(TopLevelDestination.Schedule)
         navigator.selectTopLevel(TopLevelDestination.Grades)
 
-        assertEquals(ScoreSimulatorRoute, state.currentRoute)
+        assertEquals(ScoreSimulatorRoute(), state.currentRoute)
 
         navigator.selectTopLevel(TopLevelDestination.Grades)
 
@@ -155,6 +175,9 @@ class AppNavigationTest {
     @Test
     fun protectedRoutesDeclareSessionRequirementWhilePublicRoutesStayOpen() {
         assertEquals(AuthRequirement.Session, GradesRoute.authRequirement())
+        assertEquals(AuthRequirement.Session, ScoreSimulatorRoute("數學").authRequirement())
+        assertEquals(AuthRequirement.Session, SubjectTrendRoute("數學").authRequirement())
+        assertEquals(AuthRequirement.Session, ExamComparisonRoute().authRequirement())
         assertEquals(AuthRequirement.Session, ScheduleRoute.authRequirement())
         assertEquals(AuthRequirement.Session, SchoolWebsiteRoute.authRequirement())
         assertEquals(AuthRequirement.Public, OverviewRoute.authRequirement())
