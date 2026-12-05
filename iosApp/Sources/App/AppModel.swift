@@ -32,6 +32,7 @@ enum PocketRoute: Hashable {
     case merits
     case subject(exam: String, name: String)
     case simulator(exam: String)
+    case subjectTrend(subject: String? = nil, year: String? = nil)
     case comparison(exam: String)
     case campusSearch
     case announcementReminders

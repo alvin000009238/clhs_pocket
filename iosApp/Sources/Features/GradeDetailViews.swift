@@ -5,8 +5,13 @@ import SwiftUI
 // MARK: - Subject detail
 
 struct SubjectDetailView: View {
+    @Environment(AppModel.self) private var model
     let examValue: String
     let name: String
+
+    private var termValue: String? {
+        model.dataSource.gradeTerms().first { $0.exams.contains { $0.value == examValue } }?.value
+    }
 
     var body: some View {
         ScrollView {
@@ -14,12 +19,16 @@ struct SubjectDetailView: View {
                 VStack(alignment: .leading, spacing: PocketMetrics.sectionSpacing) {
                     PocketColumns {
                         SubjectScoreCard(detail: detail)
-                        if detail.trend.count > 1 { SubjectTrendCard(detail: detail) }
                     } trailing: {
                         if !detail.standards.isEmpty { StandardsCard(detail: detail) }
                         if !detail.distribution.isEmpty { DistributionCard(detail: detail) }
                     }
+                    // Android's 看走勢 and 模擬分數 actions.
                     HStack(spacing: PocketMetrics.cardSpacing) {
+                        NavigationLink(value: PocketRoute.subjectTrend(subject: name, year: termValue)) {
+                            detailAction("看走勢", "chart.line.uptrend.xyaxis")
+                        }
+                        .accessibilityIdentifier("subject-trend-entry")
                         NavigationLink(value: PocketRoute.simulator(exam: examValue)) {
                             detailAction("模擬分數", "slider.horizontal.3")
                         }
@@ -114,70 +123,6 @@ private struct SubjectScoreCard: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(PocketColor.background.opacity(0.55), in: .rect(cornerRadius: PocketMetrics.innerRadius, style: .continuous))
         .accessibilityElement(children: .combine)
-    }
-}
-
-private struct SubjectTrendCard: View {
-    let detail: PocketSubjectDetail
-
-    var body: some View {
-        let values = (detail.trend + detail.classTrend).map(\.average)
-        let low = max(0, (values.min() ?? 0) - 6)
-        let high = min(104, (values.max() ?? 100) + 8)
-        PocketCard {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text("本學期走勢")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(PocketColor.onSurfaceVariant)
-                    Spacer()
-                    legend("我的分數", PocketColor.primary)
-                    legend("班平均", PocketColor.outline)
-                }
-                Chart {
-                    ForEach(detail.classTrend, id: \.examName) { point in
-                        LineMark(x: .value("考試", point.examName), y: .value("分數", point.average), series: .value("線", "班平均"))
-                            .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, dash: [4, 4]))
-                            .foregroundStyle(PocketColor.outline)
-                    }
-                    ForEach(detail.trend, id: \.examName) { point in
-                        LineMark(x: .value("考試", point.examName), y: .value("分數", point.average), series: .value("線", "我"))
-                            .interpolationMethod(.monotone)
-                            .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
-                            .foregroundStyle(PocketColor.primary)
-                        PointMark(x: .value("考試", point.examName), y: .value("分數", point.average))
-                            .symbolSize(80)
-                            .foregroundStyle(PocketColor.primary)
-                            .annotation(position: .top, spacing: 6) {
-                                Text(point.averageText)
-                                    .font(.caption.weight(.semibold))
-                                    .monospacedDigit()
-                                    .foregroundStyle(PocketColor.onSurface)
-                            }
-                    }
-                }
-                .chartYScale(domain: low...high)
-                .chartYAxis(.hidden)
-                .chartXAxis {
-                    AxisMarks { _ in
-                        AxisValueLabel().font(.caption).foregroundStyle(PocketColor.onSurfaceVariant)
-                    }
-                }
-                .frame(height: 150)
-                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                .accessibilityLabel("本學期走勢：" + detail.trend.map { "\($0.examName) \($0.averageText) 分" }.joined(separator: "，"))
-            }
-        }
-    }
-
-    private func legend(_ text: String, _ color: Color) -> some View {
-        HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 8, height: 8)
-            Text(text).font(.caption).foregroundStyle(PocketColor.onSurfaceVariant)
-        }
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .fixedSize()
-        .accessibilityHidden(true)
     }
 }
 
@@ -841,3 +786,5 @@ private struct CreditSearch: @unchecked Sendable {
 
     func run() -> Result { Result(value: simulator.computeInference()) }
 }
+
+// MARK: Subject trend
