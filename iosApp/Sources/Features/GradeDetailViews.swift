@@ -626,6 +626,8 @@ struct GradeCreditSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var simulator: PocketSimulator?
     @State private var missing = false
+    @State private var readError: String?
+    @State private var attempt = 0
     @State private var revision = 0
     let examValue: String
 
@@ -635,7 +637,20 @@ struct GradeCreditSettingsSheet: View {
         } else {
             NavigationStack {
                 Group {
-                    if missing {
+                    if let readError {
+                        // Android keeps the editor closed when stored credits can't be read.
+                        ContentUnavailableView {
+                            Label("無法讀取學分設定", systemImage: "exclamationmark.triangle")
+                        } description: {
+                            Text(readError)
+                        } actions: {
+                            Button("重試") {
+                                self.readError = nil
+                                attempt += 1
+                            }
+                            .accessibilityIdentifier("credits-retry")
+                        }
+                    } else if missing {
                         ContentUnavailableView("成績尚未載入", systemImage: "number",
                                                description: Text("載入這次考試的成績後才能設定學分。"))
                     } else {
@@ -644,11 +659,18 @@ struct GradeCreditSettingsSheet: View {
                 }
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("關閉") { dismiss() } } }
             }
-            .task(id: examValue) {
+            .task(id: attempt) {
                 guard let made = PocketGrades.shared.simulator(examValue: examValue) else { missing = true; return }
                 // Credits the student confirmed for this exam earlier, as the simulator restores them.
-                if let live = model.account, let json = await live.simulatorCredits(examValue: examValue) {
-                    _ = made.restoreCredits(json: json)
+                if let live = model.account {
+                    do {
+                        if let json = try await live.storedSimulatorCredits(examValue: examValue) {
+                            _ = made.restoreCredits(json: json)
+                        }
+                    } catch {
+                        readError = error.message
+                        return
+                    }
                 }
                 simulator = made
             }
