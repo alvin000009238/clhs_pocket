@@ -48,5 +48,6 @@ class StartupBenchmark {
         setupBlock = { ensureDemoSession() },
     ) {
         startActivityAndWait()
+        awaitFullyDrawnFrame()
     }
 }

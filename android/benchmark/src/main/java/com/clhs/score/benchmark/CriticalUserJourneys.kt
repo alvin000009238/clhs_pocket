@@ -43,6 +43,17 @@ internal fun MacrobenchmarkScope.ensureDemoSession() {
     pressHome()
 }
 
+/**
+ * Keeps the trace running until the frame after reportFullyDrawn reaches RenderThread.
+ * StartupTimingMetric fails the run when a late full display is cut off by trace stop.
+ */
+internal fun MacrobenchmarkScope.awaitFullyDrawnFrame() {
+    check(device.wait(Until.hasObject(By.desc("首頁")), UI_TIMEOUT_MILLIS)) {
+        "Demo startup did not reach home"
+    }
+    device.waitForIdle()
+}
+
 internal fun MacrobenchmarkScope.openDemoDestination(
     destinationDescription: String,
     contentText: String,
