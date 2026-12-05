@@ -4,6 +4,7 @@ import SwiftUI
 struct OnboardingView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @State private var step = Step.welcome
     @State private var showingLogin = false
 
@@ -57,7 +58,8 @@ struct OnboardingView: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("步驟 \(step.rawValue + 1)，共 \(Step.allCases.count) 步")
+            .accessibilityLabel("首次設定進度")
+            .accessibilityValue("第 \(step.rawValue + 1) 步，共 \(Step.allCases.count) 步：\(["歡迎", "外觀", "通知", "帳號"][step.rawValue])")
 
             Color.clear.frame(width: 44, height: 44)
         }
@@ -98,6 +100,25 @@ struct OnboardingView: View {
                     .accessibilityAddTraits(model.appearance == option ? .isSelected : [])
                     .accessibilityIdentifier("onboarding-appearance-\(option.rawValue)")
                 }
+                if colorScheme == .dark {
+                    Toggle(isOn: Bindable(model).pureBlack) {
+                        HStack(spacing: 14) {
+                            PocketIconTile(systemImage: "moon.stars.fill", size: 40)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("AMOLED 純黑")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(PocketColor.onSurface)
+                                Text("深色模式使用純黑背景")
+                                    .font(.subheadline)
+                                    .foregroundStyle(PocketColor.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    .padding(16)
+                    .background(PocketColor.surfaceLow, in: .rect(cornerRadius: PocketMetrics.innerRadius, style: .continuous))
+                    .transition(.opacity)
+                    .accessibilityIdentifier("onboarding-pure-black")
+                }
             }
             .padding(.top, 28)
         case .notifications:
@@ -105,8 +126,8 @@ struct OnboardingView: View {
             title("需要時提醒你", "通知只在這台裝置上產生，內容不會離開手機。")
             VStack(spacing: 12) {
                 feature("clock.fill", "上課提醒", "下一堂課開始前提醒教室與科目。")
-                feature("chart.line.uptrend.xyaxis", "成績更新", "校務系統公布新成績時通知你。")
-                feature("megaphone.fill", "重要公告", "置頂公告與行事曆倒數。")
+                feature("chart.line.uptrend.xyaxis", "成績更新", "當有新成績公布時通知你。")
+                feature("megaphone.fill", "重要公告", "當學校有新公告時通知你。")
             }
             .padding(.top, 28)
         case .account:
