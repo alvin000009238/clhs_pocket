@@ -528,6 +528,48 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertFalse(done.waitForExistence(timeout: 3), "the signed-out account's draft does not come back")
     }
 
+    /// Android's 「本學期加權平均」 card opens 歷次走勢圖; metrics, export and the subject entry follow it.
+    func testSubjectTrendMatchesAndroid() {
+        launch(onboarded: true, session: "demo")
+        tab("成績").tap()
+        if app.buttons["分析"].firstMatch.waitForExistence(timeout: 5) { app.buttons["分析"].firstMatch.tap() }
+        let card = app.buttons["trend-overview"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        XCTAssertTrue(card.label.contains("本學期加權平均"), card.label)
+        capture("33-trend-card")
+        reveal(card)
+        card.tap()
+
+        XCTAssertTrue(app.navigationBars["歷次走勢圖"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["trend-chart"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["trend-subjects"].exists, "加權平均 needs no subject choice")
+        capture("34-trend")
+        app.buttons["trend-metric-RAW_SCORE"].tap()
+        XCTAssertTrue(app.buttons["trend-subjects"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["trend-legend-國文"].exists || app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'trend-legend-'")).count == 3)
+        capture("35-trend-raw")
+        app.buttons["trend-export"].tap()
+        XCTAssertTrue(app.images["trend-export-preview"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["trend-export-share"].waitForExistence(timeout: 5))
+        capture("36-trend-export")
+        app.buttons["關閉"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
+
+        let gradesSegment = app.segmentedControls.buttons["成績"]
+        if gradesSegment.waitForExistence(timeout: 5) { gradesSegment.tap() }
+        let subject = app.buttons["subject-0"]
+        XCTAssertTrue(subject.waitForExistence(timeout: 10))
+        reveal(subject)
+        subject.tap()
+        let entry = app.buttons["subject-trend-entry"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        reveal(entry)
+        entry.tap()
+        // One subject on 原始分 offers the 班級平均 overlay, as on Android.
+        XCTAssertTrue(app.buttons["trend-class-average"].waitForExistence(timeout: 10))
+        capture("37-trend-subject")
+    }
+
     func testGradesAreExportedAsCSV() {
         launch(onboarded: true, session: "demo")
         tab("成績").tap()
