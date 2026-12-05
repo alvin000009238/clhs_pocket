@@ -24,6 +24,7 @@ private var trendMetrics: [PocketTrendMetric] {
 /// Android's 歷次走勢圖 (`SubjectTrendScreen`): metric chips, one chart, the tapped exam's detail,
 /// 統計摘要 and the term/subject filters; 匯出圖表 shares the chart with its value table.
 struct SubjectTrendView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
     let subject: String?
@@ -184,7 +185,7 @@ struct SubjectTrendView: View {
     }
 
     private var legend: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), alignment: .leading)], alignment: .leading, spacing: 8) {
+        TrendLegendFlow(spacing: 8) {
             ForEach(state.legend(), id: \.baseName) { item in
                 let isOn = highlighted == item.baseName
                 Button {
@@ -193,10 +194,11 @@ struct SubjectTrendView: View {
                     HStack(spacing: 6) {
                         Circle().fill(TrendPalette.color(item.colorIndex)).frame(width: 10, height: 10)
                         Text(item.label).font(.subheadline.weight(isOn ? .semibold : .regular)).foregroundStyle(PocketColor.onSurface)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     }
                     .padding(.horizontal, 10)
-                    .frame(minHeight: 36)
-                    .background(isOn ? PocketColor.primary.opacity(0.14) : .clear, in: .capsule)
+                    .frame(minHeight: 44)
+                    .background(isOn ? TrendPalette.color(item.colorIndex).opacity(0.18) : PocketColor.surfaceLow, in: .capsule)
                     .contentShape(.capsule)
                 }
                 .buttonStyle(.plain)
@@ -247,7 +249,7 @@ struct SubjectTrendView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("trend-years")
                 if state.metric != .overallSummary {
-                    let count = state.selectedSubjectKeys.count
+                    let count = state.legend().count
                     Button(count == 0 ? "選擇科目" : "選擇科目（\(count)）", systemImage: "books.vertical") { showsSubjects = true }
                         .buttonStyle(.bordered)
                         .frame(maxWidth: .infinity)
@@ -766,5 +768,44 @@ private struct TrendExportPage: View {
         }
         .padding(32)
         .background(.white)
+    }
+}
+
+/// Legend chips that wrap to the next row, as Android's `FlowRow`.
+private struct TrendLegendFlow: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        let rows = rows(width: width, subviews: subviews)
+        let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(rows.count - 1, 0))
+        return CGSize(width: proposal.width ?? rows.map(\.width).max() ?? 0, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(width: bounds.width, subviews: subviews) {
+            var x = bounds.minX
+            for (index, size) in row.items {
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + spacing
+        }
+    }
+
+    private func rows(width: CGFloat, subviews: Subviews) -> [(items: [(Int, CGSize)], width: CGFloat, height: CGFloat)] {
+        var rows: [(items: [(Int, CGSize)], width: CGFloat, height: CGFloat)] = []
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            if let last = rows.last, !last.items.isEmpty, last.width + spacing + size.width <= width {
+                rows[rows.count - 1].items.append((index, size))
+                rows[rows.count - 1].width += spacing + size.width
+                rows[rows.count - 1].height = max(last.height, size.height)
+            } else {
+                rows.append(([(index, size)], size.width, size.height))
+            }
+        }
+        return rows
     }
 }
