@@ -105,8 +105,8 @@ final class DuoTourUITests: XCTestCase {
         back(); back()
         tap(app.buttons["campus-行事曆"], "行事曆"); capture("33-calendar")
         rotate(other); capture("33b-calendar-rotated"); rotate(orientation)
-        app.segmentedControls["calendar-mode"].buttons["列表"].tap(); sleep(1); capture("34-agenda")
-        app.segmentedControls["calendar-mode"].buttons["月曆"].tap(); sleep(1)
+        app.buttons["calendar-mode-agenda"].tap(); sleep(1); capture("34-agenda")
+        app.buttons["calendar-mode-month"].tap(); sleep(1)
         tap(app.buttons["calendar-add"], "calendar-add")
         let title = app.textFields.firstMatch
         if title.waitForExistence(timeout: 3) { title.tap(); title.typeText("旋轉測試") }

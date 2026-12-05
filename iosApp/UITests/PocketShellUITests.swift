@@ -707,7 +707,7 @@ final class PocketShellUITests: XCTestCase {
         capture("56-calendar-day")
         app.buttons["calendar-next"].tap()
         XCTAssertEqual(app.buttons["calendar-title"].label, "2026 年 12 月")
-        app.segmentedControls["calendar-mode"].buttons["列表"].tap()
+        app.buttons["calendar-mode-agenda"].tap()
         capture("57-calendar-list")
 
         tab("校園").tap()
@@ -998,7 +998,7 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertFalse(app.buttons["day-2026-11-26"].label.contains("個人行程"), app.buttons["day-2026-11-26"].label)
 
         // The agenda and search include personal events.
-        app.segmentedControls["calendar-mode"].buttons["列表"].tap()
+        app.buttons["calendar-mode-agenda"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["calendar-agenda"].waitForExistence(timeout: 5))
         // The agenda opens at the selected day (11/26); at accessibility sizes the 11/19 row sits above the screen.
         let agendaRow = starting("社團成果發表彩排")
