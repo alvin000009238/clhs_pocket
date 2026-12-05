@@ -39,12 +39,12 @@ final class TrendChartHitTests: XCTestCase {
         let near = TrendLineChart.Candidate(series: "數學", exam: 0, distance: 20)
         let label = (series: "英文", exam: Int32(2))
         // A point under the finger beats the label; a label beats a point only within the 32pt tolerance.
-        XCTAssertEqual(TrendLineChart.resolve(nearest: .init(series: "數學", exam: 0, distance: 3), hitRadius: 4.2, labelPoint: label)?.series, "數學")
-        XCTAssertEqual(TrendLineChart.resolve(nearest: near, hitRadius: 4.2, labelPoint: label)?.series, "英文")
-        XCTAssertEqual(TrendLineChart.resolve(nearest: near, hitRadius: 4.2, labelPoint: nil)?.series, "數學")
+        XCTAssertEqual(TrendLineChart.resolve(nearest: .init(series: "數學", exam: 0, distance: 3), hitRadius: 4.2, labelPoint: label, bandPoint: nil)?.series, "數學")
+        XCTAssertEqual(TrendLineChart.resolve(nearest: near, hitRadius: 4.2, labelPoint: label, bandPoint: nil)?.series, "英文")
+        XCTAssertEqual(TrendLineChart.resolve(nearest: near, hitRadius: 4.2, labelPoint: nil, bandPoint: nil)?.series, "數學")
         // A label with no point and nothing within 32pt selects nothing, so the old selection is cleared.
-        XCTAssertNil(TrendLineChart.resolve(nearest: .init(series: "數學", exam: 0, distance: 40), hitRadius: 4.2, labelPoint: nil))
-        XCTAssertNil(TrendLineChart.resolve(nearest: nil, hitRadius: 0, labelPoint: nil))
+        XCTAssertNil(TrendLineChart.resolve(nearest: .init(series: "數學", exam: 0, distance: 40), hitRadius: 4.2, labelPoint: nil, bandPoint: nil))
+        XCTAssertNil(TrendLineChart.resolve(nearest: nil, hitRadius: 0, labelPoint: nil, bandPoint: nil))
         XCTAssertNil(TrendLineChart.point(inExam: 1, chart: chart([("數學", [0, 2])]), highlighted: nil))
     }
 
@@ -55,5 +55,20 @@ final class TrendChartHitTests: XCTestCase {
         XCTAssertEqual(TrendLineChart.termBoundary(0, xs: xs, width: 160), 0)
         XCTAssertEqual(TrendLineChart.termBoundary(2, xs: xs, width: 160), 70)
         XCTAssertEqual(TrendLineChart.termBoundary(4, xs: xs, width: 160), 160)
+    }
+
+    func testASlantedLabelOverTheNextColumnSelectsItsOwnExam() {
+        let pivot = CGPoint(x: 100, y: 200)
+        let size = CGSize(width: 60, height: 14)
+        // A point 10pt into the label's own frame, turned by the label's -36°.
+        XCTAssertTrue(TrendLineChart.labelContains(CGPoint(x: 70.94, y: 229.77), pivot: pivot, size: size, index: 1))
+        XCTAssertFalse(TrendLineChart.labelContains(CGPoint(x: 130, y: 229.77), pivot: pivot, size: size, index: 1))
+        XCTAssertFalse(TrendLineChart.labelContains(CGPoint(x: 60, y: 207), pivot: pivot, size: size, index: 1), "the unrotated frame is not the label")
+
+        let near = TrendLineChart.Candidate(series: "數學", exam: 0, distance: 20)
+        let band = (series: "英文", exam: Int32(1))
+        XCTAssertEqual(TrendLineChart.resolve(nearest: near, hitRadius: 4.2, labelPoint: (series: "國文", exam: 2), bandPoint: band)?.series, "國文")
+        XCTAssertEqual(TrendLineChart.resolve(nearest: near, hitRadius: 4.2, labelPoint: nil, bandPoint: band)?.series, "數學", "a point within 32pt beats the band")
+        XCTAssertEqual(TrendLineChart.resolve(nearest: nil, hitRadius: 0, labelPoint: nil, bandPoint: band)?.exam, 1)
     }
 }
