@@ -468,6 +468,23 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["credits-done"].tap()
     }
 
+    func testDeepLinkClosesSheetsOverItsDestination() {
+        launch(onboarded: true, session: "demo")
+        tab("成績").tap()
+        let menu = app.buttons["grades-menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        menu.tap()
+        app.buttons["grades-menu-reminders"].tap()
+        let done = app.buttons["完成"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "the reminders sheet covers 成績")
+        app.open(URL(string: "clhspocket://grades")!)
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5), "the link closes the sheet over its destination")
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+        app.buttons["grades-menu-reminders"].tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "the sheet opens again after the link closed it")
+    }
+
     func testGradesAreExportedAsCSV() {
         launch(onboarded: true, session: "demo")
         tab("成績").tap()
