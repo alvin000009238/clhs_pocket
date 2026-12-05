@@ -117,6 +117,7 @@ final class AppModel {
     private let fixedClock: PocketClock?
 
     private var storedClock: PocketClock
+    @ObservationIgnored private var nextWeekRequestedFor: String?
     /// Every screen derives its content from the clock, so it also carries the live-data revision.
     var clock: PocketClock {
         _ = live?.revision
@@ -495,6 +496,17 @@ final class AppModel {
     func refreshClock() {
         let next = fixedClock ?? AppModel.systemClock()
         if next != storedClock { storedClock = next }
+        loadNextWeekIfDue()
+    }
+
+    /// Android #288: an app left open past the week's last class day loads next week at Taipei
+    /// 00:00, once per week; an unpublished next week keeps the current one.
+    private func loadNextWeekIfDue() {
+        guard let live = account, let week = PocketSchedules.shared.weekAwaitingNext(clock: storedClock),
+              week != nextWeekRequestedFor else { return }
+        nextWeekRequestedFor = week
+        let choice = live.scheduleChoice
+        Task { await live.loadSchedule(classValue: choice.classValue, yearValue: choice.yearValue) }
     }
 
     func widgets(columns: Int) -> [PocketWidget] {
