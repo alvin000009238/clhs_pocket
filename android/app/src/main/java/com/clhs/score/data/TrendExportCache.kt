@@ -13,8 +13,12 @@ internal object TrendExportCache {
     private val epoch = AtomicLong()
     val generation: Long get() = epoch.get()
 
-    fun <T> withActiveGeneration(generation: Long, block: () -> T): T = synchronized(lock) {
+    fun requireActiveGeneration(generation: Long) {
         if (generation != epoch.get()) throw CancellationException("Trend export session ended")
+    }
+
+    fun <T> withActiveGeneration(generation: Long, block: () -> T): T = synchronized(lock) {
+        requireActiveGeneration(generation)
         block()
     }
 

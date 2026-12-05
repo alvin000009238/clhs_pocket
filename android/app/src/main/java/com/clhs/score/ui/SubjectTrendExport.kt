@@ -11,7 +11,6 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
-import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -775,10 +774,23 @@ internal class TrendExportStaging(
         return candidate.takeIf { it.isFile }
     }
 
-    fun consumePending(relativePath: String, copyTo: (File) -> Unit): Boolean {
+    fun writePendingTo(relativePath: String, generation: Long, openDestination: () -> OutputStream): Boolean {
         val file = resolvePending(relativePath) ?: return false
         return try {
-            copyTo(file)
+            val source = TrendExportCache.withActiveGeneration(generation) { file.inputStream() }
+            source.use { input ->
+                TrendExportCache.requireActiveGeneration(generation)
+                openDestination().use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        TrendExportCache.requireActiveGeneration(generation)
+                        val bytesRead = input.read(buffer)
+                        if (bytesRead < 0) break
+                        output.write(buffer, 0, bytesRead)
+                    }
+                    output.flush()
+                }
+            }
             true
         } finally {
             deletePendingParent(file)
@@ -884,20 +896,8 @@ internal fun rememberTrendExportSaveController(
             try {
                 val copied = if (stagedPath != null) {
                     withContext(Dispatchers.IO) {
-                        TrendExportCache.withActiveGeneration(cacheGeneration) {
-                            staging.consumePending(stagedPath) { stagedFile ->
-                                val resolver = context.contentResolver
-                                try {
-                                    val stream = requireNotNull(resolver.openOutputStream(uri, "wt"))
-                                    BufferedOutputStream(stream).use { output ->
-                                        stagedFile.inputStream().use { input -> input.copyTo(output) }
-                                        output.flush()
-                                    }
-                                } catch (error: Exception) {
-                                    runCatching { DocumentsContract.deleteDocument(resolver, uri) }
-                                    throw error
-                                }
-                            }
+                        staging.writePendingTo(stagedPath, cacheGeneration) {
+                            requireNotNull(context.contentResolver.openOutputStream(uri, "wt"))
                         }
                     }
                 } else {

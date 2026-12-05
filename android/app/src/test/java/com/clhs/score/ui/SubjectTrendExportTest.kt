@@ -1,19 +1,26 @@
 package com.clhs.score.ui
 
 import androidx.compose.ui.graphics.Color
+import com.clhs.score.data.TrendExportCache
 import com.clhs.score.viewmodel.TrendMetric
+import kotlinx.coroutines.CancellationException
+import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.After
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class SubjectTrendExportTest {
     private val formatLocale = Locale.getDefault(Locale.Category.FORMAT)
@@ -191,13 +198,11 @@ class SubjectTrendExportTest {
 
         // Simulate process death by constructing a brand-new staging instance that only has the saved relative path.
         val recreatedStaging = TrendExportStaging(shareDir, pendingDir)
-        var copiedBytes: ByteArray? = null
-        val consumed = recreatedStaging.consumePending(relativePath) { file ->
-            copiedBytes = file.readBytes()
-        }
+        val destination = ByteArrayOutputStream()
+        val consumed = recreatedStaging.writePendingTo(relativePath, TrendExportCache.generation) { destination }
 
         assertTrue(consumed)
-        assertArrayEquals(expectedBytes, copiedBytes)
+        assertArrayEquals(expectedBytes, destination.toByteArray())
         assertNull(recreatedStaging.resolvePending(relativePath))
         assertTrue(pendingDir.listFiles().orEmpty().isEmpty())
     }
@@ -213,14 +218,59 @@ class SubjectTrendExportTest {
         val staging = TrendExportStaging(shareDir, pendingDir)
 
         var invoked = false
-        assertFalse(staging.consumePending("missing-dir/chart.png") {
+        val generation = TrendExportCache.generation
+        assertFalse(staging.writePendingTo("missing-dir/chart.png", generation) {
             invoked = true
-            existingDestination.writeBytes(it.readBytes())
+            existingDestination.outputStream()
         })
-        assertFalse(staging.consumePending("../${outsideFile.name}") { invoked = true })
+        assertFalse(staging.writePendingTo("../${outsideFile.name}", generation) {
+            invoked = true
+            existingDestination.outputStream()
+        })
         assertFalse(invoked)
         assertTrue(outsideFile.exists())
         assertArrayEquals("existing-chart-content".encodeToByteArray(), existingDestination.readBytes())
+    }
+
+    @Test
+    fun rejectedDestinationStreamDiscardsOnlyTheStagedExport() {
+        val staging = TrendExportStaging(tempFolder.newFolder("share"), tempFolder.newFolder("pending"))
+        val path = staging.stagePending("chart.pdf") { it.write(1) }
+        val file = tempFolder.newFile("existing.pdf").apply { writeText("original PDF") }
+
+        assertThrows(IOException::class.java) {
+            staging.writePendingTo(path, TrendExportCache.generation) {
+                throw IOException("Provider rejected the write to ${file.name}")
+            }
+        }
+
+        assertEquals("original PDF", file.readText())
+        assertNull(staging.resolvePending(path))
+    }
+
+    @Test
+    fun destinationCanWaitForLogoutWithoutHoldingTheCacheLock() {
+        val staging = TrendExportStaging(tempFolder.newFolder("share"), tempFolder.newFolder("pending"))
+        val path = staging.stagePending("chart.pdf") { it.write(1) }
+        val generation = TrendExportCache.generation
+        val cacheRoot = tempFolder.newFolder("logout-cache")
+        val cachedShare = File(cacheRoot, TrendExportCache.SHARE_DIRECTORY).apply { mkdir() }
+        File(cachedShare, "old.pdf").writeText("old account")
+        val executor = Executors.newSingleThreadExecutor()
+        val destination = ByteArrayOutputStream()
+        try {
+            assertThrows(CancellationException::class.java) {
+                staging.writePendingTo(path, generation) {
+                    executor.submit { TrendExportCache.clear(cacheRoot) }.get(5, TimeUnit.SECONDS)
+                    destination
+                }
+            }
+            assertFalse(cachedShare.exists())
+            assertEquals(0, destination.size())
+            assertNull(staging.resolvePending(path))
+        } finally {
+            executor.shutdownNow()
+        }
     }
 
     @Test
