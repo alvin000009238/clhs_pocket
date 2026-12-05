@@ -155,7 +155,9 @@ internal fun buildWidgetScheduleSnapshot(
     val switchDay = report.refreshAt()?.datePart()?.takeIf { day ->
         following != null && followingFirst != null && followingLast != null &&
             day.epochDay() > today.epochDay() && day.epochDay() <= lastDay.epochDay() + 1 &&
-            day.epochDay() <= followingLast.epochDay()
+            day.epochDay() <= followingLast.epochDay() &&
+            // Next week must pass the same checks as this one; a report the resolver rejects keeps this week.
+            resolveCourses(following, instantOfEpochMilli(day.startMillis()), remindBeforeClass = true).scheduleAvailable
     }
     val switchMillis = switchDay?.startMillis()
     val segments = if (switchDay == null || following == null || followingFirst == null || followingLast == null) {
