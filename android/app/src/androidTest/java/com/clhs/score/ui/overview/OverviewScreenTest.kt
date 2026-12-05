@@ -89,7 +89,7 @@ class OverviewScreenTest {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
                 ScoreTheme {
                     Box(Modifier.width(379.dp)) {
-                        EventGroup(listOf(item), listOf(event), today.toLocalDate(), false, false, onOpenDestination = {})
+                        EventGroup(listOf(item), OverviewState(now = today, calendarEvents = listOf(event)), onOpenDestination = {})
                     }
                 }
             }

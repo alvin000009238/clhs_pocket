@@ -35,6 +35,28 @@ class SimulatorCreditStateOwnerTest {
     private val names = report.subjects.map { cleanSubjectName(it.subjectName) }
 
     @Test
+    fun mergedSubjectKeepsPreviouslyConfirmedCreditWeight() = runTest {
+        val physics = report.subjects.first().copy(
+            subjectName = "選修物理-電磁",
+            mergedSubjectNames = listOf("選修物理-電磁", "選修物理-波動"),
+        )
+        val mergedReport = report.copy(subjects = listOf(physics))
+        val originalCredits = mapOf("選修物理-電磁" to 2, "選修物理-波動" to 1)
+        val repository = FakeGradeRepository()
+        repository.saveSimulatorCredits(
+            session, "114_1", "E1",
+            SavedSimulatorCredits(originalCredits.keys.sorted(), originalCredits, "manual"),
+        )
+        val owner = SimulatorCreditStateOwner(repository, this)
+        owner.open(session, "114_1", "E1", mergedReport) { true }
+        runCurrent()
+
+        assertEquals(mapOf(physics.subjectName to 3), owner.state.value.appliedCredits)
+        assertTrue(owner.state.value.confirmed)
+        assertEquals(originalCredits, repository.loadSimulatorCredits(session, "114_1", "E1")?.credits)
+    }
+
+    @Test
     fun switchingExamsWaitsForCurrentCreditsBeforeShowingAttention() = runTest {
         val repository = FakeGradeRepository()
         repository.saveSimulatorCredits(

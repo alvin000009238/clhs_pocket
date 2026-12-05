@@ -34,16 +34,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.clhs.score.data.GradeStandard
+import com.clhs.score.data.SubjectScore
+import com.clhs.score.data.hasValidScore
 import com.clhs.score.data.SubjectAnalysis
 import com.clhs.score.data.cleanSubjectName
 import com.clhs.score.data.deltaText
@@ -53,7 +55,6 @@ import com.clhs.score.ui.theme.ScoreTheme
 import com.clhs.score.ui.theme.PocketMotion
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.math.roundToInt
 
 internal object SubjectCardBringIntoViewSpec : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
@@ -179,7 +180,7 @@ internal fun SubjectCard(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     analysis.standard?.let { standard ->
-                        StandardPositionBar(
+                        ClassGradeStandards(
                             score = subject.scoreValue,
                             standard = standard,
                         )
@@ -403,96 +404,64 @@ private fun DistributionRow(item: com.clhs.score.data.ScoreDistribution, total: 
 }
 
 @Composable
-internal fun StandardPositionBar(score: Double, standard: GradeStandard) {
-    val marks = listOfNotNull(
-        standard.bottom?.let { StandardMarkSpec("底", it) },
-        standard.back?.let { StandardMarkSpec("後", it) },
-        standard.average?.let { StandardMarkSpec("均", it) },
-        standard.front?.let { StandardMarkSpec("前", it) },
-        standard.top?.let { StandardMarkSpec("頂", it) },
+internal fun ClassGradeStandards(
+    score: Double?,
+    standard: GradeStandard,
+    showStandardDeviation: Boolean = true,
+) {
+    val marks = listOf(
+        "底標" to standard.bottom,
+        "後標" to standard.back,
+        "均標" to standard.average,
+        "前標" to standard.front,
+        "頂標" to standard.top,
     )
-    val low = marks.minOfOrNull { it.value } ?: 0.0
-    val high = marks.maxOfOrNull { it.value }?.coerceAtLeast(low + 1.0) ?: 100.0
-    val fraction = ((score - low) / (high - low)).coerceIn(0.0, 1.0).toFloat()
+    val reached = score?.let { currentScore ->
+        marks.asReversed()
+            .filter { (_, value) -> value != null && currentScore >= value }
+            .maxByOrNull { (_, value) -> value ?: Double.NEGATIVE_INFINITY }
+    }
+    val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("班級五標", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .weight(fraction.coerceAtLeast(0.001f))
-                    .height(6.dp)
-                    .background(MaterialTheme.colorScheme.secondary, RoundedCornerShape(999.dp)),
-            )
-            Box(
-                modifier = Modifier
-                    .width(12.dp)
-                    .height(20.dp)
-                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(999.dp)),
-            )
-            Box(
-                modifier = Modifier
-                    .weight((1f - fraction).coerceAtLeast(0.001f))
-                    .height(6.dp)
-                    .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(999.dp)),
-            )
-        }
-        ProportionalStandardMarks(marks = marks, low = low, high = high)
-        Text(
-            text = "標準差 ${standard.standardDeviation?.toString() ?: "--"}",
-            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-private data class StandardMarkSpec(
-    val label: String,
-    val value: Double,
-)
-
-@Composable
-private fun ProportionalStandardMarks(marks: List<StandardMarkSpec>, low: Double, high: Double) {
-    val range = (high - low).takeIf { it > 0.0 } ?: 1.0
-    Layout(
-        modifier = Modifier.fillMaxWidth(),
-        content = {
+        Text("班級五標", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             marks.forEach { mark ->
-                StandardMark(modifier = Modifier, label = mark.label, value = mark.value)
+                val (label, value) = mark
+                val isReached = mark == reached
+                val shape = MaterialTheme.shapes.medium
+                Column(
+                    modifier = Modifier.weight(1f)
+                        .background(if (isReached) colors.primaryContainer else Color.Transparent, shape)
+                        .semantics(mergeDescendants = true) {
+                            if (isReached) stateDescription = "本次已達"
+                        }
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isReached) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = value?.takeIf { it.isFinite() }?.toBigDecimal()?.stripTrailingZeros()?.toPlainString() ?: "--",
+                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                        color = if (isReached) colors.onPrimaryContainer else colors.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
-        },
-    ) { measurables, constraints ->
-        val placeables = measurables.map { measurable ->
-            measurable.measure(constraints.copy(minWidth = 0))
         }
-        val width = constraints.maxWidth
-        val height = placeables.maxOfOrNull { it.height } ?: 0
-        layout(width, height) {
-            placeables.forEachIndexed { index, placeable ->
-                val mark = marks[index]
-                val fraction = ((mark.value - low) / range).coerceIn(0.0, 1.0)
-                val x = (fraction * width - placeable.width / 2.0)
-                    .roundToInt()
-                    .coerceIn(0, (width - placeable.width).coerceAtLeast(0))
-                placeable.placeRelative(x, 0)
-            }
+        if (showStandardDeviation) {
+            Text(
+                text = "標準差 ${standard.standardDeviation?.toString() ?: "--"}",
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                color = colors.onSurfaceVariant,
+            )
         }
-    }
-}
-
-@Composable
-private fun StandardMark(modifier: Modifier, label: String, value: Double?) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            text = value.formatCompactScore(),
-            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-            color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.SemiBold,
-        )
     }
 }
 
@@ -549,4 +518,6 @@ private fun scoreColor(score: Double): Color = when {
     else -> ScoreTheme.semanticColors.negative
 }
 
-private fun Double?.formatCompactScore(): String = this?.let { "%.0f".format(it) } ?: "--"
+
+internal fun SubjectScore.scoreDisplayText(): String =
+    scoreDisplay.ifBlank { if (hasValidScore()) "%.1f".format(scoreValue) else "--" }

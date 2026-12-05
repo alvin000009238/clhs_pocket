@@ -72,6 +72,7 @@ ICONS = (
     "bookmark",
     "bookmark_add",
     "bookmark_added",
+    "push_pin",
     "share",
     "description",
     "battery_saver",
@@ -79,11 +80,20 @@ ICONS = (
     "download",
     "arrow_outward",
     "keyboard_arrow_down",
+    "keyboard_arrow_left",
     "keyboard_arrow_right",
     "keyboard_arrow_up",
     "menu",
     "code",
     "license",
+    "trending_up",
+    "calculate",
+    "compare_arrows",
+    "tune",
+    "warning",
+    "edit",
+    "insights",
+    "workspace_premium",
 )
 
 AAR_GROUP_PATH = Path("dev.vicart/compose-material-symbols-android/1.0.2")
