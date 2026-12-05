@@ -40,18 +40,22 @@ enum class OverviewItemKind {
     ScheduleChange,
     CalendarEvent,
     GradeUpdate,
+    AppUpdate,
     Announcement,
 }
 
 fun OverviewItemKind.isPrivate(): Boolean = when (this) {
-    OverviewItemKind.CalendarEvent, OverviewItemKind.Announcement -> false
+    OverviewItemKind.CalendarEvent, OverviewItemKind.Announcement, OverviewItemKind.AppUpdate -> false
     else -> true
 }
 
 sealed interface OverviewDestination {
+    data object AppUpdate : OverviewDestination
     data object Schedule : OverviewDestination
     data object Calendar : OverviewDestination
-    data class CalendarEvent(val id: String) : OverviewDestination
+    data class CalendarEvent(val id: String, val fromCountdown: Boolean = false) : OverviewDestination
+    data class PersonalCalendarEvent(val id: String, val fromCountdown: Boolean = false) : OverviewDestination
+    data object NewPersonalCalendarEvent : OverviewDestination
     data object Announcements : OverviewDestination
     data class GradeExam(val yearValue: String, val examValue: String) : OverviewDestination
     data class Announcement(
@@ -74,7 +78,12 @@ data class OverviewItem(
     val eventTime: LocalDateTime? = null,
     val order: Int = 0,
     val displayDate: LocalDate? = null,
+    val courseChange: OverviewCourseChange? = null,
 )
+
+data class OverviewCourseKey(val date: LocalDate, val period: Int)
+
+data class OverviewCourseChange(val key: OverviewCourseKey, val type: com.clhs.score.data.ScheduleChangeType)
 
 data class OverviewState(
     val widgets: List<OverviewWidgetInstance>? = null,
@@ -83,6 +92,9 @@ data class OverviewState(
     val youBikeStations: Map<String, YouBikeState> = emptyMap(),
     val preferences: OverviewPreferences = OverviewPreferences(),
     val calendarEvents: List<SchoolCalendarEvent> = emptyList(),
+    val personalCalendarEvents: List<SchoolCalendarEvent> = emptyList(),
+    val personalCalendarFailed: Boolean = false,
+    val personalCalendarLoading: Boolean = false,
     val announcements: List<SchoolAnnouncement> = emptyList(),
     val now: LocalDateTime = schoolNow(),
     val countdowns: List<OverviewItem> = emptyList(),
@@ -129,7 +141,28 @@ data class OverviewHero(
     val courseProgress: Float? = null,
     val startsAt: LocalDateTime? = null,
     val endsAt: LocalDateTime? = null,
+    val teacherName: String = "",
+    val classroom: String = "",
+    val nextCourse: OverviewCourse? = null,
+    val scheduleChanges: List<OverviewItem> = emptyList(),
+    val courseKey: OverviewCourseKey? = null,
 )
+
+data class OverviewCourse(
+    val courseLabel: String,
+    val courseName: String,
+    val teacherName: String,
+    val classroom: String,
+    val startsAt: LocalDateTime?,
+    val endsAt: LocalDateTime?,
+    val key: OverviewCourseKey? = null,
+)
+
+/** Removed lessons remain standalone; absent keys must never consume an unrelated change. */
+fun OverviewHero.changesFor(key: OverviewCourseKey?): List<OverviewItem> =
+    if (key == null) emptyList() else scheduleChanges.filter {
+        it.courseChange?.key == key && it.courseChange.type != com.clhs.score.data.ScheduleChangeType.REMOVED
+    }
 
 sealed interface OverviewWeatherState {
     data object Loading : OverviewWeatherState
@@ -176,7 +209,7 @@ fun OverviewState.withPreferences(value: OverviewPreferences): OverviewState {
                 supportingText = displayTarget.countdownText(includeYear = displayTarget.datePart().yearNumber() != now.datePart().yearNumber(), includeTime = !it.isAllDay) +
                     if (ongoing || ended) " 結束" else " 開始",
                 label = label, icon = "calendar_today",
-                destination = OverviewDestination.CalendarEvent(it.id), eventTime = it.start,
+                destination = OverviewDestination.CalendarEvent(it.id, fromCountdown = true), eventTime = it.start,
                 displayDate = displayTarget.datePart(),
             )
         }

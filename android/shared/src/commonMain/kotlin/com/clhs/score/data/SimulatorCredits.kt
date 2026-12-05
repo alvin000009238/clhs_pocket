@@ -3,6 +3,7 @@ package com.clhs.score.data
 import com.clhs.score.shared.math.BigDecimal
 import com.clhs.score.shared.math.DECIMAL_ZERO
 import com.clhs.score.shared.math.RoundingMode
+import com.clhs.score.shared.math.decimalValueOf
 import com.clhs.score.shared.math.minus
 import com.clhs.score.shared.math.plus
 import com.clhs.score.shared.math.times
@@ -190,7 +191,7 @@ object SimulatorCredits {
         return Inference(status, rankedCandidates, possibleTotals, nodes, truncation)
     }
 
-    private fun isCoreSubject(name: String): Boolean =
+    fun isCoreSubject(name: String): Boolean =
         name in setOf("國", "數", "英") ||
             listOf("國文", "國語文", "數學", "英文", "英語文").any(name::contains)
 
@@ -202,8 +203,14 @@ object SimulatorCredits {
     private fun validCredits(credits: Map<String, Int>, names: List<String>): Boolean =
         credits.all { (name, credit) -> name in names && credit in 1..MAX_CREDITS }
 
-    fun subjectScore(subject: SubjectScore): BigDecimal? =
-        if (subject.absent || subject.cheating) null else decimal(subject.scoreDisplay)?.takeIf(::validScore)
+    fun subjectScore(subject: SubjectScore): BigDecimal? {
+        if (subject.absent || subject.cheating) return null
+        val display = subject.scoreDisplay.ifBlank {
+            val score = subject.score?.takeIf { it.isFinite() && it in 0.0..100.0 } ?: return null
+            decimalValueOf(score).stripTrailingZeros().toPlainString()
+        }
+        return decimal(display)?.takeIf(::validScore)
+    }
 
     private fun validScore(score: BigDecimal): Boolean =
         score.scale() in 0..8 && score.precision() <= 18 && score >= DECIMAL_ZERO && score <= hundred

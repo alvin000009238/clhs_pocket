@@ -301,7 +301,7 @@ class SchoolGradeClientTest {
     }
 
     @Test
-    fun currentWeekRefreshesAtLastClassEndInsteadOfWeekEndDate() {
+    fun currentWeekRefreshesAtMidnightAfterLastClassDay() {
         val report = ScheduleReport(
             "115_4",
             "230",
@@ -315,40 +315,39 @@ class SchoolGradeClientTest {
             ),
         )
 
-        assertFalse(report.shouldRefreshAt(LocalDateTime.parse("2026-07-24T11:59")))
-        assertTrue(report.shouldRefreshAt(LocalDateTime.parse("2026-07-24T12:00")))
+        assertFalse(report.shouldRefreshAt(LocalDateTime.parse("2026-07-24T23:59:59")))
+        assertTrue(report.shouldRefreshAt(LocalDateTime.parse("2026-07-25T00:00")))
         assertEquals(
             LocalDate.parse("2026-07-26"),
-            report.refreshTargetDateAt(LocalDateTime.parse("2026-07-24T12:00")),
+            report.refreshTargetDateAt(LocalDateTime.parse("2026-07-25T00:00")),
         )
         assertEquals(
-            LocalDateTime.parse("2026-07-24T12:00"),
+            LocalDateTime.parse("2026-07-25T00:00"),
             report.refreshAt(),
         )
     }
 
     @Test
-    fun currentWeekRefreshBoundaryHandlesPastInvalidAndUnknownPeriods() {
-        val unknownPeriod = ScheduleReport(
+    fun currentWeekRefreshBoundaryHandlesWeekendClassesEmptyAndInvalidWeeks() {
+        val saturdayClass = ScheduleReport(
             "115_4",
             "230",
             ScheduleScope.CURRENT_WEEK,
             weekStartDate = "2026-07-19",
             weekEndDate = "2026-07-25",
-            items = listOf(ScheduleItem(dayOfWeek = 5, period = 9, subjectName = "未知節次")),
+            items = listOf(ScheduleItem(dayOfWeek = 6, period = 9, subjectName = "未知節次")),
         )
-        val invalidDate = unknownPeriod.copy(weekStartDate = "invalid")
-        val emptyWeek = unknownPeriod.copy(items = emptyList())
-        val semester = unknownPeriod.copy(scope = ScheduleScope.SEMESTER)
+        val invalidDate = saturdayClass.copy(weekStartDate = "invalid")
+        val emptyWeek = saturdayClass.copy(items = emptyList())
+        val semester = saturdayClass.copy(scope = ScheduleScope.SEMESTER)
 
-        assertFalse(unknownPeriod.shouldRefreshAt(LocalDateTime.parse("2026-07-24T16:54")))
-        assertTrue(unknownPeriod.shouldRefreshAt(LocalDateTime.parse("2026-07-24T16:55")))
-        assertTrue(unknownPeriod.shouldRefreshAt(LocalDateTime.parse("2026-07-26T00:00")))
+        assertFalse(saturdayClass.shouldRefreshAt(LocalDateTime.parse("2026-07-25T23:59:59")))
+        assertTrue(saturdayClass.shouldRefreshAt(LocalDateTime.parse("2026-07-26T00:00")))
         assertFalse(emptyWeek.shouldRefreshAt(LocalDateTime.parse("2026-07-25T23:59")))
         assertTrue(emptyWeek.shouldRefreshAt(LocalDateTime.parse("2026-07-26T00:00")))
         assertEquals(
             LocalDate.parse("2026-07-26"),
-            unknownPeriod.refreshTargetDateAt(LocalDateTime.parse("2026-07-26T00:00")),
+            saturdayClass.refreshTargetDateAt(LocalDateTime.parse("2026-07-26T00:00")),
         )
         assertTrue(invalidDate.shouldRefreshAt(LocalDateTime.parse("2026-07-20T08:00")))
         assertFalse(semester.shouldRefreshAt(LocalDateTime.parse("2026-07-26T00:00")))
