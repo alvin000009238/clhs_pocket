@@ -1,5 +1,6 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -32,11 +33,13 @@ import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
 import java.util.concurrent.TimeUnit
 
+@Immutable
 @Serializable
 data class YouBikeStation(val id: String, val name: String, val latitude: Double? = null, val longitude: Double? = null, val district: String = "", val address: String = "") {
     companion object { val SCHOOL = YouBikeStation("500304002", "中壢高中", 24.9621, 121.2112) }
 }
 
+@Immutable
 data class YouBikeSnapshot(
     val availableBikes: Int,
     val emptyDocks: Int,
@@ -52,6 +55,7 @@ data class YouBikeSnapshot(
     }
 }
 
+@Immutable
 data class YouBikeState(
     val snapshot: YouBikeSnapshot? = null,
     val isRefreshing: Boolean = false,

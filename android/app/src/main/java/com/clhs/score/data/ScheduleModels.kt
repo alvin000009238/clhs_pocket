@@ -1,5 +1,6 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonArray
@@ -13,6 +14,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.temporal.TemporalAdjusters
 
+@Immutable
 @Serializable
 data class PeriodTime(val start: String, val end: String) {
     @Transient
@@ -46,12 +48,14 @@ val PERIOD_TIMES = listOf(
     PeriodTime("16:05", "16:55"),
 )
 
+@Immutable
 @Serializable
 data class ScheduleYearTermOption(
     val text: String,
     val value: String,
 )
 
+@Immutable
 @Serializable
 data class ScheduleClassOption(
     val text: String,
@@ -64,6 +68,7 @@ enum class ScheduleScope {
     CURRENT_WEEK,
 }
 
+@Immutable
 data class ScheduleWeekOption(
     val text: String,
     val value: String,
@@ -71,6 +76,7 @@ data class ScheduleWeekOption(
     val endDate: String,
 )
 
+@Immutable
 @Serializable
 data class ScheduleItem(
     val dayOfWeek: Int, // 1 for Monday, 7 for Sunday
@@ -82,6 +88,7 @@ data class ScheduleItem(
 
 const val SCHEDULE_SUBJECT_OVERRIDE_MAX_LENGTH = 80
 
+@Immutable
 @Serializable
 data class ScheduleSubjectOverride(
     val originalSubjectName: String,
@@ -142,6 +149,7 @@ enum class ScheduleChangeType {
     MODIFIED,
 }
 
+@Immutable
 @Serializable
 data class ScheduleChange(
     val type: ScheduleChangeType,
@@ -151,6 +159,7 @@ data class ScheduleChange(
     val weekItem: ScheduleItem? = null,
 )
 
+@Immutable
 @Serializable
 data class ScheduleReport(
     val yearTermValue: String,

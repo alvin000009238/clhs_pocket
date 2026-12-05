@@ -1,5 +1,6 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import java.math.BigDecimal
 import java.math.RoundingMode
 import kotlin.math.abs
@@ -8,6 +9,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
+@Immutable
 data class PercentileInfo(
     val rank: Int,
     val count: Int,
@@ -17,6 +19,7 @@ data class PercentileInfo(
     val percentLabel: String = "前 $topPercent%"
 }
 
+@Immutable
 data class SubjectAnalysis(
     val subject: SubjectScore,
     val standard: GradeStandard?,
@@ -29,6 +32,7 @@ data class SubjectAnalysis(
     val yearPercentile: PercentileInfo? = null,
 )
 
+@Immutable
 data class SubjectStrengthMetric(
     val subject: SubjectScore,
     val analysis: SubjectAnalysis,
@@ -36,6 +40,7 @@ data class SubjectStrengthMetric(
     val usesZScore: Boolean,
 )
 
+@Immutable
 data class ExamDifficultySummary(
     val hardestSubject: SubjectScore?,
     val easiestSubject: SubjectScore?,
@@ -44,6 +49,7 @@ data class ExamDifficultySummary(
     val averageSpread: Double?,
 )
 
+@Immutable
 data class ImprovementImpactItem(
     val subject: SubjectScore,
     val credit: Int,
@@ -56,6 +62,7 @@ data class ImprovementImpactItem(
     val projectedAverage: Double,
 )
 
+@Immutable
 data class ExamPairSubjectDiff(
     val subjectName: String,
     val baseSubjectName: String?,
@@ -76,6 +83,7 @@ data class ExamPairSubjectDiff(
     val relativeInsight: String?,
 )
 
+@Immutable
 data class ExamPairComparison(
     val baseLabel: String,
     val targetLabel: String,
@@ -91,11 +99,13 @@ data class ExamPairComparison(
     val subjectDiffs: List<ExamPairSubjectDiff>,
 )
 
+@Immutable
 data class AdjacentExams(
     val previous: HistoryExamRef? = null,
     val next: HistoryExamRef? = null,
 )
 
+@Immutable
 data class GradeAnalysis(
     val weightedAverage: Double,
     val highestScore: Double?,
@@ -108,6 +118,7 @@ data class GradeAnalysis(
     val subjects: List<SubjectAnalysis>,
 )
 
+@Immutable
 data class GradeTrendPoint(
     val examName: String,
     val weightedAverage: Double?,
@@ -115,6 +126,7 @@ data class GradeTrendPoint(
     val highestScore: Double?,
 )
 
+@Immutable
 data class GradeTrend(
     val points: List<GradeTrendPoint>,
 ) {
@@ -124,6 +136,7 @@ data class GradeTrend(
     val publishedPoints = points.filter { it.weightedAverage != null || it.classRank != null }
 }
 
+@Immutable
 data class HistoryExamRef(
     val yearTerm: YearTermOption,
     val exam: ExamOption,
@@ -133,6 +146,7 @@ data class HistoryExamRef(
     val examName: String = exam.text
 }
 
+@Immutable
 data class SimulationHistorySource(
     val yearTerm: YearTermOption,
     val exams: List<ExamOption>,
@@ -141,6 +155,7 @@ data class SimulationHistorySource(
     val label: String = "同學期前 ${exams.size} 次考試"
 }
 
+@Immutable
 data class GradeComparison(
     val previousExamName: String,
     val averageDelta: Double,
@@ -159,6 +174,7 @@ data class GradeComparison(
         }
 }
 
+@Immutable
 data class SubjectComparison(
     val subjectName: String,
     val scoreDelta: Double,

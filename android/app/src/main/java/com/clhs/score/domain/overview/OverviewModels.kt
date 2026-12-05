@@ -1,5 +1,6 @@
 package com.clhs.score.domain.overview
 
+import androidx.compose.runtime.Immutable
 import com.clhs.score.data.OverviewPreferences
 import com.clhs.score.data.SchoolCalendarEvent
 import com.clhs.score.data.SchoolAnnouncement
@@ -41,6 +42,7 @@ internal fun OverviewItemKind.isPrivate(): Boolean = when (this) {
     else -> true
 }
 
+@Immutable
 sealed interface OverviewDestination {
     data object AppUpdate : OverviewDestination
     data object Schedule : OverviewDestination
@@ -58,6 +60,7 @@ sealed interface OverviewDestination {
     ) : OverviewDestination
 }
 
+@Immutable
 data class OverviewItem(
     val id: String,
     val priority: OverviewPriority,
@@ -73,10 +76,13 @@ data class OverviewItem(
     val courseChange: OverviewCourseChange? = null,
 )
 
+@Immutable
 data class OverviewCourseKey(val date: LocalDate, val period: Int)
 
+@Immutable
 data class OverviewCourseChange(val key: OverviewCourseKey, val type: com.clhs.score.data.ScheduleChangeType)
 
+@Immutable
 data class OverviewState(
     val widgets: List<OverviewWidgetInstance>? = null,
     val weatherLocations: Map<String, OverviewWeatherState> = emptyMap(),
@@ -124,6 +130,7 @@ internal fun OverviewState.forGeneration(generation: Long?): OverviewState =
         hasSchedule = false,
     )
 
+@Immutable
 data class OverviewHero(
     val date: LocalDateTime,
     val headline: String,
@@ -140,6 +147,7 @@ data class OverviewHero(
     val courseKey: OverviewCourseKey? = null,
 )
 
+@Immutable
 data class OverviewCourse(
     val courseLabel: String,
     val courseName: String,
@@ -156,12 +164,15 @@ internal fun OverviewHero.changesFor(key: OverviewCourseKey?): List<OverviewItem
         it.courseChange?.key == key && it.courseChange.type != com.clhs.score.data.ScheduleChangeType.REMOVED
     }
 
+@Immutable
 sealed interface OverviewWeatherState {
     data object Loading : OverviewWeatherState
+    @Immutable
     data class Available(val snapshot: WeatherSnapshot, val isRefreshing: Boolean = false, val failed: Boolean = false) : OverviewWeatherState
     data class Unavailable(val needsCwaApiKey: Boolean = false) : OverviewWeatherState
 }
 
+@Immutable
 data class WeatherSnapshot(
     val source: WeatherSource,
     val locationLabel: String,

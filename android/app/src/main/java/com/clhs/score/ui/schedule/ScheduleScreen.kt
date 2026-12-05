@@ -7,6 +7,7 @@ import com.clhs.score.ui.PocketOverflowMenuItem
 
 
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.Immutable
 
 import com.clhs.score.ui.navigation.navigationContentPadding
 
@@ -616,6 +617,7 @@ fun ScheduleScreen(
     }
 }
 
+@Immutable
 internal data class ScheduleGridCell(
     val period: Int,
     val periodCount: Int,
@@ -1491,6 +1493,7 @@ private const val ScheduleFoldMinFraction = 0.85f
 
 private fun scheduleGapAfter(period: Int): Dp = if (period == 4) ScheduleLunchGap else ScheduleCellGap
 
+@Immutable
 internal data class ScheduleFoldColumns(val widths: List<Float>, val boundary: Int)
 
 /**
@@ -1553,7 +1556,7 @@ private fun ScheduleWeekBoard(
     val foldWidths = foldColumns?.widths?.map { with(density) { it.toDp() } }
     val hingeGap = with(density) { (hinge?.width ?: 0f).toDp() }.takeIf { foldColumns != null && it > 0.dp }
     @Composable
-    fun androidx.compose.foundation.layout.RowScope.HingeGap(index: Int) {
+    fun HingeGap(index: Int) {
         if (hingeGap != null && index == foldColumns?.boundary) Spacer(Modifier.width(hingeGap))
     }
     val evenDayWidth = rowBounds?.let { (_, width) ->

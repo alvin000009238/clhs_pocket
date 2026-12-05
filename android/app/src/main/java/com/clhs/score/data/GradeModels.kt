@@ -1,5 +1,6 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
@@ -14,6 +15,7 @@ data class AuthenticatedSession(
     val authorizationId: String = "",
 )
 
+@Immutable
 @Serializable
 data class YearTermOption(
     val text: String,
@@ -21,12 +23,14 @@ data class YearTermOption(
     val exams: List<ExamOption> = emptyList(),
 )
 
+@Immutable
 @Serializable
 data class ExamOption(
     val text: String,
     val value: String,
 )
 
+@Immutable
 @Serializable
 data class GradeReport(
     val message: String,
@@ -48,6 +52,7 @@ data class GradeReport(
     internal fun findStandardByCleanName(cleanName: String): GradeStandard? = standardsByCleanName[cleanName]
 }
 
+@Immutable
 @Serializable
 data class StudentInfo(
     val studentNo: String,
@@ -61,6 +66,7 @@ data class StudentInfo(
     val showCategoryRankCount: Boolean,
 )
 
+@Immutable
 @Serializable
 data class ExamSummary(
     val year: Int?,
@@ -75,6 +81,7 @@ data class ExamSummary(
     val flunkCount: Int?,
 )
 
+@Immutable
 @Serializable
 data class SubjectScore(
     val subjectName: String,
@@ -105,6 +112,7 @@ data class SubjectScore(
         get() = scoreValue - classAverageValue
 }
 
+@Immutable
 @Serializable
 data class GradeStandard(
     val subjectName: String,
@@ -126,6 +134,7 @@ data class GradeStandard(
     val above0Count: Int,
 )
 
+@Immutable
 @Serializable
 data class ScoreDistribution(
     val label: String,

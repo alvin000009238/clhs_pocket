@@ -1,5 +1,6 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import com.clhs.score.domain.overview.WeatherSnapshot
 import com.clhs.score.domain.overview.WeatherForecastPeriod
 import kotlinx.coroutines.CancellationException
@@ -30,6 +31,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.math.roundToInt
 
+@Immutable
 data class WeatherRepositoryState(
     val snapshot: WeatherSnapshot?,
     val isRefreshing: Boolean,

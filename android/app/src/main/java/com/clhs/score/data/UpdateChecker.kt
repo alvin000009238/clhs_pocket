@@ -1,5 +1,6 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -12,17 +13,21 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
+@Immutable
 sealed class UpdateResult {
     data object UpToDate : UpdateResult()
+    @Immutable
     data class NewVersion(
         val versionName: String,
         val htmlUrl: String,
         val apkAsset: ApkAsset?,
         val releaseNotes: String,
     ) : UpdateResult()
+    @Immutable
     data class Error(val message: String) : UpdateResult()
 }
 
+@Immutable
 data class ApkAsset(
     val downloadUrl: String,
     val sha256: String,

@@ -1,6 +1,7 @@
 package com.clhs.score.viewmodel
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
@@ -66,6 +67,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlin.time.TimeMark
 
+@Immutable
 data class OverviewEditorState(
     val committed: List<OverviewWidgetInstance>? = null,
     val draft: List<OverviewWidgetInstance>? = null,

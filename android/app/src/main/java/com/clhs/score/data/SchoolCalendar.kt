@@ -1,5 +1,6 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -23,6 +24,7 @@ const val SCHOOL_CALENDAR_WEB_URL =
     "https://calendar.google.com/calendar/u/0/r?cid=document@clhs.tyc.edu.tw"
 const val SCHOOL_CALENDAR_SEARCH_MAX_LENGTH = 100
 
+@Immutable
 data class SchoolCalendarEvent(
     val id: String,
     val title: String,
@@ -32,11 +34,13 @@ data class SchoolCalendarEvent(
     val location: String? = null,
 )
 
+@Immutable
 data class SchoolCalendarFeed(
     val events: List<SchoolCalendarEvent>,
     val skippedRecurringEvents: Int = 0,
 )
 
+@Immutable
 data class SchoolCalendarSnapshot(
     val feed: SchoolCalendarFeed,
     val fetchedAt: Instant,

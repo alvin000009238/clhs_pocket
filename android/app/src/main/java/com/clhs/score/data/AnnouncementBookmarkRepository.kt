@@ -1,5 +1,6 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -16,6 +17,7 @@ import java.io.IOException
 
 private val announcementBookmarkJson get() = IgnoreUnknownJson
 
+@Immutable
 @Serializable
 data class AnnouncementBookmark(
     val id: String,

@@ -208,8 +208,9 @@ kotlin {
     }
 }
 
-if (providers.gradleProperty("enableComposeCompilerMetrics").map { it.toBoolean() }.getOrElse(false)) {
-    composeCompiler {
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
+    if (providers.gradleProperty("enableComposeCompilerMetrics").map { it.toBoolean() }.getOrElse(false)) {
         reportsDestination = layout.buildDirectory.dir("compose_compiler")
         metricsDestination = layout.buildDirectory.dir("compose_compiler")
     }

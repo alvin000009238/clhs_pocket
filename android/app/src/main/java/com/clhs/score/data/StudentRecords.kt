@@ -1,16 +1,23 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
+@Immutable
 data class RecordSemester(val year: Int, val term: Int, val label: String)
+@Immutable
 data class RecordCategoryCount(val category: String, val count: Int)
+@Immutable
 data class RecordHistoryStatistic(val category: String, val semesterCounts: List<Int?>)
+@Immutable
 data class AttendanceDetail(val date: String, val category: String, val count: Int, val sections: String)
+@Immutable
 data class AttendanceRecord(val summary: List<RecordCategoryCount>, val details: List<AttendanceDetail>)
+@Immutable
 data class MeritRecord(
     val date: String,
     val checkDate: String,

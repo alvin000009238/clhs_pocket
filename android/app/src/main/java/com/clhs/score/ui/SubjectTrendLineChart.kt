@@ -1,6 +1,7 @@
 package com.clhs.score.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.Immutable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -104,8 +105,10 @@ data class TrendPointDetail(
     val color: Color,
 )
 
+@Immutable
 internal data class TrendPointSelection(val seriesId: String, val examIndex: Int)
 
+@Immutable
 internal data class SeriesPoint(
     val examIndex: Int,
     val value: Double,
@@ -114,6 +117,7 @@ internal data class SeriesPoint(
     val classRankLabel: String?,
 )
 
+@Immutable
 internal data class ChartSeries(
     val id: String,
     val label: String,
@@ -121,6 +125,7 @@ internal data class ChartSeries(
     val points: List<SeriesPoint>,
 )
 
+@Immutable
 internal data class MultiMetricChartData(
     val exams: List<Pair<String, String>>,
     val series: List<ChartSeries>,

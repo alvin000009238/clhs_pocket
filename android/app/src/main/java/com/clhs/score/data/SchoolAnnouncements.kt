@@ -1,5 +1,6 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -29,6 +30,7 @@ import java.time.Instant
 const val SCHOOL_ANNOUNCEMENTS_WEB_URL = "https://www.clhs.tyc.edu.tw/ischool/publish_page/0/"
 const val SCHOOL_ANNOUNCEMENT_SEARCH_MAX_LENGTH = 100
 
+@Immutable
 data class SchoolAnnouncement(
     val id: String,
     val title: String,
@@ -41,18 +43,22 @@ data class SchoolAnnouncement(
     val externalUrl: String? = null,
 )
 
+@Immutable
 data class AnnouncementUnit(
     val id: String,
     val name: String,
 )
 
+@Immutable
 data class AnnouncementCategory(val id: String, val name: String)
 
+@Immutable
 data class AnnouncementFilterOptions(
     val units: List<AnnouncementUnit> = defaultAnnouncementUnits(),
     val categories: List<AnnouncementCategory> = listOf(AnnouncementCategory(ALL_UNITS_ID, "全部")),
 )
 
+@Immutable
 data class SchoolAnnouncementPage(
     val announcements: List<SchoolAnnouncement>,
     val pageIndex: Int,
@@ -60,18 +66,21 @@ data class SchoolAnnouncementPage(
     val fetchedAt: Instant,
 )
 
+@Immutable
 data class SchoolAnnouncementImage(
     val url: String,
     val description: String,
     val canPreview: Boolean,
 )
 
+@Immutable
 data class SchoolAnnouncementAttachment(
     val name: String,
     val sizeBytes: Long?,
     val url: String,
 )
 
+@Immutable
 data class SchoolAnnouncementDetail(
     val id: String,
     val title: String,

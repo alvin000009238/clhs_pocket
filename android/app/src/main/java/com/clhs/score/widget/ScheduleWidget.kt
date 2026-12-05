@@ -13,6 +13,7 @@ import android.util.Log
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -96,17 +97,20 @@ private const val ScheduleWidgetPreviewSignatureKey = "published_signature"
 private const val ScheduleWidgetPreviewLastAttemptKey = "last_attempt"
 private const val ScheduleWidgetPreviewRetryIntervalMillis = 60 * 60 * 1_000L
 
+@Immutable
 internal data class WidgetScheduleSelection(
     val date: LocalDate,
     val items: List<ScheduleItem>,
 )
 
+@Immutable
 internal data class WidgetScheduleView(
     val today: LocalDate,
     val selection: WidgetScheduleSelection,
     val sections: WidgetScheduleSections,
 )
 
+@Immutable
 internal data class ScheduleWidgetPreferences(
     val showTeacher: Boolean = true,
     val showClassroom: Boolean = true,
@@ -114,6 +118,7 @@ internal data class ScheduleWidgetPreferences(
     val afterLastClass: Boolean = false,
 )
 
+@Immutable
 internal data class WidgetScheduleSections(
     val current: ScheduleItem?,
     val upcoming: List<ScheduleItem>,
