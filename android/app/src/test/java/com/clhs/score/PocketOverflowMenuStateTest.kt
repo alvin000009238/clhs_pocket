@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import com.clhs.score.ui.PocketOverflowMenuPositionProvider
 import com.clhs.score.ui.PocketOverflowMenuState
 import com.clhs.score.ui.calculateOverflowMenuTransformOrigin
+import com.clhs.score.ui.mapOverflowMenuTransformOriginToPaddedLayer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -116,6 +117,16 @@ class PocketOverflowMenuStateTest {
         val origin = calculateOverflowMenuTransformOrigin(anchor, calculatedCard, LayoutDirection.Ltr)
         assertEquals(1f, origin.pivotFractionX, 0.001f)
         assertEquals(0f, origin.pivotFractionY, 0.001f)
+        val paddedOrigin = mapOverflowMenuTransformOriginToPaddedLayer(
+            cardOrigin = origin,
+            cardWidth = calculatedCard.width,
+            cardHeight = calculatedCard.height,
+            shadowPaddingHorizontalPx = 12,
+            shadowPaddingTopPx = 10,
+            shadowPaddingBottomPx = 14,
+        )
+        assertEquals((12f + 200f) / 224f, paddedOrigin.pivotFractionX, 0.001f)
+        assertEquals(10f / 324f, paddedOrigin.pivotFractionY, 0.001f)
     }
 
     @Test
