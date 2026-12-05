@@ -63,6 +63,49 @@ class GradeCacheStoreTest {
     }
 
     @Test
+    fun scheduleMigrationFastPathSkipsAuthorityAndRescanAfterCompletion() = runTest {
+        val disk = PreferenceDataStoreFactory.create(scope = backgroundScope) {
+            temporaryFolder.root.resolve("migration-fast-path.preferences_pb")
+        }
+        val snapshots = testScheduleSnapshotStore { LocalDateTime.now(SCHOOL_COURSE_ZONE) }
+        var authorityChecks = 0
+        val store = GradeCacheStore(
+            dataStore = disk,
+            recordDiagnostic = {},
+            privateSnapshotAllowed = kotlinx.coroutines.flow.flowOf(true),
+            snapshots = snapshots,
+            migrationAuthority = {
+                authorityChecks++
+                { true }
+            },
+        )
+        val semester = scheduleReport("230", ScheduleScope.SEMESTER)
+        store.saveScheduleReport("student", "114_2_230", semester, updateOverviewSnapshot = true)
+        assertEquals(0, authorityChecks)
+
+        // Unrelated grade cache writes must not re-trigger migration authority or full map scan.
+        store.saveGradeReport("student", "114_2", "E1", FakeData.latestReport()) { true }
+        assertEquals(semester, store.loadLatestScheduleReport("student"))
+        assertEquals(semester, store.loadOverviewScheduleSnapshot("student")?.report)
+        assertEquals(semester, store.loadScheduleReport("student", "114_2_230"))
+        assertEquals(0, authorityChecks)
+
+        // A new store instance sharing the persisted DataStore also skips migration via persisted marker.
+        val reopened = GradeCacheStore(
+            dataStore = disk,
+            recordDiagnostic = {},
+            privateSnapshotAllowed = kotlinx.coroutines.flow.flowOf(true),
+            snapshots = snapshots,
+            migrationAuthority = {
+                authorityChecks++
+                { true }
+            },
+        )
+        assertEquals(semester, reopened.loadScheduleReport("student", "114_2_230"))
+        assertEquals(0, authorityChecks)
+    }
+
+    @Test
     fun notificationUsesSavedTargetWeekBeforeSemesterFallback() = runTest {
         val disk = PreferenceDataStoreFactory.create(scope = backgroundScope) {
             temporaryFolder.root.resolve("notification-target-week.preferences_pb")
