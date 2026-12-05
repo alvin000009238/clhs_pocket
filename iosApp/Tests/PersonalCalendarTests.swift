@@ -133,7 +133,7 @@ final class PersonalCalendarTests: XCTestCase {
         XCTAssertTrue(CalendarAgenda.items([allDay], on: day).isEmpty)
         let midnight = item("2026-12-15T22:00", "2026-12-16T00:00", allDay: false)
         XCTAssertEqual(CalendarAgenda.days(of: midnight).map(SchoolCalendar.key), ["2026-12-15"])
-        let moment = item("2026-12-16T00:00", "2026-12-16T00:00", allDay: false, source: .countdown)
+        let moment = item("2026-12-16T00:00", "2026-12-16T00:00", allDay: false)
         XCTAssertEqual(CalendarAgenda.items([moment], on: day).count, 1, "a moment at midnight belongs to its own day")
         XCTAssertTrue(CalendarAgenda.items([moment], on: SchoolCalendar.day("2026-12-15")!).isEmpty)
     }
