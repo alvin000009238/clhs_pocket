@@ -276,7 +276,7 @@ struct ExamComparisonView: View {
             switch sort {
             case 1: return items.filter(\.hasDelta).sorted { $0.delta > $1.delta } + items.filter { !$0.hasDelta }
             case 2: return items.filter(\.hasDelta).sorted { $0.delta < $1.delta } + items.filter { !$0.hasDelta }
-            case 3: return items.sorted { $0.zDelta > $1.zDelta }
+            case 3: return items.filter(\.hasZDelta).sorted { $0.zDelta > $1.zDelta } + items.filter { !$0.hasZDelta }
             default: return items
             }
         }()

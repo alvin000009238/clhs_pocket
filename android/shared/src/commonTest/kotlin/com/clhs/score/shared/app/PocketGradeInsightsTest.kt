@@ -87,4 +87,15 @@ class PocketGradeInsightsTest {
         val scores = simulator.state().rows.filter { it.canSimulate && it.isIncluded }.map { it.scoreText }.distinct()
         assertEquals(listOf("87.35"), scores, "the requirement is applied as is, not rounded up to 88")
     }
+
+    @Test
+    fun relativeSortKeyIsTheClassAverageGapChange() {
+        val base = assertNotNull(PocketGradeInsights.defaultBase(exam))
+        val subjects = assertNotNull(PocketGradeInsights.comparison(base, exam)).subjects
+        assertTrue(subjects.any { it.hasZDelta })
+        assertTrue(
+            subjects.all { it.hasZDelta == it.metrics.any { metric -> metric.label == "相對班均變化" } },
+            "the 相對實力進步 key is the shown class-average change, and missing data is marked",
+        )
+    }
 }

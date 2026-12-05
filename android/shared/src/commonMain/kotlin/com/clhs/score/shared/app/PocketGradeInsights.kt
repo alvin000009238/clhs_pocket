@@ -73,7 +73,9 @@ data class PocketComparisonSubject(
     val deltaText: String,
     val delta: Double,
     val hasDelta: Boolean,
+    /** Change in the gap to the class average, Android's 相對實力進步 sort key. */
     val zDelta: Double,
+    val hasZDelta: Boolean,
     val metrics: List<PocketComparisonMetric>,
 )
 
@@ -240,7 +242,8 @@ object PocketGradeInsights {
                     deltaText = diff.scoreDelta?.let { "${signed(it)} 分" }.orEmpty(),
                     delta = diff.scoreDelta ?: 0.0,
                     hasDelta = diff.scoreDelta != null,
-                    zDelta = diff.zScoreDelta ?: diff.diffDelta ?: 0.0,
+                    zDelta = diff.diffDelta ?: 0.0,
+                    hasZDelta = diff.diffDelta != null,
                     metrics = listOfNotNull(
                         if (diff.baseClassAverage != null && diff.targetClassAverage != null) {
                             PocketComparisonMetric("班級平均", "${formatFixed(diff.baseClassAverage!!, 1)} → ${formatFixed(diff.targetClassAverage!!, 1)}")
