@@ -48,13 +48,14 @@ final class DuoTourUITests: XCTestCase {
         sleep(1)
     }
 
+    private var backButton: XCUIElement? {
+        [app.navigationBars.buttons["BackButton"], app.buttons["BackButton"]]
+            .first(where: { $0.exists && $0.isHittable })
+    }
+
+    /// Pops one page; falls back to the edge swipe when no back button is reachable.
     private func back() {
-        let candidates = [
-            app.navigationBars.buttons["BackButton"],
-            app.buttons["BackButton"],
-            app.navigationBars.buttons.firstMatch,
-        ]
-        if let button = candidates.first(where: { $0.exists && $0.isHittable }) {
+        if let button = backButton {
             button.tap()
         } else {
             if let dir = ProcessInfo.processInfo.environment["SHOT_DIR"] {
@@ -64,6 +65,16 @@ final class DuoTourUITests: XCTestCase {
             edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
         }
         sleep(1)
+    }
+
+    /// Pops until the tab's root page, never tapping root toolbar items such as grades-menu.
+    private func backToRoot() {
+        for _ in 0..<4 {
+            guard let button = backButton else { return }
+            button.tap()
+            sleep(1)
+        }
+        XCTFail("still on a pushed page after 4 back taps")
     }
 
     private func rotate(_ to: UIDeviceOrientation) {
@@ -90,13 +101,12 @@ final class DuoTourUITests: XCTestCase {
         if app.buttons["分析"].firstMatch.waitForExistence(timeout: 5) { app.buttons["分析"].firstMatch.tap() }
         tap(app.buttons["grades-simulator"], "simulator"); capture("21-simulator")
         rotate(other); capture("21b-simulator-rotated"); rotate(orientation)
-        back()
-        back()
+        backToRoot()
 
         tab("校園").tap(); sleep(1); capture("30-campus")
         tap(app.buttons["campus-公告"], "公告"); capture("31-announcements")
         tap(app.buttons["announcement-45055"], "row"); capture("32-announcement-detail")
-        back(); back()
+        backToRoot()
         tap(app.buttons["campus-行事曆"], "行事曆"); capture("33-calendar")
         rotate(other); capture("33b-calendar-rotated"); rotate(orientation)
         app.buttons["calendar-mode-agenda"].tap(); sleep(1); capture("34-agenda")
@@ -110,8 +120,8 @@ final class DuoTourUITests: XCTestCase {
         rotate(orientation)
         app.buttons["取消"].firstMatch.tap()
         if app.buttons["editor-discard"].waitForExistence(timeout: 2) { app.buttons["editor-discard"].firstMatch.tap() }
-        sleep(1); back()
-        tap(app.buttons["campus-出缺勤"], "出缺勤"); capture("36-attendance"); back()
+        sleep(1); backToRoot()
+        tap(app.buttons["campus-出缺勤"], "出缺勤"); capture("36-attendance"); backToRoot()
 
         tap(app.buttons["personal-button"].firstMatch, "personal"); capture("40-personal")
         rotate(other); capture("40b-personal-rotated"); rotate(orientation)
@@ -121,7 +131,10 @@ final class DuoTourUITests: XCTestCase {
         tap(notifications, "通知"); capture("41-settings")
         back()
         let done = app.buttons["完成"].firstMatch
-        if done.waitForExistence(timeout: 5) { done.tap() }
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "個人 sheet shows 完成")
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5), "完成 closes the 個人 sheet")
+        XCTAssertTrue(app.buttons["personal-button"].firstMatch.isHittable, "tab root is reachable after 完成")
     }
 
     func testOnboardingLoginAndLock() {
