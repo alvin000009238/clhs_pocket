@@ -37,9 +37,11 @@ final class HomeAlertsUITests: XCTestCase {
     func testStackHideRestoreAndOpen() throws {
         launch()
         XCTAssertTrue(control.waitForExistence(timeout: 10), "a signed-in student sees the alert stack")
+        XCTAssertTrue(control.label.hasPrefix("展開另外"), "alerts start stacked, as on Android")
+        control.tap()
+        XCTAssertTrue(control.wait(for: \.label, toEqual: "顯示較少", timeout: 3))
         let count = cards.count
         XCTAssertGreaterThan(count, 1)
-        XCTAssertEqual(control.label, "顯示較少")
         XCTAssertFalse(bell.exists)
 
         control.tap()
@@ -81,6 +83,8 @@ final class HomeAlertsUITests: XCTestCase {
     func testBellRestoresAHiddenBackCard() throws {
         launch()
         XCTAssertTrue(control.waitForExistence(timeout: 10))
+        control.tap()
+        XCTAssertTrue(control.wait(for: \.label, toEqual: "顯示較少", timeout: 3))
         let count = cards.count
         cards.element(boundBy: 1).swipeLeft()
         XCTAssertTrue(bell.waitForExistence(timeout: 3))
@@ -105,10 +109,9 @@ final class HomeAlertsUITests: XCTestCase {
         }
         launch()
         XCTAssertTrue(control.waitForExistence(timeout: 10))
-        capture("expanded")
-        control.tap()
         capture("stacked")
         control.tap()
+        capture("expanded")
         cards.element(boundBy: 1).swipeLeft()
         XCTAssertTrue(bell.waitForExistence(timeout: 3))
         capture("hidden-bell")

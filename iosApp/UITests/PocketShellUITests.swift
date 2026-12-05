@@ -426,9 +426,9 @@ final class PocketShellUITests: XCTestCase {
     func testGradeDetailAndSimulator() {
         launch(onboarded: true, session: "demo")
         tab("成績").tap()
-        if app.buttons["分析"].firstMatch.waitForExistence(timeout: 5) { app.buttons["分析"].firstMatch.tap() }
-        XCTAssertTrue(app.buttons["grades-simulator"].waitForExistence(timeout: 10))
+        // Subjects are on the 成績 tab; the simulator is under 分析 further down.
         let subject = app.buttons["subject-0"]
+        XCTAssertTrue(subject.waitForExistence(timeout: 10))
         reveal(subject)
         subject.tap()
         XCTAssertTrue(app.staticTexts["五標"].waitForExistence(timeout: 5))
