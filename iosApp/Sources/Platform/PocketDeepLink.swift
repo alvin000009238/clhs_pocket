@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 
 /// Typed entry points for widgets, notifications and `clhspocket://` URLs.
 ///
@@ -42,8 +42,21 @@ extension AppModel {
     /// Onboarding is never skipped by an external link.
     func open(_ link: PocketDeepLink) {
         guard hasCompletedOnboarding else { return }
+        Self.dismissPresentedSheets()
         showingPersonal = false
         selectedTab = link.tab
         paths[link.tab] = link.route.map { [$0] } ?? []
+    }
+
+    /// Closes every sheet, popover and cover in the app's own windows, whichever page presented it,
+    /// so a link never lands on a destination that is still covered. The privacy shield's window
+    /// sits above `.normal` and is left alone.
+    static func dismissPresentedSheets() {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows where window.windowLevel == .normal {
+                guard let root = window.rootViewController, root.presentedViewController != nil else { continue }
+                root.dismiss(animated: false)
+            }
+        }
     }
 }
