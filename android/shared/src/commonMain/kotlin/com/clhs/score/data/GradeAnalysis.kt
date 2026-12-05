@@ -558,7 +558,7 @@ fun buildImprovementImpacts(
         if (gap < 0.5 || targetScore !in 0.0..100.0) return@mapNotNull null
         val simulatedScore = ceil(targetScore).toInt()
         val projectedAverage = SimulatorCredits.calculate(
-            subjects, appliedCredits, mapOf(subjectKey to BigDecimal(simulatedScore)),
+            subjects, appliedCredits, mapOf(subjectKey to decimalValueOf(simulatedScore.toDouble())),
         ).weightedAverage ?: return@mapNotNull null
         isStretchTarget to ImprovementImpactItem(
             subject = subject,

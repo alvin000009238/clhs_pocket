@@ -166,7 +166,7 @@ fun GradeReport.standardFor(subject: SubjectScore, index: Int): GradeStandard? {
         ?: standards.getOrNull(originalSubjectIndices.getOrElse(index) { index })
 }
 
-internal fun GradeReport.mergeDuplicateSubjects(): GradeReport {
+fun GradeReport.mergeDuplicateSubjects(): GradeReport {
     val groups = subjects.indices.groupBy { index ->
         val subject = subjects[index]
         val name = shortenSubjectName(subject.subjectName)

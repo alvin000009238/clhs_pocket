@@ -1,5 +1,6 @@
 package com.clhs.score.data
 
+import com.clhs.score.shared.math.decimalValueOf
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -364,7 +365,7 @@ class GradeAnalysisTest {
             val calculation = SimulatorCredits.calculate(
                 report.subjects,
                 credits,
-                mapOf(cleanSubjectName(impact.subject.subjectName) to com.clhs.score.shared.math.BigDecimal(impact.simulatedScore)),
+                mapOf(cleanSubjectName(impact.subject.subjectName) to decimalValueOf(impact.simulatedScore.toDouble())),
             )
             assertEquals(requireNotNull(calculation.weightedAverage).toDouble(), impact.projectedAverage, 0.0001)
         }

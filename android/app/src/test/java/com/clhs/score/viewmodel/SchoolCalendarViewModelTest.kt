@@ -125,6 +125,33 @@ class SchoolCalendarViewModelTest {
     }
 
     @Test
+    fun searchRequiresEveryWhitespaceSeparatedTermInSomeField() = runTest(dispatcher) {
+        val viewModel = SchoolCalendarViewModel(
+            loadCached = { null },
+            loadSnapshot = {
+                snapshot(
+                    event("期中考", LocalDateTime.of(2026, 8, 10, 9, 0), location = "松風館"),
+                    event("期中考複習", LocalDateTime.of(2026, 8, 11, 9, 0), location = "禮堂"),
+                )
+            },
+            todayProvider = { LocalDate.of(2026, 8, 9) },
+        )
+        runCurrent()
+
+        viewModel.search("期中考 松風館")
+        assertEquals(listOf("期中考"), viewModel.uiState.value.visibleEvents.map(SchoolCalendarEvent::id))
+
+        viewModel.search("期中考\u3000禮堂")
+        assertEquals(listOf("期中考複習"), viewModel.uiState.value.visibleEvents.map(SchoolCalendarEvent::id))
+
+        viewModel.search("期中考 操場")
+        assertTrue(viewModel.uiState.value.visibleEvents.isEmpty())
+
+        viewModel.search("期中考")
+        assertEquals(listOf("期中考", "期中考複習"), viewModel.uiState.value.visibleEvents.map(SchoolCalendarEvent::id))
+    }
+
+    @Test
     fun firstLoadFailureShowsActionableError() = runTest(dispatcher) {
         val viewModel = SchoolCalendarViewModel(
             loadCached = { null },

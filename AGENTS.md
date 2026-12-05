@@ -18,6 +18,7 @@ Paths below are relative to the repository root.
 | Versioned schedule storage, legacy import and retention | `android/app/src/main/java/com/clhs/score/data/ScheduleSnapshotStore.kt`, `GradeCacheStore.kt`; [storage contract](docs/architecture/schedule-storage-proposal.md) |
 | Schedule capture, MediaStore publication and bitmap ownership | `android/app/src/main/java/com/clhs/score/ui/schedule/ScheduleImageExport.kt` |
 | Overview aggregation | `android/app/src/main/java/com/clhs/score/domain/overview/` |
+| Campus calendar and local personal events | `android/app/src/main/java/com/clhs/score/ui/calendar/`, `data/SchoolCalendar.kt`, `data/PersonalCalendarRepository.kt`; shared models in `android/shared/src/commonMain/kotlin/com/clhs/score/data/PersonalCalendarModels.kt` |
 | Attendance and merit records | `android/shared/src/commonMain/kotlin/com/clhs/score/data/StudentRecords.kt`, `android/app/src/main/java/com/clhs/score/viewmodel/StudentRecordsStateOwner.kt`, `android/app/src/main/java/com/clhs/score/ui/StudentRecordsScreen.kt` |
 | Background work and Widget | `android/app/src/main/java/com/clhs/score/reminders/`, `android/app/src/main/java/com/clhs/score/widget/` |
 | Unit / framework tests | `android/app/src/test/`, `android/app/src/androidTest/` |
@@ -34,7 +35,7 @@ Paths below are relative to the repository root.
 - UI work: [DESIGN.md](DESIGN.md), then the referenced theme and component source.
 - Guest UI: `ui/AuthGate.kt` receives feature-specific copy and optional subpage back navigation; compact Overview and personal prompts reuse `ui/GuestLoginContent.kt`. Keep authentication decisions in `AuthGate`.
 - Settings and destination rows: reuse `ui/PocketOptionIcon.kt` and the shared rows in `ui/GeneralSettingsScreen.kt`; preserve controls and selection semantics when applying the option style.
-- The combined personal and settings page, records, announcements and calendar use `ui/FloatingSubpageLayout.kt`. Keep top clearance inside scroll content so it can draw behind the status bar. Floating controls reuse `ui/PocketFloatingShadow.kt`.
+- The combined personal and settings page, records, announcements and calendar use `ui/FloatingSubpageLayout.kt`. Keep top clearance inside scroll content so it can draw behind the status bar. Floating controls reuse `ui/PocketFloatingShadow.kt`; when fading a `dropShadow` control, wrap it with `PocketFloatingShadowAnimatedVisibility` (or keep shadow bleed padding inside the `graphicsLayer`) so offscreen alpha layers do not clip the shadow into a rectangle.
 - Three-dot action menus use `ui/PocketOverflowMenu.kt` to open on pointer down and support anchor-owned dragging across Popup windows. Releasing over the anchor keeps the menu open for a subsequent tap; consume the pointer stream to prevent duplicate IconButton clicks. Keep ordinary selection dropdowns separate; Overview editing must exclude the menu handle from reorder gestures.
 - Page back buttons use `PocketBackButton` from `ui/PocketCircleIconButton.kt`.
 - Use the `android-cli` skill for Android development and verification. After every UI change, run `android preview render` for the affected Compose previews and visually inspect the generated PNGs. Add or update relevant fake-data previews when needed. Report render failures explicitly; a build alone does not satisfy this visual check.
@@ -50,7 +51,7 @@ do not reintroduce an old implementation just to match a document.
 ## Boundaries to preserve
 
 - Keep one Guest-first App shell and Navigation 3 state. `ScoreViewModel.authState` is the auth authority; use `AuthGate` for protected content.
-- UI renders state. Overview consumes `OverviewState`; repositories and persistence stay outside Composables. Subject trends remain owned by `SubjectTrendStateOwner`.
+- UI renders state. Overview consumes `OverviewState`; repositories and persistence stay outside Composables. Subject trends remain owned by `SubjectTrendStateOwner`, and two-exam comparisons by `ExamComparisonStateOwner`.
 - School requests use `prepareSession(session)` and the synchronized cookie jar; preserve the shared dispatcher limit of four. Public clients never borrow school credentials.
 - Widget reads its dedicated snapshot and authority metadata, never credentials or school APIs. WebView receives only the unlocked in-memory session.
 - Preserve revocation, cleanup retry and account-generation guards. Privacy deletion failures must propagate; never turn them into successful cleanup.
@@ -97,6 +98,7 @@ Run commands from `android/` in PowerShell (`./gradlew` on Unix).
 
 ## Release and documentation
 
+- Attach PR review screenshots with GitHub CLI's `--attach` option. Keep screenshots out of the branch unless they are intentional product or documentation assets.
 - Update CHANGELOG.md only when publishing a new formal Android version, and obtain the user's review/confirmation before publishing that release. Compare with the previous release using Features, Bug Fixes and Performance Improvements. Ordinary feature/fix commits and pull requests do not require a changelog update or changelog approval. Internal productionRelease distribution is manually triggered from dev; merging dev does not publish a build.
 - `android-release.yml` owns dev Firebase distribution and main stable-tag GitHub Releases. Preserve its exact shared `GITHUB_RUN_NUMBER`, one non-cancelling queue, both complete history checks and CI-before-signing order. Follow [release](docs/development/release.md) for Firebase credentials, branch protection and same-package upgrade limits.
 - Release builds consume committed Baseline and Startup Profiles in `android/app/src/productionRelease/generated/baselineProfiles/`. Keep automatic generation disabled and validate both sources before decoding signing material. The separate manual `android-baseline-profiles.yml` generates the pair for human review and commit; it does not publish or merge.
