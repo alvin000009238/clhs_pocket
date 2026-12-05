@@ -668,7 +668,7 @@ struct GradeCreditSettingsSheet: View {
                             _ = made.restoreCredits(json: json)
                         }
                     } catch {
-                        readError = error.message
+                        readError = PocketError(error).message
                         return
                     }
                 }
