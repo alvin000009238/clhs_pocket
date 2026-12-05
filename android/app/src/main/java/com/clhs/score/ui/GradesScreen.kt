@@ -17,6 +17,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,7 +42,6 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -461,7 +462,25 @@ fun GradesScreen(
         snackbarHost = snackbarHost,
     ) { padding, pageHeader ->
         val hasReport = state.report != null && state.analysis != null
-        val pagerFling = PagerDefaults.flingBehavior(pagerState)
+        val minimumFlingVelocity = with(LocalDensity.current) { 400.dp.toPx() }
+        val headerSnapProvider = remember(pagerState, minimumFlingVelocity) {
+            object : SnapLayoutInfoProvider {
+                override fun calculateApproachOffset(velocity: Float, decayOffset: Float) = 0f
+
+                override fun calculateSnapOffset(velocity: Float): Float {
+                    // The header drag never reaches HorizontalPager's pointer input.
+                    val offset = pagerState.currentPageOffsetFraction
+                    val targetPage = pagerState.currentPage + when {
+                        velocity >= minimumFlingVelocity && offset > 0f -> 1
+                        velocity <= -minimumFlingVelocity && offset < 0f -> -1
+                        else -> 0
+                    }
+                    val pageSize = pagerState.layoutInfo.let { it.pageSize + it.pageSpacing }
+                    return pagerState.getOffsetDistanceInPages(targetPage) * pageSize
+                }
+            }
+        }
+        val headerFling = rememberSnapFlingBehavior(headerSnapProvider)
         val reverseHorizontalDrag = ScrollableDefaults.reverseDirection(
             LocalLayoutDirection.current, Orientation.Horizontal, reverseScrolling = false,
         )
@@ -557,7 +576,6 @@ fun GradesScreen(
                     else -> HorizontalPager(
                         state = pagerState,
                         modifier = Modifier.fillMaxSize(),
-                        flingBehavior = pagerFling,
                         beyondViewportPageCount = GradesDestination.entries.lastIndex,
                     ) { destination ->
                         val tabScrollState = when (destination) {
@@ -610,7 +628,7 @@ fun GradesScreen(
                             orientation = Orientation.Horizontal,
                             enabled = hasReport,
                             reverseDirection = reverseHorizontalDrag,
-                            flingBehavior = pagerFling,
+                            flingBehavior = headerFling,
                         )
                         .scrollable(visibleScrollState, Orientation.Vertical, reverseDirection = true)
                         .background(MaterialTheme.colorScheme.surface),
