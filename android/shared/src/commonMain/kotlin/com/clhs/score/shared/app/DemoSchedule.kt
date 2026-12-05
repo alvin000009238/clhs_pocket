@@ -19,6 +19,7 @@ import com.clhs.score.shared.time.datePart
 import com.clhs.score.shared.time.daysUntil
 import com.clhs.score.shared.time.epochMillis
 import com.clhs.score.shared.time.isoNumber
+import com.clhs.score.shared.time.parseLocalDateOrNull
 import com.clhs.score.shared.time.schoolDateTimeAt
 import com.clhs.score.shared.time.shiftDays
 import com.clhs.score.shared.time.weekday
@@ -200,14 +201,18 @@ internal object DemoSchedule {
         return result
     }
 
-    /** Lessons of the coming week: this week's dated report first, the semester pattern afterwards. */
-    private fun occurrences(clock: PocketClock): List<CourseOccurrence> {
+    /**
+     * Lessons of the coming week: the automatic week's dated report for its own days (next week's once
+     * the week has rolled over), the semester pattern for the other days.
+     */
+    internal fun occurrences(clock: PocketClock): List<CourseOccurrence> {
         val today = clock.date()
         val week = report(ScheduleScope.CURRENT_WEEK, clock)
         val semester = report(ScheduleScope.SEMESTER, clock)
-        val sunday = today.shiftDays(7L - clock.dayOfWeek)
+        val weekStart = week?.weekStartDate?.let(::parseLocalDateOrNull) ?: today
+        val weekEnd = week?.weekEndDate?.let(::parseLocalDateOrNull) ?: today.shiftDays(7L - clock.dayOfWeek)
         return (0L..7L).map(today::shiftDays).flatMap { date ->
-            val source = if (date <= sunday) week else semester
+            val source = if (date >= weekStart && date <= weekEnd) week else semester
             source?.displayItems().orEmpty().filter { it.dayOfWeek == date.weekday().isoNumber }.mapNotNull { it.occurrenceOn(date) }
         }.sortedBy { it.start }
     }

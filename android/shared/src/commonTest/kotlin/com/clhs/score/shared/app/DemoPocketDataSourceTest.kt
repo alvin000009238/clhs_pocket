@@ -8,6 +8,10 @@ import kotlin.test.assertFalse
 import com.clhs.score.data.YearTermOption
 import com.clhs.score.data.ExamOption
 import com.clhs.score.data.FakeData
+import com.clhs.score.shared.time.LocalDate
+import com.clhs.score.shared.time.epochMillis
+import com.clhs.score.shared.time.schoolDateTimeAt
+import com.clhs.score.shared.time.datePart
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -287,5 +291,18 @@ class DemoPocketDataSourceTest {
             PocketData.current.schedule(ScheduleScope.CURRENT_WEEK, saturday.date().shiftDays(7L * requested), "", "")
         )
         assertEquals(shown.weekStartDate, fetched.weekStartDate)
+    }
+
+    @Test
+    fun homeLessonsAfterTheRolloverComeFromNextWeeksDatedReport() {
+        PocketData.useDemo()
+        val sunday = PocketClock(2026, 11, 22, 7, 10 * 60)
+        val monday = DemoSchedule.weekAnchor(sunday)
+        assertTrue(monday > sunday.date(), "the week has rolled over")
+        fun on(date: LocalDate) = DemoSchedule.occurrences(sunday)
+            .filter { schoolDateTimeAt(it.start.epochMillis()).datePart() == date }
+            .associate { it.item.period to it.item.subjectName }
+        assertEquals(null, on(monday)[4], "next week's report drops Monday period 4, the semester pattern has it")
+        assertEquals("數學", on(monday.shiftDays(1))[3], "next week's change on Tuesday period 3")
     }
 }
