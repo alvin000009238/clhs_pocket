@@ -638,35 +638,6 @@ struct ToolEntry: View {
     }
 }
 
-/// Android's 成績折線圖 entry card.
-private struct SubjectTrendEntry: View {
-    var body: some View {
-        PocketCard {
-            HStack(spacing: 12) {
-                Image(systemName: "chart.xyaxis.line")
-                    .font(.title2)
-                    .foregroundStyle(PocketColor.primary)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("成績折線圖")
-                        .font(.headline)
-                        .foregroundStyle(PocketColor.onSurface)
-                    Text("以折線圖查看各科目歷次成績走勢。")
-                        .font(.subheadline)
-                        .foregroundStyle(PocketColor.onSurfaceVariant)
-                }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(PocketColor.onSurfaceVariant)
-                    .accessibilityHidden(true)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-    }
-}
-
 /// One card with 表現亮點 and 值得留意 groups, each row led by a colour rule bar (Android's
 /// insight cards); a single full-width card reads better on iPhone than two cramped halves.
 private struct InsightCard: View {
