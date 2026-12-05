@@ -1,5 +1,5 @@
 # Gradle Profiler scenarios. Run from android/:
-#   gradle-profiler --benchmark --project-dir . --scenario-file scripts/perf/build.scenarios \
+#   gradle-profiler --benchmark --gradle-user-home ~/.gradle --project-dir . --scenario-file scripts/perf/build.scenarios \
 #     --output-dir build/perf/gradle/<label> <scenario...>
 default-scenarios = ["up_to_date", "config_cache_miss", "incremental_non_abi", "incremental_abi", "clean_demo_debug"]
 
