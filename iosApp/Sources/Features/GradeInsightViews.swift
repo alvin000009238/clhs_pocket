@@ -150,6 +150,8 @@ struct ExamComparisonView: View {
     @State private var picking: Bool?
 
     var body: some View {
+        // Reports loaded by the task below bump the data revision, which redraws the comparison.
+        let _ = model.dataSource
         let targetValue = target ?? targetExam
         // The base follows the exam the comparison opened on, not later target changes.
         let baseValue = base ?? PocketGradeInsights.shared.defaultBase(targetExam: targetExam)
