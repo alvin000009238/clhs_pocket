@@ -4,6 +4,8 @@ import com.clhs.score.data.AuthenticatedSession
 import com.clhs.score.data.GradeReminderState
 import com.clhs.score.data.NetworkSchoolAnnouncementsRepository
 import com.clhs.score.data.NetworkSchoolCalendarRepository
+import com.clhs.score.data.PersonalCalendarEvent
+import com.clhs.score.data.PersonalCalendarTime
 import com.clhs.score.data.ScheduleClassOption
 import com.clhs.score.data.ScheduleReport
 import com.clhs.score.data.ScheduleRepository
@@ -19,6 +21,7 @@ import com.clhs.score.data.YouBikeStation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -33,6 +36,9 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
@@ -62,12 +68,15 @@ import org.junit.rules.TemporaryFolder
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.io.IOException
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /** Resource/lifecycle contracts of the instance-based coordinator path, without UI or live APIs. */
 class OverviewWidgetCoordinatorTest {
@@ -76,6 +85,68 @@ class OverviewWidgetCoordinatorTest {
     private val publicRequests = AtomicInteger()
     private val scheduleReads = AtomicInteger()
     private val reminderSubscriptions = AtomicInteger()
+
+    @Test fun personalCalendarChangesReachTheOverviewWithoutRefreshingTheSchoolFeed() = runBlocking<Unit> {
+        val personalEvents = MutableStateFlow(emptyList<PersonalCalendarEvent>())
+        val observation = record(
+            coordinator(personalEvents = personalEvents), flowOf(emptyList()), visible = flowOf(false),
+        )
+        val event = PersonalCalendarEvent(
+            "705a91ff-1d10-427d-9cd2-eca5eee8df09", "社團練習",
+            PersonalCalendarTime.AllDay("2026-10-02", "2026-10-03"),
+        )
+        val destination = OverviewDestination.PersonalCalendarEvent(event.id)
+        try {
+            observation.await { it.calendarEvents.isNotEmpty() && it.announcements.isNotEmpty() }
+            val requestCount = publicRequests.get()
+            personalEvents.value = listOf(event)
+            observation.await { state -> state.items.any { it.destination == destination && it.title == event.title } }
+            personalEvents.value = listOf(event.copy(title = "社團彩排"))
+            observation.await { state -> state.items.any { it.destination == destination && it.title == "社團彩排" } }
+            personalEvents.value = emptyList()
+            observation.await { state -> state.items.none { it.destination == destination } }
+            assertEquals(requestCount, publicRequests.get())
+        } finally {
+            observation.job.cancelAndJoin()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun clockTicksAtMinuteBoundariesOnlyWhileEnabled() = runTest {
+        val clock = object : Clock() {
+            override fun getZone(): ZoneId = ZoneOffset.UTC
+            override fun withZone(zone: ZoneId): Clock = Clock.fixed(instant(), zone)
+            override fun instant(): Instant = instant.plusMillis(testScheduler.currentTime)
+        }
+        val enabled = MutableStateFlow(false)
+        val states = mutableListOf<LocalDateTime>()
+        backgroundScope.launch {
+            // Source refreshes use IO. Keep this test focused on the clock scheduler.
+            coordinator(clock = clock).observe(refreshes = emptyFlow(), clockEnabled = enabled)
+                .collect { states += it.now }
+        }
+        runCurrent()
+        val initial = states.single()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(listOf(initial), states)
+        enabled.value = true
+        runCurrent()
+        assertEquals(initial.plusSeconds(1), states.last())
+        advanceTimeBy(55_999)
+        runCurrent()
+        assertEquals(initial.plusSeconds(1), states.last())
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(initial.withSecond(0).plusMinutes(1), states.last())
+
+        enabled.value = false
+        runCurrent()
+        val last = states.last()
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(last, states.last())
+    }
 
     @Test fun returningToCampusReadsTheLatestPinnedAnnouncementFromTheListCache() = runBlocking<Unit> {
         val directory = temporaryFolder.newFolder()
@@ -126,25 +197,53 @@ class OverviewWidgetCoordinatorTest {
     }
 
     @Test fun refreshingCompletedSourcesDoesNotReturnToInitialSkeletons() = runBlocking<Unit> {
-        val refresh = MutableSharedFlow<Unit>(replay = 1).apply { tryEmit(Unit) }
-        val started = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        var initialLoading = false
-        val job = launch(Dispatchers.Default) {
-            coordinator().observe(refreshes = refresh).collect { state ->
-                if (started.isCompleted && state.isRefreshing) {
-                    initialLoading = initialLoading || state.calendarLoading || state.announcementsLoading
-                    release.complete(Unit)
+        val refreshedAt = AtomicReference(instant)
+        val calendarCalls = AtomicInteger()
+        val refreshStarted = CountDownLatch(1)
+        val finishRefresh = CountDownLatch(1)
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (calendarCalls.incrementAndGet() == 2) {
+                        refreshStarted.countDown()
+                        check(finishRefresh.await(15, TimeUnit.SECONDS)) { "Calendar response was never released" }
+                    }
+                    return MockResponse().setBody(ICS)
                 }
-                if (!state.calendarLoading && !state.announcementsLoading && !state.isRefreshing) started.complete(Unit)
+            }
+            val calendar = NetworkSchoolCalendarRepository(
+                temporaryFolder.newFolder(), feedUrl = server.url("/calendar.ics").toString(),
+                nowProvider = refreshedAt::get,
+            )
+            val refreshes = MutableSharedFlow<Unit>(replay = 1).apply { tryEmit(Unit) }
+            val states = MutableStateFlow(OverviewState())
+            val job = launch(Dispatchers.Default) {
+                coordinator(calendarRepository = calendar).observe(refreshes = refreshes).collect { states.value = it }
+            }
+            try {
+                val loaded = withTimeout(10_000) {
+                    states.first {
+                        !it.calendarLoading && !it.announcementsLoading && !it.isRefreshing &&
+                            it.calendarEvents.isNotEmpty() && it.announcements.isNotEmpty()
+                    }
+                }
+                refreshedAt.set(instant.plusSeconds(TimeUnit.HOURS.toSeconds(7)))
+                refreshes.emit(Unit)
+
+                assertTrue("Second calendar request never started", await(refreshStarted))
+                val refreshing = withTimeout(10_000) { states.first { it.isRefreshing } }
+                assertFalse("Calendar returned to the initial skeleton", refreshing.calendarLoading)
+                assertFalse("Announcements returned to the initial skeleton", refreshing.announcementsLoading)
+                assertEquals(loaded.calendarEvents, refreshing.calendarEvents)
+                assertEquals(loaded.announcements, refreshing.announcements)
+
+                finishRefresh.countDown()
+                withTimeout(10_000) { states.first { !it.isRefreshing } }
+            } finally {
+                finishRefresh.countDown()
+                job.cancelAndJoin()
             }
         }
-        try {
-            withTimeout(10_000) { started.await() }
-            refresh.emit(Unit)
-            withTimeout(10_000) { release.await() }
-            assertFalse("A background refresh must preserve the loaded/empty presentation", initialLoading)
-        } finally { job.cancelAndJoin() }
     }
 
     @Test fun duplicateWeatherInstancesShareOneResourceAndDoNotFetchDisabledLocations() = runBlocking<Unit> {
@@ -346,7 +445,11 @@ class OverviewWidgetCoordinatorTest {
 
     private fun coordinator(weatherRepository: WeatherRepository? = null, youBikeRepository: YouBikeRepository? = null,
         configuration: Flow<WeatherConfiguration> = flowOf(WeatherConfiguration(WeatherSource.OPEN_METEO)),
-        directory: File = temporaryFolder.newFolder()): OverviewCoordinator {
+        directory: File = temporaryFolder.newFolder(),
+        personalEvents: Flow<List<PersonalCalendarEvent>> = flowOf(emptyList()),
+        clock: Clock = Clock.fixed(instant, ZoneOffset.UTC),
+        calendarRepository: NetworkSchoolCalendarRepository? = null,
+    ): OverviewCoordinator {
         val publicClient = OkHttpClient.Builder().addInterceptor { chain ->
             publicRequests.incrementAndGet()
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
@@ -363,11 +466,13 @@ class OverviewWidgetCoordinatorTest {
                 scope: ScheduleScope, targetDate: LocalDate, expectedSession: AuthenticatedSession?, updateOverviewSnapshot: Boolean, forceRefresh: Boolean, updateBrowseSelection: Boolean): ScheduleReport = error("Guest must not fetch school data")
         }
         return OverviewCoordinator(
-            schedule, NetworkSchoolCalendarRepository(directory, publicClient, nowProvider = { instant }),
+            schedule,
+            calendarRepository ?: NetworkSchoolCalendarRepository(directory, publicClient, nowProvider = { instant }),
             NetworkSchoolAnnouncementsRepository(directory, publicClient, nowProvider = { instant }),
             reminderState = flow { reminderSubscriptions.incrementAndGet(); emit(GradeReminderState(studentNo = "private")); awaitCancellation() },
             weatherRepository = weatherRepository, weatherConfiguration = configuration,
-            clock = Clock.fixed(instant, ZoneOffset.UTC), youBikeRepository = youBikeRepository,
+            clock = clock, youBikeRepository = youBikeRepository,
+            personalEvents = personalEvents,
         )
     }
 

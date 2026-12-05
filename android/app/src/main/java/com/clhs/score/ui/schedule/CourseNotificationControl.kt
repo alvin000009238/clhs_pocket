@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
+import com.clhs.score.ui.OutlinedRoundedSymbol
 import com.clhs.score.ui.PocketOverflowMenuItem
 import androidx.compose.material3.Text
 import androidx.lifecycle.Lifecycle
@@ -37,6 +38,7 @@ internal data class CourseNotificationControl(
 internal fun CourseNotificationMenu(onOpen: () -> Unit, dismiss: () -> Unit) {
     PocketOverflowMenuItem(
         text = { Text("當前課程通知") },
+        leadingIcon = { OutlinedRoundedSymbol("notifications", contentDescription = null) },
         onClick = { dismiss(); onOpen() },
     )
 }

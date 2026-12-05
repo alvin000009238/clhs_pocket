@@ -45,6 +45,7 @@ object FakeData {
     const val CURRENT_YEAR_VALUE = "114_1"
     const val CURRENT_EXAM_VALUE = "114_1_E4"
 
+
     val overviewGradeReminder: GradeReminderState = GradeReminderState(
         studentNo = session.studentNo,
         latestChangeSet = GradeChangeSet(
