@@ -281,8 +281,10 @@ class ArchitectureBoundaryTest {
         val source = readSource("app/src/main/java/com/clhs/score/MainActivity.kt")
 
         assertTrue(source.contains("override fun onSaveInstanceState(outState: Bundle)"))
-        assertTrue(source.contains("outState.putBoolean(KEY_APP_LOCKED, isAppLocked.value)"))
+        assertTrue(source.contains("isAppLocked.value || (!isInitialLockResolved.value && savedInstanceAppLocked)"))
         assertTrue(source.contains("savedInstanceState?.getBoolean(KEY_APP_LOCKED, false) == true"))
+        assertTrue(source.contains("outState.putBoolean(KEY_PENDING_INITIAL_LOCK, shouldLockOnInitialReady)"))
+        assertTrue(source.contains("savedInstanceState?.getBoolean(KEY_PENDING_INITIAL_LOCK) ?: true"))
         assertTrue(source.contains("hasBiometricSession"))
         assertTrue(source.contains("isInitialLockResolved.value = !shouldLockOnInitialReady || isAppLocked.value"))
         assertTrue(source.contains("const val KEY_APP_LOCKED = \"app_locked\""))

@@ -263,6 +263,17 @@ class SchoolAnnouncementsTest {
     }
 
     @Test
+    fun detailParserKeepsTableImagesWithoutTableContent() {
+        val body = """[{"rcode":200,"newsId":"poster","title":"公告","content":"<table><tr><td>table text<img src='/poster.jpg' alt='海報'></td></tr></table><img src='/poster.jpg'>"}]"""
+        val detail = SchoolAnnouncementParser.parseDetail(body, "poster")
+
+        assertTrue(detail.containsTables)
+        assertFalse(detail.htmlContent.contains("table text"))
+        assertEquals("海報", detail.images.single().description)
+        assertTrue(detail.images.single().canPreview)
+    }
+
+    @Test
     fun invalidDetailDoesNotResolveToAnAnnouncement() {
         for (body in listOf("""[{}]""", """[{"rcode":200,"newsId":"other","title":"其他公告"}]""")) {
             val result = runCatching { SchoolAnnouncementParser.parseDetail(body, "requested") }

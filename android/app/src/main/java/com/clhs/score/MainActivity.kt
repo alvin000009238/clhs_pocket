@@ -201,7 +201,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         analyticsLogger = FirebaseAnalyticsLogger(applicationContext)
         savedInstanceAppLocked = savedInstanceState?.getBoolean(KEY_APP_LOCKED, false) == true
         pendingLaunchTarget.value = savedInstanceState?.toLaunchTarget()
-        shouldLockOnInitialReady = savedInstanceState == null
+        shouldLockOnInitialReady = savedInstanceState?.getBoolean(KEY_PENDING_INITIAL_LOCK) ?: true
         isInitialLockResolved.value = false
         lifecycleScope.launch(Dispatchers.IO) {
             NotificationChannels.ensureCreated(applicationContext)
@@ -535,7 +535,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean(KEY_APP_LOCKED, isAppLocked.value)
+        outState.putBoolean(
+            KEY_APP_LOCKED,
+            isAppLocked.value || (!isInitialLockResolved.value && savedInstanceAppLocked),
+        )
+        outState.putBoolean(KEY_PENDING_INITIAL_LOCK, shouldLockOnInitialReady)
         outState.putLaunchTarget(pendingLaunchTarget.value)
     }
 
@@ -887,6 +891,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     private companion object {
         const val KEY_APP_LOCKED = "app_locked"
+        const val KEY_PENDING_INITIAL_LOCK = "pending_initial_lock"
     }
 }
 

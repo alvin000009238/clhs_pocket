@@ -25,6 +25,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.io.IOException
 import java.time.Clock
 import java.time.Instant
@@ -524,12 +525,47 @@ class OverviewReliabilityTest {
         assertEquals(requests, publicRequests.get())
     }
 
+    @Test fun returningToOverviewAdoptsNewerSharedPublicCacheWithoutRefetching() = runBlocking<Unit> {
+        val directory = temporaryFolder.newFolder()
+        val millis = AtomicLong(instant.toEpochMilli())
+        clock = object : Clock() {
+            override fun getZone(): ZoneId = ZoneId.of("UTC")
+            override fun withZone(zone: ZoneId): Clock = this
+            override fun instant(): Instant = Instant.ofEpochMilli(millis.get())
+        }
+        val vm = viewModel(directory = directory)
+        awaitState(vm) {
+            it.calendarEvents.any { event -> event.title == "校園活動" } &&
+                it.announcements.any { announcement -> announcement.title == "公開公告" }
+        }
+        val updatedAt = instant.plusSeconds(60)
+        val campusClient = OkHttpClient.Builder().addInterceptor { chain ->
+            val body = if (chain.request().url.encodedPath.endsWith("ics")) {
+                ICS.replace("校園活動", "更新活動")
+            } else {
+                ANNOUNCEMENTS.replace("公開公告", "更新公告")
+            }
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody()).build()
+        }.build()
+        NetworkSchoolCalendarRepository(directory, campusClient, nowProvider = { updatedAt }).load(forceRefresh = true)
+        NetworkSchoolAnnouncementsRepository(directory, campusClient, nowProvider = { updatedAt }).loadPage(0)
+        millis.set(updatedAt.toEpochMilli())
+        val requests = publicRequests.get()
+        vm.setClockEnabled(true)
+        awaitState(vm) {
+            it.calendarEvents.any { event -> event.title == "更新活動" } &&
+                it.announcements.any { announcement -> announcement.title == "更新公告" }
+        }
+        assertEquals(requests, publicRequests.get())
+    }
+
     private fun viewModel(
         configuration: Flow<WeatherConfiguration> = flowOf(WeatherConfiguration(WeatherSource.OPEN_METEO)),
         youBikeRepository: YouBikeRepository? = null,
         preferences: Flow<Preferences> = flowOf(emptyPreferences()),
+        directory: File = temporaryFolder.newFolder(),
     ): OverviewViewModel {
-        val directory = temporaryFolder.newFolder()
         val publicClient = OkHttpClient.Builder().addInterceptor { chain ->
             publicRequests.incrementAndGet()
             val body = if (chain.request().url.encodedPath.endsWith("ics")) ICS else ANNOUNCEMENTS

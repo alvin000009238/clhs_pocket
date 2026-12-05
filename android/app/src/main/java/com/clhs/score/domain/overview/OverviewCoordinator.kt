@@ -375,6 +375,11 @@ class OverviewCoordinator(
                         emit(OverviewUpdate.Calendar(current, refreshing = false, failed = false))
                     }
                 } else {
+                    val shared = calendarRepository.loadCached()
+                    if (shared != null && (cached?.fetchedAt?.let { shared.fetchedAt > it } != false)) {
+                        cached = shared
+                        emit(OverviewUpdate.Calendar(shared, refreshing = false, failed = false))
+                    }
                     val currentCached = cached
                     val stale = currentCached == null || Duration.between(currentCached.fetchedAt, clock.instant()).let {
                         it.isNegative || it > CALENDAR_MAX_AGE
@@ -398,11 +403,12 @@ class OverviewCoordinator(
     private fun announcementUpdates(visibilityResumes: Flow<Unit>): Flow<OverviewUpdate> = flow {
         emit(OverviewUpdate.SourceStarted(OverviewSource.Announcements))
         var cached: SchoolAnnouncementPage? = null
-        suspend fun sync(initial: Boolean) {
+        suspend fun sync() {
             try {
-                if (initial) {
-                    cached = announcementsRepository.loadCached()
-                    if (cached != null) emit(OverviewUpdate.Announcements(cached, refreshing = false, failed = false))
+                val shared = announcementsRepository.loadCached()
+                if (shared != null && (cached?.fetchedAt?.let { shared.fetchedAt > it } != false)) {
+                    cached = shared
+                    emit(OverviewUpdate.Announcements(shared, refreshing = false, failed = false))
                 }
                 val currentCached = cached
                 val stale = currentCached == null || Duration.between(currentCached.fetchedAt, clock.instant()).let {
@@ -419,8 +425,8 @@ class OverviewCoordinator(
                 emit(OverviewUpdate.Announcements(cached, refreshing = false, failed = true))
             }
         }
-        sync(initial = true)
-        visibilityResumes.collect { sync(initial = false) }
+        sync()
+        visibilityResumes.collect { sync() }
     }
 
     private fun gradeUpdates(studentNo: String): Flow<OverviewUpdate> =

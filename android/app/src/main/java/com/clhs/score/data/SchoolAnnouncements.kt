@@ -473,15 +473,16 @@ internal object SchoolAnnouncementParser {
             return strongCount == 1
         }
 
-        fun visit(node: Node, insideHeading: Boolean) {
+        fun visit(node: Node, insideHeading: Boolean, insideTable: Boolean = false) {
             when (node) {
-                is TextNode -> appendEscapedHtml(out, node.wholeText, inAttribute = false)
+                is TextNode -> if (!insideTable) appendEscapedHtml(out, node.wholeText, inAttribute = false)
                 is Element -> {
                     val tag = node.normalName()
                     when {
                         tag in REMOVED_TAGS -> return
                         tag == "table" -> {
                             containsTables = true
+                            node.childNodes().forEach { visit(it, insideHeading = false, insideTable = true) }
                             return
                         }
                         tag == "img" -> {
@@ -498,6 +499,9 @@ internal object SchoolAnnouncementParser {
                                 }
                             }
                             return
+                        }
+                        insideTable -> {
+                            node.childNodes().forEach { visit(it, insideHeading = false, insideTable = true) }
                         }
                         tag in HEADING_TAGS -> {
                             val wrapStrong = !hasSingleStrongAfterUnwrappingSpan(node)
