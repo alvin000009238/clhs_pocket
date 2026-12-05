@@ -38,7 +38,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
@@ -75,7 +74,6 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -86,7 +84,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -540,112 +538,113 @@ fun GradesScreen(
             indicator = {},
         ) {
             Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
-                var headerHeightPx by remember { mutableIntStateOf(0) }
-                val report = state.report
-                val analysis = state.analysis
-                when {
-                    report == null && (state.isLoadingStructure || state.isLoadingGrades) -> GradesTabPage(
-                        scrollState = placeholderScrollState,
-                        contentPadding = padding,
-                        headerHeightPx = headerHeightPx,
-                        headerScrollState = visibleScrollState,
-                    ) { OverviewSkeleton() }
-
-                    report == null -> GradesTabPage(
-                        scrollState = placeholderScrollState,
-                        contentPadding = padding,
-                        headerHeightPx = headerHeightPx,
-                        headerScrollState = visibleScrollState,
-                    ) {
-                        EmptyPanel(
-                            message = state.loadErrorMessage ?: when {
-                                state.structure.isEmpty() -> "尚未取得可查詢考試"
-                                state.structure
-                                    .firstOrNull { it.value == state.selectedYearValue }
-                                    ?.exams
-                                    ?.isEmpty() == true -> "此學期尚無可查詢的考試"
-                                else -> "請選擇考試"
-                            },
-                            onReload = onReload,
-                        )
-                    }
-
-                    analysis == null -> GradesTabPage(
-                        scrollState = placeholderScrollState,
-                        contentPadding = padding,
-                        headerHeightPx = headerHeightPx,
-                        headerScrollState = visibleScrollState,
-                    ) { OverviewSkeleton() }
-
-                    else -> HorizontalPager(
-                        state = pagerState,
-                        modifier = Modifier.fillMaxSize(),
-                        beyondViewportPageCount = GradesDestination.entries.lastIndex,
-                    ) { destination ->
-                        val tabScrollState = when (destination) {
-                            GradesDestination.Analysis.ordinal -> analysisScrollState
-                            else -> reportScrollState
+                GradesHeaderLayout(
+                    scrollState = visibleScrollState,
+                    header = {
+                        BoxWithConstraints(
+                            modifier = Modifier.fillMaxWidth()
+                                .scrollable(
+                                    state = pagerState,
+                                    orientation = Orientation.Horizontal,
+                                    enabled = hasReport,
+                                    reverseDirection = reverseHorizontalDrag,
+                                    flingBehavior = headerFling,
+                                )
+                                .scrollable(visibleScrollState, Orientation.Vertical, reverseDirection = true)
+                                .background(MaterialTheme.colorScheme.surface),
+                        ) {
+                            Column(
+                                modifier = Modifier.align(Alignment.TopCenter)
+                                    .widthIn(max = 1200.dp)
+                                    .fillMaxWidth()
+                                    .padding(top = padding.calculateTopPadding())
+                                    .padding(horizontal = gradesHorizontalInset(maxWidth)),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                content = { gradesHeader() },
+                            )
                         }
-                        GradesTabPage(
-                            scrollState = tabScrollState,
+                    },
+                ) { headerHeightPx ->
+                    val report = state.report
+                    val analysis = state.analysis
+                    when {
+                        report == null && (state.isLoadingStructure || state.isLoadingGrades) -> GradesTabPage(
+                            scrollState = placeholderScrollState,
+                            contentPadding = padding,
+                            headerHeightPx = headerHeightPx,
+                            headerScrollState = visibleScrollState,
+                        ) { OverviewSkeleton() }
+
+                        report == null -> GradesTabPage(
+                            scrollState = placeholderScrollState,
                             contentPadding = padding,
                             headerHeightPx = headerHeightPx,
                             headerScrollState = visibleScrollState,
                         ) {
-                            when (destination) {
-                                GradesDestination.Report.ordinal -> GradesReportTab(
-                                    report = report,
-                                    analysis = analysis,
-                                    summaryDisplay = summaryDisplay,
-                                    canOpenComparison = state.structure.sumOf { it.exams.size } >= 2,
-                                    onSelectSubject = openSubjectDetail,
-                                    onOpenCreditSettings = onOpenCreditSettings,
-                                    onOpenExamComparison = onOpenExamComparisonFromSummary,
-                                )
+                            EmptyPanel(
+                                message = state.loadErrorMessage ?: when {
+                                    state.structure.isEmpty() -> "尚未取得可查詢考試"
+                                    state.structure
+                                        .firstOrNull { it.value == state.selectedYearValue }
+                                        ?.exams
+                                        ?.isEmpty() == true -> "此學期尚無可查詢的考試"
+                                    else -> "請選擇考試"
+                                },
+                                onReload = onReload,
+                            )
+                        }
 
-                                GradesDestination.Analysis.ordinal -> GradesAnalysisTab(
-                                    analysis = analysis,
-                                    summaryDisplay = summaryDisplay,
-                                    appliedCredits = validAppliedCredits,
-                                    canOpenComparison = state.structure.sumOf { it.exams.size } >= 2,
-                                    isLoadingTrend = state.isLoadingTrend,
-                                    trendError = state.trendError,
-                                    trend = state.trend,
-                                    onSelectSubject = openSubjectDetail,
-                                    onOpenScoreSimulator = onOpenScoreSimulatorForSubject,
-                                    onOpenSubjectTrend = { onOpenSubjectTrendForSubject(null) },
-                                    onOpenExamComparison = onOpenExamComparison,
-                                    onOpenCreditSettings = onOpenCreditSettings,
-                                )
+                        analysis == null -> GradesTabPage(
+                            scrollState = placeholderScrollState,
+                            contentPadding = padding,
+                            headerHeightPx = headerHeightPx,
+                            headerScrollState = visibleScrollState,
+                        ) { OverviewSkeleton() }
+
+                        else -> HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize(),
+                            beyondViewportPageCount = GradesDestination.entries.lastIndex,
+                        ) { destination ->
+                            val tabScrollState = when (destination) {
+                                GradesDestination.Analysis.ordinal -> analysisScrollState
+                                else -> reportScrollState
+                            }
+                            GradesTabPage(
+                                scrollState = tabScrollState,
+                                contentPadding = padding,
+                                headerHeightPx = headerHeightPx,
+                                headerScrollState = visibleScrollState,
+                            ) {
+                                when (destination) {
+                                    GradesDestination.Report.ordinal -> GradesReportTab(
+                                        report = report,
+                                        analysis = analysis,
+                                        summaryDisplay = summaryDisplay,
+                                        canOpenComparison = state.structure.sumOf { it.exams.size } >= 2,
+                                        onSelectSubject = openSubjectDetail,
+                                        onOpenCreditSettings = onOpenCreditSettings,
+                                        onOpenExamComparison = onOpenExamComparisonFromSummary,
+                                    )
+
+                                    GradesDestination.Analysis.ordinal -> GradesAnalysisTab(
+                                        analysis = analysis,
+                                        summaryDisplay = summaryDisplay,
+                                        appliedCredits = validAppliedCredits,
+                                        canOpenComparison = state.structure.sumOf { it.exams.size } >= 2,
+                                        isLoadingTrend = state.isLoadingTrend,
+                                        trendError = state.trendError,
+                                        trend = state.trend,
+                                        onSelectSubject = openSubjectDetail,
+                                        onOpenScoreSimulator = onOpenScoreSimulatorForSubject,
+                                        onOpenSubjectTrend = { onOpenSubjectTrendForSubject(null) },
+                                        onOpenExamComparison = onOpenExamComparison,
+                                        onOpenCreditSettings = onOpenCreditSettings,
+                                    )
+                                }
                             }
                         }
                     }
-                }
-
-                BoxWithConstraints(
-                    modifier = Modifier.fillMaxWidth()
-                        .wrapContentHeight(Alignment.Top, unbounded = true)
-                        .onSizeChanged { headerHeightPx = it.height }
-                        .offset { IntOffset(0, -visibleScrollState.value.coerceAtMost(headerHeightPx)) }
-                        .scrollable(
-                            state = pagerState,
-                            orientation = Orientation.Horizontal,
-                            enabled = hasReport,
-                            reverseDirection = reverseHorizontalDrag,
-                            flingBehavior = headerFling,
-                        )
-                        .scrollable(visibleScrollState, Orientation.Vertical, reverseDirection = true)
-                        .background(MaterialTheme.colorScheme.surface),
-                ) {
-                    Column(
-                        modifier = Modifier.align(Alignment.TopCenter)
-                            .widthIn(max = 1200.dp)
-                            .fillMaxWidth()
-                            .padding(top = padding.calculateTopPadding())
-                            .padding(horizontal = gradesHorizontalInset(maxWidth)),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        content = { gradesHeader() },
-                    )
                 }
 
                 PullToRefreshDefaults.LoadingIndicator(
@@ -657,6 +656,25 @@ fun GradesScreen(
                         .zIndex(2f),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun GradesHeaderLayout(
+    scrollState: ScrollState,
+    header: @Composable () -> Unit,
+    body: @Composable (headerHeightPx: Int) -> Unit,
+) {
+    SubcomposeLayout(Modifier.fillMaxSize()) { constraints ->
+        val headerPlaceable = subcompose("header", header).single()
+            .measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+        val bodyPlaceable = subcompose("body") { body(headerPlaceable.height) }.single()
+            .measure(constraints)
+
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            bodyPlaceable.placeRelative(0, 0)
+            headerPlaceable.placeRelative(0, -scrollState.value.coerceAtMost(headerPlaceable.height))
         }
     }
 }
