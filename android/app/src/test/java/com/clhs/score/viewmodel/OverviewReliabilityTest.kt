@@ -512,6 +512,18 @@ class OverviewReliabilityTest {
         assertEquals(requests + 2, publicRequests.get())
     }
 
+    @Test fun returningToOverviewWithFreshPublicSourcesSkipsPublicRefetch() = runBlocking<Unit> {
+        val vm = viewModel()
+        awaitState(vm) { it.hero != null && !it.calendarLoading && !it.announcementsLoading && !it.isRefreshing }
+        vm.setClockEnabled(true)
+        awaitState(vm) { !it.isRefreshing }
+        val requests = publicRequests.get()
+        vm.setClockEnabled(false)
+        vm.setClockEnabled(true)
+        delay(100)
+        assertEquals(requests, publicRequests.get())
+    }
+
     private fun viewModel(
         configuration: Flow<WeatherConfiguration> = flowOf(WeatherConfiguration(WeatherSource.OPEN_METEO)),
         youBikeRepository: YouBikeRepository? = null,

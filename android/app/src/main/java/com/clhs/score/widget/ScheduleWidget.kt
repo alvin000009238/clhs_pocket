@@ -154,12 +154,6 @@ internal fun classifyWidgetScheduleItems(
     return WidgetScheduleSections(current, upcoming, completed)
 }
 
-private fun String.toMinutesOrNull(): Int? {
-    val hour = substringBefore(":").toIntOrNull() ?: return null
-    val minute = substringAfter(":", missingDelimiterValue = "").toIntOrNull() ?: return null
-    return hour * 60 + minute
-}
-
 internal fun selectWidgetSchedule(
     items: List<ScheduleItem>,
     today: LocalDate,
@@ -171,7 +165,7 @@ internal fun selectWidgetSchedule(
     val selectedDateItems = items.filter { it.dayOfWeek == selectionDate.dayOfWeek.value }.sortedBy { it.period }
     val shouldAdvance = if (afterLastClass && selectionDate == today) {
         val endMinutes = selectedDateItems.maxOfOrNull { it.period }
-            ?.let { PERIOD_TIMES.getOrNull(it - 1)?.end?.toMinutesOrNull() }
+            ?.let { PERIOD_TIMES.getOrNull(it - 1)?.endMinutes }
         endMinutes != null && currentMinutes >= endMinutes
     } else false
 

@@ -4,8 +4,6 @@ import com.clhs.score.data.AuthenticatedSession
 import com.clhs.score.data.GradeReminderState
 import com.clhs.score.data.SchoolAnnouncementsRepository
 import com.clhs.score.data.NetworkSchoolCalendarRepository
-import com.clhs.score.data.occurrenceOn
-import com.clhs.score.data.SCHOOL_COURSE_ZONE
 import com.clhs.score.data.PERIOD_TIMES
 import com.clhs.score.data.ScheduleChange
 import com.clhs.score.data.ScheduleChangeType
@@ -34,9 +32,13 @@ import com.clhs.score.data.YouBikeState
 import com.clhs.score.data.YouBikeStation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -45,6 +47,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.runningFold
@@ -177,157 +181,246 @@ class OverviewCoordinator(
         announcementRefreshes: Flow<Unit>,
         personalCalendarRefreshes: Flow<Unit>,
         countdownBoundaries: Flow<OverviewClockTargets> = flowOf(OverviewClockTargets()),
-    ): Flow<OverviewState> = combine(merge(
-        refreshes.flatMapLatest {
+    ): Flow<OverviewState> {
+        val distinctClock = clockEnabled.distinctUntilChanged()
+        val visibilityResumes = distinctClock.drop(1).filter { it }.map { Unit }
+        return combine(
             merge(
-                if (session != null) scheduleUpdates(session) else flowOf(OverviewUpdate.Schedule(null, false, false)),
-                calendarUpdates(),
-                personalCalendarRefreshes.onStart { emit(Unit) }.flatMapLatest {
-                    personalEvents.map<List<PersonalCalendarEvent>, OverviewUpdate> { events ->
-                        OverviewUpdate.PersonalCalendar(events.map(PersonalCalendarEvent::asCalendarEvent), failed = false)
-                    }.catch { error ->
-                        if (error !is IOException) throw error
-                        emit(OverviewUpdate.PersonalCalendar(null, failed = true))
-                    }
+                refreshes.flatMapLatest {
+                    merge(
+                        if (session != null) scheduleUpdates(session, visibilityResumes)
+                        else flowOf(OverviewUpdate.Schedule(null, false, false)),
+                        calendarUpdates(visibilityResumes),
+                        personalCalendarRefreshes.onStart { emit(Unit) }.flatMapLatest {
+                            personalEvents.map<List<PersonalCalendarEvent>, OverviewUpdate> { events ->
+                                OverviewUpdate.PersonalCalendar(events.map(PersonalCalendarEvent::asCalendarEvent), failed = false)
+                            }.catch { error ->
+                                if (error !is IOException) throw error
+                                emit(OverviewUpdate.PersonalCalendar(null, failed = true))
+                            }
+                        },
+                        announcementRefreshes.onStart { emit(Unit) }.flatMapLatest { announcementUpdates(visibilityResumes) },
+                        if (legacyPublic) weatherUpdates() else emptyFlow(),
+                    )
                 },
-                announcementRefreshes.onStart { emit(Unit) }.flatMapLatest { announcementUpdates() },
-                if (legacyPublic) weatherUpdates() else emptyFlow(),
-            )
-        },
-        if (session != null) gradeUpdates(session.studentNo) else flowOf(OverviewUpdate.Grades(GradeReminderState())),
-        youBikeRepository?.takeIf { legacyPublic }?.observe(youBikeEnabled, youBikeRefreshes)?.map(OverviewUpdate::YouBike)
-            ?: flowOf(OverviewUpdate.YouBike(YouBikeState())),
-    ).runningFold(OverviewAccumulator()) { current, update -> current.apply(update) },
-        clockEnabled.distinctUntilChanged(), countdownBoundaries,
-    ) { accumulator, enabled, boundaries -> Triple(accumulator, enabled, boundaries) }
-    .flatMapLatest { (accumulator, enabled, boundaries) -> flow {
-        val events = accumulator.calendarEvents + accumulator.personalCalendarEvents
-        val deadlines = boundaries.customDeadlines + events.flatMap { listOf(it.start, it.endExclusive) }
-        val countdownEvents = accumulator.calendarEvents.filter { it.id in boundaries.eventIds } +
-            accumulator.personalCalendarEvents.filter { it.id in boundaries.personalEventIds }
-        val countdowns = boundaries.customDeadlines + countdownEvents.filterNot { it.isAllDay }
-            .flatMap { listOf(it.start, it.endExclusive) }
-        do {
-            val now = schoolNow()
-            emit(buildState(accumulator, now))
-            if (enabled) delay(overviewClockDelayMillis(now, deadlines, countdowns).milliseconds)
-        } while (enabled)
+                if (session != null) gradeUpdates(session.studentNo) else flowOf(OverviewUpdate.Grades(GradeReminderState())),
+                youBikeRepository?.takeIf { legacyPublic }?.observe(youBikeEnabled, youBikeRefreshes)?.map(OverviewUpdate::YouBike)
+                    ?: flowOf(OverviewUpdate.YouBike(YouBikeState())),
+            ).runningFold(OverviewAccumulator()) { current, update -> current.apply(update) },
+            distinctClock, countdownBoundaries,
+        ) { accumulator, enabled, boundaries -> Triple(accumulator, enabled, boundaries) }
+            .flatMapLatest { (accumulator, enabled, boundaries) ->
+                flow {
+                    val schoolCount = accumulator.calendarEvents.size
+                    val personalCount = accumulator.personalCalendarEvents.size
+                    val deadlines = ArrayList<LocalDateTime>(
+                        boundaries.customDeadlines.size + (schoolCount + personalCount) * 2,
+                    ).apply {
+                        addAll(boundaries.customDeadlines)
+                        for (e in accumulator.calendarEvents) {
+                            add(e.start)
+                            add(e.endExclusive)
+                        }
+                        for (e in accumulator.personalCalendarEvents) {
+                            add(e.start)
+                            add(e.endExclusive)
+                        }
+                    }
+                    val countdowns = buildList<LocalDateTime>(boundaries.customDeadlines.size + 8) {
+                        addAll(boundaries.customDeadlines)
+                        for (e in accumulator.calendarEvents) {
+                            if (!e.isAllDay && e.id in boundaries.eventIds) {
+                                add(e.start)
+                                add(e.endExclusive)
+                            }
+                        }
+                        for (e in accumulator.personalCalendarEvents) {
+                            if (!e.isAllDay && e.id in boundaries.personalEventIds) {
+                                add(e.start)
+                                add(e.endExclusive)
+                            }
+                        }
+                    }
+                    do {
+                        val now = schoolNow()
+                        emit(buildState(accumulator, now))
+                        if (enabled) delay(overviewClockDelayMillis(now, deadlines, countdowns).milliseconds)
+                    } while (enabled)
+                }
+            }.distinctUntilChanged()
     }
-    }.distinctUntilChanged()
 
     private fun schoolNow(): LocalDateTime = LocalDateTime.ofInstant(clock.instant(), SCHOOL_ZONE)
 
-    private fun scheduleUpdates(session: AuthenticatedSession): Flow<OverviewUpdate> = flow {
-        emit(OverviewUpdate.SourceStarted(OverviewSource.Schedule))
+    private fun scheduleUpdates(
+        session: AuthenticatedSession,
+        visibilityResumes: Flow<Unit>,
+    ): Flow<OverviewUpdate> = channelFlow {
+        send(OverviewUpdate.SourceStarted(OverviewSource.Schedule))
+        val wakeups = Channel<Unit>(Channel.CONFLATED)
+        launch {
+            visibilityResumes.collect { wakeups.trySend(Unit) }
+        }
         var cachedReport: ScheduleReport? = null
-        try {
-            val overviewSnapshot = scheduleRepository.getOverviewScheduleSnapshot()
-            val initialSnapshot = overviewSnapshot ?: scheduleRepository.getLatestScheduleSnapshot()
-            val unconfirmedFuture = overviewSnapshot == null && initialSnapshot?.report?.let { report ->
-                report.scope == ScheduleScope.CURRENT_WEEK && report.weekStartDate
-                    ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                    ?.isAfter(schoolNow().toLocalDate()) == true
-            } == true
-            var needsWeeklyBootstrap = unconfirmedFuture ||
-                (overviewSnapshot == null && initialSnapshot?.report?.scope == ScheduleScope.SEMESTER)
-            cachedReport = initialSnapshot?.report?.takeUnless { unconfirmedFuture }
-            emit(OverviewUpdate.Schedule(cachedReport, refreshing = needsWeeklyBootstrap, failed = false))
-            var pendingSnapshot = initialSnapshot
-            while (pendingSnapshot != null) {
-                val snapshot = pendingSnapshot
-                pendingSnapshot = null
-                val initialInstant = clock.instant()
-                val initialNow = LocalDateTime.ofInstant(initialInstant, SCHOOL_ZONE)
-                if (!needsWeeklyBootstrap && !scheduleNeedsRefresh(snapshot.report, snapshot.fetchedAtMillis, initialInstant)) {
-                    val waitMillis = scheduleRefreshDelayMillis(snapshot.report, initialNow)
-                    if (waitMillis > 0) delay(waitMillis.milliseconds)
-                }
-                if (needsWeeklyBootstrap || scheduleNeedsRefresh(snapshot.report, snapshot.fetchedAtMillis, clock.instant())) {
-                    emit(OverviewUpdate.Schedule(cachedReport, refreshing = true, failed = false))
-                    val yearTerm = parseYearTermOrNull(snapshot.report.yearTermValue)
-                    if (yearTerm == null) {
-                        emit(OverviewUpdate.Schedule(cachedReport, refreshing = false, failed = true))
-                        return@flow
+        while (true) {
+            var waitForWakeup = true
+            try {
+                val overviewSnapshot = scheduleRepository.getOverviewScheduleSnapshot()
+                val initialSnapshot = overviewSnapshot ?: scheduleRepository.getLatestScheduleSnapshot()
+                val unconfirmedFuture = overviewSnapshot == null && initialSnapshot?.report?.let { report ->
+                    report.scope == ScheduleScope.CURRENT_WEEK && report.weekStartDate
+                        ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                        ?.isAfter(schoolNow().toLocalDate()) == true
+                } == true
+                var needsWeeklyBootstrap = unconfirmedFuture ||
+                    (overviewSnapshot == null && initialSnapshot?.report?.scope == ScheduleScope.SEMESTER)
+                cachedReport = initialSnapshot?.report?.takeUnless { unconfirmedFuture }
+                send(OverviewUpdate.Schedule(cachedReport, refreshing = needsWeeklyBootstrap, failed = false))
+                var pendingSnapshot = initialSnapshot
+                while (pendingSnapshot != null) {
+                    val snapshot = pendingSnapshot
+                    pendingSnapshot = null
+                    val initialInstant = clock.instant()
+                    val initialNow = LocalDateTime.ofInstant(initialInstant, SCHOOL_ZONE)
+                    if (!needsWeeklyBootstrap && !scheduleNeedsRefresh(snapshot.report, snapshot.fetchedAtMillis, initialInstant)) {
+                        val waitMillis = scheduleRefreshDelayMillis(snapshot.report, initialNow)
+                        if (waitMillis > 0) {
+                            val wokenByVisibility = withTimeoutOrNull(waitMillis) { wakeups.receive() } != null
+                            if (wokenByVisibility) {
+                                waitForWakeup = false
+                                break
+                            }
+                        }
                     }
-                    val targetDate = if (needsWeeklyBootstrap) schoolNow().toLocalDate()
+                    if (needsWeeklyBootstrap || scheduleNeedsRefresh(snapshot.report, snapshot.fetchedAtMillis, clock.instant())) {
+                        send(OverviewUpdate.Schedule(cachedReport, refreshing = true, failed = false))
+                        val yearTerm = parseYearTermOrNull(snapshot.report.yearTermValue)
+                        if (yearTerm == null) {
+                            send(OverviewUpdate.Schedule(cachedReport, refreshing = false, failed = true))
+                            break
+                        }
+                        val targetDate = if (needsWeeklyBootstrap) schoolNow().toLocalDate()
                         else snapshot.report.refreshTargetDateAt(schoolNow())
-                    val refreshed = scheduleRepository.fetchSchedule(
-                        yearValue = snapshot.report.yearTermValue,
-                        year = yearTerm.first,
-                        term = yearTerm.second,
-                        classNo = snapshot.report.classNo,
-                        scope = ScheduleScope.CURRENT_WEEK,
-                        targetDate = targetDate,
-                        expectedSession = session,
-                        updateOverviewSnapshot = true,
-                        updateBrowseSelection = false,
-                    )
-                    cachedReport = refreshed
-                    val nextTarget = refreshed.refreshTargetDateAt(schoolNow())
-                    if (refreshed.shouldRefreshAt(schoolNow()) && nextTarget > targetDate) {
-                        emit(OverviewUpdate.Schedule(refreshed, refreshing = true, failed = false))
-                        val next = scheduleRepository.fetchSchedule(
-                            yearValue = refreshed.yearTermValue,
+                        val refreshed = scheduleRepository.fetchSchedule(
+                            yearValue = snapshot.report.yearTermValue,
                             year = yearTerm.first,
                             term = yearTerm.second,
-                            classNo = refreshed.classNo,
+                            classNo = snapshot.report.classNo,
                             scope = ScheduleScope.CURRENT_WEEK,
-                            targetDate = nextTarget,
+                            targetDate = targetDate,
                             expectedSession = session,
                             updateOverviewSnapshot = true,
                             updateBrowseSelection = false,
                         )
-                        cachedReport = next
-                        emit(OverviewUpdate.Schedule(next, refreshing = false, failed = false))
-                    } else {
-                        emit(OverviewUpdate.Schedule(refreshed, refreshing = false, failed = false))
+                        cachedReport = refreshed
+                        val nextTarget = refreshed.refreshTargetDateAt(schoolNow())
+                        if (refreshed.shouldRefreshAt(schoolNow()) && nextTarget > targetDate) {
+                            send(OverviewUpdate.Schedule(refreshed, refreshing = true, failed = false))
+                            val next = scheduleRepository.fetchSchedule(
+                                yearValue = refreshed.yearTermValue,
+                                year = yearTerm.first,
+                                term = yearTerm.second,
+                                classNo = refreshed.classNo,
+                                scope = ScheduleScope.CURRENT_WEEK,
+                                targetDate = nextTarget,
+                                expectedSession = session,
+                                updateOverviewSnapshot = true,
+                                updateBrowseSelection = false,
+                            )
+                            cachedReport = next
+                            send(OverviewUpdate.Schedule(next, refreshing = false, failed = false))
+                        } else {
+                            send(OverviewUpdate.Schedule(refreshed, refreshing = false, failed = false))
+                        }
+                        needsWeeklyBootstrap = false
+                        pendingSnapshot = cachedReport.takeIf { scheduleRefreshDelayMillis(it, schoolNow()) > 0 }
+                            ?.let { com.clhs.score.data.CachedScheduleReport(it, clock.instant().toEpochMilli()) }
                     }
-                    needsWeeklyBootstrap = false
-                    pendingSnapshot = cachedReport.takeIf { scheduleRefreshDelayMillis(it, schoolNow()) > 0 }
-                        ?.let { com.clhs.score.data.CachedScheduleReport(it, clock.instant().toEpochMilli()) }
                 }
+            } catch (error: Exception) {
+                error.rethrowCancellation()
+                val unpublished = (error as? com.clhs.score.data.ScheduleFetchException)?.result is com.clhs.score.data.ScheduleFetchResult.Unpublished
+                send(
+                    OverviewUpdate.Schedule(
+                        cachedReport ?: (error as? com.clhs.score.data.ScheduleFetchException)?.fallback,
+                        refreshing = false,
+                        failed = !unpublished,
+                        unpublished = unpublished,
+                    ),
+                )
             }
-        } catch (error: Exception) {
-            error.rethrowCancellation()
-            val unpublished = (error as? com.clhs.score.data.ScheduleFetchException)?.result is com.clhs.score.data.ScheduleFetchResult.Unpublished
-            emit(OverviewUpdate.Schedule(cachedReport ?: (error as? com.clhs.score.data.ScheduleFetchException)?.fallback,
-                refreshing = false, failed = !unpublished, unpublished = unpublished))
+            if (waitForWakeup) wakeups.receive()
         }
     }
 
-    private fun calendarUpdates(): Flow<OverviewUpdate> = flow {
+    private fun calendarUpdates(visibilityResumes: Flow<Unit>): Flow<OverviewUpdate> = flow {
         emit(OverviewUpdate.SourceStarted(OverviewSource.Calendar))
         var cached: SchoolCalendarSnapshot? = null
-        try {
-            cached = calendarRepository.loadCached()
-            if (cached != null) emit(OverviewUpdate.Calendar(cached, refreshing = false, failed = false))
-            emit(OverviewUpdate.Calendar(cached, refreshing = true, failed = false))
-            val current = calendarRepository.load(forceRefresh = false)
-            emit(OverviewUpdate.Calendar(current, refreshing = false, failed = false))
-        } catch (error: Exception) {
-            error.rethrowCancellation()
-            emit(OverviewUpdate.Calendar(cached, refreshing = false, failed = true))
+        suspend fun sync(initial: Boolean) {
+            try {
+                if (initial) {
+                    var fetched = false
+                    val current = calendarRepository.loadForCoordinator(
+                        onCached = { snapshot ->
+                            cached = snapshot
+                            emit(OverviewUpdate.Calendar(snapshot, refreshing = false, failed = false))
+                        },
+                        onFetching = {
+                            fetched = true
+                            emit(OverviewUpdate.Calendar(cached, refreshing = true, failed = false))
+                        },
+                    )
+                    if (fetched || cached == null) {
+                        cached = current
+                        emit(OverviewUpdate.Calendar(current, refreshing = false, failed = false))
+                    }
+                } else {
+                    val currentCached = cached
+                    val stale = currentCached == null || Duration.between(currentCached.fetchedAt, clock.instant()).let {
+                        it.isNegative || it > CALENDAR_MAX_AGE
+                    }
+                    if (stale) {
+                        emit(OverviewUpdate.Calendar(currentCached, refreshing = true, failed = false))
+                        val current = calendarRepository.load(forceRefresh = false)
+                        cached = current
+                        emit(OverviewUpdate.Calendar(current, refreshing = false, failed = false))
+                    }
+                }
+            } catch (error: Exception) {
+                error.rethrowCancellation()
+                emit(OverviewUpdate.Calendar(cached, refreshing = false, failed = true))
+            }
         }
+        sync(initial = true)
+        visibilityResumes.collect { sync(initial = false) }
     }
 
-    private fun announcementUpdates(): Flow<OverviewUpdate> = flow {
+    private fun announcementUpdates(visibilityResumes: Flow<Unit>): Flow<OverviewUpdate> = flow {
         emit(OverviewUpdate.SourceStarted(OverviewSource.Announcements))
         var cached: SchoolAnnouncementPage? = null
-        try {
-            cached = announcementsRepository.loadCached()
-            if (cached != null) emit(OverviewUpdate.Announcements(cached, refreshing = false, failed = false))
-            val stale = cached == null || Duration.between(cached.fetchedAt, clock.instant()).let {
-                it.isNegative || it > ANNOUNCEMENT_MAX_AGE
+        suspend fun sync(initial: Boolean) {
+            try {
+                if (initial) {
+                    cached = announcementsRepository.loadCached()
+                    if (cached != null) emit(OverviewUpdate.Announcements(cached, refreshing = false, failed = false))
+                }
+                val currentCached = cached
+                val stale = currentCached == null || Duration.between(currentCached.fetchedAt, clock.instant()).let {
+                    it.isNegative || it > ANNOUNCEMENT_MAX_AGE
+                }
+                if (stale) {
+                    emit(OverviewUpdate.Announcements(currentCached, refreshing = true, failed = false))
+                    val current = announcementsRepository.loadPage(0)
+                    cached = current
+                    emit(OverviewUpdate.Announcements(current, refreshing = false, failed = false))
+                }
+            } catch (error: Exception) {
+                error.rethrowCancellation()
+                emit(OverviewUpdate.Announcements(cached, refreshing = false, failed = true))
             }
-            if (stale) {
-                emit(OverviewUpdate.Announcements(cached, refreshing = true, failed = false))
-                val current = announcementsRepository.loadPage(0)
-                emit(OverviewUpdate.Announcements(current, refreshing = false, failed = false))
-            }
-        } catch (error: Exception) {
-            error.rethrowCancellation()
-            emit(OverviewUpdate.Announcements(cached, refreshing = false, failed = true))
         }
+        sync(initial = true)
+        visibilityResumes.collect { sync(initial = false) }
     }
 
     private fun gradeUpdates(studentNo: String): Flow<OverviewUpdate> =
@@ -360,7 +453,8 @@ class OverviewCoordinator(
     }
 
     private fun buildState(accumulator: OverviewAccumulator, now: LocalDateTime): OverviewState {
-        val scheduleItems = accumulator.schedule?.let { scheduleOverviewItems(it, now) }
+        val prepared = accumulator.preparedSchedule
+        val scheduleItems = prepared?.let { scheduleOverviewItems(it, now) }
             ?: if (
                 OverviewSource.Schedule in accumulator.completedSources &&
                 OverviewSource.Schedule !in accumulator.failedSources
@@ -385,7 +479,7 @@ class OverviewCoordinator(
             personalCalendarLoading = accumulator.personalCalendarLoading,
             announcements = accumulator.announcements,
             now = now,
-            context = overviewContext(accumulator.schedule, now),
+            context = prepared?.let { overviewContext(it, now) } ?: OverviewContext.NonSchoolDay,
             items = sorted,
             isInitialLoading = completed < OverviewSource.entries.size && sorted.isEmpty(),
             isRefreshing = accumulator.refreshingSources.isNotEmpty(),
@@ -396,7 +490,7 @@ class OverviewCoordinator(
             hasPartialFailure = accumulator.failedSources.isNotEmpty() || accumulator.weatherConfigurationFailed || accumulator.youBike.failed,
             weather = accumulator.weather.toOverviewWeatherState(),
             youBike = accumulator.youBike,
-            hero = accumulator.schedule?.let { scheduleOverviewHero(it, now) },
+            hero = prepared?.let { scheduleOverviewHero(it, now) },
             hasSchedule = accumulator.schedule != null,
             calendarLoading = OverviewSource.Calendar !in accumulator.completedSources,
             calendarFailed = OverviewSource.Calendar in accumulator.failedSources,
@@ -406,6 +500,7 @@ class OverviewCoordinator(
     }
 
     private companion object {
+        val CALENDAR_MAX_AGE: Duration = Duration.ofHours(6)
         val ANNOUNCEMENT_MAX_AGE: Duration = Duration.ofMinutes(30)
     }
 }
@@ -463,7 +558,16 @@ internal fun overviewClockDelayMillis(
 ): Long {
     // Minute labels need wall-clock ticks and relative countdown ticks, including their exact endpoint.
     val nextMinute = now.truncatedTo(ChronoUnit.MINUTES).plusMinutes(1)
-    val countdownTicks = countdownDeadlines.filter { it.isAfter(now) }.map { deadline ->
+    var next = nextMinute
+    for (i in 0 until deadlines.size) {
+        val d = deadlines[i]
+        if (d.isAfter(now) && d.isBefore(next)) {
+            next = d
+        }
+    }
+    for (i in 0 until countdownDeadlines.size) {
+        val deadline = countdownDeadlines[i]
+        if (!deadline.isAfter(now)) continue
         val remaining = Duration.between(now, deadline)
         val boundary = when {
             remaining.toDays() > 0 -> deadline.minusDays(remaining.toDays())
@@ -472,44 +576,68 @@ internal fun overviewClockDelayMillis(
             else -> deadline
         }
         // Floor-based countdown labels change immediately after an exact duration boundary.
-        if (boundary == deadline) boundary else boundary.plusNanos(1_000_000)
+        val tick = if (boundary == deadline) boundary else boundary.plusNanos(1_000_000)
+        if (tick.isAfter(now) && tick.isBefore(next)) {
+            next = tick
+        }
     }
-    val next = (deadlines + countdownTicks).filter { it.isAfter(now) }.minOrNull()
-        ?.let { minOf(it, nextMinute) } ?: nextMinute
     return Duration.between(now, next).toMillis().coerceAtLeast(1L)
 }
 
-internal fun overviewContext(report: ScheduleReport?, now: LocalDateTime): OverviewContext {
-    val todayItems = report?.itemsForDate(now.toLocalDate()).orEmpty()
+internal fun overviewContext(report: ScheduleReport?, now: LocalDateTime): OverviewContext =
+    if (report == null) OverviewContext.NonSchoolDay else overviewContext(PreparedSchedule(report), now)
+
+private fun overviewContext(prepared: PreparedSchedule, now: LocalDateTime): OverviewContext {
+    val todayItems = prepared.itemsForDate(now.toLocalDate())
     if (todayItems.isEmpty()) return OverviewContext.NonSchoolDay
-    if (todayItems.any { it.contains(now) }) return OverviewContext.InClass
-    if (todayItems.any { it.startsAfter(now.toLocalTime()) }) return OverviewContext.BetweenClasses
-    return if (now.toLocalTime() >= LocalTime.of(18, 0)) {
+    val time = now.toLocalTime()
+    if (todayItems.any { it.contains(time) }) return OverviewContext.InClass
+    if (todayItems.any { it.startsAfter(time) }) return OverviewContext.BetweenClasses
+    return if (time >= EVENING_START) {
         OverviewContext.Evening
     } else {
         OverviewContext.AfterSchool
     }
 }
 
-internal fun scheduleOverviewItems(report: ScheduleReport, now: LocalDateTime): List<OverviewItem> {
-    val today = now.toLocalDate()
-    val todayItems = report.itemsForDate(today)
-    val current = todayItems.firstOrNull { it.contains(now) }
-    val upcoming = todayItems.filter { it.startsAfter(now.toLocalTime()) }.take(3)
-    val result = mutableListOf<OverviewItem>()
+internal fun scheduleOverviewItems(report: ScheduleReport, now: LocalDateTime): List<OverviewItem> =
+    scheduleOverviewItems(PreparedSchedule(report), now)
 
-    val displayDate = scheduleOverviewHero(report, now)?.date?.toLocalDate()
-    report.changes.orEmpty()
-        .sortedBy(ScheduleChange::period)
-        .mapNotNull { change ->
-            val removedToday = change.type == ScheduleChangeType.REMOVED && report.isValidOn(today) &&
-                change.dayOfWeek == today.dayOfWeek.value &&
-                change.semesterItem?.occurrenceOn(today)?.end?.isAfter(now.atZone(SCHOOL_ZONE).toInstant()) == true
-            val date = if (removedToday) today else displayDate
-            date?.takeIf { report.isValidOn(it) && change.dayOfWeek == it.dayOfWeek.value }
-                ?.let { change.toOverviewItem(report, it, today) }
+private fun scheduleOverviewItems(prepared: PreparedSchedule, now: LocalDateTime): List<OverviewItem> {
+    val today = now.toLocalDate()
+    val nowTime = now.toLocalTime()
+    val todayItems = prepared.itemsForDate(today)
+    var current: ScheduleItem? = null
+    val upcoming = ArrayList<ScheduleItem>(3)
+    for (i in 0 until todayItems.size) {
+        val item = todayItems[i]
+        if (current == null && item.contains(nowTime)) {
+            current = item
+        } else if (upcoming.size < 3 && item.startsAfter(nowTime)) {
+            upcoming.add(item)
         }
-        .forEach { result += it }
+    }
+
+    val result = ArrayList<OverviewItem>(6)
+    val displayDate = if (current != null || upcoming.isNotEmpty()) today else prepared.nextSchoolDate(today.plusDays(1))
+    val todayValid = prepared.isValidOn(today)
+    val displayValid = displayDate != null && prepared.isValidOn(displayDate)
+    val changes = prepared.sortedChangesWithFingerprints
+    for (i in 0 until changes.size) {
+        val (change, fingerprint) = changes[i]
+        val removedToday = change.type == ScheduleChangeType.REMOVED && todayValid &&
+            change.dayOfWeek == today.dayOfWeek.value &&
+            change.semesterItem?.let { item ->
+                val periodTime = PERIOD_TIMES.getOrNull(item.period - 1)
+                val interval = periodTime?.interval
+                interval != null && interval.second.isAfter(nowTime)
+            } == true
+        val date = if (removedToday) today else displayDate
+        val valid = if (removedToday) todayValid else displayValid
+        if (date != null && valid && change.dayOfWeek == date.dayOfWeek.value) {
+            result += change.toOverviewItem(prepared, date, today, fingerprint)
+        }
+    }
 
     current?.let { item ->
         result += item.toCourseOverviewItem(
@@ -520,7 +648,8 @@ internal fun scheduleOverviewItems(report: ScheduleReport, now: LocalDateTime): 
             order = 10,
         )
     }
-    upcoming.forEachIndexed { index, item ->
+    for (index in 0 until upcoming.size) {
+        val item = upcoming[index]
         result += item.toCourseOverviewItem(
             date = today,
             priority = if (index == 0) OverviewPriority.P0 else OverviewPriority.P1,
@@ -531,34 +660,50 @@ internal fun scheduleOverviewItems(report: ScheduleReport, now: LocalDateTime): 
     }
 
     if (current == null && upcoming.isEmpty()) {
-        report.nextSchoolDate(today.plusDays(1))?.let { nextDate ->
-            val first = report.itemsForDate(nextDate).first()
-            val count = report.itemsForDate(nextDate).size
-            result += OverviewItem(
-                id = "next-school-day-$nextDate",
-                priority = OverviewPriority.P1,
-                kind = OverviewItemKind.UpcomingClass,
-                title = "${nextSchoolDayLabel(today, nextDate)} · ${nextDate.dayOfWeek.localizedName()}",
-                supportingText = "第 ${first.period} 節 ${first.subjectName}，共 $count 節課",
-                label = nextDate.format(DateTimeFormatter.ofPattern("M/d")),
-                icon = "calendar_today",
-                destination = OverviewDestination.Schedule,
-                eventTime = nextDate.atStartOfDay(),
-                order = 30,
-            )
+        displayDate?.let { nextDate ->
+            val nextItems = prepared.itemsForDate(nextDate)
+            if (nextItems.isNotEmpty()) {
+                val first = nextItems[0]
+                result += OverviewItem(
+                    id = "next-school-day-$nextDate",
+                    priority = OverviewPriority.P1,
+                    kind = OverviewItemKind.UpcomingClass,
+                    title = "${nextSchoolDayLabel(today, nextDate)} · ${nextDate.dayOfWeek.localizedName()}",
+                    supportingText = "第 ${first.period} 節 ${first.subjectName}，共 ${nextItems.size} 節課",
+                    label = nextDate.format(MONTH_DAY_FORMATTER),
+                    icon = "calendar_today",
+                    destination = OverviewDestination.Schedule,
+                    eventTime = nextDate.atStartOfDay(),
+                    order = 30,
+                )
+            }
         }
     }
     return result
 }
 
-internal fun scheduleOverviewHero(report: ScheduleReport, now: LocalDateTime): OverviewHero? {
+internal fun scheduleOverviewHero(report: ScheduleReport, now: LocalDateTime): OverviewHero? =
+    scheduleOverviewHero(PreparedSchedule(report), now)
+
+private fun scheduleOverviewHero(prepared: PreparedSchedule, now: LocalDateTime): OverviewHero? {
     val today = now.toLocalDate()
-    val todayItems = report.itemsForDate(today)
-    val current = todayItems.firstOrNull { it.contains(now) }
-    val upcoming = todayItems.firstOrNull { it.startsAfter(now.toLocalTime()) }
+    val nowTime = now.toLocalTime()
+    val todayItems = prepared.itemsForDate(today)
+    var current: ScheduleItem? = null
+    var upcoming: ScheduleItem? = null
+    for (i in 0 until todayItems.size) {
+        val item = todayItems[i]
+        if (current == null && item.contains(nowTime)) {
+            current = item
+        } else if (upcoming == null && item.startsAfter(nowTime)) {
+            upcoming = item
+        }
+    }
     val item = current ?: upcoming
     if (item != null) {
         val periodTime = PERIOD_TIMES.getOrNull(item.period - 1)
+        val startTime = periodTime?.startTime
+        val endTime = periodTime?.endTime
         return OverviewHero(
             date = today.atStartOfDay(),
             headline = if (current != null) "正在上課" else "接下來",
@@ -568,23 +713,22 @@ internal fun scheduleOverviewHero(report: ScheduleReport, now: LocalDateTime): O
             teacherName = item.teacherName,
             classroom = item.classroom,
             nextCourse = if (current != null) upcoming?.toOverviewCourse(today) else null,
-            scheduleChanges = report.overviewChangesOn(today, today),
-            startsAt = periodTime?.let { today.atTime(LocalTime.parse(it.start)) },
-            endsAt = periodTime?.let { today.atTime(LocalTime.parse(it.end)) },
-            courseProgress = if (current != null && periodTime != null) {
-                val start = LocalTime.parse(periodTime.start)
-                val end = LocalTime.parse(periodTime.end)
-                (Duration.between(start, now.toLocalTime()).toMillis().toFloat() /
-                    Duration.between(start, end).toMillis()).coerceIn(0f, 1f)
+            scheduleChanges = prepared.overviewChangesOn(today, today),
+            startsAt = startTime?.let(today::atTime),
+            endsAt = endTime?.let(today::atTime),
+            courseProgress = if (current != null && startTime != null && endTime != null) {
+                val totalMillis = Duration.between(startTime, endTime).toMillis()
+                if (totalMillis > 0L) {
+                    (Duration.between(startTime, nowTime).toMillis().toFloat() / totalMillis).coerceIn(0f, 1f)
+                } else null
             } else null,
-            supportingText = listOf(item.classroom, item.teacherName)
-                .filter(String::isNotBlank)
-                .joinToString(" · "),
+            supportingText = joinNonBlank(item.classroom, item.teacherName),
         )
     }
-    val nextDate = report.nextSchoolDate(today.plusDays(1)) ?: return null
-    val nextItems = report.itemsForDate(nextDate)
-    val first = nextItems.first()
+    val nextDate = prepared.nextSchoolDate(today.plusDays(1)) ?: return null
+    val nextItems = prepared.itemsForDate(nextDate)
+    val first = nextItems.firstOrNull() ?: return null
+    val firstPeriodTime = PERIOD_TIMES.getOrNull(first.period - 1)
     return OverviewHero(
         date = nextDate.atStartOfDay(),
         headline = nextSchoolDayLabel(today, nextDate),
@@ -593,13 +737,18 @@ internal fun scheduleOverviewHero(report: ScheduleReport, now: LocalDateTime): O
         courseKey = OverviewCourseKey(nextDate, first.period),
         teacherName = first.teacherName,
         classroom = first.classroom,
-        scheduleChanges = report.overviewChangesOn(nextDate, today),
-        startsAt = PERIOD_TIMES.getOrNull(first.period - 1)?.let { nextDate.atTime(LocalTime.parse(it.start)) },
-        endsAt = PERIOD_TIMES.getOrNull(first.period - 1)?.let { nextDate.atTime(LocalTime.parse(it.end)) },
-        supportingText = listOf(first.classroom, first.teacherName)
-            .filter(String::isNotBlank)
-            .joinToString(" · "),
+        scheduleChanges = prepared.overviewChangesOn(nextDate, today),
+        startsAt = firstPeriodTime?.startTime?.let(nextDate::atTime),
+        endsAt = firstPeriodTime?.endTime?.let(nextDate::atTime),
+        supportingText = joinNonBlank(first.classroom, first.teacherName),
     )
+}
+
+private fun joinNonBlank(first: String, second: String): String = when {
+    first.isNotBlank() && second.isNotBlank() -> "$first · $second"
+    first.isNotBlank() -> first
+    second.isNotBlank() -> second
+    else -> ""
 }
 
 private fun ScheduleItem.toOverviewCourse(date: LocalDate): OverviewCourse {
@@ -610,16 +759,10 @@ private fun ScheduleItem.toOverviewCourse(date: LocalDate): OverviewCourse {
         key = OverviewCourseKey(date, period),
         teacherName = teacherName,
         classroom = classroom,
-        startsAt = periodTime?.let { date.atTime(LocalTime.parse(it.start)) },
-        endsAt = periodTime?.let { date.atTime(LocalTime.parse(it.end)) },
+        startsAt = periodTime?.startTime?.let(date::atTime),
+        endsAt = periodTime?.endTime?.let(date::atTime),
     )
 }
-
-private fun ScheduleReport.overviewChangesOn(date: LocalDate, today: LocalDate): List<OverviewItem> =
-    if (!isValidOn(date)) emptyList() else changes.orEmpty()
-        .filter { it.dayOfWeek == date.dayOfWeek.value }
-        .sortedBy(ScheduleChange::period)
-        .map { it.toOverviewItem(this, date, today) }
 
 private fun nextSchoolDayLabel(today: LocalDate, date: LocalDate): String =
     when (val days = ChronoUnit.DAYS.between(today, date)) {
@@ -651,38 +794,53 @@ internal fun calendarOverviewItems(
     now: LocalDateTime,
     personal: Boolean = false,
 ): List<OverviewItem> {
+    if (sortedEvents.isEmpty()) return emptyList()
     val end = now.plusDays(14)
-    return sortedEvents
-        .asSequence()
-        .filter { it.overlaps(now, end) }
-        .map { event ->
-            val daysAway = ChronoUnit.DAYS.between(now.toLocalDate(), event.start.toLocalDate())
-            val isOngoing = !event.start.isAfter(now) && event.endExclusive.isAfter(now)
-            val isKeyEvent = IMPORTANT_EVENT_WORDS.any { event.title.contains(it) }
+    val today = now.toLocalDate()
+    val idPrefix = if (personal) "personal-calendar-" else "calendar-"
+    val result = ArrayList<OverviewItem>(minOf(sortedEvents.size, 16))
+    for (i in 0 until sortedEvents.size) {
+        val event = sortedEvents[i]
+        // sortedEvents is ordered by start; once start >= end, no remaining event can overlap [now, end).
+        if (!event.start.isBefore(end)) break
+        if (!event.overlaps(now, end)) continue
+        val startDate = event.start.toLocalDate()
+        val daysAway = ChronoUnit.DAYS.between(today, startDate)
+        val isOngoing = !event.start.isAfter(now) && event.endExclusive.isAfter(now)
+        val isKeyEvent = hasImportantEventWord(event.title)
+        val timeText = calendarTimeText(event, now)
+        val loc = event.location
+        val supportingText = if (loc.isNullOrBlank()) timeText else "$timeText · $loc"
+        result.add(
             OverviewItem(
-                id = if (personal) "personal-calendar-${event.id}" else "calendar-${event.id}",
+                id = "$idPrefix${event.id}",
                 priority = if (daysAway <= 1 || isKeyEvent) OverviewPriority.P1 else OverviewPriority.P3,
                 kind = OverviewItemKind.CalendarEvent,
                 title = event.title,
-                supportingText = listOfNotNull(
-                    calendarTimeText(event, now),
-                    event.location?.takeIf(String::isNotBlank),
-                ).joinToString(" · "),
+                supportingText = supportingText,
                 label = when {
                     isOngoing -> "進行中"
                     daysAway == 0L -> "今天"
                     daysAway == 1L -> "明天"
-                    else -> event.start.format(DateTimeFormatter.ofPattern("M/d"))
+                    else -> event.start.format(MONTH_DAY_FORMATTER)
                 },
                 icon = "calendar_today",
                 destination = if (personal) OverviewDestination.PersonalCalendarEvent(event.id)
-                    else OverviewDestination.CalendarEvent(event.id),
+                else OverviewDestination.CalendarEvent(event.id),
                 eventTime = if (isOngoing) now else event.start,
-                displayDate = if (isOngoing) now.toLocalDate() else event.start.toLocalDate(),
+                displayDate = if (isOngoing) today else startDate,
                 order = 40,
-            )
-        }
-        .toList()
+            ),
+        )
+    }
+    return result
+}
+
+private fun hasImportantEventWord(title: String): Boolean {
+    for (i in 0 until IMPORTANT_EVENT_WORDS.size) {
+        if (title.contains(IMPORTANT_EVENT_WORDS[i])) return true
+    }
+    return false
 }
 
 internal fun gradeOverviewItems(state: GradeReminderState?): List<OverviewItem> {
@@ -750,6 +908,7 @@ private sealed interface OverviewUpdate {
 
 private data class OverviewAccumulator(
     val schedule: ScheduleReport? = null,
+    val preparedSchedule: PreparedSchedule? = null,
     val scheduleUnpublished: Boolean = false,
     val calendarEvents: List<SchoolCalendarEvent> = emptyList(),
     val personalCalendarEvents: List<SchoolCalendarEvent> = emptyList(),
@@ -769,13 +928,25 @@ private data class OverviewAccumulator(
         // Rechecking a loaded schedule cache is not a network refresh.
         is OverviewUpdate.SourceStarted -> if (update.source == OverviewSource.Schedule && update.source in completedSources) this
             else copy(refreshingSources = refreshingSources + update.source)
-        is OverviewUpdate.Schedule -> sourceResult(
-            source = OverviewSource.Schedule,
-            refreshing = update.refreshing,
-            failed = update.failed,
-        ).copy(scheduleUnpublished = update.unpublished, schedule = update.report ?: schedule.takeIf {
-            update.failed || OverviewSource.Schedule in completedSources
-        })
+        is OverviewUpdate.Schedule -> {
+            val nextSchedule = update.report ?: schedule.takeIf {
+                update.failed || OverviewSource.Schedule in completedSources
+            }
+            val nextPrepared = when {
+                nextSchedule == null -> null
+                nextSchedule === schedule -> preparedSchedule
+                else -> PreparedSchedule(nextSchedule)
+            }
+            sourceResult(
+                source = OverviewSource.Schedule,
+                refreshing = update.refreshing,
+                failed = update.failed,
+            ).copy(
+                scheduleUnpublished = update.unpublished,
+                schedule = nextSchedule,
+                preparedSchedule = nextPrepared,
+            )
+        }
         is OverviewUpdate.Calendar -> sourceResult(
             source = OverviewSource.Calendar,
             refreshing = update.refreshing,
@@ -818,29 +989,95 @@ private data class OverviewAccumulator(
     )
 }
 
+private class PreparedSchedule(val report: ScheduleReport) {
+    private val parsedStartDate: LocalDate? = report.weekStartDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    private val parsedEndDate: LocalDate? = report.weekEndDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    private val overrideDisplayNames: Map<String, String> = if (report.subjectOverrides.isEmpty()) {
+        emptyMap()
+    } else {
+        buildMap(report.subjectOverrides.size) {
+            for (override in report.subjectOverrides) {
+                val custom = override.customSubjectName
+                if (custom != null && override.originalSubjectName !in this) {
+                    put(override.originalSubjectName, custom)
+                }
+            }
+        }
+    }
+    private val itemsByDay: Array<List<ScheduleItem>> = run {
+        val buckets = Array<MutableList<ScheduleItem>?>(8) { null }
+        for (item in report.displayItems()) {
+            val day = item.dayOfWeek
+            if (day in 1..7) {
+                val list = buckets[day] ?: ArrayList<ScheduleItem>(8).also { buckets[day] = it }
+                list.add(item)
+            }
+        }
+        Array(8) { day ->
+            val list = buckets[day]
+            if (list == null) emptyList()
+            else {
+                if (list.size > 1) list.sortBy(ScheduleItem::period)
+                list
+            }
+        }
+    }
+
+    val sortedChangesWithFingerprints: List<Pair<ScheduleChange, String>> =
+        report.changes.orEmpty()
+            .sortedBy(ScheduleChange::period)
+            .map { change -> change to change.officialChangeFingerprint(report) }
+
+    fun isValidOn(date: LocalDate): Boolean {
+        if (report.scope == ScheduleScope.SEMESTER) return true
+        val start = parsedStartDate ?: return false
+        val end = parsedEndDate ?: return false
+        return date in start..end
+    }
+
+    fun itemsForDate(date: LocalDate): List<ScheduleItem> =
+        if (!isValidOn(date)) emptyList() else itemsByDay[date.dayOfWeek.value]
+
+    fun nextSchoolDate(start: LocalDate): LocalDate? {
+        for (offset in 0L..7L) {
+            val candidate = start.plusDays(offset)
+            if (isValidOn(candidate) && itemsByDay[candidate.dayOfWeek.value].isNotEmpty()) {
+                return candidate
+            }
+        }
+        return null
+    }
+
+    fun displaySubjectName(subject: String): String =
+        overrideDisplayNames[subject] ?: subject
+
+    fun overviewChangesOn(date: LocalDate, today: LocalDate): List<OverviewItem> {
+        if (!isValidOn(date) || sortedChangesWithFingerprints.isEmpty()) return emptyList()
+        val day = date.dayOfWeek.value
+        val result = ArrayList<OverviewItem>(sortedChangesWithFingerprints.size)
+        for (i in 0 until sortedChangesWithFingerprints.size) {
+            val (change, fingerprint) = sortedChangesWithFingerprints[i]
+            if (change.dayOfWeek == day) {
+                result.add(change.toOverviewItem(this, date, today, fingerprint))
+            }
+        }
+        return result
+    }
+}
+
 private fun WeatherRepositoryState?.toOverviewWeatherState(): OverviewWeatherState = when {
     this == null -> OverviewWeatherState.Loading
     snapshot != null -> OverviewWeatherState.Available(snapshot, isRefreshing, failed)
     else -> OverviewWeatherState.Unavailable(needsCwaApiKey)
 }
 
-private fun ScheduleReport.itemsForDate(date: LocalDate): List<ScheduleItem> {
-    if (!isValidOn(date)) return emptyList()
-    return displayItems().filter { it.dayOfWeek == date.dayOfWeek.value }.sortedBy(ScheduleItem::period)
+private fun ScheduleItem.contains(time: LocalTime): Boolean {
+    val interval = PERIOD_TIMES.getOrNull(period - 1)?.interval ?: return false
+    return !time.isBefore(interval.first) && time.isBefore(interval.second)
 }
 
-private fun ScheduleReport.nextSchoolDate(start: LocalDate): LocalDate? =
-    (0L..7L)
-        .map(start::plusDays)
-        .firstOrNull { itemsForDate(it).isNotEmpty() }
-
-private fun ScheduleItem.contains(now: LocalDateTime): Boolean =
-    occurrenceOn(now.toLocalDate())?.contains(now.atZone(SCHOOL_COURSE_ZONE).toInstant()) == true
-
 private fun ScheduleItem.startsAfter(time: LocalTime): Boolean {
-    val start = PERIOD_TIMES.getOrNull(period - 1)?.start
-        ?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
-        ?: return false
+    val start = PERIOD_TIMES.getOrNull(period - 1)?.startTime ?: return false
     return start.isAfter(time)
 }
 
@@ -852,11 +1089,17 @@ private fun ScheduleItem.toCourseOverviewItem(
     order: Int,
 ): OverviewItem {
     val periodTime = PERIOD_TIMES.getOrNull(period - 1)
-    val details = listOfNotNull(
-        periodTime?.singleLine,
-        classroom.takeIf(String::isNotBlank),
-        teacherName.takeIf(String::isNotBlank),
-    ).joinToString(" · ")
+    val details = buildString {
+        if (periodTime != null) append(periodTime.singleLine)
+        if (classroom.isNotBlank()) {
+            if (isNotEmpty()) append(" · ")
+            append(classroom)
+        }
+        if (teacherName.isNotBlank()) {
+            if (isNotEmpty()) append(" · ")
+            append(teacherName)
+        }
+    }
     return OverviewItem(
         id = "course-$date-$dayOfWeek-$period-$subjectName",
         priority = priority,
@@ -866,23 +1109,25 @@ private fun ScheduleItem.toCourseOverviewItem(
         label = "第 $period 節",
         icon = "school",
         destination = OverviewDestination.Schedule,
-        eventTime = periodTime?.start
-            ?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
-            ?.let(date::atTime),
+        eventTime = periodTime?.startTime?.let(date::atTime),
         order = order,
     )
 }
 
-private fun ScheduleChange.toOverviewItem(report: ScheduleReport, date: LocalDate, today: LocalDate): OverviewItem {
+private fun ScheduleChange.toOverviewItem(
+    prepared: PreparedSchedule,
+    date: LocalDate,
+    today: LocalDate,
+    fingerprint: String,
+): OverviewItem {
     val effective = if (type == ScheduleChangeType.REMOVED) semesterItem else weekItem ?: semesterItem
-    fun displayName(subject: String): String =
-        report.subjectOverrides.firstOrNull { it.originalSubjectName == subject }?.customSubjectName ?: subject
     val action = when (type) {
         ScheduleChangeType.ADDED -> "新增課程"
         ScheduleChangeType.MODIFIED -> "調課"
         ScheduleChangeType.REMOVED -> "停課"
     }
-    val details = modifiedDetails(::displayName) ?: effective?.subjectName?.let(::displayName).orEmpty()
+    val details = modifiedDetails(prepared::displaySubjectName)
+        ?: effective?.subjectName?.let(prepared::displaySubjectName).orEmpty()
     val dayLabel = when (date) {
         today -> "今日"
         today.plusDays(1) -> "明日"
@@ -890,7 +1135,7 @@ private fun ScheduleChange.toOverviewItem(report: ScheduleReport, date: LocalDat
     }
     val periodLabel = "一二三四五六七八九".getOrNull(period - 1)?.toString() ?: period.toString()
     return OverviewItem(
-        id = "schedule-change-$date-$period-$type-${officialChangeFingerprint(report)}",
+        id = "schedule-change-$date-$period-$type-$fingerprint",
         courseChange = OverviewCourseChange(OverviewCourseKey(date, period), type),
         priority = OverviewPriority.P0,
         kind = OverviewItemKind.ScheduleChange,
@@ -904,13 +1149,36 @@ private fun ScheduleChange.toOverviewItem(report: ScheduleReport, date: LocalDat
 }
 
 private fun ScheduleChange.officialChangeFingerprint(report: ScheduleReport): String {
-    val fields = listOf(report.yearTermValue, report.classNo) + listOf(semesterItem, weekItem).flatMap { item ->
-        listOf(item?.subjectName, item?.teacherName, item?.classroom)
+    var h1 = -3750763034362895579L // FNV-1a 64-bit offset basis
+    var h2 = 0x9E3779B97F4A7C15UL.toLong()
+
+    fun mixString(value: String?) {
+        if (value == null) {
+            h1 = (h1 xor -1L) * 1099511628211L
+            h2 = (h2 xor 0xFFL) * -7046029254386353131L
+            return
+        }
+        h1 = (h1 xor value.length.toLong()) * 1099511628211L
+        h2 = (h2 xor value.length.toLong()) * -7046029254386353131L
+        for (i in 0 until value.length) {
+            val ch = value[i].code.toLong()
+            h1 = (h1 xor ch) * 1099511628211L
+            h2 = ((h2 shl 7) or (h2 ushr 57)) xor ch
+            h2 *= -7046029254386353131L
+        }
     }
-    val encoded = fields.joinToString(separator = "") { field ->
-        if (field == null) "-1:" else "${field.length}:$field"
+
+    fun mixItem(item: ScheduleItem?) {
+        mixString(item?.subjectName)
+        mixString(item?.teacherName)
+        mixString(item?.classroom)
     }
-    return java.security.MessageDigest.getInstance("SHA-256").digest(encoded.encodeToByteArray()).toHexString()
+
+    mixString(report.yearTermValue)
+    mixString(report.classNo)
+    mixItem(semesterItem)
+    mixItem(weekItem)
+    return "%016x%016x".format(Locale.ROOT, h1, h2)
 }
 
 private fun ScheduleChange.modifiedDetails(displayName: (String) -> String): String? {
@@ -936,9 +1204,9 @@ private fun calendarTimeText(event: SchoolCalendarEvent, now: LocalDateTime): St
     !event.start.isAfter(now) && event.endExclusive.isAfter(now) && event.isAllDay ->
         "進行中"
     !event.start.isAfter(now) && event.endExclusive.isAfter(now) ->
-        "進行中 · ${event.endExclusive.format(DateTimeFormatter.ofPattern("HH:mm"))} 結束"
+        "進行中 · ${event.endExclusive.format(TIME_FORMATTER)} 結束"
     event.isAllDay -> "全天 · 開始"
-    else -> event.start.format(DateTimeFormatter.ofPattern("HH:mm")) + " 開始"
+    else -> event.start.format(TIME_FORMATTER) + " 開始"
 }
 
 private fun DayOfWeek.localizedName(): String =
@@ -948,4 +1216,7 @@ private fun Throwable.rethrowCancellation() {
     if (this is CancellationException) throw this
 }
 
+private val EVENING_START: LocalTime = LocalTime.of(18, 0)
+private val MONTH_DAY_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d")
+private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 private val IMPORTANT_EVENT_WORDS = listOf("段考", "期中", "期末", "放假", "補假", "活動")

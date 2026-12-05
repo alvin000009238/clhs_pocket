@@ -16,12 +16,8 @@ internal fun ScheduleItem.occurrenceOn(date: LocalDate): CourseOccurrence? {
         date.atTime(end).atZone(SCHOOL_COURSE_ZONE).toInstant())
 }
 
-internal fun ScheduleItem.periodInterval(): Pair<LocalTime, LocalTime>? {
-    val times = PERIOD_TIMES.getOrNull(period - 1) ?: return null
-    val start = runCatching { LocalTime.parse(times.start) }.getOrNull() ?: return null
-    val end = runCatching { LocalTime.parse(times.end) }.getOrNull() ?: return null
-    return (start to end).takeIf { start < end }
-}
+internal fun ScheduleItem.periodInterval(): Pair<LocalTime, LocalTime>? =
+    PERIOD_TIMES.getOrNull(period - 1)?.interval
 
 internal data class CourseOccurrence(
     val item: ScheduleItem,

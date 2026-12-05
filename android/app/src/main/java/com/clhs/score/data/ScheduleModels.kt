@@ -1,6 +1,7 @@
 package com.clhs.score.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -9,12 +10,29 @@ import kotlinx.serialization.json.contentOrNull
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.temporal.TemporalAdjusters
 
 @Serializable
 data class PeriodTime(val start: String, val end: String) {
-    val singleLine: String get() = "$start-$end"
-    val multiLine: String get() = "$start\n$end"
+    @Transient
+    val startTime: LocalTime? = runCatching { LocalTime.parse(start) }.getOrNull()
+
+    @Transient
+    val endTime: LocalTime? = runCatching { LocalTime.parse(end) }.getOrNull()
+
+    @Transient
+    val interval: Pair<LocalTime, LocalTime>? =
+        if (startTime != null && endTime != null && startTime < endTime) startTime to endTime else null
+
+    @Transient
+    val endMinutes: Int? = endTime?.let { it.hour * 60 + it.minute }
+
+    @Transient
+    val singleLine: String = "$start-$end"
+
+    @Transient
+    val multiLine: String = "$start\n$end"
 }
 
 val PERIOD_TIMES = listOf(

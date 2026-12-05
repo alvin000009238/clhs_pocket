@@ -58,14 +58,34 @@ class NetworkSchoolCalendarRepository(
         readCache()
     }
 
-    suspend fun load(forceRefresh: Boolean): SchoolCalendarSnapshot {
+    suspend fun load(forceRefresh: Boolean): SchoolCalendarSnapshot =
+        loadInternal(forceRefresh = forceRefresh, onCached = {}, onFetching = {})
+
+    internal suspend fun loadForCoordinator(
+        onCached: suspend (SchoolCalendarSnapshot) -> Unit,
+        onFetching: suspend () -> Unit,
+    ): SchoolCalendarSnapshot = loadInternal(
+        forceRefresh = false,
+        onCached = onCached,
+        onFetching = onFetching,
+    )
+
+    private suspend fun loadInternal(
+        forceRefresh: Boolean,
+        onCached: suspend (SchoolCalendarSnapshot) -> Unit,
+        onFetching: suspend () -> Unit,
+    ): SchoolCalendarSnapshot {
         val now = nowProvider()
         val cached = runInterruptibleHttp { readCache() }
+        if (cached != null) {
+            onCached(cached)
+        }
         if (!forceRefresh && cached != null &&
             Duration.between(cached.fetchedAt, now).let { !it.isNegative && it <= CACHE_MAX_AGE }
         ) {
             return cached
         }
+        onFetching()
         val cacheGeneration = cache.beginWrite()
         val requestContext = currentCoroutineContext()
 
