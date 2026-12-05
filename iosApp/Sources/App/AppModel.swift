@@ -33,6 +33,7 @@ enum PocketRoute: Hashable {
     case subject(exam: String, name: String)
     case simulator(exam: String)
     case subjectTrend
+    case comparison(exam: String)
     case campusSearch
     case announcementReminders
 }
