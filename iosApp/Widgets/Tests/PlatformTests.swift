@@ -525,7 +525,10 @@ final class PlatformTests: XCTestCase {
 
         await center.syncCourseReminders(snapshotJSON: json, now: lessonTime.addingTimeInterval(3600), settings: settings())
         let second = await scheduler.pending
-        XCTAssertEqual(second.count, first.count - 1)
+        // The fired 11:05 reminder is gone; with next week loaded the 40-reminder cap refills the slot.
+        XCTAssertFalse(second.contains { $0.fireDate == first.first?.fireDate })
+        XCTAssertLessThanOrEqual(second.count, first.count)
+        XCTAssertFalse(second.isEmpty)
         XCTAssertEqual(center.capabilities.count, second.count)
 
         await center.syncCourseReminders(snapshotJSON: json, now: lessonTime, settings: settings(enabled: false))
