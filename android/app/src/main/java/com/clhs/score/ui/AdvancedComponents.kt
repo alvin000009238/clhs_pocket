@@ -172,6 +172,7 @@ internal fun ScoreSimulatorScreen(
     creditState: SimulatorCreditUiState,
     onEditCredits: () -> Unit = {},
     focusSubject: String? = null,
+    initialScore: Int? = null,
     needsCreditAttention: Boolean = false,
 ) {
     val report = state.report
@@ -200,14 +201,19 @@ internal fun ScoreSimulatorScreen(
         it.identity == simulatorCreditIdentity(state.studentNo, state.selectedYearValue, state.selectedExamValue, report)
     } ?: SimulatorCreditUiState(isLoading = true)
     val credits = scopedCreditState.appliedCredits
+    val focusedKey = remember(focusSubject) { focusSubject?.let(::cleanSubjectName) }
 
     var editorState by rememberSaveable(
-        reportIdentity,
+        reportIdentity, focusedKey, initialScore,
         stateSaver = ScoreSimulatorEditorStateSaver,
     ) {
         mutableStateOf(
             ScoreSimulatorEditorState(
-                adjustedScores = emptyMap(),
+                adjustedScores = if (focusedKey != null && focusedKey in reportSubjects &&
+                    initialScore != null && initialScore in 0..100
+                ) {
+                    mapOf(focusedKey to initialScore.toDouble())
+                } else emptyMap(),
                 checkedSubjects = reportSubjects,
             ),
         )
@@ -246,7 +252,6 @@ internal fun ScoreSimulatorScreen(
     val showCreditAction = needsCreditAttention || (!scopedCreditState.isLoading && credits.isEmpty())
 
     val listState = rememberLazyListState()
-    val focusedKey = remember(focusSubject) { focusSubject?.let(::cleanSubjectName) }
 
     var showMoreMenu by rememberSaveable { mutableStateOf(false) }
     val overflowMenu = rememberPocketOverflowMenuState { showMoreMenu = it }

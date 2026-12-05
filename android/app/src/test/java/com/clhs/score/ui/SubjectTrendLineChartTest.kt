@@ -1,9 +1,12 @@
 package com.clhs.score.ui
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import com.clhs.score.data.FakeData
 import com.clhs.score.viewmodel.TrendMetric
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import java.util.Locale
 import org.junit.After
@@ -11,6 +14,32 @@ import org.junit.Before
 import org.junit.Test
 
 class SubjectTrendLineChartTest {
+    @Test
+    fun pointDetailsUseTheSelectedSubjectAtTheSameExam() {
+        val latest = FakeData.latestReport()
+        val chart = buildMultiMetricChartData(
+            reports = listOf(
+                FakeData.previousReport(),
+                latest.copy(subjects = latest.subjects.filterNot { it.subjectName == "英文" }),
+            ),
+            selectedSubjectKeys = setOf("國文", "英文", "數學A", "選修數學甲"),
+            subjectColors = mapOf("國文" to Color.Blue),
+            metric = TrendMetric.RAW_SCORE,
+            showClassAverageOverlay = false,
+            primaryColor = Color.Black,
+        )
+        val math = TrendPointSelection(seriesId = "數學", examIndex = 1)
+        val chinese = requireNotNull(chart.pointDetail(math.copy(seriesId = "國文")))
+
+        assertEquals(92.0, requireNotNull(chart.pointDetail(math)).value, 0.001)
+        assertEquals("期末考", chinese.examName)
+        assertEquals("國文", chinese.seriesLabel)
+        assertEquals(84.0, chinese.value, 0.001)
+        assertEquals(8.0, requireNotNull(chinese.deltaFromPrevious), 0.001)
+        assertEquals(Color.Blue, chinese.color)
+        assertNull(chart.pointDetail(math.copy(seriesId = "英文")))
+    }
+
     private val formatLocale = Locale.getDefault(Locale.Category.FORMAT)
 
     @Before

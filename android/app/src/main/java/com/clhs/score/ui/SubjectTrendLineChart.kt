@@ -24,10 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -107,6 +104,8 @@ data class TrendPointDetail(
     val color: Color,
 )
 
+internal data class TrendPointSelection(val seriesId: String, val examIndex: Int)
+
 internal data class SeriesPoint(
     val examIndex: Int,
     val value: Double,
@@ -134,6 +133,23 @@ internal data class MultiMetricChartData(
     val referenceLineLabel: String?,
 )
 
+internal fun MultiMetricChartData.pointDetail(selection: TrendPointSelection): TrendPointDetail? {
+    val exam = exams.getOrNull(selection.examIndex) ?: return null
+    val series = series.firstOrNull { it.id == selection.seriesId } ?: return null
+    val index = series.points.indexOfFirst { it.examIndex == selection.examIndex }
+    val point = series.points.getOrNull(index) ?: return null
+    return TrendPointDetail(
+        examTerm = exam.first,
+        examName = exam.second,
+        seriesLabel = series.label,
+        value = point.value,
+        deltaFromPrevious = series.points.getOrNull(index - 1)?.let { point.value - it.value },
+        classAverage = point.classAverage,
+        classRankLabel = point.classRankLabel,
+        color = series.color,
+    )
+}
+
 internal fun buildSubjectTrendChartDescription(
     exams: List<Pair<String, String>>,
     subjectPoints: Map<String, List<Double?>>,
@@ -158,41 +174,22 @@ internal fun buildSubjectTrendChartDescription(
 }
 
 @Composable
-fun SubjectTrendLineChart(
-    reports: List<GradeReport>,
-    selectedSubjectKeys: Set<String>,
-    subjectColors: Map<String, Color>,
+internal fun SubjectTrendLineChart(
+    chartData: MultiMetricChartData,
+    metric: TrendMetric,
+    selectedBaseName: String?,
+    selectedPoint: TrendPointSelection?,
+    onPointSelected: (TrendPointSelection?) -> Unit,
     modifier: Modifier = Modifier,
-    metric: TrendMetric = TrendMetric.RAW_SCORE,
-    showClassAverageOverlay: Boolean = true,
-    selectedBaseName: String? = null,
-    onBaseNameSelected: (String?) -> Unit = {},
-    onPointSelected: (TrendPointDetail?) -> Unit = {},
 ) {
-    if (reports.isEmpty()) return
-    if (metric != TrendMetric.OVERALL_SUMMARY && selectedSubjectKeys.isEmpty()) return
-
-    var activePointKey by remember(metric, reports, selectedSubjectKeys) {
-        mutableStateOf<Pair<String, Int>?>(null)
-    }
+    if (chartData.exams.isEmpty()) return
 
     val textMeasurer = rememberTextMeasurer()
-    val primaryColor = MaterialTheme.colorScheme.primary
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
     val surfaceVariant = MaterialTheme.colorScheme.surfaceVariant
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val surfaceColor = MaterialTheme.colorScheme.surfaceContainer
 
-    val chartData = remember(reports, selectedSubjectKeys, subjectColors, metric, showClassAverageOverlay, primaryColor) {
-        buildMultiMetricChartData(
-            reports = reports,
-            selectedSubjectKeys = selectedSubjectKeys,
-            subjectColors = subjectColors,
-            metric = metric,
-            showClassAverageOverlay = showClassAverageOverlay,
-            primaryColor = primaryColor,
-        )
-    }
     val termStarts = remember(chartData.exams) {
         chartData.exams.indices.filter { index ->
             index == 0 || chartData.exams[index].first != chartData.exams[index - 1].first
@@ -213,22 +210,7 @@ fun SubjectTrendLineChart(
             .sortedBy { (series, index) -> series.points[index].examIndex }
     }
     fun selectPoint(series: ChartSeries, index: Int) {
-        val point = series.points[index]
-        val exam = chartData.exams[point.examIndex]
-        activePointKey = series.id to point.examIndex
-        if (metric != TrendMetric.OVERALL_SUMMARY) onBaseNameSelected(series.id)
-        onPointSelected(
-            TrendPointDetail(
-                examTerm = exam.first,
-                examName = exam.second,
-                seriesLabel = series.label,
-                value = point.value,
-                deltaFromPrevious = series.points.getOrNull(index - 1)?.let { point.value - it.value },
-                classAverage = point.classAverage,
-                classRankLabel = point.classRankLabel,
-                color = series.color,
-            ),
-        )
+        onPointSelected(TrendPointSelection(series.id, series.points[index].examIndex))
     }
 
     fun selectExam(examIndex: Int): Boolean {
@@ -261,7 +243,7 @@ fun SubjectTrendLineChart(
     val paddingBottom = 48.dp
     val plotStart = 26.dp
     val plotEnd = 24.dp
-    val activeExamIndex = activePointKey?.second?.takeUnless { metric == TrendMetric.OVERALL_SUMMARY }
+    val activeExamIndex = selectedPoint?.examIndex?.takeUnless { metric == TrendMetric.OVERALL_SUMMARY }
 
     Row(modifier = modifier) {
         // Fixed Y-axis canvas (never scrolls horizontally)
@@ -313,7 +295,7 @@ fun SubjectTrendLineChart(
                     .fillMaxSize()
                     .horizontalScroll(scrollState)
                     .width(requiredWidth)
-                    .pointerInput(chartData, selectedBaseName, examLabels) {
+                    .pointerInput(chartData, selectedBaseName, selectedPoint, examLabels) {
                         detectTapGestures { offset ->
                             val padLeft = plotStart.toPx()
                             val padRight = plotEnd.toPx()
@@ -350,7 +332,7 @@ fun SubjectTrendLineChart(
                                 val isSelectedSeries = matchedSeries.id == selectedBaseName
                                 val dotRadius = if (isSelectedSeries) 5.5.dp else 4.2.dp
                                 val point = matchedSeries.points[bestPointIdx]
-                                val activeExtra = if (activePointKey == (matchedSeries.id to point.examIndex)) 2.dp else 0.dp
+                                val activeExtra = if (selectedPoint == TrendPointSelection(matchedSeries.id, point.examIndex)) 2.dp else 0.dp
                                 val hitRadius = (dotRadius + activeExtra).toPx()
                                 if (minDistSq <= hitRadius * hitRadius) {
                                     selectPoint(matchedSeries, bestPointIdx)
@@ -375,11 +357,7 @@ fun SubjectTrendLineChart(
                             val bandIndex = examLabelBandIndex(offset, size.height - bottomPx, padLeft, stepX, examLabels.size)
                             if (bandIndex != null && selectExam(bandIndex)) return@detectTapGestures
 
-                            activePointKey = null
                             onPointSelected(null)
-                            if (metric != TrendMetric.OVERALL_SUMMARY) {
-                                onBaseNameSelected(null)
-                            }
                         }
                     },
             ) {
@@ -390,7 +368,7 @@ fun SubjectTrendLineChart(
                         .semantics {
                             contentDescription = chartSummary
                             val activeIndex = pointOrder.indexOfFirst { (series, index) ->
-                                activePointKey == (series.id to series.points[index].examIndex)
+                                selectedPoint == TrendPointSelection(series.id, series.points[index].examIndex)
                             }
                             pointOrder.getOrNull(activeIndex)?.let { (series, index) ->
                                 val point = series.points[index]
@@ -561,7 +539,7 @@ fun SubjectTrendLineChart(
                         s.points.forEach { pt ->
                             val cx = xFor(pt.examIndex)
                             val cy = yFor(pt.value)
-                            val isActive = activePointKey == (s.id to pt.examIndex)
+                            val isActive = selectedPoint?.seriesId == s.id && selectedPoint.examIndex == pt.examIndex
                             val r = if (isActive) dotR + 2.dp.toPx() else dotR
                             drawCircle(
                                 color = s.color.copy(alpha = if (pt.examIndex == activeExamIndex) 1f else lineAlpha),

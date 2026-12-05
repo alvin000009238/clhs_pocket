@@ -81,7 +81,7 @@ internal fun GradesAnalysisTab(
     trendError: String?,
     trend: GradeTrend?,
     onSelectSubject: (SubjectAnalysis) -> Unit,
-    onOpenScoreSimulator: (String?) -> Unit,
+    onOpenScoreSimulator: (String?, Int?) -> Unit,
     onOpenSubjectTrend: () -> Unit,
     onOpenExamComparison: () -> Unit,
     onOpenCreditSettings: () -> Unit,
@@ -95,7 +95,7 @@ internal fun GradesAnalysisTab(
     val trendAndTools: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             TrendOverviewCard(isLoadingTrend, trendError, trend, onOpenSubjectTrend)
-            AnalysisToolsGroup(canOpenComparison, onOpenScoreSimulator, onOpenExamComparison)
+            AnalysisToolsGroup(canOpenComparison, { onOpenScoreSimulator(null, null) }, onOpenExamComparison)
         }
     }
     val examAnalysis: @Composable () -> Unit = {
@@ -109,7 +109,7 @@ internal fun GradesAnalysisTab(
                     analysis.subjects.all { SimulatorCredits.subjectScore(it.subject) != null },
                 hasValidCredits = appliedCredits.isNotEmpty(),
                 needsCreditAttention = summaryDisplay.needsCreditAttention,
-                onOpenSimulatorForSubject = { onOpenScoreSimulator(it) },
+                onOpenSimulatorForSubject = onOpenScoreSimulator,
                 onOpenCreditSettings = onOpenCreditSettings,
             )
             if (difficultySummary != null) {
@@ -588,7 +588,7 @@ internal fun ImprovementImpactCard(
     impacts: List<ImprovementImpactItem>,
     hasValidCredits: Boolean,
     needsCreditAttention: Boolean,
-    onOpenSimulatorForSubject: (String) -> Unit,
+    onOpenSimulatorForSubject: (String, Int) -> Unit,
     onOpenCreditSettings: () -> Unit,
     hasCompleteScores: Boolean = true,
 ) {
@@ -620,7 +620,7 @@ internal fun ImprovementImpactCard(
                 impacts.forEachIndexed { index, item ->
                     val subjectName = cleanSubjectName(item.subject.subjectName)
                     SegmentedListItem(
-                        onClick = hapticClick { onOpenSimulatorForSubject(subjectName) },
+                        onClick = hapticClick { onOpenSimulatorForSubject(subjectName, item.simulatedScore) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         shapes = ListItemDefaults.segmentedShapes(index = index, count = impacts.size),
                         colors = ListItemDefaults.segmentedColors(
@@ -650,7 +650,10 @@ internal fun ImprovementImpactCard(
                                 )
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("達標後加權平均", style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    text = "達標後加權平均",
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
                                 Text(
                                     text = "%.2f（+%.2f）".format(item.projectedAverage, item.potentialAverageGain),
                                     style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
@@ -667,11 +670,11 @@ internal fun ImprovementImpactCard(
 @Composable
 private fun AnalysisToolsGroup(
     canOpenComparison: Boolean,
-    onOpenScoreSimulator: (String?) -> Unit,
+    onOpenScoreSimulator: () -> Unit,
     onOpenExamComparison: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-        AnalysisToolRow("成績模擬器", "calculate", index = 0, enabled = true) { onOpenScoreSimulator(null) }
+        AnalysisToolRow("成績模擬器", "calculate", index = 0, enabled = true, onClick = onOpenScoreSimulator)
         AnalysisToolRow("兩次段考對比", "compare_arrows", index = 1, enabled = canOpenComparison, onClick = onOpenExamComparison)
     }
 }

@@ -364,7 +364,7 @@ class GradeAnalysisTest {
             val calculation = SimulatorCredits.calculate(
                 report.subjects,
                 credits,
-                mapOf(cleanSubjectName(impact.subject.subjectName) to impact.targetScore.toBigDecimal()),
+                mapOf(cleanSubjectName(impact.subject.subjectName) to impact.simulatedScore.toBigDecimal()),
             )
             assertEquals(requireNotNull(calculation.weightedAverage).toDouble(), impact.projectedAverage, 0.0001)
         }
@@ -504,6 +504,7 @@ class GradeAnalysisTest {
 
         val impact = buildImprovementImpacts(analysis, credits).single { it.subject == chinese }
         assertEquals(60.0, impact.targetScore, 0.001)
+        assertEquals(60, impact.simulatedScore)
         assertEquals(69.0, impact.projectedAverage, 0.001)
     }
 
@@ -517,6 +518,21 @@ class GradeAnalysisTest {
         assertTrue(subject.isFailing())
         val impact = buildImprovementImpacts(analysis, mapOf(subject.subjectName to 4)).single()
         assertEquals(70.0, impact.targetScore, 0.001)
+    }
+
+    @Test
+    fun fractionalImprovementThresholdUsesTheNextWholeScoreForSimulation() {
+        val report = FakeData.latestReport()
+        val subject = report.subjects.first()
+        val standard = report.standards.first { it.subjectName == subject.subjectName }
+            .copy(front = 83.0, top = 90.5)
+        val analysis = buildGradeAnalysis(report.copy(subjects = listOf(subject), standards = listOf(standard)))
+        val impact = buildImprovementImpacts(analysis, mapOf(subject.subjectName to 4)).single()
+
+        assertEquals("頂標 90.5", impact.targetLabel)
+        assertEquals(6.5, impact.gapToTarget, 0.001)
+        assertEquals(91, impact.simulatedScore)
+        assertEquals(91.0, impact.projectedAverage, 0.001)
     }
 
     @Test

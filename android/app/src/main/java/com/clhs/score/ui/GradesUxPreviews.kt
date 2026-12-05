@@ -218,7 +218,7 @@ private fun GradesAnalysisPreviewContent(
                     trendError = null,
                     trend = trend,
                     onSelectSubject = {},
-                    onOpenScoreSimulator = {},
+                    onOpenScoreSimulator = { _, _ -> },
                     onOpenSubjectTrend = {},
                     onOpenExamComparison = {},
                     onOpenCreditSettings = {},
@@ -243,7 +243,10 @@ private fun GradeImprovementMissingScorePreview() {
 @Preview(name = "Grade improvement large text", widthDp = 320, fontScale = 2f, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun GradeImprovementCardsPreview() {
-    val report = FakeData.latestReport()
+    val baseReport = FakeData.latestReport()
+    val report = baseReport.copy(standards = baseReport.standards.map {
+        if (it.subjectName == "國文") it.copy(top = 90.5) else it
+    })
     val analysis = buildGradeAnalysis(report)
     val credits = com.clhs.score.data.SimulatorCredits.defaultCredits(report.subjects).orEmpty()
     val impacts = buildImprovementImpacts(analysis, credits).mapIndexed { index, item ->
@@ -257,7 +260,7 @@ private fun GradeImprovementCardsPreview() {
                     impacts = impacts,
                     hasValidCredits = true,
                     needsCreditAttention = true,
-                    onOpenSimulatorForSubject = {},
+                    onOpenSimulatorForSubject = { _, _ -> },
                     onOpenCreditSettings = {},
                 )
             }

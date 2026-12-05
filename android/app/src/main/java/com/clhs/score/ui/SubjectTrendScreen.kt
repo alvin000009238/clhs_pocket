@@ -139,8 +139,8 @@ internal fun SubjectTrendContent(
         coroutineScope.launch { snackbarHostState.showSnackbar(message) }
     }
     var requestedBaseName by remember { mutableStateOf<String?>(null) }
-    var selectedPointDetail by remember(state.metric, state.reports, state.selectedSubjectKeys) {
-        mutableStateOf<TrendPointDetail?>(null)
+    var selectedPoint by remember(state.metric, state.reports, state.selectedSubjectKeys) {
+        mutableStateOf<TrendPointSelection?>(null)
     }
 
     val familyOptions = remember(state.reports) { buildSubjectFamilyOptions(state.reports) }
@@ -175,6 +175,18 @@ internal fun SubjectTrendContent(
     LaunchedEffect(requestedBaseName, selectedBaseName) {
         if (selectedBaseName == null) requestedBaseName = null
     }
+    val primary = MaterialTheme.colorScheme.primary
+    val chartData = remember(state.reports, state.selectedSubjectKeys, subjectColors, state.metric, state.showClassAverageOverlay, primary) {
+        buildMultiMetricChartData(
+            reports = state.reports,
+            selectedSubjectKeys = state.selectedSubjectKeys,
+            subjectColors = subjectColors,
+            metric = state.metric,
+            showClassAverageOverlay = state.showClassAverageOverlay,
+            primaryColor = primary,
+        )
+    }
+    val selectedPointDetail = selectedPoint?.let(chartData::pointDetail)
     val summaries = remember(state.reports, state.metric, state.selectedSubjectKeys) {
         buildTrendSummaries(state.reports, state.metric, state.selectedSubjectKeys)
     }
@@ -284,14 +296,14 @@ internal fun SubjectTrendContent(
                 }
             } else {
                 SubjectTrendLineChart(
-                    reports = state.reports,
-                    selectedSubjectKeys = state.selectedSubjectKeys,
-                    subjectColors = subjectColors,
+                    chartData = chartData,
                     metric = state.metric,
-                    showClassAverageOverlay = state.showClassAverageOverlay,
                     selectedBaseName = selectedBaseName,
-                    onBaseNameSelected = { requestedBaseName = it },
-                    onPointSelected = { selectedPointDetail = it },
+                    selectedPoint = selectedPoint,
+                    onPointSelected = { point ->
+                        selectedPoint = point
+                        if (state.metric != TrendMetric.OVERALL_SUMMARY) requestedBaseName = point?.seriesId
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(start = 6.dp, top = 10.dp, end = 10.dp, bottom = 6.dp),
@@ -322,6 +334,7 @@ internal fun SubjectTrendContent(
                             role = Role.Button,
                             onValueChange = {
                                 requestedBaseName = if (isSelected) null else baseName
+                                if (!isSelected) selectedPoint = selectedPoint?.copy(seriesId = baseName)
                             },
                         )
                         .background(
@@ -526,20 +539,9 @@ internal fun SubjectTrendContent(
     }
 
     if (isExportSheetOpen && canExport) {
-        val primary = MaterialTheme.colorScheme.primary
-        val chart = remember(state.reports, state.selectedSubjectKeys, subjectColors, state.metric, state.showClassAverageOverlay, primary) {
-            buildMultiMetricChartData(
-                reports = state.reports,
-                selectedSubjectKeys = state.selectedSubjectKeys,
-                subjectColors = subjectColors,
-                metric = state.metric,
-                showClassAverageOverlay = state.showClassAverageOverlay,
-                primaryColor = primary,
-            )
-        }
-        if (chart.exams.isNotEmpty() && chart.series.isNotEmpty()) {
+        if (chartData.exams.isNotEmpty() && chartData.series.isNotEmpty()) {
             TrendExportSheet(
-                chart = chart,
+                chart = chartData,
                 metric = state.metric,
                 saveController = exportController,
             ) {

@@ -3,6 +3,7 @@ package com.clhs.score.data
 import java.math.BigDecimal
 import java.math.RoundingMode
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -49,6 +50,7 @@ data class ImprovementImpactItem(
     val averageGainPer10Points: Double,
     val targetLabel: String,
     val targetScore: Double,
+    val simulatedScore: Int,
     val gapToTarget: Double,
     val potentialAverageGain: Double,
     val projectedAverage: Double,
@@ -547,8 +549,9 @@ fun buildImprovementImpacts(
         }
         val gap = (targetScore - score).coerceAtLeast(0.0)
         if (gap < 0.5 || targetScore !in 0.0..100.0) return@mapNotNull null
+        val simulatedScore = ceil(targetScore).toInt()
         val projectedAverage = SimulatorCredits.calculate(
-            subjects, appliedCredits, mapOf(subjectKey to targetScore.toBigDecimal()),
+            subjects, appliedCredits, mapOf(subjectKey to simulatedScore.toBigDecimal()),
         ).weightedAverage ?: return@mapNotNull null
         isStretchTarget to ImprovementImpactItem(
             subject = subject,
@@ -556,6 +559,7 @@ fun buildImprovementImpacts(
             averageGainPer10Points = 10.0 * credit / baseline.totalCredits,
             targetLabel = "$targetName ${targetScore.toString().removeSuffix(".0")}",
             targetScore = targetScore,
+            simulatedScore = simulatedScore,
             gapToTarget = gap,
             potentialAverageGain = (projectedAverage - currentAverage).toDouble(),
             projectedAverage = projectedAverage.toDouble(),

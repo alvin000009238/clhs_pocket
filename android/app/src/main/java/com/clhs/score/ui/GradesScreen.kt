@@ -179,7 +179,7 @@ fun GradesScreen(
     onSelectExamInYear: (yearValue: String, examValue: String) -> Unit = { year, exam ->
         if (year != state.selectedYearValue) onSelectYear(year) else onSelectExam(exam)
     },
-    onOpenScoreSimulatorForSubject: (String?) -> Unit = { onOpenScoreSimulator() },
+    onOpenScoreSimulatorForSubject: (String?, Int?) -> Unit = { _, _ -> onOpenScoreSimulator() },
     onOpenSubjectTrendForSubject: (String?) -> Unit = { onOpenSubjectTrend() },
     onOpenExamComparison: () -> Unit = {},
     onOpenExamComparisonFromSummary: () -> Unit = onOpenExamComparison,
@@ -396,7 +396,7 @@ fun GradesScreen(
             analysis = selectedDetailAnalysis,
             credit = validAppliedCredits[key],
             onOpenTrend = { subjectName -> onOpenSubjectTrendForSubject(subjectName) },
-            onOpenSimulator = { subjectName -> onOpenScoreSimulatorForSubject(subjectName) },
+            onOpenSimulator = { subjectName -> onOpenScoreSimulatorForSubject(subjectName, null) },
             onDismiss = { selectedDetailSubjectIndex = null },
         )
     }

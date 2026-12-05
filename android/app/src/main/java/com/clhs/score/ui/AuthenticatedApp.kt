@@ -648,7 +648,7 @@ fun AppShell(
                         restoring = { rootAuthFallback("\u6210\u7e3e", "\u67e5\u770b\u5404\u79d1\u6210\u7e3e\u3001\u6392\u540d\u8207\u6b77\u6b21\u8d70\u52e2\u3002", "bar_chart") },
                     ) {
                         val creditState by scoreViewModel.simulatorCreditState.collectAsStateWithLifecycle()
-                        val openSimulator: (String?) -> Unit = { focusSubject ->
+                        val openSimulator: (String?, Int?) -> Unit = { focusSubject, initialScore ->
                             analyticsLogger.logEvent(
                                 AnalyticsEvents.SCORE_SIMULATOR_USED,
                                 mapOf(
@@ -657,7 +657,14 @@ fun AppShell(
                                     ),
                                 ),
                             )
-                            navigator.navigate(ScoreSimulatorRoute(focusSubject = focusSubject))
+                            navigator.navigate(
+                                ScoreSimulatorRoute(
+                                    focusSubject = focusSubject,
+                                    initialScore = initialScore,
+                                    sourceYearValue = gradesState.selectedYearValue.takeIf { initialScore != null },
+                                    sourceExamValue = gradesState.selectedExamValue.takeIf { initialScore != null },
+                                ),
+                            )
                         }
                         GradesScreen(
                             state = gradesState,
@@ -680,7 +687,7 @@ fun AppShell(
                                 scoreViewModel.prepareSimulatorCredits()
                                 scoreViewModel.simulatorCreditOwner.beginEditing()
                             },
-                            onOpenScoreSimulator = { openSimulator(null) },
+                            onOpenScoreSimulator = { openSimulator(null, null) },
                             onOpenScoreSimulatorForSubject = openSimulator,
                             onOpenSubjectTrend = { navigator.navigate(SubjectTrendRoute()) },
                             onOpenSubjectTrendForSubject = { subject ->
@@ -746,6 +753,10 @@ fun AppShell(
                             onBack = { navigator.goBack() },
                             creditState = creditState,
                             focusSubject = route.focusSubject,
+                            initialScore = route.initialScore.takeIf {
+                                route.sourceYearValue == gradesState.selectedYearValue &&
+                                    route.sourceExamValue == gradesState.selectedExamValue
+                            },
                             needsCreditAttention = summaryDisplay.needsCreditAttention,
                             onEditCredits = {
                                 scoreViewModel.prepareSimulatorCredits()
