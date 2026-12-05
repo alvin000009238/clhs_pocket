@@ -620,6 +620,42 @@ private struct SimulatorRow: View {
     }
 }
 
+/// Android's 學分設定 in the grades menu: this exam's simulator credits, without opening the simulator.
+struct GradeCreditSettingsSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var simulator: PocketSimulator?
+    @State private var missing = false
+    @State private var revision = 0
+    let examValue: String
+
+    var body: some View {
+        if let simulator {
+            CreditsSheet(simulator: simulator, revision: $revision, examValue: examValue)
+        } else {
+            NavigationStack {
+                Group {
+                    if missing {
+                        ContentUnavailableView("成績尚未載入", systemImage: "number",
+                                               description: Text("載入這次考試的成績後才能設定學分。"))
+                    } else {
+                        ProgressView()
+                    }
+                }
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("關閉") { dismiss() } } }
+            }
+            .task(id: examValue) {
+                guard let made = PocketGrades.shared.simulator(examValue: examValue) else { missing = true; return }
+                // Credits the student confirmed for this exam earlier, as the simulator restores them.
+                if let live = model.account, let json = await live.simulatorCredits(examValue: examValue) {
+                    _ = made.restoreCredits(json: json)
+                }
+                simulator = made
+            }
+        }
+    }
+}
+
 private struct CreditsSheet: View {
     @Environment(\.dismiss) private var dismiss
     let simulator: PocketSimulator
