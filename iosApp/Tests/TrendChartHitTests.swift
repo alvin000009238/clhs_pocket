@@ -34,4 +34,17 @@ final class TrendChartHitTests: XCTestCase {
         XCTAssertEqual(TrendLineChart.point(inExam: 2, chart: shown, highlighted: "英文")?.series, "英文")
         XCTAssertEqual(TrendLineChart.point(inExam: 2, chart: shown, highlighted: nil)?.series, "數學")
     }
+
+    func testAMissClearsTheSelectionInAndroidOrder() {
+        let near = TrendLineChart.Candidate(series: "數學", exam: 0, distance: 20)
+        let label = (series: "英文", exam: Int32(2))
+        // A point under the finger beats the label; a label beats a point only within the 32pt tolerance.
+        XCTAssertEqual(TrendLineChart.resolve(nearest: .init(series: "數學", exam: 0, distance: 3), hitRadius: 4.2, labelPoint: label)?.series, "數學")
+        XCTAssertEqual(TrendLineChart.resolve(nearest: near, hitRadius: 4.2, labelPoint: label)?.series, "英文")
+        XCTAssertEqual(TrendLineChart.resolve(nearest: near, hitRadius: 4.2, labelPoint: nil)?.series, "數學")
+        // A label with no point and nothing within 32pt selects nothing, so the old selection is cleared.
+        XCTAssertNil(TrendLineChart.resolve(nearest: .init(series: "數學", exam: 0, distance: 40), hitRadius: 4.2, labelPoint: nil))
+        XCTAssertNil(TrendLineChart.resolve(nearest: nil, hitRadius: 0, labelPoint: nil))
+        XCTAssertNil(TrendLineChart.point(inExam: 1, chart: chart([("數學", [0, 2])]), highlighted: nil))
+    }
 }
