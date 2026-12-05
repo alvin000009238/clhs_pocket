@@ -465,8 +465,8 @@ class ScheduleViewModelTest {
     }
 
     @Test
-    fun lastClassEndRefreshTargetsNextWeekBeforeEndDate() = runTest(dispatcher) {
-        val now = LocalDateTime.parse("2026-07-24T12:00")
+    fun midnightAfterLastClassDayTargetsNextWeekBeforeEndDate() = runTest(dispatcher) {
+        val now = LocalDateTime.parse("2026-07-25T00:00")
         val cached = ScheduleReport(
             "115_4",
             "230",
@@ -606,7 +606,7 @@ class ScheduleViewModelTest {
     }
 
     @Test
-    fun returningToCurrentWeekAfterLastLessonUsesNextWeek() = runTest(dispatcher) {
+    fun returningToCurrentWeekAfterLastClassDayUsesNextWeek() = runTest(dispatcher) {
         var now = LocalDateTime.parse("2026-07-24T11:00")
         val week = ScheduleReport(
             "114_1", "230", ScheduleScope.CURRENT_WEEK,
@@ -621,7 +621,7 @@ class ScheduleViewModelTest {
         repository.enqueueSchedule(Result.success(previous))
         viewModel.previousWeek()
         runCurrent()
-        now = now.withHour(12)
+        now = now.toLocalDate().plusDays(1).atStartOfDay()
         repository.enqueueSchedule(Result.success(next))
 
         viewModel.currentWeek()
@@ -653,7 +653,7 @@ class ScheduleViewModelTest {
         runCurrent()
         viewModel.nextWeek()
         runCurrent()
-        now = now.withHour(12)
+        now = now.toLocalDate().plusDays(1).atStartOfDay()
         repository.enqueueSchedule(Result.success(next))
 
         viewModel.currentWeek()
@@ -684,7 +684,7 @@ class ScheduleViewModelTest {
         viewModel.ensureCurrentWeek()
         runCurrent()
         assertEquals(emptyList<LocalDate>(), repository.scheduleTargetDates)
-        now = now.withHour(12)
+        now = now.toLocalDate().plusDays(1).atStartOfDay()
         repository.enqueueSchedule(Result.failure(IOException("offline")))
         viewModel.ensureCurrentWeek()
         runCurrent()
@@ -711,7 +711,7 @@ class ScheduleViewModelTest {
         val repository = ControllableScheduleRepository(week)
         val viewModel = ScheduleViewModel(repository, nowProvider = { now })
         runCurrent()
-        now = now.withHour(12)
+        now = now.toLocalDate().plusDays(1).atStartOfDay()
         repository.enqueueSchedule(Result.failure(com.clhs.score.data.ScheduleFetchException(
             com.clhs.score.data.ScheduleFetchResult.Unpublished(LocalDate.parse("2026-07-26")))))
         viewModel.ensureCurrentWeek()
@@ -727,7 +727,7 @@ class ScheduleViewModelTest {
 
     @Test
     fun initialAutomaticNextWeekFailureRetainsFetchedWeekAndRetryTarget() = runTest(dispatcher) {
-        val now = LocalDateTime.parse("2026-07-24T12:00")
+        val now = LocalDateTime.parse("2026-07-25T00:00")
         val week = ScheduleReport(
             "114_1", "230", ScheduleScope.CURRENT_WEEK,
             weekStartDate = "2026-07-19", weekEndDate = "2026-07-25",
@@ -815,8 +815,8 @@ class ScheduleViewModelTest {
     }
 
     @Test
-    fun automaticWeekAdvancesAtExactLastLessonEnd() = runTest(dispatcher) {
-        var now = LocalDateTime.parse("2026-07-24T11:59:59")
+    fun automaticWeekAdvancesAtMidnightAfterLastClassDay() = runTest(dispatcher) {
+        var now = LocalDateTime.parse("2026-07-24T23:59:59")
         val week = ScheduleReport(
             "114_1", "230", ScheduleScope.CURRENT_WEEK,
             weekStartDate = "2026-07-19", weekEndDate = "2026-07-25",
@@ -1274,7 +1274,7 @@ class ScheduleViewModelTest {
         }
         assertEquals(lastManual, vm.uiState.value.report)
 
-        now = LocalDateTime.parse("2026-07-24T17:00:00")
+        now = LocalDateTime.parse("2026-07-25T00:00:00")
         repository.enqueueSchedule(Result.failure(IOException("offline")))
         vm.currentWeek()
         runCurrent()

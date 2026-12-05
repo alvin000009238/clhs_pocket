@@ -2,10 +2,20 @@ package com.clhs.score
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import com.clhs.score.ui.PocketOverflowMenuPositionProvider
 import com.clhs.score.ui.PocketOverflowMenuState
+import com.clhs.score.ui.calculateOverflowMenuTransformOrigin
+import com.clhs.score.ui.mapOverflowMenuTransformOriginToPaddedLayer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PocketOverflowMenuStateTest {
@@ -80,6 +90,80 @@ class PocketOverflowMenuStateTest {
         state.finish(execute = true)
 
         assertEquals(listOf("current"), actions)
+    }
+
+    @Test
+    fun positionProviderCoversAnchorTopRightAndCompensatesShadowPadding() {
+        var calculatedCard = IntRect.Zero
+        val provider = PocketOverflowMenuPositionProvider(
+            contentOffset = DpOffset.Zero,
+            density = Density(1f),
+            shadowPaddingHorizontalPx = 8,
+            shadowPaddingTopPx = 6,
+            shadowPaddingBottomPx = 12,
+            marginPx = 8,
+            onPositionCalculated = { _, cardBounds -> calculatedCard = cardBounds },
+        )
+        val anchor = IntRect(left = 260, top = 40, right = 308, bottom = 88)
+        val popupOffset = provider.calculatePosition(
+            anchorBounds = anchor,
+            windowSize = IntSize(400, 800),
+            layoutDirection = LayoutDirection.Ltr,
+            popupContentSize = IntSize(216, 318), // 200x300 card + 8px horizontal, 6px top, 12px bottom
+        )
+
+        assertEquals(IntRect(left = 108, top = 40, right = 308, bottom = 340), calculatedCard)
+        assertEquals(IntOffset(100, 34), popupOffset)
+        val origin = calculateOverflowMenuTransformOrigin(anchor, calculatedCard, LayoutDirection.Ltr)
+        assertEquals(1f, origin.pivotFractionX, 0.001f)
+        assertEquals(0f, origin.pivotFractionY, 0.001f)
+        val paddedOrigin = mapOverflowMenuTransformOriginToPaddedLayer(
+            cardOrigin = origin,
+            cardWidth = calculatedCard.width,
+            cardHeight = calculatedCard.height,
+            shadowPaddingHorizontalPx = 12,
+            shadowPaddingTopPx = 10,
+            shadowPaddingBottomPx = 14,
+        )
+        assertEquals((12f + 200f) / 224f, paddedOrigin.pivotFractionX, 0.001f)
+        assertEquals(10f / 324f, paddedOrigin.pivotFractionY, 0.001f)
+    }
+
+    @Test
+    fun positionProviderFlipsUpwardWhenNearBottomOfWindow() {
+        var calculatedCard = IntRect.Zero
+        val provider = PocketOverflowMenuPositionProvider(
+            contentOffset = DpOffset.Zero,
+            density = Density(1f),
+            shadowPaddingHorizontalPx = 8,
+            shadowPaddingTopPx = 6,
+            shadowPaddingBottomPx = 12,
+            marginPx = 8,
+            onPositionCalculated = { _, cardBounds -> calculatedCard = cardBounds },
+        )
+        val anchor = IntRect(left = 300, top = 700, right = 348, bottom = 748)
+        provider.calculatePosition(
+            anchorBounds = anchor,
+            windowSize = IntSize(400, 800),
+            layoutDirection = LayoutDirection.Ltr,
+            popupContentSize = IntSize(216, 318),
+        )
+
+        assertEquals(IntRect(left = 148, top = 448, right = 348, bottom = 748), calculatedCard)
+        val origin = calculateOverflowMenuTransformOrigin(anchor, calculatedCard, LayoutDirection.Ltr)
+        assertEquals(1f, origin.pivotFractionX, 0.001f)
+        assertEquals(1f, origin.pivotFractionY, 0.001f)
+    }
+
+    @Test
+    fun dragHighlightStaysInactiveUntilExplicitlyActivatedAndResetsOnFinish() {
+        val state = PocketOverflowMenuState {}
+        state.start(Offset(100f, 100f), highlightActive = false)
+        assertFalse(state.dragHighlightActive)
+        state.dragHighlightActive = true
+        assertTrue(state.dragHighlightActive)
+        state.finish(execute = false)
+        assertFalse(state.dragHighlightActive)
     }
 
     private fun item(bounds: Rect, onClick: () -> Unit) = PocketOverflowMenuState.Item().also {
