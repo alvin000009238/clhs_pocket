@@ -263,7 +263,7 @@ class PocketSubjectTrendState {
             val points = reports.mapIndexedNotNull { index, report ->
                 val average = report?.trendAverage() ?: return@mapIndexedNotNull null
                 val rank = report.examSummary?.classRank?.let { r ->
-                    rankLabel(r, report.examSummary?.classCount, report.studentInfo.showClassRankCount)
+                    rankLabel(r, report.examSummary.classCount, report.studentInfo.showClassRankCount)
                 }
                 PocketTrendChartPoint(index, average, format(average, metric), "加權平均", null, rank)
             }
