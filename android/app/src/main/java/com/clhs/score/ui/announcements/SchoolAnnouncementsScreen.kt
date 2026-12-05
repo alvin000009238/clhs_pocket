@@ -17,13 +17,13 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
-import androidx.compose.foundation.layout.absoluteOffset
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.key.Key
@@ -33,7 +33,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.unit.IntOffset
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.ui.draw.clipToBounds
@@ -63,6 +62,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -105,8 +105,8 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -511,16 +511,27 @@ private fun AnnouncementList(
         )
     }
     val topAnchor = remember { AnnouncementTopAnchor() }
-    val firstId = announcements.firstOrNull()?.id
-    SideEffect {
-        val keepAtTop = topAnchor.shouldKeepAtTop(
-            firstId,
-            isAtTop = !listState.canScrollBackward &&
-                listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0,
-            isScrollInProgress = listState.isScrollInProgress,
-        )
-        if (keepAtTop) {
-            listState.requestScrollToItem(0)
+    val currentFirstId by rememberUpdatedState(announcements.firstOrNull()?.id)
+    LaunchedEffect(listState) {
+        var wasAtTop = true
+        snapshotFlow {
+            Triple(
+                currentFirstId,
+                !listState.canScrollBackward &&
+                    listState.firstVisibleItemIndex == 0 &&
+                    listState.firstVisibleItemScrollOffset == 0,
+                listState.isScrollInProgress,
+            )
+        }.collect { (firstId, isAtTop, isScrollInProgress) ->
+            if (topAnchor.shouldKeepAtTop(
+                    firstId = firstId,
+                    isAtTop = wasAtTop && !isScrollInProgress,
+                    isScrollInProgress = isScrollInProgress,
+                )
+            ) {
+                listState.scrollToItem(0)
+            }
+            wasAtTop = isAtTop
         }
     }
     val coroutineScope = rememberCoroutineScope()
@@ -560,7 +571,7 @@ private fun AnnouncementList(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!isReadingAvailable) {
-                item(key = "announcement-reading-unavailable") {
+                item(key = "announcement-reading-unavailable", contentType = "status-banner") {
                     Text(
                         "公告閱讀狀態暫時無法取得",
                         style = MaterialTheme.typography.bodySmall,
@@ -569,7 +580,7 @@ private fun AnnouncementList(
                 }
             }
             if (uiState.searchQuery.isNotEmpty()) {
-                item(key = "announcement-search-status") {
+                item(key = "announcement-search-status", contentType = "search-chip") {
                     InputChip(
                         selected = false,
                         onClick = onClearSearch,
@@ -580,11 +591,15 @@ private fun AnnouncementList(
                 }
             }
             if (uiState.hasFilters) {
-                item(key = "announcement-filter-status") {
+                item(key = "announcement-filter-status", contentType = "filter-chip") {
                     TextButton(onClick = onClearFilters) { Text("已套用公告篩選 · 清除") }
                 }
             }
-            itemsIndexed(announcements, key = { _, item -> announcementItemKey(item.id) }) { index, announcement ->
+            itemsIndexed(
+                items = announcements,
+                key = { _, item -> announcementItemKey(item.id) },
+                contentType = { _, _ -> "announcement-card" },
+            ) { index, announcement ->
                 AnnouncementCard(
                     announcement = announcement, index = index, count = announcements.size,
                     isUnread = announcement.id in unreadIds,
@@ -595,10 +610,10 @@ private fun AnnouncementList(
                 )
             }
             when {
-                uiState.isInitialLoading -> item(key = "announcement-loading") {
+                uiState.isInitialLoading -> item(key = "announcement-loading", contentType = "loading") {
                     AnnouncementsLoadingList()
                 }
-                uiState.errorMessage != null -> item(key = "announcement-message") {
+                uiState.errorMessage != null -> item(key = "announcement-message", contentType = "message") {
                     AnnouncementMessageCard(
                         title = if (uiState.searchQuery.isEmpty()) {
                             "暫時無法取得學校消息"
@@ -614,7 +629,7 @@ private fun AnnouncementList(
                             .padding(horizontal = 8.dp, vertical = 24.dp),
                     )
                 }
-                uiState.announcements.isEmpty() && (uiState.searchQuery.isNotEmpty() || uiState.hasFilters) -> item(key = "announcement-message") {
+                uiState.announcements.isEmpty() && (uiState.searchQuery.isNotEmpty() || uiState.hasFilters) -> item(key = "announcement-message", contentType = "message") {
                     AnnouncementMessageCard(
                         title = if (uiState.searchQuery.isEmpty()) "找不到符合篩選條件的公告" else "找不到符合「${uiState.searchQuery}」的公告",
                         message = "請嘗試其他關鍵字或篩選條件。",
@@ -626,7 +641,7 @@ private fun AnnouncementList(
                             .padding(horizontal = 8.dp, vertical = 24.dp),
                     )
                 }
-                uiState.announcements.isEmpty() -> item(key = "announcement-message") {
+                uiState.announcements.isEmpty() -> item(key = "announcement-message", contentType = "message") {
                     AnnouncementMessageCard(
                         title = "目前沒有最新消息",
                         message = "可以稍後重新整理，或前往學校網站查看。",
@@ -639,7 +654,7 @@ private fun AnnouncementList(
                     )
                 }
                 else -> {
-                    item(key = ANNOUNCEMENT_FOOTER_KEY) {
+                    item(key = ANNOUNCEMENT_FOOTER_KEY, contentType = "footer") {
                         AnnouncementListFooter(
                             hasMore = uiState.hasMore,
                             isLoadingMore = uiState.isLoadingMore,
@@ -651,36 +666,52 @@ private fun AnnouncementList(
             }
         }
 
-        AnimatedVisibility(
-            visible = listState.canScrollBackward && !listState.isScrollInProgress,
+        AnnouncementScrollToTopFab(
+            listState = listState,
+            onClick = { coroutineScope.launch { listState.animateScrollToItem(0) } },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationContentPadding()
                 .navigationBarsPadding()
                 .padding(4.dp),
-            enter = fadeIn(PocketMotion.stateChange()) +
-                slideInVertically(
-                    animationSpec = PocketMotion.contentReflow(),
-                    initialOffsetY = { height -> height / 3 },
-                ),
-            exit = fadeOut(PocketMotion.stateChange()) +
-                slideOutVertically(
-                    animationSpec = PocketMotion.contentReflow(),
-                    targetOffsetY = { height -> height / 3 },
-                ),
-        ) {
-            Box(modifier = Modifier.padding(12.dp)) {
-                FloatingActionButton(
-                    onClick = { coroutineScope.launch { listState.animateScrollToItem(0) } },
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ) {
-                    OutlinedRoundedSymbol(
-                        icon = "keyboard_arrow_up",
-                        size = 28.dp,
-                        contentDescription = "回到頂端",
-                    )
-                }
+        )
+    }
+}
+
+@Composable
+private fun AnnouncementScrollToTopFab(
+    listState: LazyListState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val visible by remember(listState) {
+        derivedStateOf { listState.canScrollBackward && !listState.isScrollInProgress }
+    }
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(PocketMotion.stateChange()) +
+            slideInVertically(
+                animationSpec = PocketMotion.contentReflow(),
+                initialOffsetY = { height -> height / 3 },
+            ),
+        exit = fadeOut(PocketMotion.stateChange()) +
+            slideOutVertically(
+                animationSpec = PocketMotion.contentReflow(),
+                targetOffsetY = { height -> height / 3 },
+            ),
+    ) {
+        Box(modifier = Modifier.padding(12.dp)) {
+            FloatingActionButton(
+                onClick = onClick,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ) {
+                OutlinedRoundedSymbol(
+                    icon = "keyboard_arrow_up",
+                    size = 28.dp,
+                    contentDescription = "回到頂端",
+                )
             }
         }
     }
@@ -829,16 +860,26 @@ internal fun AnnouncementCard(
     var isDragging by remember { mutableStateOf(false) }
     var isSwipeArmed by remember { mutableStateOf(false) }
     // The shared spatial spring overshoots too far for a swipe that returns to the same row.
-    val shapeProgress by animateFloatAsState(
+    val shapeProgressState = animateFloatAsState(
         targetValue = if (isSwipeArmed) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
         label = "announcement swipe shape",
     )
-    val offset by animateFloatAsState(
+    val offsetState = animateFloatAsState(
         targetValue = dragOffset,
         animationSpec = if (isDragging) snap() else spring(dampingRatio = 0.8f, stiffness = 550f),
         label = "announcement swipe",
     )
+    val swipeDirection by remember {
+        derivedStateOf {
+            val currentOffset = offsetState.value
+            when {
+                currentOffset >= 1f -> 1
+                currentOffset <= -1f -> -1
+                else -> 0
+            }
+        }
+    }
 
     Box(
         modifier = modifier.fillMaxWidth().clipToBounds()
@@ -884,46 +925,19 @@ internal fun AnnouncementCard(
                 }
             },
     ) {
-        if (abs(offset) >= 1f) {
-            val opensBrowser = offset > 0f
-            val colors = MaterialTheme.colorScheme
-            val background = if (opensBrowser) colors.tertiaryContainer else colors.primaryContainer
-            val foreground = if (opensBrowser) colors.onTertiaryContainer else colors.onPrimaryContainer
-            val revealWidth = with(LocalDensity.current) { abs(offset).toDp() }
-            val roundness = (32 + 15 * shapeProgress).roundToInt().coerceIn(0, 50)
-            Box(Modifier.matchParentSize()) {
-                Box(
-                    modifier = Modifier
-                        .align(if (opensBrowser) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight)
-                        .width(revealWidth)
-                        .fillMaxHeight()
-                        .padding(horizontal = 2.dp, vertical = 3.dp)
-                        .background(background, RoundedCornerShape(percent = roundness)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (revealWidth >= 44.dp) {
-                        Box(Modifier.graphicsLayer {
-                            val scale = 0.86f + 0.19f * shapeProgress
-                            scaleX = scale
-                            scaleY = scale
-                        }) {
-                            when {
-                                opensBrowser -> OutlinedRoundedSymbol("arrow_outward", tint = foreground)
-                                isBookmarked -> Row(verticalAlignment = Alignment.CenterVertically) {
-                                    OutlinedRoundedSymbol("bookmark", tint = foreground)
-                                    OutlinedRoundedSymbol("close", size = 14.dp, tint = foreground)
-                                }
-                                else -> OutlinedRoundedSymbol("bookmark_add", tint = foreground)
-                            }
-                        }
-                    }
-                }
-            }
+        if (swipeDirection != 0) {
+            AnnouncementSwipeBackdrop(
+                opensBrowser = swipeDirection > 0,
+                isBookmarked = isBookmarked,
+                offsetState = offsetState,
+                shapeProgressState = shapeProgressState,
+                modifier = Modifier.matchParentSize(),
+            )
         }
         SegmentedListItem(
             onClick = hapticClick(onClick),
             modifier = Modifier.fillMaxWidth()
-                .absoluteOffset { IntOffset(offset.roundToInt(), 0) }
+                .graphicsLayer { translationX = offsetState.value }
                 .onKeyEvent { event ->
                     val opensMenu = event.key == Key.Menu || (event.key == Key.F10 && event.isShiftPressed)
                     if (opensMenu && event.type == KeyEventType.KeyUp) showKeyboardActions = true
@@ -981,6 +995,80 @@ internal fun AnnouncementCard(
                 showKeyboardActions = false
                 onOpenInBrowser()
             })
+        }
+    }
+}
+
+@Composable
+private fun AnnouncementSwipeBackdrop(
+    opensBrowser: Boolean,
+    isBookmarked: Boolean,
+    offsetState: State<Float>,
+    shapeProgressState: State<Float>,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val background = if (opensBrowser) colors.tertiaryContainer else colors.primaryContainer
+    val foreground = if (opensBrowser) colors.onTertiaryContainer else colors.onPrimaryContainer
+    val iconThresholdPx = with(LocalDensity.current) { 44.dp.toPx() }
+    val showIcon by remember(iconThresholdPx) {
+        derivedStateOf { abs(offsetState.value) >= iconThresholdPx }
+    }
+    Box(
+        modifier = modifier.drawBehind {
+            val revealPx = abs(offsetState.value)
+            val hPad = 2.dp.toPx()
+            val vPad = 3.dp.toPx()
+            val pillWidth = (revealPx - hPad * 2f).coerceAtLeast(0f)
+            val pillHeight = (size.height - vPad * 2f).coerceAtLeast(0f)
+            if (pillWidth > 0f && pillHeight > 0f) {
+                val roundPercent = (32 + 15 * shapeProgressState.value).roundToInt().coerceIn(0, 50)
+                val radius = minOf(pillWidth, pillHeight) * (roundPercent / 100f)
+                val left = if (opensBrowser) hPad else (size.width - revealPx + hPad)
+                drawRoundRect(
+                    color = background,
+                    topLeft = Offset(left, vPad),
+                    size = Size(pillWidth, pillHeight),
+                    cornerRadius = CornerRadius(radius, radius),
+                )
+            }
+        },
+    ) {
+        if (showIcon) {
+            Box(
+                modifier = Modifier
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                        val width = constraints.maxWidth
+                        val height = constraints.maxHeight
+                        layout(width, height) {
+                            val revealPx = abs(offsetState.value)
+                            val centerX = if (opensBrowser) {
+                                (revealPx / 2f).roundToInt()
+                            } else {
+                                (width - revealPx / 2f).roundToInt()
+                            }
+                            placeable.placeRelative(
+                                x = centerX - placeable.width / 2,
+                                y = (height - placeable.height) / 2,
+                            )
+                        }
+                    }
+                    .graphicsLayer {
+                        val scale = 0.86f + 0.19f * shapeProgressState.value
+                        scaleX = scale
+                        scaleY = scale
+                    },
+            ) {
+                when {
+                    opensBrowser -> OutlinedRoundedSymbol("arrow_outward", tint = foreground)
+                    isBookmarked -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedRoundedSymbol("bookmark", tint = foreground)
+                        OutlinedRoundedSymbol("close", size = 14.dp, tint = foreground)
+                    }
+                    else -> OutlinedRoundedSymbol("bookmark_add", tint = foreground)
+                }
+            }
         }
     }
 }

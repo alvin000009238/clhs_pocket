@@ -181,7 +181,14 @@ fun ScheduleScreen(
                         }
                         uiState.weekOptions.isEmpty() -> Text("學校尚未提供可選週次")
                         else -> androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                            items(uiState.weekOptions.size) { index ->
+                            items(
+                                count = uiState.weekOptions.size,
+                                key = { index ->
+                                    val option = uiState.weekOptions[index]
+                                    "${option.value}|${option.startDate}|$index"
+                                },
+                                contentType = { "week-option" },
+                            ) { index ->
                                 val option = uiState.weekOptions[index]
                                 androidx.compose.material3.TextButton(
                                     onClick = { onWeekSelected(option) }, modifier = Modifier.fillMaxWidth(),
