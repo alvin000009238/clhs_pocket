@@ -122,11 +122,6 @@ struct GradesView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("grades-comparison")
-            NavigationLink(value: PocketRoute.subjectTrend) {
-                SubjectTrendEntry()
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("grades-subject-trend")
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: PocketMetrics.cardSpacing))
                 : AnyLayout(HStackLayout(spacing: PocketMetrics.cardSpacing))
