@@ -155,7 +155,7 @@ final class AppModel {
     var session: PocketSession {
         didSet {
             defaults.set(session.rawValue, forKey: Key.session)
-            if oldValue != session { demoScheduleClass = ""; demoScheduleYear = "" }
+            if oldValue != session { demoScheduleClass = ""; demoScheduleYear = ""; dropDashboardEdit() }
             syncSource()
             syncWidgetLayout()
             guard live != nil, oldValue != session else { return }
@@ -198,6 +198,13 @@ final class AppModel {
         if let dashboardDraft, dashboardDraft != dashboardLayout { dashboardLayout = dashboardDraft }
         dashboardDraft = nil
         draftHistory = []
+    }
+
+    /// A draft kept across a deep link belongs to the account and saved layout it started from;
+    /// a sign-out, account change, delete-all or restore ends it unsaved.
+    private func dropDashboardEdit() {
+        discardDashboardEdit()
+        showingDashboardEditor = false
     }
 
     func discardDashboardEdit() {
@@ -800,6 +807,7 @@ final class AppModel {
         // The source first: choosing it rewrites the current widgets, the backup's layout then replaces them.
         weatherSource = restored.weatherSource == .cwa ? "cwa" : "open-meteo"
         dashboardLayout = PocketDashboard.shared.layout(instances: restored.overview)
+        dropDashboardEdit()
         pauseStart = Int(restored.backgroundPauseStartMinute)
         pauseEnd = Int(restored.backgroundPauseEndMinute)
         pauseEnabled = restored.backgroundPauseEnabled
@@ -842,6 +850,7 @@ final class AppModel {
         appearance = .system
         pureBlack = false
         dashboardLayout = PocketDashboard.shared.defaultLayout()
+        dropDashboardEdit()
         localScheduleOverrides = "[]"
         forgetScheduleChoice()
         // The demo's unread markers belong to the demo's own announcements only.
