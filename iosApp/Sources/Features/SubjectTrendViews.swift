@@ -45,6 +45,11 @@ struct SubjectTrendView: View {
         revision += 1
     }
 
+    /// As Android, a highlighted subject that left the legend is no longer highlighted.
+    private func dropStaleHighlight() {
+        if let highlighted, !state.legend().contains(where: { $0.baseName == highlighted }) { self.highlighted = nil }
+    }
+
     var body: some View {
         let _ = revision
         let chart = state.chart()
@@ -92,7 +97,7 @@ struct SubjectTrendView: View {
         }
         .sheet(isPresented: $showsYears) {
             TrendYearSheet(terms: state.terms(), selection: state.selectedYearValues) { values in
-                update { state.setYears(values: values); selection = nil }
+                update { state.setYears(values: values); selection = nil; dropStaleHighlight() }
             }
         }
         .sheet(isPresented: $showsSubjects) {
@@ -100,6 +105,7 @@ struct SubjectTrendView: View {
                 update {
                     for key in state.selectedSubjectKeys.symmetricDifference(keys) { state.toggleSubject(key: key) }
                     selection = nil
+                    dropStaleHighlight()
                 }
             }
         }
@@ -313,11 +319,18 @@ struct TrendLineChart: View {
         chart.invertY ? chart.maxValue + chart.minValue - value : value
     }
 
-    private func opacity(_ id: String) -> Double { highlighted == nil || highlighted == id ? 1 : 0.2 }
+    /// The highlight, when it still names one of the lines.
+    static func activeHighlight(_ highlighted: String?, in chart: PocketTrendChart) -> String? {
+        chart.series.contains { $0.id == highlighted } ? highlighted : nil
+    }
+
+    private var active: String? { Self.activeHighlight(highlighted, in: chart) }
+
+    private func opacity(_ id: String) -> Double { active == nil || active == id ? 1 : 0.2 }
 
     private func nearest(to location: CGPoint, in proxy: ChartProxy) -> (series: String, exam: Int32)? {
         var best: (series: String, exam: Int32, distance: CGFloat)?
-        for line in chart.series where highlighted == nil || highlighted == line.id {
+        for line in chart.series where active == nil || active == line.id {
             for point in line.points {
                 guard let position = proxy.position(for: (x: Int(point.examIndex), y: plotted(point.value))) else { continue }
                 let distance = hypot(position.x - location.x, position.y - location.y)
