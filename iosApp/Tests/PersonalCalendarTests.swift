@@ -40,6 +40,24 @@ final class PersonalCalendarTests: XCTestCase {
         XCTAssertTrue(PersonalCalendarStore(url: url).events.isEmpty)
     }
 
+    func testImportedCountdownsKeepLongTitlesAndStayEditable() throws {
+        let long = String(repeating: "長", count: 150)
+        let imported = event(long)
+        let store = PersonalCalendarStore(url: url)
+        XCTAssertThrowsError(try store.save(imported, isNew: true), "a new event keeps the 100 character limit")
+        try store.importLegacyCountdowns([imported])
+
+        let reopened = PersonalCalendarStore(url: url)
+        XCTAssertFalse(reopened.readFailed)
+        XCTAssertEqual(reopened.event(id: imported.id)?.title, long)
+        var edited = imported
+        edited.title = long + "！"
+        XCTAssertThrowsError(try reopened.save(edited, isNew: false), "an edit may not grow past the imported title")
+        edited.title = String(long.dropLast())
+        try reopened.save(edited, isNew: false)
+        XCTAssertEqual(PersonalCalendarStore(url: url).event(id: imported.id)?.title.count, 149)
+    }
+
     func testRejectsInvalidEventsDuplicatesAndMissingEdits() throws {
         let store = PersonalCalendarStore(url: url)
         let saved = event()

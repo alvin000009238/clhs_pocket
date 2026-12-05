@@ -554,16 +554,11 @@ final class AppModel {
     private func migrateLegacyCountdowns() {
         let dashboard = PocketDashboard.shared
         let legacy = dashboard.legacyCountdowns(layout: dashboardLayout)
-        guard !legacy.isEmpty, !personalCalendar.readFailed else { return }
-        var imported: [String] = []
-        for countdown in legacy {
-            let event = PersonalCalendarEvent(shared: countdown.event)
-            if personalCalendar.event(id: event.id) == nil {
-                guard (try? personalCalendar.save(event, isNew: true)) != nil else { continue }
-            }
-            imported.append(event.id)
-        }
-        let migrated = dashboard.migrateCountdowns(layout: dashboardLayout, eventIds: imported)
+        guard !legacy.isEmpty else { return }
+        let events = legacy.map { PersonalCalendarEvent(shared: $0.event) }
+        do { try personalCalendar.importLegacyCountdowns(events) } catch { return }
+        // Also when the event was deleted after an earlier import, as Android repoints the widget.
+        let migrated = dashboard.migrateCountdowns(layout: dashboardLayout, eventIds: events.map(\.id))
         if migrated != dashboardLayout { dashboardLayout = migrated }
     }
 

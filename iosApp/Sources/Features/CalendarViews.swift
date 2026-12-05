@@ -681,7 +681,7 @@ struct PersonalEventEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("行程名稱", text: limited(\.title, PersonalCalendarEvent.titleLimit))
+                    TextField("行程名稱", text: limited(\.title, max(PersonalCalendarEvent.titleLimit, request.event?.title.count ?? 0)))
                         .accessibilityIdentifier("editor-title")
                 }
                 Section {
