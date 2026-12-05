@@ -1,0 +1,511 @@
+package com.clhs.score.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.clhs.score.data.GradeStandard
+import com.clhs.score.data.SubjectAnalysis
+import com.clhs.score.data.cleanSubjectName
+import com.clhs.score.data.hasValidClassAverage
+import com.clhs.score.data.hasValidScore
+import com.clhs.score.data.isFailing
+import com.clhs.score.data.scoreDistributions
+import com.clhs.score.ui.theme.PocketVisual
+import com.clhs.score.ui.theme.ScoreTheme
+import kotlin.math.abs
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SubjectDetailSheet(
+    analysis: SubjectAnalysis,
+    credit: Int?,
+    onOpenTrend: (String) -> Unit,
+    onOpenSimulator: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        dragHandle = { SubjectDetailDismissHandle() },
+    ) {
+        SubjectDetailContent(
+            analysis = analysis,
+            credit = credit,
+            onOpenTrend = {
+                onDismiss()
+                onOpenTrend(cleanSubjectName(analysis.subject.subjectName))
+            },
+            onOpenSimulator = {
+                onDismiss()
+                onOpenSimulator(cleanSubjectName(analysis.subject.subjectName))
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SubjectDetailDismissHandle() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .semantics { contentDescription = "關閉單科詳情" },
+        contentAlignment = Alignment.Center,
+    ) {
+        BottomSheetDefaults.DragHandle(modifier = Modifier.clearAndSetSemantics {})
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun SubjectDetailContent(
+    analysis: SubjectAnalysis,
+    credit: Int?,
+    onOpenTrend: () -> Unit,
+    onOpenSimulator: () -> Unit,
+) {
+    val subject = analysis.subject
+    val validScore = subject.hasValidScore()
+    val validAvg = subject.hasValidClassAverage()
+    val status = when {
+        subject.absent -> "缺考"
+        subject.cheating -> "作弊"
+        subject.isFailing() -> "未及格"
+        else -> null
+    }
+    val metadata = listOfNotNull(credit?.let { "$it 學分" }, status ?: analysis.level)
+    val density = LocalDensity.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = subject.displayName,
+                style = MaterialTheme.typography.headlineSmallEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            subject.mergedSubjectNames.forEach { fullName ->
+                Text(
+                    text = fullName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (metadata.isNotEmpty()) {
+                Text(
+                    text = metadata.joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = PocketVisual.metricShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val stackHeader = maxWidth < 260.dp * density.fontScale
+                    val scoreBlock: @Composable (Modifier) -> Unit = { modifier ->
+                        Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("本次成績", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                text = subject.scoreDisplayText(),
+                                style = MaterialTheme.typography.displaySmallEmphasized.copy(fontFeatureSettings = "tnum"),
+                                color = if (status != null) ScoreTheme.semanticColors.negative else MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            analysis.comparison?.scoreDelta?.takeIf { validScore }?.let { delta ->
+                                val comparison = when {
+                                    delta > 0.05 -> "高於上次 %.1f 分".format(delta)
+                                    delta < -0.05 -> "低於上次 %.1f 分".format(abs(delta))
+                                    else -> "與上次相同"
+                                }
+                                Text(
+                                    text = comparison,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                )
+                            }
+                        }
+                    }
+                    val avgBlock: @Composable (Modifier) -> Unit = { modifier ->
+                        Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("班級平均", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                text = subject.classAverageDisplay.ifBlank { "%.1f".format(subject.classAverageValue) },
+                                style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
+                            )
+                            if (validScore) {
+                                Text(
+                                    text = subjectClassAverageDifference(subject.diffValue),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                )
+                            }
+                        }
+                    }
+                    if (stackHeader) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            scoreBlock(Modifier)
+                            if (validAvg) avgBlock(Modifier)
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            scoreBlock(Modifier.weight(1f))
+                            if (validAvg) avgBlock(Modifier.weight(1f))
+                        }
+                    }
+                }
+
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val stack = maxWidth < 260.dp * density.fontScale
+                    val rankMetrics: @Composable (Modifier) -> Unit = { mod ->
+                        SubjectRankMetric(
+                            modifier = mod,
+                            label = "班級排名",
+                            rank = subject.classRank,
+                            count = subject.classRankCount,
+                            scope = "班級",
+                        )
+                        if (subject.yearRank != null) {
+                            SubjectRankMetric(
+                                modifier = mod,
+                                label = "年級排名",
+                                rank = subject.yearRank,
+                                count = subject.yearRankCount,
+                                scope = "年級",
+                            )
+                        }
+                    }
+                    if (stack) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rankMetrics(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rankMetrics(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Five Standards + Z-score + Standard Distance
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val standard = analysis.standard
+                if (standard != null) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "五標與分布",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            analysis.standardDistance?.let { dist ->
+                                Text(
+                                    text = dist,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        standard.standardDeviation?.takeIf { it.isFinite() && it >= 0 }?.let { deviation ->
+                            Text(
+                                text = "標準差 $deviation 分",
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    val score = subject.scoreValue.takeIf { validScore }
+                    ClassGradeStandards(score = score, standard = standard, showStandardDeviation = false)
+                    Spacer(Modifier.height(4.dp))
+                    CompactDistributionHistogram(score = score, standard = standard)
+                } else {
+                    Text(
+                        text = "尚無五標與分數分布資料",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        // Quick action buttons
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val stackActions = maxWidth < 300.dp * density.fontScale
+            val trendButton: @Composable (Modifier) -> Unit = { mod ->
+                FilledTonalButton(
+                    onClick = hapticClick(onOpenTrend),
+                    modifier = mod,
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    OutlinedRoundedSymbol(icon = "trending_up", size = 18.dp, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("看走勢", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            val simulatorButton: @Composable (Modifier) -> Unit = { mod ->
+                FilledTonalButton(
+                    onClick = hapticClick(onOpenSimulator),
+                    modifier = mod,
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    OutlinedRoundedSymbol(icon = "calculate", size = 18.dp, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("模擬分數", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (stackActions) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    trendButton(Modifier.fillMaxWidth())
+                    simulatorButton(Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    trendButton(Modifier.weight(1f))
+                    simulatorButton(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CompactDistributionHistogram(
+    score: Double?,
+    standard: GradeStandard,
+) {
+    val distributions = scoreDistributions(score, standard).asReversed()
+    val total = distributions.sumOf { it.count }
+    val maxCount = distributions.maxOfOrNull { it.count }?.coerceAtLeast(1) ?: 1
+    val summary = distributions.joinToString("；") { "${it.label} ${it.count} 人${if (it.isMine) "（我的級距）" else ""}" }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = "分數分布直方圖。$summary" },
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = "分數分布（共 $total 人）",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val density = LocalDensity.current
+        BoxWithConstraints {
+            if (maxWidth < 240.dp * density.fontScale) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    distributions.forEach { item ->
+                        val color = if (item.isMine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        Text(
+                            text = "${item.label} · ${item.count} 人${if (item.isMine) " · 我的級距" else ""}",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = color,
+                        )
+                        Box(
+                            Modifier.fillMaxWidth(item.count.toFloat() / maxCount)
+                                .height(4.dp)
+                                .background(color, MaterialTheme.shapes.extraSmall),
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    distributions.forEach { item ->
+                        val heightFraction = if (item.count == 0) 0.04f else (item.count.toFloat() / maxCount).coerceIn(0.10f, 1f)
+                        val barColor = if (item.isMine) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(vertical = 6.dp, horizontal = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "${item.count}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = if (item.isMine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (item.isMine) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.65f)
+                                    .height(72.dp),
+                                contentAlignment = Alignment.BottomCenter,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height((72f * heightFraction).dp)
+                                        .background(barColor, RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 2.dp, bottomEnd = 2.dp)),
+                                )
+                            }
+                            Text(
+                                text = item.label.replace("90-100", "90+").replace("0-49", "<50"),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = if (item.isMine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (item.isMine) FontWeight.SemiBold else FontWeight.Normal,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        val lowCounts = listOf(
+            standard.above40Count, standard.above30Count, standard.above20Count,
+            standard.above10Count, standard.above0Count,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            lowCounts.forEachIndexed { index, count ->
+                val low = 40 - index * 10
+                val highlighted = score != null && score >= low && score < low + 10
+                val color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        "$low–${low + 9} 分",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = color,
+                        fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                    Text(
+                        "$count 人",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = color,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubjectRankMetric(
+    modifier: Modifier,
+    label: String,
+    rank: Int?,
+    count: Int?,
+    scope: String,
+) {
+    val rankLabel = formatRank(rank?.toDouble(), count, true)
+    val percentile = subjectPercentLabel(rank, count, scope)
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text = rankLabel,
+            style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+        )
+        if (rankLabel != "--" && percentile != "--") {
+            Text(
+                text = percentile,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+internal fun subjectClassAverageDifference(diff: Double): String = when {
+    diff > 0.05 -> "高於班均 %.1f 分".format(diff)
+    diff < -0.05 -> "低於班均 %.1f 分".format(abs(diff))
+    else -> "與班均相同"
+}
+
+@Composable
+internal fun subjectScoreTint(
+    subject: com.clhs.score.data.SubjectScore,
+): Color = when {
+    subject.isFailing() || subject.absent || subject.cheating -> ScoreTheme.semanticColors.negative
+    else -> MaterialTheme.colorScheme.onSurface
+}
+
+@Composable
+internal fun semanticDiffColor(diff: Double): Color = when {
+    diff > 0.05 -> ScoreTheme.semanticColors.positive
+    diff < -0.05 -> ScoreTheme.semanticColors.negative
+    else -> ScoreTheme.semanticColors.neutral
+}
