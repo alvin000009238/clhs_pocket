@@ -1,11 +1,20 @@
 package com.clhs.score.benchmark
 
 import androidx.benchmark.macro.MacrobenchmarkScope
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 
 internal const val TARGET_PACKAGE = "com.clhs.score.demo"
 internal const val UI_TIMEOUT_MILLIS = 5_000L
+
+/** Override with `-Pandroid.testInstrumentationRunnerArguments.benchmarkIterations=N`. */
+internal val benchmarkIterations: Int
+    get() = InstrumentationRegistry.getArguments()
+        .getString("benchmarkIterations")
+        ?.toIntOrNull()
+        ?.takeIf { it > 0 }
+        ?: 5
 
 internal fun MacrobenchmarkScope.ensureDemoSession() {
     startActivityAndWait()

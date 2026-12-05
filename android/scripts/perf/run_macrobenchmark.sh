@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Run StartupBenchmark on one pinned device and summarize the results.
+# Usage: ANDROID_SERIAL=emulator-5554 scripts/perf/run_macrobenchmark.sh <label> [iterations] [test-filter]
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+label="${1:?label}"
+iterations="${2:-15}"
+filter="${3:-com.clhs.score.benchmark.StartupBenchmark}"
+: "${ANDROID_SERIAL:?pin the device with ANDROID_SERIAL}"
+out="build/perf/macro/$label"
+mkdir -p "$out"
+results=benchmark/build/outputs/connected_android_test_additional_output
+rm -rf "$results"
+suppress=""
+if adb -s "$ANDROID_SERIAL" shell getprop ro.kernel.qemu | grep -q 1 || \
+   adb -s "$ANDROID_SERIAL" shell getprop ro.boot.qemu | grep -q 1; then
+  suppress="-Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR"
+fi
+./gradlew :benchmark:connectedBenchmarkReleaseAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class="$filter" \
+  -Pandroid.testInstrumentationRunnerArguments.benchmarkIterations="$iterations" \
+  $suppress --console=plain | tee "$out/gradle.log"
+json="$(find "$results" -name '*benchmarkData.json' | head -1)"
+cp "$json" "$out/benchmarkData.json"
+find "$results" -name '*.perfetto-trace' -exec cp {} "$out/" \; 2>/dev/null || true
+python3 scripts/perf/summarize_macrobenchmark.py "$out/benchmarkData.json" --csv "$out/summary.csv" | tee "$out/summary.md"
