@@ -202,17 +202,16 @@ internal object DemoSchedule {
     }
 
     /**
-     * Lessons of the coming week: the automatic week's dated report for its own days (next week's once
-     * the week has rolled over), the semester pattern for the other days.
+     * Lessons of the coming days, as Android's home reads them after #288: each day comes from the
+     * dated week that covers it (this week's, then next week's), so a cancelled day stays empty; the
+     * semester pattern only fills days no loaded week covers.
      */
     internal fun occurrences(clock: PocketClock): List<CourseOccurrence> {
         val today = clock.date()
-        val week = report(ScheduleScope.CURRENT_WEEK, clock)
         val semester = report(ScheduleScope.SEMESTER, clock)
-        val weekStart = week?.weekStartDate?.let(::parseLocalDateOrNull) ?: today
-        val weekEnd = week?.weekEndDate?.let(::parseLocalDateOrNull) ?: today.shiftDays(7L - clock.dayOfWeek)
         return (0L..7L).map(today::shiftDays).flatMap { date ->
-            val source = if (date >= weekStart && date <= weekEnd) week else semester
+            val source = PocketData.current.schedule(ScheduleScope.CURRENT_WEEK, date, "", "")
+                ?.takeIf { it.isValidOn(date) } ?: semester
             source?.displayItems().orEmpty().filter { it.dayOfWeek == date.weekday().isoNumber }.mapNotNull { it.occurrenceOn(date) }
         }.sortedBy { it.start }
     }
