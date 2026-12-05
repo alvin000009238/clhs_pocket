@@ -326,6 +326,19 @@ struct TrendLineChart: View {
 
     private var active: String? { Self.activeHighlight(highlighted, in: chart) }
 
+    /// The exam column under an x-axis value, rounded and kept within the exams.
+    static func examColumn(at x: Double, examCount: Int) -> Int? {
+        guard examCount > 0, x.isFinite else { return nil }
+        return min(max(Int(x.rounded()), 0), examCount - 1)
+    }
+
+    /// As Android's exam-label tap: the highlighted line's point in that exam, else the first line that has one.
+    static func point(inExam exam: Int, chart: PocketTrendChart, highlighted: String?) -> (series: String, exam: Int32)? {
+        let lines = chart.series.filter { line in line.points.contains { Int($0.examIndex) == exam } }
+        let line = lines.first { $0.id == activeHighlight(highlighted, in: chart) } ?? lines.first
+        return line.map { ($0.id, Int32(exam)) }
+    }
+
     private func opacity(_ id: String) -> Double { active == nil || active == id ? 1 : 0.2 }
 
     private func nearest(to location: CGPoint, in proxy: ChartProxy) -> (series: String, exam: Int32)? {
@@ -403,10 +416,15 @@ struct TrendLineChart: View {
                     Rectangle().fill(.clear).contentShape(.rect)
                         .onTapGesture { location in
                             guard let frame = proxy.plotFrame else { return }
-                            let origin = geometry[frame].origin
-                            if let hit = nearest(to: CGPoint(x: location.x - origin.x, y: location.y - origin.y), in: proxy) {
-                                onSelect(hit.series, hit.exam)
-                            }
+                            let plot = geometry[frame]
+                            let local = CGPoint(x: location.x - plot.minX, y: location.y - plot.minY)
+                            // Below the plot are the exam labels: the column picks the exam, not the closest point.
+                            let hit = location.y > plot.maxY
+                                ? proxy.value(atX: local.x, as: Double.self)
+                                    .flatMap { Self.examColumn(at: $0, examCount: chart.exams.count) }
+                                    .flatMap { Self.point(inExam: $0, chart: chart, highlighted: highlighted) }
+                                : nearest(to: local, in: proxy)
+                            if let hit { onSelect(hit.series, hit.exam) }
                         }
                 }
             }
