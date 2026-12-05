@@ -5,13 +5,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import java.util.Locale
 
 /** Taiwan township search uses only the bundled official administrative catalogue. */
 class WeatherLocationCatalog internal constructor(context: Context) {
     private val assets = context.applicationContext.assets
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json get() = IgnoreUnknownJson
     private val taiwanLocations: List<WeatherLocation> by lazy {
         assets.open("weather_locations.json").bufferedReader(Charsets.UTF_8).use {
             json.decodeFromString<List<WeatherLocation>>(it.readText())

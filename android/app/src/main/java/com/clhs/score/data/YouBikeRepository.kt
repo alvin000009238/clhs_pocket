@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -62,10 +61,7 @@ data class YouBikeState(
 
 class YouBikeRepository internal constructor(
     private val useFakeData: Boolean = false,
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .cookieJar(CookieJar.NO_COOKIES)
-        .followRedirects(false)
-        .followSslRedirects(false)
+    private val client: OkHttpClient = PublicNetworkClients.httpClient.newBuilder()
         .callTimeout(15, TimeUnit.SECONDS)
         .build(),
     private val endpoint: HttpUrl = ENDPOINT,

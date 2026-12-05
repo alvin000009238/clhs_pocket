@@ -4,7 +4,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -118,7 +117,7 @@ internal fun schoolAnnouncementsRepository(
 
 class NetworkSchoolAnnouncementsRepository(
     cacheDirectory: File,
-    private val client: OkHttpClient = OkHttpClient.Builder()
+    private val client: OkHttpClient = PublicNetworkClients.httpClient.newBuilder()
         .cookieJar(CookieJar.NO_COOKIES)
         .followRedirects(false)
         .build(),
@@ -301,7 +300,7 @@ class NetworkSchoolAnnouncementsRepository(
 }
 
 internal object SchoolAnnouncementParser {
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json get() = IgnoreUnknownJson
     private val REMOVED_TAGS = setOf("script", "style", "iframe", "form", "object", "embed")
     private val HEADING_TAGS = setOf("h1", "h2", "h3", "h4", "h5", "h6")
     private val ALLOWED_ARTICLE_TAGS = setOf(

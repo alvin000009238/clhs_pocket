@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.Json
 import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -172,7 +171,8 @@ internal class ScheduleSnapshotStore private constructor(
         val db = database
         return if (db != null) db.withTransaction { block() } else mutex.withLock { block() }
     }
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val json
+        get() = IgnoreUnknownDefaultsJson
     val changes: Flow<Unit> = combine(dao.observeRowCount(), dao.observePointerCount()) { _, _ -> }
 
     private fun key(report: ScheduleReport): String = report.yearTermValue +

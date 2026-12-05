@@ -1,6 +1,7 @@
 package com.clhs.score.domain.overview
 
 import com.clhs.score.data.AppSettings
+import com.clhs.score.data.IgnoreUnknownDefaultsJson
 import com.clhs.score.data.OverviewPreferences
 import com.clhs.score.data.PersonalCalendarEvent
 import com.clhs.score.data.PersonalCalendarTime
@@ -12,7 +13,6 @@ import com.clhs.score.data.YouBikeStation
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -21,7 +21,7 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
-internal val OverviewLayoutJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+internal val OverviewLayoutJson = IgnoreUnknownDefaultsJson
 
 internal fun OverviewWidgetConfig.Weather.resourceKey(): String = OverviewLayoutJson.encodeToString(this)
 

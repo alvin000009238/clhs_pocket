@@ -57,6 +57,7 @@ import com.clhs.score.AlarmDebugLog
 import com.clhs.score.data.AppSettings
 import com.clhs.score.data.FakeScheduleData
 import com.clhs.score.data.GradeCacheStore
+import com.clhs.score.data.IgnoreUnknownJson
 import com.clhs.score.data.occurrenceOn
 import com.clhs.score.data.SCHOOL_COURSE_ZONE
 import com.clhs.score.data.PERIOD_TIMES
@@ -76,7 +77,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.Json
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -89,7 +89,7 @@ val WidgetScheduleReportKey = stringPreferencesKey("widget_schedule_report")
 val WidgetThemeModeKey = stringPreferencesKey("widget_theme_mode")
 val WidgetDynamicColorKey = booleanPreferencesKey("widget_dynamic_color")
 val WidgetAmoledBlackKey = booleanPreferencesKey("widget_amoled_black")
-private val WidgetJson = Json { ignoreUnknownKeys = true }
+private val WidgetJson get() = IgnoreUnknownJson
 private const val ScheduleWidgetPreviewRevision = 5
 private const val ScheduleWidgetPreviewPreferences = "schedule_widget_preview"
 private const val ScheduleWidgetPreviewSignatureKey = "published_signature"

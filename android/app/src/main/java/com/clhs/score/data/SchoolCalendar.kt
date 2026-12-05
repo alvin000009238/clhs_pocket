@@ -44,8 +44,10 @@ data class SchoolCalendarSnapshot(
 
 class NetworkSchoolCalendarRepository(
     cacheDirectory: File,
-    private val client: OkHttpClient = OkHttpClient.Builder()
+    private val client: OkHttpClient = PublicNetworkClients.httpClient.newBuilder()
         .cookieJar(CookieJar.NO_COOKIES)
+        .followRedirects(true)
+        .followSslRedirects(true)
         .build(),
     private val feedUrl: String = SCHOOL_CALENDAR_ICS_URL,
     private val nowProvider: () -> Instant = Instant::now,

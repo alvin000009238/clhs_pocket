@@ -25,7 +25,6 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -105,10 +104,8 @@ class GradeCacheStore internal constructor(
         },
     )
 
-    private val json = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-    }
+    private val json
+        get() = IgnoreUnknownDefaultsJson
 
     private suspend fun canReadPrivateSnapshot(): Boolean = try {
         privateSnapshotAllowed.firstOrNull() == true

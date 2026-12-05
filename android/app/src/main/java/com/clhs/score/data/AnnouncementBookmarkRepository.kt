@@ -11,11 +11,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.decodeFromString
 import java.io.IOException
 
-private val announcementBookmarkJson = Json { ignoreUnknownKeys = true }
+private val announcementBookmarkJson get() = IgnoreUnknownJson
 
 @Serializable
 data class AnnouncementBookmark(
