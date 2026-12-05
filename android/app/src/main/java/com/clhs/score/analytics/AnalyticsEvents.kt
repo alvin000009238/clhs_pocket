@@ -104,6 +104,7 @@ object AnalyticsScreenNames {
     const val GRADES = "grades"
     const val SCORE_SIMULATOR = "score_simulator"
     const val SUBJECT_TREND = "subject_trend"
+    const val EXAM_COMPARISON = "exam_comparison"
     const val CAMPUS = "campus"
     const val CAMPUS_SEARCH = "campus_search"
     const val SCHOOL_CALENDAR = "school_calendar"

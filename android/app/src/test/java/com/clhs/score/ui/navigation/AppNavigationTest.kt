@@ -133,11 +133,11 @@ class AppNavigationTest {
         val state = navigationStateForTest()
         val navigator = AppNavigator(state)
 
-        navigator.navigate(ScoreSimulatorRoute)
+        navigator.navigate(ScoreSimulatorRoute())
         navigator.selectTopLevel(TopLevelDestination.Schedule)
         navigator.selectTopLevel(TopLevelDestination.Grades)
 
-        assertEquals(ScoreSimulatorRoute, state.currentRoute)
+        assertEquals(ScoreSimulatorRoute(), state.currentRoute)
 
         navigator.selectTopLevel(TopLevelDestination.Grades)
 
@@ -175,6 +175,9 @@ class AppNavigationTest {
     @Test
     fun protectedRoutesDeclareSessionRequirementWhilePublicRoutesStayOpen() {
         assertEquals(AuthRequirement.Session, GradesRoute.authRequirement())
+        assertEquals(AuthRequirement.Session, ScoreSimulatorRoute("數學").authRequirement())
+        assertEquals(AuthRequirement.Session, SubjectTrendRoute("數學").authRequirement())
+        assertEquals(AuthRequirement.Session, ExamComparisonRoute().authRequirement())
         assertEquals(AuthRequirement.Session, ScheduleRoute.authRequirement())
         assertEquals(AuthRequirement.Session, SchoolWebsiteRoute.authRequirement())
         assertEquals(AuthRequirement.Public, OverviewRoute.authRequirement())

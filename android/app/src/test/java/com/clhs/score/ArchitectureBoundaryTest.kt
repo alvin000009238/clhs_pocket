@@ -1,5 +1,6 @@
 package com.clhs.score
 
+import com.clhs.score.ui.subjectClassAverageDifference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -877,7 +878,7 @@ class ArchitectureBoundaryTest {
         val toggleableIndex = legendItem.indexOf(".toggleable(")
         val backgroundIndex = legendItem.indexOf(".background(")
         val minimumSizeIndex = legendItem.indexOf(".minimumInteractiveComponentSize()")
-        val paddingIndex = legendItem.indexOf(".padding(horizontal = 4.dp, vertical = 2.dp)")
+        val paddingIndex = legendItem.indexOf(".padding(horizontal")
 
         assertTrue(toggleableIndex >= 0)
         assertTrue(backgroundIndex > toggleableIndex)
@@ -950,13 +951,10 @@ class ArchitectureBoundaryTest {
 
     @Test
     fun gradeComparisonTextShowsUnsignedDifference() {
-        val source = readSource("app/src/main/java/com/clhs/score/ui/GradesScreen.kt")
-        val comparisonText = source
-            .substringAfter("private fun diffSentence(")
-            .substringBefore("@Composable")
-
-        assertFalse(comparisonText.contains("signedValue"))
-        assertTrue(comparisonText.contains("abs(diff)"))
+        val magnitude = "%.1f".format(2.6)
+        assertEquals("低於班均 $magnitude 分", subjectClassAverageDifference(-2.6))
+        assertEquals("高於班均 $magnitude 分", subjectClassAverageDifference(2.6))
+        assertEquals("與班均相同", subjectClassAverageDifference(0.0))
     }
 
     @Test

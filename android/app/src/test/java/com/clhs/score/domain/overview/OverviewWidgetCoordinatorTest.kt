@@ -76,6 +76,7 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /** Resource/lifecycle contracts of the instance-based coordinator path, without UI or live APIs. */
 class OverviewWidgetCoordinatorTest {
@@ -196,25 +197,53 @@ class OverviewWidgetCoordinatorTest {
     }
 
     @Test fun refreshingCompletedSourcesDoesNotReturnToInitialSkeletons() = runBlocking<Unit> {
-        val refresh = MutableSharedFlow<Unit>(replay = 1).apply { tryEmit(Unit) }
-        val started = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        var initialLoading = false
-        val job = launch(Dispatchers.Default) {
-            coordinator().observe(refreshes = refresh).collect { state ->
-                if (started.isCompleted && state.isRefreshing) {
-                    initialLoading = initialLoading || state.calendarLoading || state.announcementsLoading
-                    release.complete(Unit)
+        val refreshedAt = AtomicReference(instant)
+        val calendarCalls = AtomicInteger()
+        val refreshStarted = CountDownLatch(1)
+        val finishRefresh = CountDownLatch(1)
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (calendarCalls.incrementAndGet() == 2) {
+                        refreshStarted.countDown()
+                        check(finishRefresh.await(15, TimeUnit.SECONDS)) { "Calendar response was never released" }
+                    }
+                    return MockResponse().setBody(ICS)
                 }
-                if (!state.calendarLoading && !state.announcementsLoading && !state.isRefreshing) started.complete(Unit)
+            }
+            val calendar = NetworkSchoolCalendarRepository(
+                temporaryFolder.newFolder(), feedUrl = server.url("/calendar.ics").toString(),
+                nowProvider = refreshedAt::get,
+            )
+            val refreshes = MutableSharedFlow<Unit>(replay = 1).apply { tryEmit(Unit) }
+            val states = MutableStateFlow(OverviewState())
+            val job = launch(Dispatchers.Default) {
+                coordinator(calendarRepository = calendar).observe(refreshes = refreshes).collect { states.value = it }
+            }
+            try {
+                val loaded = withTimeout(10_000) {
+                    states.first {
+                        !it.calendarLoading && !it.announcementsLoading && !it.isRefreshing &&
+                            it.calendarEvents.isNotEmpty() && it.announcements.isNotEmpty()
+                    }
+                }
+                refreshedAt.set(instant.plusSeconds(TimeUnit.HOURS.toSeconds(7)))
+                refreshes.emit(Unit)
+
+                assertTrue("Second calendar request never started", await(refreshStarted))
+                val refreshing = withTimeout(10_000) { states.first { it.isRefreshing } }
+                assertFalse("Calendar returned to the initial skeleton", refreshing.calendarLoading)
+                assertFalse("Announcements returned to the initial skeleton", refreshing.announcementsLoading)
+                assertEquals(loaded.calendarEvents, refreshing.calendarEvents)
+                assertEquals(loaded.announcements, refreshing.announcements)
+
+                finishRefresh.countDown()
+                withTimeout(10_000) { states.first { !it.isRefreshing } }
+            } finally {
+                finishRefresh.countDown()
+                job.cancelAndJoin()
             }
         }
-        try {
-            withTimeout(10_000) { started.await() }
-            refresh.emit(Unit)
-            withTimeout(10_000) { release.await() }
-            assertFalse("A background refresh must preserve the loaded/empty presentation", initialLoading)
-        } finally { job.cancelAndJoin() }
     }
 
     @Test fun duplicateWeatherInstancesShareOneResourceAndDoNotFetchDisabledLocations() = runBlocking<Unit> {
@@ -419,6 +448,7 @@ class OverviewWidgetCoordinatorTest {
         directory: File = temporaryFolder.newFolder(),
         personalEvents: Flow<List<PersonalCalendarEvent>> = flowOf(emptyList()),
         clock: Clock = Clock.fixed(instant, ZoneOffset.UTC),
+        calendarRepository: NetworkSchoolCalendarRepository? = null,
     ): OverviewCoordinator {
         val publicClient = OkHttpClient.Builder().addInterceptor { chain ->
             publicRequests.incrementAndGet()
@@ -436,7 +466,8 @@ class OverviewWidgetCoordinatorTest {
                 scope: ScheduleScope, targetDate: LocalDate, expectedSession: AuthenticatedSession?, updateOverviewSnapshot: Boolean, forceRefresh: Boolean, updateBrowseSelection: Boolean): ScheduleReport = error("Guest must not fetch school data")
         }
         return OverviewCoordinator(
-            schedule, NetworkSchoolCalendarRepository(directory, publicClient, nowProvider = { instant }),
+            schedule,
+            calendarRepository ?: NetworkSchoolCalendarRepository(directory, publicClient, nowProvider = { instant }),
             NetworkSchoolAnnouncementsRepository(directory, publicClient, nowProvider = { instant }),
             reminderState = flow { reminderSubscriptions.incrementAndGet(); emit(GradeReminderState(studentNo = "private")); awaitCancellation() },
             weatherRepository = weatherRepository, weatherConfiguration = configuration,
