@@ -1,6 +1,8 @@
 package com.clhs.score.ui
 
 import androidx.compose.ui.unit.dp
+import com.clhs.score.data.FakeData
+import com.clhs.score.data.SimulatorCredits
 import com.clhs.score.data.requiredSimulatorAverage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,6 +23,42 @@ class ScoreSimulatorAdaptiveLayoutTest {
         assertFalse(scoreSimulatorUsesWideLayout(599.dp))
         assertTrue(scoreSimulatorUsesWideLayout(600.dp))
         assertTrue(scoreSimulatorUsesWideLayout(840.dp))
+    }
+
+    @Test
+    fun reversalKeepsExcludedSubjectsOutOfTheCalculation() {
+        val original = FakeData.latestReport().subjects.first()
+        val math = original.copy(subjectName = "數<br/>學", scoreDisplay = "80", score = 80.0)
+        val english = original.copy(subjectName = "英", scoreDisplay = "", score = null)
+        val custom = ScoreSimulatorEditorState(adjustedScores = emptyMap(), checkedSubjects = setOf("數學"))
+            .selectMode(SimulatorMode.CustomGroup)
+        val reversal = custom.selectMode(SimulatorMode.TargetReversal)
+
+        assertTrue(reversal.isTargetReversalEnabled)
+        assertTrue(reversal.isCustomGroupEnabled)
+        val included = reversal.includedSubjects(listOf(math, english))
+        assertNull(SimulatorCredits.calculate(included).issue)
+        assertEquals(SimulatorCredits.Issue.INVALID_SCORE, SimulatorCredits.calculate(listOf(math, english)).issue)
+        assertFalse(reversal.selectMode(SimulatorMode.Free).isCustomGroupEnabled)
+    }
+
+    @Test
+    fun reversalAndCustomGroupCanBeTurnedOffIndependently() {
+        val combined = ScoreSimulatorEditorState(
+            adjustedScores = mapOf("國文" to 86.0),
+            checkedSubjects = setOf("國文"),
+            lockedSubjects = setOf("國文"),
+            isCustomGroupEnabled = true,
+            isTargetReversalEnabled = true,
+            targetAverage = "85",
+        )
+
+        val reversalOnly = combined.selectMode(SimulatorMode.CustomGroup)
+        assertEquals(combined.copy(isCustomGroupEnabled = false), reversalOnly)
+        assertEquals(combined, reversalOnly.selectMode(SimulatorMode.CustomGroup))
+
+        val customOnly = combined.selectMode(SimulatorMode.TargetReversal)
+        assertEquals(combined.copy(isTargetReversalEnabled = false, lockedSubjects = emptySet()), customOnly)
     }
 
 }

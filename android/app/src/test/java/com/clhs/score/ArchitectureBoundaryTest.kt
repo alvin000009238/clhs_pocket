@@ -1,5 +1,6 @@
 package com.clhs.score
 
+import com.clhs.score.ui.subjectClassAverageDifference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -175,6 +176,16 @@ class ArchitectureBoundaryTest {
     }
 
     @Test
+    fun personalCalendarIsExcludedFromBackupAndDeviceTransfer() {
+        val exclude = "<exclude domain=\"file\" path=\"datastore/personal_calendar.preferences_pb\" />"
+        val backupRules = readSource("app/src/main/res/xml/backup_rules.xml")
+        val extractionRules = readSource("app/src/main/res/xml/data_extraction_rules.xml")
+        assertTrue(backupRules.contains(exclude))
+        assertTrue(extractionRules.substringAfter("<cloud-backup>").substringBefore("</cloud-backup>").contains(exclude))
+        assertTrue(extractionRules.substringAfter("<device-transfer>").substringBefore("</device-transfer>").contains(exclude))
+    }
+
+    @Test
     fun schoolCalendarHasLoadingEmptyErrorAndCachedStates() {
         val source = readSource("app/src/main/java/com/clhs/score/ui/calendar/SchoolCalendarScreen.kt")
         val shimmerSource = readSource("app/src/main/java/com/clhs/score/ui/LoadingShimmer.kt")
@@ -193,14 +204,10 @@ class ArchitectureBoundaryTest {
         assertTrue(source.contains("query = searchText"))
         assertFalse(source.contains("CalendarSummaryCard"))
         assertFalse(source.contains("更新於"))
-        assertTrue(source.contains("animateScrollToItem(0)"))
-        assertTrue(source.contains("FloatingActionButton("))
-        assertTrue(source.contains("!listState.isScrollInProgress"))
-        assertFalse(source.contains("scaleIn("))
-        assertTrue(source.contains("slideInVertically("))
-        assertTrue(source.contains("Box(modifier = Modifier.padding(12.dp))"))
-        assertTrue(source.contains("icon = \"keyboard_arrow_up\""))
-        assertTrue(source.contains("contentDescription = \"回到頂端\""))
+        assertFalse(source.contains("回到頂端"))
+        assertTrue(source.contains("回到今天"))
+        assertTrue(source.contains("CalendarModeSwitch("))
+        assertTrue(source.contains("Role.Tab"))
         assertTrue(source.contains("Text(\"Google 行事曆\")"))
     }
 
@@ -208,7 +215,7 @@ class ArchitectureBoundaryTest {
     fun scheduleWidgetDoesNotDependOnAuthenticationState() {
         val source = readSource("app/src/main/java/com/clhs/score/widget/ScheduleWidget.kt")
 
-        assertTrue(source.contains("loadWidgetScheduleReport()"))
+        assertTrue(source.contains("loadWidgetScheduleReports()"))
 
         val forbiddenTerms = listOf(
             "SessionStore",
@@ -388,7 +395,7 @@ class ArchitectureBoundaryTest {
         assertTrue(source.contains("activeWidgetIds(context)"))
         assertTrue(source.contains("shouldScheduleWidgetAlarm(activeCount)"))
         val widgetSource = readSource("app/src/main/java/com/clhs/score/widget/ScheduleWidget.kt")
-        assertTrue(widgetSource.contains("cacheStore.loadWidgetScheduleReport()"))
+        assertTrue(widgetSource.contains("cacheStore.loadWidgetScheduleReports()"))
     }
 
     @Test
@@ -641,11 +648,12 @@ class ArchitectureBoundaryTest {
         assertTrue(hubSource.contains("onClick = onOpenCalendar"))
         assertTrue(hubSource.contains("onClick = onOpenAttendance"))
         assertTrue(hubSource.contains("onClick = onOpenMerit"))
-        assertTrue(generalSettingsSource.contains("SettingsSection(\"帳號安全\")"))
+        assertFalse(generalSettingsSource.contains("SettingsSection(\"帳號安全\")"))
         assertTrue(generalSettingsSource.contains("title = \"生物識別解鎖\""))
         assertTrue(generalSettingsSource.contains("Text(\"登出帳號\","))
         assertTrue(generalSettingsSource.contains("SettingsSection(\"外觀\""))
         assertTrue(generalSettingsSource.contains("SettingsSection(\"關於\""))
+        assertFalse(generalSettingsSource.contains("SettingsSection(\"開發者選項\""))
         assertFalse(navigationSource.contains("data object SettingsRoute"))
         assertFalse(navigationSource.contains("data object AboutRoute"))
         assertTrue(navigationSource.contains("Overview(OverviewRoute, \"首頁\""))
@@ -662,12 +670,14 @@ class ArchitectureBoundaryTest {
             .substringAfter("SettingsSection(\"資料與隱私\")")
             .substringBefore("SettingsSection(\"關於\")")
         assertTrue(dataPrivacySection.contains("title = \"使用統計\""))
-        assertFalse(dataPrivacySection.contains("title = \"生物識別解鎖\""))
-        assertFalse(
-            generalSettingsSource.substringAfter("SettingsSection(\"關於\")")
-                .substringBefore("SettingsSection(\"開發者選項\")")
-                .contains("title = \"使用統計\""),
-        )
+        assertTrue(dataPrivacySection.contains("title = \"生物識別解鎖\""))
+        assertTrue(dataPrivacySection.indexOf("title = \"使用統計\"") < dataPrivacySection.indexOf("title = \"生物識別解鎖\""))
+        val aboutSection = generalSettingsSource
+            .substringAfter("SettingsSection(\"關於\")")
+            .substringBefore("Text(\"登出帳號\",")
+        assertFalse(aboutSection.contains("title = \"使用統計\""))
+        assertTrue(aboutSection.contains("title = \"開發者選項\""))
+        assertTrue(aboutSection.indexOf("title = \"開源授權\"") < aboutSection.indexOf("title = \"開發者選項\""))
         assertFalse(gradesSource.contains("鍥而不舍，金石可鏤。"))
         assertFalse(settingsSource.contains("title = \"開啟校務系統\""))
         assertFalse(advancedSource.contains("SchoolCalendarEntryCard"))
@@ -686,7 +696,7 @@ class ArchitectureBoundaryTest {
         assertTrue(announcementsSource.contains("more_vert"))
         assertTrue(announcementsSource.contains("PocketOverflowMenuItem("))
         assertTrue(announcementsSource.contains("text = { Text(\"公告更新提醒\") }"))
-        assertFalse(reminderMenu.contains("leadingIcon"))
+        assertTrue(reminderMenu.contains("leadingIcon"))
         assertTrue(announcementsSource.contains("onOpenAnnouncementReminder()"))
         assertFalse(generalSettingsSource.contains("公告更新提醒"))
         assertFalse(generalSettingsSource.contains("onOpenAnnouncementReminder"))
@@ -871,7 +881,7 @@ class ArchitectureBoundaryTest {
         val toggleableIndex = legendItem.indexOf(".toggleable(")
         val backgroundIndex = legendItem.indexOf(".background(")
         val minimumSizeIndex = legendItem.indexOf(".minimumInteractiveComponentSize()")
-        val paddingIndex = legendItem.indexOf(".padding(horizontal = 4.dp, vertical = 2.dp)")
+        val paddingIndex = legendItem.indexOf(".padding(horizontal")
 
         assertTrue(toggleableIndex >= 0)
         assertTrue(backgroundIndex > toggleableIndex)
@@ -944,13 +954,10 @@ class ArchitectureBoundaryTest {
 
     @Test
     fun gradeComparisonTextShowsUnsignedDifference() {
-        val source = readSource("app/src/main/java/com/clhs/score/ui/GradesScreen.kt")
-        val comparisonText = source
-            .substringAfter("private fun diffSentence(")
-            .substringBefore("@Composable")
-
-        assertFalse(comparisonText.contains("signedValue"))
-        assertTrue(comparisonText.contains("abs(diff)"))
+        val magnitude = "%.1f".format(2.6)
+        assertEquals("低於班均 $magnitude 分", subjectClassAverageDifference(-2.6))
+        assertEquals("高於班均 $magnitude 分", subjectClassAverageDifference(2.6))
+        assertEquals("與班均相同", subjectClassAverageDifference(0.0))
     }
 
     @Test

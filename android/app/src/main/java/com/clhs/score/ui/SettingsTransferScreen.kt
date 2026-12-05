@@ -137,6 +137,7 @@ private fun SettingsTransferContent(
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("包含外觀、啟動與通知偏好、背景暫停、公告提醒、首頁元件排列與內容，以及目前解鎖帳號的自訂科目。")
             Text("不含登入資料、API 授權碼、生物識別、桌面 Widget 與課程／成績提醒啟用狀態。系統權限需在裝置上另行設定。")
+            Text("個人行程保存在這部裝置。換裝置還原後，引用個人行程的首頁倒數需重新選擇行程。")
             Text("自訂文字可能含個人資訊，請妥善保管備份檔。")
         } }, confirmButton = { TextButton(onClick = { showContents = false }) { Text("知道了") } })
     state.preview?.let { document ->
