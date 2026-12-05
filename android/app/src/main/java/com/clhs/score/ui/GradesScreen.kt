@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,9 +36,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -80,11 +83,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -458,6 +461,10 @@ fun GradesScreen(
         snackbarHost = snackbarHost,
     ) { padding, pageHeader ->
         val hasReport = state.report != null && state.analysis != null
+        val pagerFling = PagerDefaults.flingBehavior(pagerState)
+        val reverseHorizontalDrag = ScrollableDefaults.reverseDirection(
+            LocalLayoutDirection.current, Orientation.Horizontal, reverseScrolling = false,
+        )
         val gradesHeader: @Composable () -> Unit = {
             pageHeader()
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -550,6 +557,7 @@ fun GradesScreen(
                     else -> HorizontalPager(
                         state = pagerState,
                         modifier = Modifier.fillMaxSize(),
+                        flingBehavior = pagerFling,
                         beyondViewportPageCount = GradesDestination.entries.lastIndex,
                     ) { destination ->
                         val tabScrollState = when (destination) {
@@ -594,8 +602,16 @@ fun GradesScreen(
 
                 BoxWithConstraints(
                     modifier = Modifier.fillMaxWidth()
+                        .wrapContentHeight(Alignment.Top, unbounded = true)
                         .onSizeChanged { headerHeightPx = it.height }
                         .offset { IntOffset(0, -visibleScrollState.value.coerceAtMost(headerHeightPx)) }
+                        .scrollable(
+                            state = pagerState,
+                            orientation = Orientation.Horizontal,
+                            enabled = hasReport,
+                            reverseDirection = reverseHorizontalDrag,
+                            flingBehavior = pagerFling,
+                        )
                         .scrollable(visibleScrollState, Orientation.Vertical, reverseDirection = true)
                         .background(MaterialTheme.colorScheme.surface),
                 ) {
@@ -687,10 +703,11 @@ private fun GradesTabPage(
                 .padding(horizontal = gradesHorizontalInset(maxWidth)),
         ) {
             Column(
-                Modifier.graphicsLayer {
-                    // Both pages meet the shared header while either page can retain its own scroll.
-                    translationY = (scrollState.value.coerceAtMost(headerHeightPx) -
-                        headerScrollState.value.coerceAtMost(headerHeightPx)).toFloat()
+                Modifier.offset {
+                    // Align only the shared header space. Each page keeps its deeper content offset.
+                    val pageHeaderScroll = scrollState.value.coerceAtMost(headerHeightPx)
+                    val sharedHeaderScroll = headerScrollState.value.coerceAtMost(headerHeightPx)
+                    IntOffset(0, pageHeaderScroll - sharedHeaderScroll)
                 }.rootBodyMotion(),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {

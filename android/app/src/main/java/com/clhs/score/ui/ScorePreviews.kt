@@ -335,6 +335,7 @@ private fun ScoreAppFakePreview(
 
 @Preview(name = "Grades Screen - Fake Data", showBackground = true, widthDp = 390, heightDp = 844)
 @Preview(name = "Grades Screen - Large Text", showBackground = true, widthDp = 320, heightDp = 900, fontScale = 2f)
+@Preview(name = "Grades Screen - Short Window and Large Text", showBackground = true, widthDp = 320, heightDp = 220, fontScale = 2f)
 @Preview(name = "Grades Screen - Medium Window", showBackground = true, widthDp = 700, heightDp = 600)
 @Preview(name = "Grades Screen - Expanded Window", showBackground = true, widthDp = 1200, heightDp = 800)
 @Composable
