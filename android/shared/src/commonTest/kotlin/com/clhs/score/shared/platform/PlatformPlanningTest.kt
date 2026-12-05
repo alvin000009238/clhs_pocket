@@ -81,6 +81,18 @@ class PlatformPlanningTest {
     }
 
     @Test
+    fun afterTheLastClassDayTheWidgetMovesOnToALoadedNextWeek() {
+        val next = week(ScheduleItem(1, 1, "國文", "教師丁", "高二30"))
+            .copy(weekNo = "13", weekStartDate = "2026-11-23", weekEndDate = "2026-11-29")
+        val snapshot = assertNotNull(buildWidgetScheduleSnapshot(report, at(20, 0, day = 19), next))
+        val friday = assertNotNull(snapshot.entryAt(at(9, 0, day = 20)), "Thursday was the last class day")
+        assertEquals("國文", snapshot.lessons.single { it.id == friday.nextLessonId }.subject)
+        assertEquals(localDateOf(2026, 11, 30).at(localTimeOf(0, 0)).schoolEpochMillis(), snapshot.validUntilMillis)
+        val alone = assertNotNull(buildWidgetScheduleSnapshot(report, at(20, 0, day = 19)))
+        assertNull(alone.entryAt(at(9, 0, day = 20))?.nextLessonId, "an unloaded next week keeps this week")
+    }
+
+    @Test
     fun truncatedTimelineIsOnlyValidUntilItsFirstMissingBoundary() {
         val snapshot = assertNotNull(buildWidgetScheduleSnapshot(report, at(9, 0), maxEntries = 3))
         assertEquals(3, snapshot.entries.size)

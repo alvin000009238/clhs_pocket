@@ -37,6 +37,7 @@ import com.clhs.score.shared.time.localTimeOf
 import com.clhs.score.shared.time.schoolNow
 import com.clhs.score.shared.time.monthNumber
 import com.clhs.score.shared.time.shiftDays
+import com.clhs.score.shared.time.parseLocalDateOrNull
 import com.clhs.score.shared.time.yearNumber
 
 /**
@@ -393,6 +394,13 @@ object PocketSchedules {
         if (!current.shouldRefreshAt(clock.dateTime())) return null
         if (rolloverTarget(clock.date(), clock.dateTime(), "", "") != null) return null
         return current.weekStartDate
+    }
+
+    /** The loaded dated week after [report]; null when it is not loaded or [report] is not a dated week. */
+    fun followingWeek(report: ScheduleReport?): ScheduleReport? {
+        if (report?.scope != ScheduleScope.CURRENT_WEEK) return null
+        val start = report.weekStartDate?.let(::parseLocalDateOrNull)?.shiftDays(7) ?: return null
+        return PocketData.current.schedule(ScheduleScope.CURRENT_WEEK, start, "")?.takeIf { it.isValidOn(start) }
     }
 
     fun requestWeekOffset(clock: PocketClock, weekOffset: Int, classValue: String, yearValue: String): Int =
