@@ -1,4 +1,5 @@
 import Foundation
+@preconcurrency import PocketShared
 import Observation
 
 /// Dates and times of the school calendar, always in the school's time zone.
