@@ -256,4 +256,17 @@ class DemoPocketDataSourceTest {
             html,
         )
     }
+
+    @Test
+    fun weekRollsOverAtMidnightAfterTheLastClassDay() {
+        val fridayNight = source.schedule(PocketScheduleScope.CURRENT_WEEK, PocketClock(2026, 11, 20, 5, 23 * 60 + 59))
+        assertEquals("11/16 – 11/20", fridayNight.rangeText)
+        assertTrue(fridayNight.days.any { it.isToday })
+
+        val saturday = source.schedule(PocketScheduleScope.CURRENT_WEEK, PocketClock(2026, 11, 21, 6, 0))
+        assertEquals("11/23 – 11/27", saturday.rangeText)
+        assertTrue(saturday.days.none { it.isToday })
+        val nextWeek = DemoSchedule.schedule(PocketScheduleScope.CURRENT_WEEK, PocketClock(2026, 11, 21, 6, 0), DemoSchedule.View(weekOffset = 1))
+        assertEquals("11/30 – 12/4", nextWeek.rangeText)
+    }
 }
