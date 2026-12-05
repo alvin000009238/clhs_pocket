@@ -461,7 +461,6 @@ private struct MonthTracks: View {
                 let color: Color = switch track.source {
                 case .school: PocketColor.primary
                 case .personal: PocketColor.tertiary
-                case .countdown: PocketColor.onSecondaryContainer
                 }
                 context.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(color.opacity(track.isAllDay ? 0.8 : 0.5)))
             }
@@ -498,7 +497,6 @@ struct CalendarItemRows: View {
         switch source {
         case .school: PocketColor.primary
         case .personal: PocketColor.tertiary
-        case .countdown: PocketColor.onSecondaryContainer
         }
     }
 
@@ -543,7 +541,7 @@ struct CalendarItemRows: View {
 
 // MARK: - Event detail
 
-/// Detail of any calendar item. Personal events can be edited or deleted; custom countdowns edited.
+/// Detail of any calendar item. Personal events can be edited or deleted.
 struct CalendarItemSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -553,7 +551,9 @@ struct CalendarItemSheet: View {
     @State private var added = false
     @State private var confirmingDelete = false
     @State private var failure: String?
-    @State private var editingCountdown = false
+    private var isAdded: Bool {
+        added || PocketDashboard.shared.hasCountdown(layout: model.dashboardLayout, eventId: item.sourceId)
+    }
 
     private var dateText: String {
         let first = CalendarAgenda.spokenDate(item.firstDay)
@@ -583,21 +583,15 @@ struct CalendarItemSheet: View {
                             Text(item.note).textSelection(.enabled)
                         }
                     }
-                    LabeledContent("來源", value: item.source == .school ? "學校行事曆" : item.source == .personal ? "個人行程" : "首頁倒數")
+                    LabeledContent("來源", value: item.source == .school ? "學校行事曆" : "個人行程")
                 }
                 Section {
-                    switch item.source {
-                    case .countdown:
-                        Button("編輯首頁倒數", systemImage: "timer") { editingCountdown = true }
-                            .accessibilityIdentifier("event-edit-countdown")
-                    case .school, .personal:
-                        Button(added ? "已加入首頁倒數元件" : "加入首頁倒數元件", systemImage: added ? "checkmark.circle.fill" : "timer") {
-                            addCountdown()
-                        }
-                        .disabled(added)
-                        .accessibilityLabel(added ? "已將「\(item.title)」加入首頁倒數元件" : "將「\(item.title)」加入首頁倒數元件")
-                        .accessibilityIdentifier("event-add-countdown")
+                    Button(isAdded ? "已加入首頁倒數元件" : "加入首頁倒數元件", systemImage: isAdded ? "checkmark.circle.fill" : "timer") {
+                        addCountdown()
                     }
+                    .disabled(isAdded)
+                    .accessibilityLabel(isAdded ? "已將「\(item.title)」加入首頁倒數元件" : "將「\(item.title)」加入首頁倒數元件")
+                    .accessibilityIdentifier("event-add-countdown")
                     if item.source == .school {
                         Button("在 Google 行事曆查看", systemImage: "safari") {
                             if let url = URL(string: PocketAnnouncementFeed.shared.SCHOOL_CALENDAR_URL) { openURL(url) }
@@ -625,7 +619,6 @@ struct CalendarItemSheet: View {
             } message: {
                 Text(failure ?? "")
             }
-            .sheet(isPresented: $editingCountdown) { CountdownEditor(item: item) }
         }
         .presentationDetents([.medium, .large])
     }
@@ -636,8 +629,7 @@ struct CalendarItemSheet: View {
                 PocketAnnouncementFeed.shared.addEventCountdown(layout: layout, eventId: item.sourceId, clock: model.clock)
             }
         } else {
-            model.addCustomCountdown(title: item.title, date: SchoolCalendar.key(item.start),
-                                     time: item.isAllDay ? "" : SchoolCalendar.time(item.start))
+            model.editDashboard { $0.addPersonalCountdown(layout: $1, eventId: item.sourceId) }
         }
         added = true
     }
@@ -648,48 +640,6 @@ struct CalendarItemSheet: View {
             dismiss()
         } catch {
             failure = "無法刪除行程，請再試一次。"
-        }
-    }
-}
-
-/// Edits the title and moment of a home custom countdown.
-private struct CountdownEditor: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    let item: CalendarItem
-    @State private var title = ""
-    @State private var date = Date.now
-    @State private var allDay = true
-    @State private var loaded = false
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                TextField("名稱", text: $title)
-                Toggle("全天", isOn: $allDay)
-                DatePicker("日期", selection: $date, displayedComponents: allDay ? .date : [.date, .hourAndMinute])
-            }
-            .environment(\.timeZone, SchoolCalendar.timeZone)
-            .navigationTitle("編輯首頁倒數")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("儲存") {
-                        model.updateCustomCountdown(widgetId: item.sourceId, title: title, date: SchoolCalendar.key(date),
-                                                    time: allDay ? "" : SchoolCalendar.time(date))
-                        dismiss()
-                    }
-                    .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
-            .onAppear {
-                guard !loaded else { return }
-                loaded = true
-                title = item.title
-                date = item.start
-                allDay = item.isAllDay
-            }
         }
     }
 }
@@ -708,6 +658,7 @@ struct PersonalEventEditor: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let request: Request
+    var onSaved: ((PersonalCalendarEvent) -> Void)? = nil
     @State private var draft = Draft()
     @State private var initial = Draft()
     @State private var loaded = false
@@ -800,6 +751,7 @@ struct PersonalEventEditor: View {
         let event = draft.event(id: request.event?.id ?? PersonalCalendarEvent.newID())
         do {
             try model.personalCalendar.save(event, isNew: request.event == nil)
+            onSaved?(event)
             dismiss()
         } catch PersonalCalendarStore.StoreError.missing {
             failure = "這筆行程已移除或目前未收錄。"

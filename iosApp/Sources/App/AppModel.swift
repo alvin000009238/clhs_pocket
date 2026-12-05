@@ -436,6 +436,7 @@ final class AppModel {
         usage.record(.appOpen)
         usage.record(UsageMetric(tab: selectedTab))
         if PocketLaunch.demoPersonalEvents, personalCalendar.events.isEmpty { seedDemoPersonalEvents() }
+        migrateLegacyCountdowns()
     }
 
     var sharedWeatherSource: WeatherSource { weatherSource == "cwa" ? .cwa : .openMeteo }
@@ -530,7 +531,8 @@ final class AppModel {
     }
 
     func widgets(columns: Int) -> [PocketWidget] {
-        PocketDashboard.shared.widgets(
+        PocketDashboard.shared.setPersonalEvents(events: personalCalendar.events.map(\.shared))
+        return PocketDashboard.shared.widgets(
             layout: dashboardDraft ?? dashboardLayout, columns: Int32(columns), clock: clock, signedIn: isSignedIn,
             unreadIds: unreadAnnouncementIds, bookmarkedIds: bookmarkedAnnouncementIds
         )
@@ -541,26 +543,28 @@ final class AppModel {
         SchoolCalendar.date(year: Int(clock.year), month: Int(clock.month), day: Int(clock.day), minute: Int(clock.minuteOfDay))
     }
 
-    /// School events, personal events and home custom countdowns.
+    /// School and personal events.
     var calendarItems: [CalendarItem] {
         PocketCampusStore.shared.calendarEntries(clock: clock).compactMap(CalendarItem.init(school:))
             + personalCalendar.events.compactMap(CalendarItem.init(personal:))
-            + HomeCountdown.all(in: dashboardLayout).compactMap(\.item)
     }
 
-    /// Adds a home countdown widget counting down to [date] (`yyyy-MM-dd`) and [time] (`HH:mm` or empty).
-    func addCustomCountdown(title: String, date: String, time: String) {
-        let clock = clock
-        editDashboard { dashboard, layout in
-            let before = Set(dashboard.instances(layout: layout).map(\.id))
-            let added = dashboard.add(layout: layout, type: "countdown", clock: clock)
-            guard let id = dashboard.instances(layout: added).first(where: { !before.contains($0.id) })?.id else { return layout }
-            return dashboard.setCustomCountdown(layout: added, id: id, title: title, date: date, time: time)
+    /// Android's countdown migration: each legacy custom countdown becomes a personal event, and the
+    /// widget then counts down to it. A countdown whose event cannot be saved keeps its configuration.
+    private func migrateLegacyCountdowns() {
+        let dashboard = PocketDashboard.shared
+        let legacy = dashboard.legacyCountdowns(layout: dashboardLayout)
+        guard !legacy.isEmpty, !personalCalendar.readFailed else { return }
+        var imported: [String] = []
+        for countdown in legacy {
+            let event = PersonalCalendarEvent(shared: countdown.event)
+            if personalCalendar.event(id: event.id) == nil {
+                guard (try? personalCalendar.save(event, isNew: true)) != nil else { continue }
+            }
+            imported.append(event.id)
         }
-    }
-
-    func updateCustomCountdown(widgetId: String, title: String, date: String, time: String) {
-        editDashboard { $0.setCustomCountdown(layout: $1, id: widgetId, title: title, date: date, time: time) }
+        let migrated = dashboard.migrateCountdowns(layout: dashboardLayout, eventIds: imported)
+        if migrated != dashboardLayout { dashboardLayout = migrated }
     }
 
     private func seedDemoPersonalEvents() {
@@ -854,6 +858,7 @@ final class AppModel {
         // The source first: choosing it rewrites the current widgets, the backup's layout then replaces them.
         weatherSource = restored.weatherSource == .cwa ? "cwa" : "open-meteo"
         dashboardLayout = PocketDashboard.shared.layout(instances: restored.overview)
+        migrateLegacyCountdowns()
         pauseStart = Int(restored.backgroundPauseStartMinute)
         pauseEnd = Int(restored.backgroundPauseEndMinute)
         pauseEnabled = restored.backgroundPauseEnabled

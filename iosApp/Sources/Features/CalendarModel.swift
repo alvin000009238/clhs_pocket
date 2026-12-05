@@ -1,26 +1,25 @@
 import Foundation
 @preconcurrency import PocketShared
 
-/// One event on the calendar: a school event, a personal event or a home countdown.
+/// One event on the calendar: a school event or a personal event.
 struct CalendarItem: Identifiable, Hashable {
     enum Source: Hashable {
-        case school, personal, countdown
+        case school, personal
 
         var label: String {
             switch self {
             case .school: "學校"
             case .personal: "個人"
-            case .countdown: "倒數"
             }
         }
     }
 
     let id: String
-    /// School event id, personal event id or countdown widget id.
+    /// School event id or personal event id.
     let sourceId: String
     let title: String
     let start: Date
-    /// Exclusive; equal to [start] for a moment such as a countdown time.
+    /// Exclusive.
     let end: Date
     let isAllDay: Bool
     let location: String?
@@ -70,45 +69,6 @@ struct CalendarItem: Identifiable, Hashable {
     }
 }
 
-/// Custom countdowns on the home screen, shown on the calendar like Android.
-struct HomeCountdown: Hashable {
-    let widgetId: String
-    let title: String
-    /// `yyyy-MM-dd`.
-    let date: String
-    /// `HH:mm`, or empty for a whole day.
-    let time: String
-
-    private struct Config: Decodable {
-        let type: String?
-        let title: String?
-        let date: String?
-        let time: String?
-    }
-
-    static func all(in layout: String) -> [HomeCountdown] {
-        PocketDashboard.shared.instances(layout: layout).compactMap { widget in
-            guard widget.type == "countdown", widget.enabled,
-                  let data = widget.configuration.data(using: .utf8),
-                  let config = try? JSONDecoder().decode(Config.self, from: data),
-                  config.type == "custom_countdown", let title = config.title, let date = config.date else { return nil }
-            return HomeCountdown(widgetId: widget.id, title: title, date: date, time: config.time ?? "")
-        }
-    }
-
-    var item: CalendarItem? {
-        guard let day = SchoolCalendar.day(date) else { return nil }
-        let parts = time.split(separator: ":").compactMap { Int($0) }
-        if parts.count == 2 {
-            let moment = day.addingTimeInterval(TimeInterval(parts[0] * 3600 + parts[1] * 60))
-            return CalendarItem(id: "countdown-" + widgetId, sourceId: widgetId, title: title, start: moment, end: moment,
-                                isAllDay: false, location: nil, source: .countdown)
-        }
-        return CalendarItem(id: "countdown-" + widgetId, sourceId: widgetId, title: title, start: day,
-                            end: SchoolCalendar.adding(days: 1, to: day), isAllDay: true, location: nil, source: .countdown)
-    }
-}
-
 /// Pure calendar calculations shared by the month grid, agenda, search and home rows.
 enum CalendarAgenda {
     static let trackCount = 3
@@ -125,7 +85,6 @@ enum CalendarAgenda {
         switch source {
         case .school: 0
         case .personal: 1
-        case .countdown: 2
         }
     }
 
@@ -167,7 +126,7 @@ enum CalendarAgenda {
         let midnight = SchoolCalendar.startOfDay(day)
         let next = SchoolCalendar.adding(days: 1, to: midnight)
         let start = SchoolCalendar.time(max(item.start, midnight))
-        if item.source == .countdown || item.end == item.start { return start }
+        if item.end == item.start { return start }
         let end = item.end >= next ? "24:00" : SchoolCalendar.time(item.end)
         return "\(start) – \(end)"
     }
@@ -176,7 +135,6 @@ enum CalendarAgenda {
         var parts = [schedule(item, on: day)]
         switch item.source {
         case .personal: parts.append("個人")
-        case .countdown: parts.append("倒數")
         case .school: break
         }
         if let location = item.location, !location.isEmpty { parts.append(location) }
@@ -208,10 +166,8 @@ enum CalendarAgenda {
         if isToday { parts.append("今天") }
         let school = items.filter { $0.source == .school }.count
         let personal = items.filter { $0.source == .personal }.count
-        let countdown = items.filter { $0.source == .countdown }.count
         if school > 0 { parts.append("\(school) 筆校方行程") }
         if personal > 0 { parts.append("\(personal) 筆個人行程") }
-        if countdown > 0 { parts.append("\(countdown) 筆首頁倒數") }
         if items.isEmpty { parts.append("沒有行程") }
         return parts.joined(separator: "，")
     }

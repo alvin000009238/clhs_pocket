@@ -203,3 +203,23 @@ final class PersonalCalendarStore {
         }
     }
 }
+
+extension PersonalCalendarEvent {
+    /// The event as the shared countdown widgets read it.
+    var shared: PocketPersonalEvent {
+        switch time {
+        case let .allDay(start, end):
+            PocketPersonalEvent(id: id, title: title, isAllDay: true, startDate: start, endDateExclusive: end,
+                                startMillis: 0, endMillis: 0)
+        case let .timed(start, end):
+            PocketPersonalEvent(id: id, title: title, isAllDay: false, startDate: "", endDateExclusive: "",
+                                startMillis: start, endMillis: end)
+        }
+    }
+
+    init(shared event: PocketPersonalEvent) {
+        self.init(id: event.id, title: event.title, time: event.isAllDay
+            ? .allDay(startDate: event.startDate, endDateExclusive: event.endDateExclusive)
+            : .timed(startMillis: event.startMillis, endMillis: event.endMillis))
+    }
+}

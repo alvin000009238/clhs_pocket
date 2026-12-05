@@ -136,11 +136,6 @@ struct WidgetSettingsView: View {
     let widgetID: String
     var showsDone = false
 
-    @State private var customTitle = ""
-    @State private var customDate = Date()
-    @State private var customHasTime = false
-    @State private var isCustom = false
-    @State private var loaded = false
 
     var body: some View {
         let widgets = model.widgets(columns: 4)
@@ -195,17 +190,6 @@ struct WidgetSettingsView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
             }
         }
-        .onAppear {
-            guard !loaded, let index else { return }
-            loaded = true
-            let widget = widgets[index]
-            isCustom = !widget.customTitle.isEmpty
-            customTitle = widget.customTitle
-            customHasTime = !widget.customTime.isEmpty
-            if let date = Self.formatter(customHasTime).date(from: widget.customDate + (customHasTime ? " \(widget.customTime)" : "")) {
-                customDate = date
-            }
-        }
     }
 
     @ViewBuilder
@@ -216,33 +200,7 @@ struct WidgetSettingsView: View {
         case .youbike:
             YouBikeWidgetSettings(widget: widget)
         case .countdown:
-            Section("倒數目標") {
-                Picker("倒數目標", selection: $isCustom) {
-                    Text("學校行程").tag(false)
-                    Text("自訂日期").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("countdown-mode")
-            }
-            if isCustom {
-                Section {
-                    TextField("名稱，例如：學測", text: $customTitle)
-                        .accessibilityIdentifier("countdown-title")
-                    DatePicker("日期", selection: $customDate, displayedComponents: customHasTime ? [.date, .hourAndMinute] : [.date])
-                        // Stored as a Taipei calendar date, so it is picked in Taipei time too.
-                        .environment(\.timeZone, TimeZone(identifier: "Asia/Taipei") ?? .current)
-                    Toggle("指定時間", isOn: $customHasTime)
-                    Button("套用") { applyCustom() }
-                        .disabled(customTitle.trimmingCharacters(in: .whitespaces).isEmpty)
-                        .accessibilityIdentifier("countdown-apply")
-                } footer: {
-                    if !widget.customDate.isEmpty && widget.customDate < Self.today(model.clock) {
-                        Text("已到期，元件仍會保留")
-                    }
-                }
-            } else {
-                CountdownEventChoices(widget: widget)
-            }
+            CountdownEventChoices(widget: widget)
         case .list:
             Section {
                 Stepper(value: Binding(
@@ -265,24 +223,4 @@ struct WidgetSettingsView: View {
         }
     }
 
-    private func applyCustom() {
-        let date = Self.formatter(false).string(from: customDate)
-        let time = customHasTime ? String(Self.formatter(true).string(from: customDate).suffix(5)) : ""
-        model.editDashboard {
-            $0.setCustomCountdown(layout: $1, id: widgetID, title: customTitle, date: date, time: time)
-        }
-    }
-
-    private static func today(_ clock: PocketClock) -> String {
-        String(format: "%04d-%02d-%02d", clock.year, clock.month, clock.day)
-    }
-
-    private static func formatter(_ withTime: Bool) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "Asia/Taipei")
-        formatter.dateFormat = withTime ? "yyyy-MM-dd HH:mm" : "yyyy-MM-dd"
-        return formatter
-    }
 }
