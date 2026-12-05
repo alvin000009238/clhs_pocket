@@ -20,6 +20,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ScheduleImageExportTest {
+    private val palette = ScheduleImagePalette(
+        background = 0xFFFFFFFF.toInt(), panel = 0xFFF0F0F0.toInt(), card = 0xFFE0E0E0.toInt(),
+        changed = 0xFFFFD8E4.toInt(), onChanged = 0xFF31111D.toInt(), onSurface = 0xFF1A1C1E.toInt(),
+        onSurfaceVariant = 0xFF44474E.toInt(), dark = false,
+    )
+
+    @Test fun drawnImageAddsAColumnForWeekendClassesAndARowForLatePeriods() {
+        val weekday = com.clhs.score.data.ScheduleReport("115_1", "230", com.clhs.score.data.ScheduleScope.SEMESTER,
+            items = listOf(com.clhs.score.data.ScheduleItem(1, 1, "國語文")))
+        val extended = weekday.copy(items = weekday.items + com.clhs.score.data.ScheduleItem(6, 9, "社團"))
+        val small = renderScheduleImage(weekday, palette, scale = 1f)
+        val large = renderScheduleImage(extended, palette, scale = 1f)
+        try {
+            assertTrue("Saturday column missing: ${small.width} -> ${large.width}", large.width > small.width)
+            assertTrue("Ninth period row missing: ${small.height} -> ${large.height}", large.height > small.height)
+        } finally { small.recycle(); large.recycle() }
+    }
+
     private fun provider(): ImageProvider {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         return ImageProvider(File.createTempFile("schedule-image-", ".png", context.cacheDir)).apply {

@@ -13,6 +13,47 @@ import java.time.LocalDateTime
 import java.time.LocalDate
 
 class OverviewWidgetLayoutTest {
+    @Test
+    fun extremeImportedCountdownRemainsConfiguredWithoutCrashingCalendar() {
+        val config = OverviewWidgetConfig.CustomCountdown("日期上限", java.time.LocalDate.MAX.toString())
+        val widget = OverviewWidgetInstance.create("countdown", config)
+
+        assertEquals(config, widget.config())
+        assertNull(widget.legacyPersonalCalendarEvent())
+    }
+
+    @Test
+    fun savedCustomCountdownWithoutTimeAppearsAsAnAllDayCalendarEntry() {
+        val widget = OverviewWidgetInstance.create("countdown",
+            OverviewWidgetConfig.CustomCountdown("報名截止", "2026-10-05"))
+            .copy(configuration = """{"type":"custom_countdown","title":"報名截止","date":"2026-10-05"}""")
+
+        val event = checkNotNull(widget.legacyPersonalCalendarEvent()).asCalendarEvent()
+        assertEquals(event.id, widget.withConfig(OverviewWidgetConfig.CustomCountdown("報名截止", "2026-10-05"))
+            .legacyPersonalCalendarEvent()?.id)
+        assertEquals("2026-10-05T00:00", event.start.toString())
+        assertEquals("2026-10-06T00:00", event.endExclusive.toString())
+        assertEquals(true, event.isAllDay)
+        assertNull(widget.copy(configVersion = 2).legacyPersonalCalendarEvent())
+    }
+
+    @Test
+    fun personalCountdownFollowsEditsAndStopsResolvingAfterDeletion() {
+        val id = "705a91ff-1d10-427d-9cd2-eca5eee8df09"
+        val event = SchoolCalendarEvent(id, "報名", LocalDateTime.parse("2026-10-07T00:00"),
+            LocalDateTime.parse("2026-10-08T00:00"), true)
+        val widget = OverviewWidgetInstance.create("countdown", OverviewWidgetConfig.PersonalEvent(id))
+        val state = state("2026-10-05T00:00").copy(personalCalendarEvents = listOf(event))
+        assertEquals("2 天", widget.countdownItem(state)?.label)
+
+        val updated = event.copy(title = "報名延長", start = event.start.plusDays(1), endExclusive = event.endExclusive.plusDays(1))
+        val item = requireNotNull(widget.countdownItem(state.copy(personalCalendarEvents = listOf(updated))))
+        assertEquals("報名延長", item.title)
+        assertEquals("3 天", item.label)
+        assertEquals(OverviewDestination.PersonalCalendarEvent(id, fromCountdown = true), item.destination)
+        assertNull(widget.countdownItem(state.copy(personalCalendarEvents = emptyList(), calendarEvents = listOf(event))))
+    }
+
     @Test fun laterSmallWidgetCannotBackfillAboveEarlierFullWidthWidgets() {
         val widgets = listOf(
             weather("youbike", OverviewWidgetSize(2, 1)),
@@ -139,13 +180,14 @@ class OverviewWidgetLayoutTest {
         assertEquals(unknown, restored)
     }
 
-    @Test fun defaultsKeepOptionalWidgetsOptInAndIndividualListLimits() {
+    @Test fun defaultsIncludeCompactWeatherAndKeepPersonalWidgetChoicesOptIn() {
         val widgets = defaultOverviewWidgets()
-        assertEquals(listOf("schedule", "alerts", "calendar", "announcements"), widgets.map { it.type })
-        assertEquals(4, widgets.map { it.id }.toSet().size)
+        assertEquals(listOf("schedule", "weather", "calendar", "announcements"), widgets.map { it.type })
+        assertEquals(widgets.size, widgets.map { it.id }.toSet().size)
         assertTrue(widgets.all { it.enabled && it.config() != null })
         assertEquals(3, (widgets.first { it.type == "calendar" }.config() as OverviewWidgetConfig.ListItems).limit)
         assertEquals(2, (widgets.first { it.type == "announcements" }.config() as OverviewWidgetConfig.ListItems).limit)
+        assertEquals(OverviewWidgetSize(4, 1), widgets.single { it.type == "weather" }.size)
         val positions = OverviewLayoutEngine.pack(widgets, 4).associateBy { it.id }
         assertTrue(positions.values.all { it.column == 0 })
     }
