@@ -275,6 +275,8 @@ struct GradesView: View {
                     }
                 } label: {
                     Label("篩選", systemImage: "line.3.horizontal.decrease")
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("grades-filter")
                 Menu {
@@ -285,6 +287,8 @@ struct GradesView: View {
                     }
                 } label: {
                     Label("排序", systemImage: "arrow.up.arrow.down")
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("grades-sort")
             }
