@@ -17,12 +17,12 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
-import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -369,10 +369,11 @@ internal fun AppRoute.isOnboardingRoute(): Boolean = when (this) {
 fun AppNavigationState.toEntries(
     entryProvider: (NavKey) -> NavEntry<NavKey>,
 ): SnapshotStateList<NavEntry<NavKey>> {
-    val decorators = listOf<NavEntryDecorator<NavKey>>(
-        rememberSaveableStateHolderNavEntryDecorator(),
-        rememberViewModelStoreNavEntryDecorator(),
-    )
+    val saveableDecorator = rememberSaveableStateHolderNavEntryDecorator<NavKey>()
+    val viewModelDecorator = rememberViewModelStoreNavEntryDecorator<NavKey>()
+    val decorators = remember(saveableDecorator, viewModelDecorator) {
+        listOf(saveableDecorator, viewModelDecorator)
+    }
     val decoratedEntries = backStacks.mapValues { (parent, stack) ->
         rememberDecoratedNavEntries(stack, decorators) { route ->
             val entry = entryProvider(route)
@@ -388,7 +389,13 @@ fun AppNavigationState.toEntries(
             }
         }
     }
-    return stacksInUse.flatMap { decoratedEntries[it].orEmpty() }.toMutableStateList()
+    val flatEntries = stacksInUse.flatMap { decoratedEntries[it].orEmpty() }
+    val result = remember { mutableStateListOf<NavEntry<NavKey>>() }
+    if (result != flatEntries) {
+        result.clear()
+        result.addAll(flatEntries)
+    }
+    return result
 }
 
 @Composable

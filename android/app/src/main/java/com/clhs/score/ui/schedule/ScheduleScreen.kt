@@ -208,12 +208,14 @@ fun ScheduleScreen(
     var showMoreMenu by remember { mutableStateOf(false) }
     val overflowMenu = rememberPocketOverflowMenuState { showMoreMenu = it }
     val exportColors = MaterialTheme.colorScheme
-    val exportPalette = ScheduleImagePalette(
-        background = exportColors.surface.toArgb(), panel = exportColors.surfaceContainerLow.toArgb(),
-        card = exportColors.surfaceContainerHigh.toArgb(), changed = exportColors.tertiaryContainer.toArgb(),
-        onChanged = exportColors.onTertiaryContainer.toArgb(), onSurface = exportColors.onSurface.toArgb(),
-        onSurfaceVariant = exportColors.onSurfaceVariant.toArgb(), dark = exportColors.background.luminance() < 0.5f,
-    )
+    val exportPalette = remember(exportColors) {
+        ScheduleImagePalette(
+            background = exportColors.surface.toArgb(), panel = exportColors.surfaceContainerLow.toArgb(),
+            card = exportColors.surfaceContainerHigh.toArgb(), changed = exportColors.tertiaryContainer.toArgb(),
+            onChanged = exportColors.onTertiaryContainer.toArgb(), onSurface = exportColors.onSurface.toArgb(),
+            onSurfaceVariant = exportColors.onSurfaceVariant.toArgb(), dark = exportColors.background.luminance() < 0.5f,
+        )
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     var scheduleNow by remember(uiState.report) { mutableStateOf(LocalDateTime.now(SCHOOL_COURSE_ZONE)) }
     val ensureCurrentWeek by rememberUpdatedState(onEnsureCurrentWeek)
@@ -817,9 +819,12 @@ private fun ScheduleControls(
         val density = LocalDensity.current
         val textMeasurer = rememberTextMeasurer()
         val dateStyle = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.Bold)
+        val weekStyle = MaterialTheme.typography.labelMedium
         // Both scopes reserve the same navigation geometry, including full-width dates.
-        val dateSize = textMeasurer.measure("12/30–12/31", style = dateStyle, softWrap = false).size
-        val weekSize = textMeasurer.measure("第 99 週", style = MaterialTheme.typography.labelMedium, softWrap = false).size
+        val (dateSize, weekSize) = remember(textMeasurer, dateStyle, weekStyle) {
+            textMeasurer.measure("12/30–12/31", style = dateStyle, softWrap = false).size to
+                textMeasurer.measure("第 99 週", style = weekStyle, softWrap = false).size
+        }
         val requiredWidth = with(density) { (dateSize.width + weekSize.width).toDp() } + 182.dp
         val narrow = maxWidth < requiredWidth
         val navigationHeight = with(density) {
@@ -1083,6 +1088,16 @@ fun ScheduleGrid(
         ) { boardAvailableHeight ->
             Column {
                 if (displayMode == ScheduleDisplayMode.DAY) {
+                    val dayTabWeekdayStyle = MaterialTheme.typography.labelLarge
+                    val dayTabDateStyle = MaterialTheme.typography.titleSmall
+                    val dayTabHeight = remember(textMeasurer, dayTabWeekdayStyle, dayTabDateStyle, density, horizontalDayLabels) {
+                        val weekdayHeight = textMeasurer.measure("一", dayTabWeekdayStyle).size.height
+                        val dateHeight = textMeasurer.measure("31", dayTabDateStyle).size.height
+                        with(density) {
+                            if (horizontalDayLabels) maxOf(48.dp, maxOf(weekdayHeight, dateHeight).toDp() + 16.dp)
+                            else maxOf(60.dp, (weekdayHeight + dateHeight).toDp() + 26.dp)
+                        }
+                    }
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -1108,12 +1123,6 @@ fun ScheduleGrid(
                                 contentColor = if (isSelected) scheduleColorScheme.onPrimaryContainer else scheduleColorScheme.onSurface,
                                 border = if (isToday) BorderStroke(1.5.dp, scheduleColorScheme.primary) else null,
                             ) {
-                                val weekdayHeight = textMeasurer.measure("一", MaterialTheme.typography.labelLarge).size.height
-                                val dateHeight = textMeasurer.measure("31", MaterialTheme.typography.titleSmall).size.height
-                                val dayTabHeight = with(density) {
-                                    if (horizontalDayLabels) maxOf(48.dp, maxOf(weekdayHeight, dateHeight).toDp() + 16.dp)
-                                    else maxOf(60.dp, (weekdayHeight + dateHeight).toDp() + 26.dp)
-                                }
                                 val dayContent: @Composable (Modifier) -> Unit = { textModifier ->
                                     Text(
                                         text = dayName(day),
@@ -1294,9 +1303,11 @@ fun ScheduleGrid(
                         val badgeStyle = scheduleWeekBadgeStyle()
                         val timeLabelStyle = MaterialTheme.typography.labelLarge
                         val timeStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp, fontFeatureSettings = "tnum")
-                        val minimumTimeHeight = with(density) {
-                            (textMeasurer.measure("8", timeLabelStyle).size.height +
-                                textMeasurer.measure("16:05\n16:55", timeStyle).size.height).toDp() + 8.dp
+                        val minimumTimeHeight = remember(textMeasurer, timeLabelStyle, timeStyle, density) {
+                            with(density) {
+                                (textMeasurer.measure("8", timeLabelStyle).size.height +
+                                    textMeasurer.measure("16:05\n16:55", timeStyle).size.height).toDp() + 8.dp
+                            }
                         }
                         // Match the tile's text constraints and padding before layout; no size feedback loop.
                         val rowHeight = remember(cellsByDay, titleWidthPx, wideRooms, titleStyle, badgeStyle, density, textMeasurer, minimumTimeHeight) {
@@ -1541,9 +1552,13 @@ private fun ScheduleWeekBoard(
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val headerTextMeasurer = rememberTextMeasurer()
-    val headerHeight = with(density) {
-        (headerTextMeasurer.measure("一", MaterialTheme.typography.labelLarge).size.height +
-            headerTextMeasurer.measure("31", MaterialTheme.typography.labelSmall).size.height).toDp() + 16.dp
+    val headerLabelLarge = MaterialTheme.typography.labelLarge
+    val headerLabelSmall = MaterialTheme.typography.labelSmall
+    val headerHeight = remember(headerTextMeasurer, headerLabelLarge, headerLabelSmall, density) {
+        with(density) {
+            (headerTextMeasurer.measure("一", headerLabelLarge).size.height +
+                headerTextMeasurer.measure("31", headerLabelSmall).size.height).toDp() + 16.dp
+        }
     }
     val today = currentDayOfWeek?.takeIf {
         report?.scope == ScheduleScope.CURRENT_WEEK && scheduleDayDate(report, it) == now.toLocalDate()
