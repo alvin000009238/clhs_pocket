@@ -103,7 +103,7 @@ struct OnboardingView: View {
                 if colorScheme == .dark {
                     Toggle(isOn: Bindable(model).pureBlack) {
                         HStack(spacing: 14) {
-                            PocketIconTile(systemImage: "moon.stars.fill", size: 40)
+                            PocketIconTile(systemImage: "moon.fill", size: 40, semantic: true)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("AMOLED 純黑")
                                     .font(.body.weight(.semibold))
