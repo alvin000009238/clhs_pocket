@@ -342,12 +342,13 @@ struct CalendarListView: View {
             }
             .padding(.vertical, 16)
         }
+        .refreshable { await refresh() }
         #if canImport(SwiftUICore, _version: 8.0.85)
         if #available(iOS 27.1, *) {
             ArrangementView {
                 month.padding(.horizontal, 20)
             } secondary: {
-                agendaList(items).padding(.horizontal, 20)
+                agendaList(items).refreshable { await refresh() }.padding(.horizontal, 20)
             }
             .arrangementViewStyle(.split.axes(.horizontal))
         } else {
@@ -361,7 +362,7 @@ struct CalendarListView: View {
     private func columns(_ month: some View, _ items: [CalendarItem]) -> some View {
         HStack(alignment: .top, spacing: 20) {
             month.frame(maxWidth: 520)
-            agendaList(items).frame(maxWidth: .infinity)
+            agendaList(items).refreshable { await refresh() }.frame(maxWidth: .infinity)
         }
         .padding(.horizontal, 20)
     }
