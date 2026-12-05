@@ -165,7 +165,7 @@ final class PocketShellUITests: XCTestCase {
     }
 
     func testHomeDashboardCanBeEdited() {
-        launch(onboarded: true, session: "demo")
+        launch(onboarded: true, session: "demo", extra: ["-demoPersonalEvents", "YES"])
         let edit = app.buttons["home-edit"]
         XCTAssertTrue(edit.waitForExistence(timeout: 10))
         reveal(edit)
@@ -213,21 +213,19 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(editorRow(String(stationName.prefix(4))).exists, "the editor row summarises the chosen station")
         for _ in 0..<3 where !app.buttons["dashboard-row-2"].isHittable { app.swipeDown() }
 
-        // Turn the first countdown into a custom one.
+        // Point the first countdown at a personal event.
         app.buttons["dashboard-row-2"].tap()
-        XCTAssertTrue(app.segmentedControls["countdown-mode"].waitForExistence(timeout: 5))
-        app.segmentedControls["countdown-mode"].buttons["自訂日期"].tap()
-        let title = app.textFields["countdown-title"]
-        XCTAssertTrue(title.waitForExistence(timeout: 5))
-        title.tap()
-        title.typeText("畢業旅行\n")
-        reveal(app.buttons["countdown-apply"])
-        app.buttons["countdown-apply"].tap()
+        XCTAssertTrue(app.segmentedControls["countdown-source"].waitForExistence(timeout: 5))
+        app.segmentedControls["countdown-source"].buttons["個人"].tap()
+        let personal = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "英文檢定報名截止")).firstMatch
+        XCTAssertTrue(personal.waitForExistence(timeout: 5))
+        reveal(personal)
+        personal.tap()
         capture("23-widget-settings-countdown")
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["dashboard-done"].tap()
 
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "畢業旅行")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "英文檢定報名截止")).firstMatch.waitForExistence(timeout: 5))
         capture("24-home-customised")
         app.swipeUp()
         capture("25-home-customised-lower")
