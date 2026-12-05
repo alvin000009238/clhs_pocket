@@ -320,16 +320,48 @@ struct TrendLineChart: View {
     /// A point near the tap and its distance from it.
     struct Candidate { let series: String; let exam: Int32; let distance: CGFloat }
 
-    /// Android's order: a point under the finger, then the tapped exam label, then a point within 32pt, else nothing.
+    /// Android's order: a point under the finger, the tapped slanted label, a point within 32pt,
+    /// the label band's column, else nothing.
     static func resolve(
         nearest: Candidate?,
         hitRadius: CGFloat,
-        labelPoint: (series: String, exam: Int32)?
+        labelPoint: (series: String, exam: Int32)?,
+        bandPoint: (series: String, exam: Int32)?
     ) -> (series: String, exam: Int32)? {
         if let nearest, nearest.distance <= hitRadius { return (nearest.series, nearest.exam) }
         if let labelPoint { return labelPoint }
         if let nearest, nearest.distance <= 32 { return (nearest.series, nearest.exam) }
-        return nil
+        return bandPoint
+    }
+
+    static let labelAngle = Angle.degrees(-36)
+
+    /// Android's `examLabelTopLeft`: the label ends near its tick, the first one is centred more.
+    static func labelOffset(width: CGFloat, index: Int) -> CGFloat {
+        -width * (index == 0 ? 0.55 : 0.85)
+    }
+
+    /// Android's `examLabelContains`: the tap turned back into the label's unrotated frame.
+    static func labelContains(_ tap: CGPoint, pivot: CGPoint, size: CGSize, index: Int) -> Bool {
+        let dx = tap.x - pivot.x, dy = tap.y - pivot.y
+        let c = cos(labelAngle.radians), s = sin(labelAngle.radians)
+        let x = dx * c + dy * s
+        let y = dy * c - dx * s
+        let left = labelOffset(width: size.width, index: index)
+        return x >= left && x <= left + size.width && y >= 0 && y <= size.height
+    }
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// The slanted labels' font, capped like the chart's text so drawing and hit-testing agree.
+    private var labelFont: UIFont {
+        let size = min(typeSize, .xLarge)
+        return .preferredFont(forTextStyle: .caption2, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size)))
+    }
+
+    private var labelSizes: [CGSize] {
+        let font = labelFont
+        return chart.exams.map { ($0.examName as NSString).size(withAttributes: [.font: font]) }
     }
 
     private func plotted(_ value: Double) -> Double {
@@ -401,6 +433,8 @@ struct TrendLineChart: View {
         let xs = examXs(proxy)
         let exams = chart.exams
         let starts = Self.termStarts(exams)
+        let font = labelFont
+        let sizes = labelSizes
         return Canvas { context, size in
             for start in starts {
                 let text = context.resolve(Text(exams[start].termLabel).font(.caption2.weight(.semibold)).foregroundStyle(PocketColor.onSurfaceVariant))
@@ -409,12 +443,11 @@ struct TrendLineChart: View {
                 context.draw(text, at: CGPoint(x: x, y: plot.minY + 2), anchor: .topLeading)
             }
             for (index, exam) in exams.enumerated() {
-                let text = context.resolve(Text(exam.examName).font(.caption2).foregroundStyle(PocketColor.onSurfaceVariant))
-                let measured = text.measure(in: size)
+                let text = context.resolve(Text(exam.examName).font(Font(font)).foregroundStyle(PocketColor.onSurfaceVariant))
                 var label = context
                 label.translateBy(x: plot.minX + xs[index], y: plot.maxY + 8)
-                label.rotate(by: .degrees(-36))
-                label.draw(text, at: CGPoint(x: -measured.width * (index == 0 ? 0.55 : 0.85), y: 0), anchor: .topLeading)
+                label.rotate(by: Self.labelAngle)
+                label.draw(text, at: CGPoint(x: Self.labelOffset(width: sizes[index].width, index: index), y: 0), anchor: .topLeading)
             }
         }
         .allowsHitTesting(false)
@@ -576,11 +609,27 @@ struct TrendLineChart: View {
         let local = CGPoint(x: location.x - plot.minX, y: location.y - plot.minY)
         let near: Candidate? = nearest(to: local, in: proxy)
         let radius: CGFloat = near.map(dotRadius) ?? 0
-        return Self.resolve(nearest: near, hitRadius: radius, labelPoint: labelPoint(at: location, plot: plot, proxy))
+        return Self.resolve(
+            nearest: near,
+            hitRadius: radius,
+            labelPoint: labelPoint(at: location, plot: plot, proxy),
+            bandPoint: bandPoint(at: location, plot: plot, proxy)
+        )
     }
 
-    /// Below the plot are the exam labels: the column picks the exam, not the closest point.
+    /// A slanted name can reach over the next column, so its rotated frame is tried first, as Android's `examLabelContains`.
     private func labelPoint(at location: CGPoint, plot: CGRect, _ proxy: ChartProxy) -> (series: String, exam: Int32)? {
+        let xs: [CGFloat] = examXs(proxy)
+        let sizes: [CGSize] = labelSizes
+        let exam: Int? = chart.exams.indices.last { index in
+            let pivot = CGPoint(x: plot.minX + xs[index], y: plot.maxY + 8)
+            return Self.labelContains(location, pivot: pivot, size: sizes[index], index: index)
+        }
+        return exam.flatMap { Self.point(inExam: $0, chart: chart, highlighted: highlighted) }
+    }
+
+    /// Below the plot but on no label: the column under the tap, as Android's `examLabelBandIndex`.
+    private func bandPoint(at location: CGPoint, plot: CGRect, _ proxy: ChartProxy) -> (series: String, exam: Int32)? {
         guard location.y > plot.maxY, let x = proxy.value(atX: location.x - plot.minX, as: Double.self),
               let exam = Self.examColumn(at: x, examCount: chart.exams.count) else { return nil }
         return Self.point(inExam: exam, chart: chart, highlighted: highlighted)
