@@ -1,6 +1,8 @@
 package com.clhs.score.data
 
+import com.clhs.score.shared.math.decimalValueOf
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -65,84 +67,7 @@ class GradeAnalysisTest {
     }
 
     @Test
-    fun simulatorHistoryUsesAllPreviousExamsInSameTerm() {
-        val structure = listOf(
-            YearTermOption(
-                text = "114上",
-                value = "114_1",
-                exams = listOf(
-                    ExamOption("第一次段考", "E1"),
-                    ExamOption("第二次段考", "E2"),
-                    ExamOption("第三次段考", "E3"),
-                    ExamOption("第四次段考", "E4"),
-                    ExamOption("期末考", "E5"),
-                ),
-            ),
-        )
-
-        val source = structure.simulationHistorySource("114_1", "E5")
-
-        assertEquals(false, source?.usesPreviousTerm)
-        assertEquals(listOf("E1", "E2", "E3", "E4"), source?.exams?.map { it.value })
-    }
-
-    @Test
-    fun simulatorHistoryCanUsePreviousTermWhenSameTermIsEmpty() {
-        val structure = listOf(
-            YearTermOption(
-                text = "113下",
-                value = "113_2",
-                exams = listOf(
-                    ExamOption("第一次段考", "P1"),
-                    ExamOption("期末考", "P2"),
-                ),
-            ),
-            YearTermOption(
-                text = "114上",
-                value = "114_1",
-                exams = listOf(ExamOption("第一次段考", "E1")),
-            ),
-        )
-
-        val source = structure.simulationHistorySource("114_1", "E1")
-
-        assertEquals(true, source?.usesPreviousTerm)
-        assertEquals("113_2", source?.yearTerm?.value)
-        assertEquals(listOf("P1", "P2"), source?.exams?.map { it.value })
-    }
-
-    @Test
-    fun simulatorHistoryUsesAllPreviousExamsAcrossTerms() {
-        val structure = listOf(
-            YearTermOption(
-                text = "113上",
-                value = "113_1",
-                exams = listOf(ExamOption("期末考", "A3")),
-            ),
-            YearTermOption(
-                text = "113下",
-                value = "113_2",
-                exams = listOf(
-                    ExamOption("第一次段考", "P1"),
-                    ExamOption("期末考", "P2"),
-                ),
-            ),
-            YearTermOption(
-                text = "114上",
-                value = "114_1",
-                exams = listOf(ExamOption("第一次段考", "E1")),
-            ),
-        )
-
-        val source = structure.simulationHistorySource("114_1", "E1")
-
-        assertEquals(true, source?.usesPreviousTerm)
-        assertEquals(listOf("113_1", "113_2", "113_2"), source?.historyExams?.map { it.yearValue })
-        assertEquals(listOf("A3", "P1", "P2"), source?.historyExams?.map { it.examValue })
-    }
-
-    @Test
-    fun simulatorHistoryMatchesDisplayedSubjectName() {
+    fun shortenSubjectNameOmitsCourseSuffix() {
         assertEquals("化學", shortenSubjectName("化學"))
         assertEquals("選修物理", shortenSubjectName("選修物理-力學"))
         assertEquals("選修物理", shortenSubjectName("選修物理-電磁學"))
@@ -167,7 +92,6 @@ class GradeAnalysisTest {
         )
 
         assertNull(structure.sameTermHistorySource("114_1", "E1"))
-        assertEquals("113_2", structure.simulationHistorySource("114_1", "E1")?.yearTerm?.value)
     }
 
     @Test
@@ -186,7 +110,6 @@ class GradeAnalysisTest {
 
         val source = structure.sameTermTrendSource("114_1")
 
-        assertEquals(false, source?.usesPreviousTerm)
         assertEquals(listOf("E1", "E2", "E3"), source?.historyExams?.map { it.examValue })
     }
 
@@ -393,6 +316,279 @@ class GradeAnalysisTest {
             weightedTotalFor(report.subjects, includedSubjects = setOf("不存在的科目")),
             0.001,
         )
+    }
+
+    @Test
+    fun zScoreAndStrengthMetricsRankByStandardizedPerformanceWithFallback() {
+        val report = FakeData.latestReport()
+        val analysis = buildGradeAnalysis(report)
+        val metrics = buildSubjectStrengthMetrics(analysis)
+
+        assertTrue(metrics.isNotEmpty())
+        assertTrue(metrics.all { it.usesZScore })
+        assertEquals("選修數學甲", metrics.first().subject.subjectName)
+        assertTrue(metrics.first().value > 1.0)
+
+        // When standards lack standardDeviation, fall back cleanly to class average diff
+        val noSdReport = report.copy(standards = report.standards.map { it.copy(standardDeviation = null) })
+        val fallbackMetrics = buildSubjectStrengthMetrics(buildGradeAnalysis(noSdReport))
+        assertTrue(fallbackMetrics.all { !it.usesZScore })
+        assertEquals("選修數學甲", fallbackMetrics.first().subject.subjectName)
+    }
+
+    @Test
+    fun difficultySummaryIdentifiesHardestEasiestAndHighestSpread() {
+        val report = FakeData.latestReport()
+        val summary = buildExamDifficultySummary(buildGradeAnalysis(report))
+
+        assertNotNull(summary)
+        assertEquals("選修數學甲", summary!!.hardestSubject?.subjectName)
+        assertEquals("地理", summary.easiestSubject?.subjectName)
+        assertEquals("選修數學甲", summary.highestSpreadSubject?.subjectName)
+        assertEquals(14.2, summary.highestSpread ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun improvementImpactsPrioritizeCreditsAndTargetGapSafely() {
+        val report = FakeData.latestReport()
+        val analysis = buildGradeAnalysis(report)
+        val credits = SimulatorCredits.defaultCredits(report.subjects)!!
+
+        val impacts = buildImprovementImpacts(analysis, credits, limit = 3)
+        assertEquals(3, impacts.size)
+        assertTrue(impacts[0].potentialAverageGain >= impacts[1].potentialAverageGain)
+        assertTrue(impacts.all { it.averageGainPer10Points > 0.0 })
+        // Subjects below a standard target (國文 / 英文 / 化學) must outrank already-above-頂標 選修數學甲
+        assertTrue(impacts.none { it.targetLabel.startsWith("滿分") })
+        assertTrue(impacts.none { it.subject.subjectName == "選修數學甲" })
+        impacts.forEach { impact ->
+            val calculation = SimulatorCredits.calculate(
+                report.subjects,
+                credits,
+                mapOf(cleanSubjectName(impact.subject.subjectName) to decimalValueOf(impact.simulatedScore.toDouble())),
+            )
+            assertEquals(requireNotNull(calculation.weightedAverage).toDouble(), impact.projectedAverage, 0.0001)
+        }
+
+        // Missing or empty credits return empty safely
+        assertTrue(buildImprovementImpacts(analysis, emptyMap()).isEmpty())
+        assertTrue(buildImprovementImpacts(analysis, mapOf("國文" to 4)).isEmpty())
+    }
+
+    @Test
+    fun examPairComparisonMatchesRenamedSubjectsAndDetectsRelativeProgress() {
+        val base = FakeData.previousReport() // 數學A = 82 (avg 70.5)
+        val target = FakeData.latestReport() // 選修數學甲 = 92 (avg 70.5)
+        val pair = buildExamPairComparison("第二次段考", base, "期末考", target)
+
+        assertTrue((pair.averageDelta ?: 0.0) > 0.0)
+        assertEquals(7, pair.classRankDelta)
+        val mathDiff = pair.subjectDiffs.first { it.subjectName == "選修數學甲" }
+        assertEquals("數學A", mathDiff.baseSubjectName)
+        assertEquals(10.0, mathDiff.scoreDelta ?: 0.0, 0.001)
+
+        // Harder exam: score drops 2 points, class average drops 8 points -> relative progress!
+        val harderTarget = target.copy(
+            subjects = target.subjects.map {
+                if (it.subjectName == "國文") it.copy(
+                    scoreDisplay = "74.00",
+                    score = 74.0,
+                    classAverageDisplay = "68.20",
+                    classAverage = 68.2,
+                ) else it
+            },
+        )
+        val relativePair = buildExamPairComparison("第二次段考", base, "模擬更難考", harderTarget)
+        val chinese = relativePair.subjectDiffs.first { it.subjectName == "國文" }
+        assertEquals("分數下降，相對進步", chinese.relativeInsight)
+    }
+
+    @Test
+    fun previousExamComparisonSkipsMissingScoresButKeepsPublishedZero() {
+        val previous = FakeData.previousReport()
+        val current = FakeData.latestReport()
+        val previousSubject = previous.subjects.first().copy(scoreDisplay = "0", score = 0.0)
+        val currentSubject = current.subjects.first()
+        val previousWithZero = previous.copy(subjects = listOf(previousSubject))
+        val currentWithMissing = current.copy(subjects = listOf(currentSubject.copy(absent = true)))
+        val previousWithMissing = previous.copy(subjects = listOf(previousSubject.copy(scoreDisplay = "缺考")))
+
+        assertTrue(buildGradeComparison(current, previousWithMissing, "上一考").subjectComparisons.isEmpty())
+        assertTrue(buildGradeComparison(currentWithMissing, previousWithZero, "上一考").subjectComparisons.isEmpty())
+        val comparison = buildGradeComparison(current, previousWithZero, "上一考").subjectComparisons.values.single()
+        assertEquals(0.0, comparison.previousScore)
+        assertEquals(currentSubject.scoreValue, comparison.scoreDelta, 0.001)
+    }
+
+    @Test
+    fun examPairIncludesBothExclusiveSubjectsAndDistinguishesMissingScores() {
+        val report = FakeData.latestReport()
+        val subject = report.subjects.first()
+        val math = subject.copy(subjectName = "數學A")
+        val base = report.copy(subjects = listOf(math, subject.copy(subjectName = "地理")))
+        val target = report.copy(
+            subjects = listOf(
+                subject.copy(subjectName = "選修數學甲"),
+                math.copy(absent = true),
+                subject.copy(subjectName = "化學"),
+            ),
+        )
+
+        val rows = buildExamPairComparison("基準", base, "對照", target).subjectDiffs.associateBy { it.subjectName }
+        val mathRow = rows.getValue("數學A")
+        assertTrue(mathRow.isInBase && mathRow.isInTarget)
+        assertNull(mathRow.targetScore)
+        assertNull(mathRow.scoreDelta)
+        assertTrue(rows.getValue("地理").isInBase)
+        assertFalse(rows.getValue("地理").isInTarget)
+        assertFalse(rows.getValue("化學").isInBase)
+        assertTrue(rows.getValue("化學").isInTarget)
+        assertFalse(rows.getValue("選修數學甲").isInBase)
+        assertEquals(4, rows.size)
+    }
+
+    @Test
+    fun adjacentExamsTraverseAcrossSemestersInChronologicalOrder() {
+        val adjFirst = FakeData.structure.adjacentExams("113_2", "113_2_E1")
+        assertNull(adjFirst.previous)
+        assertEquals("113_2_E2", adjFirst.next?.examValue)
+
+        val adjBoundary = FakeData.structure.adjacentExams("114_1", "114_1_E1")
+        assertEquals("113_2_E3", adjBoundary.previous?.examValue)
+        assertEquals("114_1_E2", adjBoundary.next?.examValue)
+
+        val adjLast = FakeData.structure.adjacentExams("114_1", "114_1_E4")
+        assertEquals("114_1_E2", adjLast.previous?.examValue)
+        assertNull(adjLast.next)
+    }
+
+    @Test
+    fun isFailingDetectsBelowSixtyScoresEvenWhenServerFlunkFlagIsFalse() {
+        val sample = FakeData.latestReport().subjects.first()
+        assertTrue(sample.copy(score = 59.0, scoreDisplay = "59.00", flunk = false).isFailing())
+        assertTrue(sample.copy(score = 65.0, scoreDisplay = "65.00", flunk = true).isFailing())
+        assertFalse(sample.copy(score = 60.0, scoreDisplay = "60.00", flunk = false).isFailing())
+        assertFalse(sample.copy(score = null, scoreDisplay = "未公布", flunk = false).isFailing())
+        assertFalse(sample.copy(score = 0.0, scoreDisplay = "0", absent = true, flunk = false).isFailing())
+    }
+
+    @Test
+    fun zScoreRequiresAnActualClassAverage() {
+        val report = FakeData.latestReport()
+        val subject = report.subjects.first()
+        val standard = report.standards.first().copy(average = 70.0, standardDeviation = 10.0)
+        val missingAverage = subject.copy(scoreDisplay = "80", score = 80.0, classAverageDisplay = "", classAverage = null)
+        assertNull(subjectZScore(missingAverage, standard))
+        assertEquals(2.0, subjectZScore(missingAverage.copy(classAverage = 60.0), standard))
+    }
+
+    @Test
+    fun improvementImpactsRequireUnambiguousSubjectNamesLikeTheSimulator() {
+        val report = FakeData.latestReport()
+        val subject = report.subjects.first().copy(scoreDisplay = "70", score = 70.0)
+        val analysis = buildGradeAnalysis(report.copy(subjects = listOf(
+            subject.copy(subjectName = "選修數學"),
+            subject.copy(subjectName = "選修<br/>數學"),
+            subject.copy(subjectName = "國文"),
+        )))
+        val impacts = buildImprovementImpacts(analysis, mapOf("選修數學" to 2, "國文" to 4))
+        assertTrue(impacts.isEmpty())
+    }
+
+    @Test
+    fun improvementImpactsIncludeNumericOnlyScores() {
+        val report = FakeData.latestReport()
+        val chinese = report.subjects.first().copy(scoreDisplay = "", score = 55.0)
+        val english = report.subjects[1].copy(scoreDisplay = "78", score = 78.0)
+        val analysis = buildGradeAnalysis(report.copy(subjects = listOf(chinese, english)))
+        val credits = mapOf(chinese.subjectName to 4, english.subjectName to 4)
+
+        val impact = buildImprovementImpacts(analysis, credits).single { it.subject == chinese }
+        assertEquals(60.0, impact.targetScore, 0.001)
+        assertEquals(60, impact.simulatedScore)
+        assertEquals(69.0, impact.projectedAverage, 0.001)
+    }
+
+    @Test
+    fun officialFailMarkDoesNotHideAHigherImprovementTarget() {
+        val report = FakeData.latestReport()
+        val subject = report.subjects.first().copy(scoreDisplay = "65", score = 65.0, flunk = true)
+        val standard = report.standards.first { it.subjectName == subject.subjectName }.copy(average = 70.0)
+        val analysis = buildGradeAnalysis(report.copy(subjects = listOf(subject), standards = listOf(standard)))
+
+        assertTrue(subject.isFailing())
+        val impact = buildImprovementImpacts(analysis, mapOf(subject.subjectName to 4)).single()
+        assertEquals(70.0, impact.targetScore, 0.001)
+    }
+
+    @Test
+    fun fractionalImprovementThresholdUsesTheNextWholeScoreForSimulation() {
+        val report = FakeData.latestReport()
+        val subject = report.subjects.first()
+        val standard = report.standards.first { it.subjectName == subject.subjectName }
+            .copy(front = 83.0, top = 90.5)
+        val analysis = buildGradeAnalysis(report.copy(subjects = listOf(subject), standards = listOf(standard)))
+        val impact = buildImprovementImpacts(analysis, mapOf(subject.subjectName to 4)).single()
+
+        assertEquals("頂標 90.5", impact.targetLabel)
+        assertEquals(6.5, impact.gapToTarget, 0.001)
+        assertEquals(91, impact.simulatedScore)
+        assertEquals(91.0, impact.projectedAverage, 0.001)
+    }
+
+    @Test
+    fun improvementImpactsRequireValidScoresForAllSubjects() {
+        val report = FakeData.latestReport()
+        val first = report.subjects.first()
+        val second = report.subjects[1]
+        val credits = mapOf(first.subjectName to 4, second.subjectName to 4)
+        val fullReport = report.copy(subjects = listOf(first, second))
+        assertTrue(buildImprovementImpacts(buildGradeAnalysis(fullReport), credits).isNotEmpty())
+
+        val missingScores = listOf(
+            second.copy(scoreDisplay = "", score = null),
+            second.copy(absent = true),
+            second.copy(cheating = true),
+        )
+        missingScores.forEach { missingScore ->
+            val incompleteReport = report.copy(subjects = listOf(first, missingScore))
+            assertTrue(buildImprovementImpacts(buildGradeAnalysis(incompleteReport), credits).isEmpty())
+        }
+    }
+
+    @Test
+    fun gradeTrendKeepsUnpublishedAveragesDistinctFromPublishedZero() {
+        val report = FakeData.latestReport()
+        val summary = requireNotNull(report.examSummary)
+        val trend = buildGradeTrend(listOf(
+            "第一次段考" to report.copy(examSummary = summary.copy(averageScoreDisplay = "--")),
+            "第二次段考" to report.copy(examSummary = summary.copy(averageScoreDisplay = "0")),
+        ))
+        assertEquals(listOf(null, 0.0), trend.points.map { it.weightedAverage })
+    }
+
+    @Test
+    fun classRankTrendIncludesExamsWithoutPublishedAverages() {
+        val report = FakeData.latestReport()
+        val summary = requireNotNull(report.examSummary)
+        val trend = buildGradeTrend(listOf(
+            "第一次段考" to report.copy(examSummary = summary.copy(averageScoreDisplay = "--", classRank = 14.0)),
+            "第二次段考" to report.copy(examSummary = summary.copy(averageScoreDisplay = "82", classRank = null)),
+            "期末考" to report.copy(examSummary = summary.copy(averageScoreDisplay = "86", classRank = 7.0)),
+        ))
+
+        assertEquals(listOf("第二次段考", "期末考"), trend.points.filter { it.weightedAverage != null }.map { it.examName })
+        assertEquals(
+            listOf("第一次段考" to 14, "第二次段考" to null, "期末考" to 7),
+            trend.publishedPoints.map { it.examName to it.classRank },
+        )
+    }
+
+    @Test
+    fun classDistributionDoesNotMarkAnUnpublishedScoreAsZero() {
+        val standard = FakeData.latestReport().standards.first()
+        assertTrue(scoreDistributions(null, standard).none { it.isMine })
+        assertEquals("0-49", scoreDistributions(0.0, standard).single { it.isMine }.label)
     }
 
 }
