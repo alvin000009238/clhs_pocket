@@ -28,7 +28,13 @@ import com.clhs.score.data.latestYearTerm
 import com.clhs.score.data.parseYearTerm
 import com.clhs.score.data.parseYearTermOrNull
 import com.clhs.score.domain.overview.WeatherSnapshot
+import com.clhs.score.data.refreshTargetDateAt
+import com.clhs.score.data.shouldRefreshAt
 import com.clhs.score.shared.time.LocalDate
+import com.clhs.score.shared.time.LocalDateTime
+import com.clhs.score.shared.time.at
+import com.clhs.score.shared.time.localTimeOf
+import com.clhs.score.shared.time.schoolNow
 import com.clhs.score.shared.time.monthNumber
 import com.clhs.score.shared.time.shiftDays
 import com.clhs.score.shared.time.yearNumber
@@ -357,9 +363,25 @@ object PocketData {
 /** The active timetable for platform features (widget snapshot, reminders, Live Activity). */
 object PocketSchedules {
     /** This week's timetable; the semester timetable while the week is missing or not published. */
-    fun currentWeek(today: LocalDate): ScheduleReport? =
-        PocketData.current.schedule(ScheduleScope.CURRENT_WEEK, today, "")
+    fun currentWeek(today: LocalDate): ScheduleReport? {
+        val date = rolloverTarget(today, today.at(localTimeOf(0, 0)), "", "") ?: today
+        return PocketData.current.schedule(ScheduleScope.CURRENT_WEEK, date, "")
             ?: PocketData.current.schedule(ScheduleScope.SEMESTER, today, "")
+    }
+
+    /**
+     * Next week's start once [now] is past the loaded week's last class day (Android #288), or null
+     * while this week still applies or next week is not published yet (the current week is kept).
+     */
+    internal fun rolloverTarget(today: LocalDate, now: LocalDateTime, classValue: String, yearValue: String): LocalDate? {
+        val current = PocketData.current.schedule(ScheduleScope.CURRENT_WEEK, today, classValue, yearValue) ?: return null
+        if (!current.shouldRefreshAt(now)) return null
+        val target = current.refreshTargetDateAt(now).takeIf { it != today } ?: return null
+        return target.takeIf { PocketData.current.schedule(ScheduleScope.CURRENT_WEEK, it, classValue, yearValue) != null }
+    }
+
+    /** Whether the loaded week has ended in Taipei time, so next week should be fetched as well. */
+    fun needsNextWeek(report: ScheduleReport): Boolean = report.shouldRefreshAt(schoolNow())
 }
 
 /**

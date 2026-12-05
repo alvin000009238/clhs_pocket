@@ -73,7 +73,10 @@ struct GradesView: View {
         }
         .refreshable { await reload(report) }
         .sensoryFeedback(.selection, trigger: examValue)
-        .onChange(of: model.gradesFocus) { examValue = nil; tab = 0 }
+        .onChange(of: model.gradesFocus, initial: true) {
+            // A grade alert opens 成績 on the newest exam, also when this page is created after it.
+            if model.takeGradesFocus() { examValue = nil; tab = 0 }
+        }
         .sensoryFeedback(.selection, trigger: tab)
         .task(id: report.examValue) {
             creditsJson = await model.account?.simulatorCredits(examValue: report.examValue)
@@ -122,6 +125,11 @@ struct GradesView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("grades-comparison")
+            NavigationLink(value: PocketRoute.subjectTrend) {
+                SubjectTrendEntry()
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("grades-subject-trend")
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: PocketMetrics.cardSpacing))
                 : AnyLayout(HStackLayout(spacing: PocketMetrics.cardSpacing))

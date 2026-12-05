@@ -430,7 +430,6 @@ private struct GradeSimulatorContent: View {
 
     private func groupCard(_ state: PocketSimulation) -> some View {
         let simulatable = state.rows.filter(\.canSimulate)
-        let core = ["國文", "英文", "數學"]
         return PocketCard {
             VStack(alignment: .leading, spacing: 10) {
                 Text("已採計 \(simulatable.filter(\.isIncluded).count)/\(simulatable.count)")
@@ -439,7 +438,7 @@ private struct GradeSimulatorContent: View {
                 HStack(spacing: 8) {
                     Button("全科採計") { edit { s in simulatable.forEach { s.setIncluded(name: $0.name, isIncluded: true) } } }
                     Button("國英數") {
-                        edit { s in simulatable.forEach { row in s.setIncluded(name: row.name, isIncluded: core.contains { row.name.contains($0) }) } }
+                        edit { s in simulatable.forEach { row in s.setIncluded(name: row.name, isIncluded: SimulatorCredits.shared.isCoreSubject(name: row.name)) } }
                     }
                 }
                 .buttonStyle(.bordered)

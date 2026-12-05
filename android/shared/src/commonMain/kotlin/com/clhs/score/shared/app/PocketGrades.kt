@@ -14,6 +14,7 @@ import com.clhs.score.data.scoreDistributions
 import com.clhs.score.data.standardFor
 import com.clhs.score.data.weightedAverageFor
 import com.clhs.score.data.weightedTotalFor
+import com.clhs.score.shared.math.BigDecimal
 import com.clhs.score.shared.math.decimalValueOf
 import com.clhs.score.shared.math.toDoubleValue
 import kotlin.math.roundToInt
@@ -313,18 +314,21 @@ class PocketSimulator internal constructor(private val report: GradeReport) {
         if (!targetAverage.isFinite()) return 2
         val active = names.filter { it in included }
         val totalCredits = active.sumOf { credits[it] ?: 1 }
-        val lockedPoints = active.filter { it in locked }.sumOf { name ->
-            (adjusted[name] ?: subjects[names.indexOf(name)].scoreValue) * (credits[name] ?: 1)
+        // Decimal math as on Android, so a target that needs exactly 100 stays reachable.
+        val lockedPoints = active.filter { it in locked }.fold(BigDecimal(0)) { total, name ->
+            val score = adjusted[name] ?: subjects[names.indexOf(name)].scoreValue
+            total.add(decimalValueOf(score).multiply(BigDecimal(credits[name] ?: 1)))
         }
         val unlocked = active.filter { it !in locked }
-        val unlockedCredits = unlocked.sumOf { credits[it] ?: 1 }
         val needed = requiredSimulatorAverage(
-            decimalValueOf(targetAverage * totalCredits),
-            decimalValueOf(lockedPoints),
-            unlockedCredits,
-        )?.toDoubleValue() ?: return 2
-        if (needed > 100.0) return 1
-        adjusted = adjusted + unlocked.associateWith { kotlin.math.ceil(needed).coerceIn(0.0, 100.0) }
+            decimalValueOf(targetAverage).multiply(BigDecimal(totalCredits)),
+            lockedPoints,
+            unlocked.sumOf { credits[it] ?: 1 },
+        ) ?: return 2
+        if (needed > BigDecimal(100)) return 1
+        // Android applies the two-decimal requirement as it is, without rounding up to a whole point.
+        val score = needed.toDoubleValue().coerceIn(0.0, 100.0)
+        adjusted = adjusted + unlocked.associateWith { score }
         return 0
     }
 
@@ -398,7 +402,7 @@ class PocketSimulator internal constructor(private val report: GradeReport) {
                     credits = credits[name] ?: 1,
                     officialScoreText = subject.scoreDisplay,
                     score = score,
-                    scoreText = if (name in adjusted) score.roundToInt().toString() else subject.scoreDisplay,
+                    scoreText = if (name in adjusted) decimalValueOf(score).stripTrailingZeros().toPlainString() else subject.scoreDisplay,
                     isAdjusted = name in adjusted,
                     isIncluded = name in included,
                     canSimulate = name in simulatable,

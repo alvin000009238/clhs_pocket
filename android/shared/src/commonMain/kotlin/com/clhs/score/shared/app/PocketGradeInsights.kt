@@ -73,7 +73,9 @@ data class PocketComparisonSubject(
     val deltaText: String,
     val delta: Double,
     val hasDelta: Boolean,
+    /** Change in the gap to the class average, Android's 相對實力進步 sort key. */
     val zDelta: Double,
+    val hasZDelta: Boolean,
     val metrics: List<PocketComparisonMetric>,
 )
 
@@ -97,14 +99,15 @@ data class PocketExamComparison(
 object PocketGradeInsights {
     private val source get() = PocketData.current
 
-    private fun ref(item: HistoryExamRef) = PocketExamRef(item.examValue, item.yearTerm.text, item.examName)
+    // Exam codes repeat across terms, so a ref carries the term + exam key, never the bare code.
+    private fun ref(item: HistoryExamRef) = PocketExamRef(PocketExamKey.of(item.yearValue, item.exam.value), item.yearTerm.text, item.examName)
 
     fun examRef(examValue: String): PocketExamRef? =
-        source.locateExam(examValue)?.let { (term, exam) -> PocketExamRef(exam.value, term.text, exam.text) }
+        source.locateExam(examValue)?.let { (term, exam) -> PocketExamRef(PocketExamKey.of(term.value, exam.value), term.text, exam.text) }
 
     fun adjacent(examValue: String): PocketAdjacentExams {
-        val (term, _) = source.locateExam(examValue) ?: return PocketAdjacentExams(null, null)
-        val adjacent = source.structure.adjacentExams(term.value, examValue)
+        val (term, exam) = source.locateExam(examValue) ?: return PocketAdjacentExams(null, null)
+        val adjacent = source.structure.adjacentExams(term.value, exam.value)
         return PocketAdjacentExams(adjacent.previous?.let(::ref), adjacent.next?.let(::ref))
     }
 
@@ -239,7 +242,8 @@ object PocketGradeInsights {
                     deltaText = diff.scoreDelta?.let { "${signed(it)} 分" }.orEmpty(),
                     delta = diff.scoreDelta ?: 0.0,
                     hasDelta = diff.scoreDelta != null,
-                    zDelta = diff.zScoreDelta ?: diff.diffDelta ?: 0.0,
+                    zDelta = diff.diffDelta ?: 0.0,
+                    hasZDelta = diff.diffDelta != null,
                     metrics = listOfNotNull(
                         if (diff.baseClassAverage != null && diff.targetClassAverage != null) {
                             PocketComparisonMetric("班級平均", "${formatFixed(diff.baseClassAverage!!, 1)} → ${formatFixed(diff.targetClassAverage!!, 1)}")
