@@ -197,6 +197,17 @@ androidComponents.onVariants { variant ->
     variant.sources.res?.addGeneratedSourceDirectory(shortcuts, GenerateShortcutResources::outputDirectory)
 }
 
+// Demo optimized builds measure the committed profiles shipped by productionRelease.
+androidComponents.onVariants(
+    androidComponents.selector().withFlavor("environment" to "demo"),
+) { variant ->
+    if (variant.isMinifyEnabled) {
+        variant.sources.baselineProfiles?.addStaticSourceDirectory(
+            layout.projectDirectory.dir("src/productionRelease/generated/baselineProfiles").asFile.path,
+        )
+    }
+}
+
 // Demo has no Firebase Android app: do not generate production Firebase resources for it.
 tasks.matching { it.name.startsWith("processDemo") && it.name.endsWith("GoogleServices") }
     .configureEach { enabled = false }
