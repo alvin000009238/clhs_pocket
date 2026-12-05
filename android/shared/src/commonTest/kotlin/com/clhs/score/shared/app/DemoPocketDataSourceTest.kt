@@ -305,4 +305,23 @@ class DemoPocketDataSourceTest {
         assertEquals(null, on(monday)[4], "next week's report drops Monday period 4, the semester pattern has it")
         assertEquals("數學", on(monday.shiftDays(1))[3], "next week's change on Tuesday period 3")
     }
+
+    @Test
+    fun nextWeekIsAwaitedOnlyAfterTheLastClassDayUntilItLoads() {
+        val wednesday = PocketClock(2026, 11, 18, 3, 635)
+        val saturday = PocketClock(2026, 11, 21, 6, 0)
+        PocketData.useLive()
+        try {
+            PocketLive.clearAll()
+            val week = FakeScheduleData.report("115_1", "230", ScheduleScope.CURRENT_WEEK, wednesday.date())
+            PocketLive.putSchedule("", week)
+            assertNull(PocketSchedules.weekAwaitingNext(wednesday), "mid-week nothing is fetched")
+            assertEquals(week.weekStartDate, PocketSchedules.weekAwaitingNext(saturday), "at 00:00 after Friday next week is due")
+            PocketLive.putSchedule("", FakeScheduleData.report("115_1", "230", ScheduleScope.CURRENT_WEEK, wednesday.date().shiftDays(7)))
+            assertNull(PocketSchedules.weekAwaitingNext(saturday), "a loaded next week is not fetched again")
+        } finally {
+            PocketLive.clearAll()
+            PocketData.useDemo()
+        }
+    }
 }
