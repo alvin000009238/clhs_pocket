@@ -14,6 +14,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +38,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -55,6 +59,7 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -64,6 +69,7 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,7 +78,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -84,8 +93,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -210,7 +222,7 @@ fun GradesScreen(
     val placeholderScrollState = rememberScrollState()
     val visibleScrollState = when {
         state.report == null || state.analysis == null -> placeholderScrollState
-        pagerState.currentPage == GradesDestination.Analysis.ordinal -> analysisScrollState
+        pagerState.settledPage == GradesDestination.Analysis.ordinal -> analysisScrollState
         else -> reportScrollState
     }
     com.clhs.score.ui.navigation.RegisterRootScroll(visibleScrollState)
@@ -463,7 +475,7 @@ fun GradesScreen(
                             )
                         }
                         GradesTopTabBar(
-                            selectedTabIndex = pagerState.currentPage,
+                            pagerState = pagerState,
                             onSelectTab = { index ->
                                 pagerScope.launch { pagerState.animateScrollToPage(index) }
                             },
@@ -479,7 +491,7 @@ fun GradesScreen(
                         )
                         if (hasReport) {
                             GradesTopTabBar(
-                                selectedTabIndex = pagerState.currentPage,
+                                pagerState = pagerState,
                                 onSelectTab = { index ->
                                     pagerScope.launch { pagerState.animateScrollToPage(index) }
                                 },
@@ -497,20 +509,23 @@ fun GradesScreen(
             modifier = Modifier.fillMaxSize(),
             indicator = {},
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
+                var headerHeightPx by remember { mutableIntStateOf(0) }
                 val report = state.report
                 val analysis = state.analysis
                 when {
                     report == null && (state.isLoadingStructure || state.isLoadingGrades) -> GradesTabPage(
                         scrollState = placeholderScrollState,
                         contentPadding = padding,
-                        pageHeader = gradesHeader,
+                        headerHeightPx = headerHeightPx,
+                        headerScrollState = visibleScrollState,
                     ) { OverviewSkeleton() }
 
                     report == null -> GradesTabPage(
                         scrollState = placeholderScrollState,
                         contentPadding = padding,
-                        pageHeader = gradesHeader,
+                        headerHeightPx = headerHeightPx,
+                        headerScrollState = visibleScrollState,
                     ) {
                         EmptyPanel(
                             message = state.loadErrorMessage ?: when {
@@ -528,7 +543,8 @@ fun GradesScreen(
                     analysis == null -> GradesTabPage(
                         scrollState = placeholderScrollState,
                         contentPadding = padding,
-                        pageHeader = gradesHeader,
+                        headerHeightPx = headerHeightPx,
+                        headerScrollState = visibleScrollState,
                     ) { OverviewSkeleton() }
 
                     else -> HorizontalPager(
@@ -543,7 +559,8 @@ fun GradesScreen(
                         GradesTabPage(
                             scrollState = tabScrollState,
                             contentPadding = padding,
-                            pageHeader = gradesHeader,
+                            headerHeightPx = headerHeightPx,
+                            headerScrollState = visibleScrollState,
                         ) {
                             when (destination) {
                                 GradesDestination.Report.ordinal -> GradesReportTab(
@@ -575,6 +592,24 @@ fun GradesScreen(
                     }
                 }
 
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxWidth()
+                        .onSizeChanged { headerHeightPx = it.height }
+                        .offset { IntOffset(0, -visibleScrollState.value.coerceAtMost(headerHeightPx)) }
+                        .scrollable(visibleScrollState, Orientation.Vertical, reverseDirection = true)
+                        .background(MaterialTheme.colorScheme.surface),
+                ) {
+                    Column(
+                        modifier = Modifier.align(Alignment.TopCenter)
+                            .widthIn(max = 1200.dp)
+                            .fillMaxWidth()
+                            .padding(top = padding.calculateTopPadding())
+                            .padding(horizontal = gradesHorizontalInset(maxWidth)),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        content = { gradesHeader() },
+                    )
+                }
+
                 PullToRefreshDefaults.LoadingIndicator(
                     state = pullToRefreshState,
                     isRefreshing = isRefreshing,
@@ -590,19 +625,35 @@ fun GradesScreen(
 
 @Composable
 private fun GradesTopTabBar(
-    selectedTabIndex: Int,
+    pagerState: PagerState,
     onSelectTab: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     PrimaryTabRow(
-        selectedTabIndex = selectedTabIndex,
+        selectedTabIndex = pagerState.currentPage,
         modifier = modifier.testTag("gradesPageNavigation"),
         containerColor = Color.Transparent,
+        indicator = {
+            TabRowDefaults.PrimaryIndicator(
+                width = Dp.Unspecified,
+                modifier = Modifier.tabIndicatorLayout { measurable, constraints, tabs ->
+                    val first = tabs.first()
+                    val last = tabs.last()
+                    val fraction = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+                    val indicatorWidth = lerp(first.contentWidth, last.contentWidth, fraction).roundToPx()
+                    val center = lerp(first.left + first.width / 2, last.left + last.width / 2, fraction)
+                    val indicator = measurable.measure(Constraints.fixedWidth(indicatorWidth))
+                    layout(constraints.maxWidth, indicator.height) {
+                        indicator.placeRelative(center.roundToPx() - indicatorWidth / 2, 0)
+                    }
+                },
+            )
+        },
         divider = {},
     ) {
         GradesDestination.entries.forEach { destination ->
             Tab(
-                selected = selectedTabIndex == destination.ordinal,
+                selected = pagerState.currentPage == destination.ordinal,
                 onClick = hapticClick { onSelectTab(destination.ordinal) },
                 modifier = Modifier.heightIn(min = 48.dp),
                 unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -616,7 +667,8 @@ private fun GradesTopTabBar(
 private fun GradesTabPage(
     scrollState: ScrollState,
     contentPadding: PaddingValues,
-    pageHeader: @Composable () -> Unit,
+    headerHeightPx: Int,
+    headerScrollState: ScrollState,
     content: @Composable () -> Unit,
 ) {
     BoxWithConstraints(
@@ -625,26 +677,33 @@ private fun GradesTabPage(
             .verticalScroll(scrollState)
             .navigationContentPadding(),
     ) {
-        val horizontalInset = when {
-            maxWidth < 360.dp -> 12.dp
-            maxWidth >= 840.dp -> 24.dp
-            else -> 16.dp
-        }
+        val headerHeight = with(LocalDensity.current) { headerHeightPx.toDp() }
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .widthIn(max = 1200.dp)
                 .fillMaxWidth()
-                .padding(contentPadding)
-                .padding(horizontal = horizontalInset),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(top = headerHeight + 12.dp, bottom = contentPadding.calculateBottomPadding())
+                .padding(horizontal = gradesHorizontalInset(maxWidth)),
         ) {
-            pageHeader()
-            Column(Modifier.rootBodyMotion(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(
+                Modifier.graphicsLayer {
+                    // Both pages meet the shared header while either page can retain its own scroll.
+                    translationY = (scrollState.value.coerceAtMost(headerHeightPx) -
+                        headerScrollState.value.coerceAtMost(headerHeightPx)).toFloat()
+                }.rootBodyMotion(),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
                 content()
             }
         }
     }
+}
+
+private fun gradesHorizontalInset(width: Dp): Dp = when {
+    width < 360.dp -> 12.dp
+    width >= 840.dp -> 24.dp
+    else -> 16.dp
 }
 
 @Composable
