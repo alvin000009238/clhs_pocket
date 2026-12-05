@@ -488,6 +488,54 @@ final class PocketShellUITests: XCTestCase {
         capture("37-grades-exported")
     }
 
+    func testSubjectTrendComparesSubjectsAcrossTerms() {
+        launch(onboarded: true, session: "demo")
+        tab("成績").tap()
+        if app.buttons["分析"].firstMatch.waitForExistence(timeout: 5) { app.buttons["分析"].firstMatch.tap() }
+        let entry = app.buttons["grades-subject-trend"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        reveal(entry)
+        entry.tap()
+        // Every term is compared at first; a subject has to be chosen, as on Android.
+        XCTAssertTrue(app.staticTexts["選擇要比較的科目"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["trend-years"].label.contains("已全選（共 2 個學期）"), app.buttons["trend-years"].label)
+        capture("50-subject-trend-empty")
+
+        app.buttons["trend-empty-action"].tap()
+        XCTAssertTrue(app.buttons["trend-option-數學"].waitForExistence(timeout: 5))
+        app.buttons["trend-option-數學"].tap()
+        app.buttons["trend-option-國文"].tap()
+        capture("51-subject-trend-subjects")
+        app.buttons["trend-apply"].tap()
+
+        let chart = app.descendants(matching: .any)["subject-trend-chart"].firstMatch
+        XCTAssertTrue(chart.waitForExistence(timeout: 5))
+        XCTAssertTrue((chart.value as? String)?.hasPrefix("6 次考試的成績趨勢。") ?? false, chart.debugDescription)
+        XCTAssertTrue(app.buttons["trend-legend-數學"].exists)
+        capture("52-subject-trend-chart")
+        // All six exams fit without scrolling; a tap keeps the selected exam's values on screen.
+        XCTAssertFalse(app.descendants(matching: .any)["trend-scroll-hint"].exists)
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)).tap()
+        let selection = app.staticTexts["trend-selection"]
+        XCTAssertTrue(selection.waitForExistence(timeout: 5))
+        XCTAssertTrue(selection.label.contains("國文 "), selection.label)
+        capture("52b-subject-trend-selected")
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)).tap()
+        XCTAssertTrue(waitUntil { !selection.exists })
+        app.buttons["trend-legend-數學"].tap()
+        XCTAssertTrue(app.buttons["trend-legend-數學"].isSelected)
+        capture("53-subject-trend-highlight")
+
+        // One term: only its three exams.
+        app.buttons["trend-years"].tap()
+        XCTAssertTrue(app.buttons["trend-option-113_2"].waitForExistence(timeout: 5))
+        app.buttons["trend-option-113_2"].tap()
+        app.buttons["trend-apply"].tap()
+        XCTAssertTrue(waitUntil { (chart.value as? String)?.hasPrefix("3 次考試") ?? false }, chart.debugDescription)
+        XCTAssertTrue(app.buttons["trend-years"].label.contains("已選 1 個學期"))
+        captureLandscapeOnPad("54-subject-trend-one-term-landscape")
+    }
+
     func testScheduleOverrideAndWeekSwitching() {
         launch(onboarded: true, session: "demo")
         tab("課表").tap()
