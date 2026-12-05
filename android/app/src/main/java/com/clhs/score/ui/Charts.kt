@@ -39,6 +39,7 @@ import com.clhs.score.data.GradeAnalysis
 import com.clhs.score.data.GradeReport
 import com.clhs.score.data.SubjectScore
 import com.clhs.score.data.gradeLevel
+import com.clhs.score.data.hasValidScore
 import com.clhs.score.data.shortenSubjectName
 import kotlin.math.abs
 import kotlin.math.cos
@@ -278,6 +279,7 @@ private fun StandardsTable(analysis: GradeAnalysis) {
             analysis.subjects.forEach { subjectAnalysis ->
                 val subject = subjectAnalysis.subject
                 val standard = subjectAnalysis.standard ?: return@forEach
+                val score = subject.scoreValue.takeIf { subject.hasValidScore() }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -289,19 +291,19 @@ private fun StandardsTable(analysis: GradeAnalysis) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(shortenSubjectName(subject.subjectName), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             Text(
-                                subjectAnalysis.standardDistance ?: gradeLevel(subject.scoreValue, standard),
+                                subjectAnalysis.standardDistance ?: score?.let { gradeLevel(it, standard) }.orEmpty(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         Text(
-                            text = subject.scoreValue.formatScore(),
+                            text = subject.scoreDisplayText(),
                             style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
-                    StandardPositionBar(score = subject.scoreValue, standard = standard)
+                    ClassGradeStandards(score = score, standard = standard)
                     Text(
                         text = "${subjectPercentLabel(subject.classRank, subject.classRankCount)} ・ 班排 ${formatRank(subject.classRank, subject.classRankCount)}",
                         style = MaterialTheme.typography.labelLarge,

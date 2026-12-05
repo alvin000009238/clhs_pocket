@@ -78,7 +78,7 @@ internal fun WidgetSettingsScreen(
     val coroutineScope = rememberCoroutineScope()
     val cacheStore = remember { GradeCacheStore(context) }
     val snackbarHostState = remember { SnackbarHostState() }
-    val scheduleReport by cacheStore.widgetScheduleReportFlow().collectAsStateWithLifecycle(
+    val scheduleReports by cacheStore.widgetScheduleReportsFlow().collectAsStateWithLifecycle(
         initialValue = null
     )
 
@@ -149,7 +149,7 @@ internal fun WidgetSettingsScreen(
                 ),
             ) {
                 ScheduleWidgetPreview(
-                    report = scheduleReport,
+                    report = scheduleReports?.forPreference(afterLastClass),
                     showTeacher = showTeacher,
                     showClassroom = showClassroom,
                     showTime = showTime,

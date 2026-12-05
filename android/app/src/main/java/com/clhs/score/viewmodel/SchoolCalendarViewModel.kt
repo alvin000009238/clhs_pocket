@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.clhs.score.data.NetworkSchoolCalendarRepository
+import com.clhs.score.data.PersonalCalendarEvent
+import com.clhs.score.data.PersonalCalendarRepository
+import com.clhs.score.data.OverviewLayoutRepository
 import com.clhs.score.data.SchoolCalendarEvent
 import com.clhs.score.data.SchoolCalendarSnapshot
 import com.clhs.score.data.SCHOOL_CALENDAR_SEARCH_MAX_LENGTH
@@ -28,30 +31,82 @@ data class SchoolCalendarUiState(
     val errorMessage: String? = null,
     val noticeMessage: String? = null,
     val searchQuery: String = "",
+    val personalEvents: List<PersonalCalendarEvent> = emptyList(),
+    val personalLoading: Boolean = false,
+    val personalReadFailed: Boolean = false,
 ) {
     val visibleEvents: List<SchoolCalendarEvent>
         get() = if (searchQuery.isEmpty()) {
             events
         } else {
-            events.filter { event ->
-                event.title.contains(searchQuery, ignoreCase = true) ||
-                    event.location?.contains(searchQuery, ignoreCase = true) == true
-            }
+            val terms = calendarSearchTerms(searchQuery)
+            events.filter { event -> calendarSearchMatches(terms, event.title, event.location) }
         }
 }
+
+private val CALENDAR_SEARCH_SEPARATOR = Regex("[\\s\\u3000]+")
+
+/** Every whitespace-separated term must appear in at least one field. */
+internal fun calendarSearchTerms(query: String): List<String> = query.split(CALENDAR_SEARCH_SEPARATOR).filter(String::isNotEmpty)
+
+internal fun calendarSearchMatches(query: String, vararg fields: String?): Boolean =
+    calendarSearchMatches(calendarSearchTerms(query), *fields)
+
+internal fun calendarSearchMatches(terms: List<String>, vararg fields: String?): Boolean =
+    terms.all { term -> fields.any { it?.contains(term, ignoreCase = true) == true } }
 
 class SchoolCalendarViewModel(
     private val loadCached: suspend () -> SchoolCalendarSnapshot?,
     private val loadSnapshot: suspend (forceRefresh: Boolean) -> SchoolCalendarSnapshot,
     private val todayProvider: () -> LocalDate = { LocalDate.now(SCHOOL_COURSE_ZONE) },
     private val targetEventId: String? = null,
+    private val includeHistory: Boolean = false,
+    private val personalRepository: PersonalCalendarRepository? = null,
+    private val migrateLegacyCountdowns: suspend () -> Unit = {},
 ) : ViewModel() {
     private var loadJob: Job? = null
-    private val _uiState = MutableStateFlow(SchoolCalendarUiState())
+    private var personalJob: Job? = null
+    private val _uiState = MutableStateFlow(SchoolCalendarUiState(personalLoading = personalRepository != null))
     val uiState: StateFlow<SchoolCalendarUiState> = _uiState.asStateFlow()
 
     init {
         load(forceRefresh = false, includeCache = true)
+        retryPersonal()
+    }
+
+    fun retryPersonal() {
+        val repository = personalRepository ?: return
+        personalJob?.cancel()
+        _uiState.update { it.copy(personalLoading = true, personalReadFailed = false) }
+        personalJob = viewModelScope.launch {
+            try {
+                migrateLegacyCountdowns()
+                repository.events.collect { events ->
+                    _uiState.update { it.copy(personalEvents = events, personalLoading = false, personalReadFailed = false) }
+                }
+            } catch (error: java.io.IOException) {
+                _uiState.update { it.copy(personalLoading = false, personalReadFailed = true) }
+            }
+        }
+    }
+
+    suspend fun savePersonal(event: PersonalCalendarEvent, isNew: Boolean) {
+        requirePersonalRepository().save(event, isNew)
+    }
+
+    suspend fun deletePersonal(id: String) {
+        requirePersonalRepository().delete(id)
+    }
+
+    suspend fun clearPersonal() {
+        requirePersonalRepository().clear()
+    }
+
+    private fun requirePersonalRepository(): PersonalCalendarRepository {
+        if (_uiState.value.personalLoading || _uiState.value.personalReadFailed) {
+            throw java.io.IOException("Personal calendar not available")
+        }
+        return checkNotNull(personalRepository)
     }
 
     fun refresh() {
@@ -125,7 +180,7 @@ class SchoolCalendarViewModel(
                 isInitialLoading = false,
                 isRefreshing = false,
                 events = snapshot.feed.events
-                    .filter { event -> event.id == targetEventId || event.endExclusive.isAfter(startOfToday) }
+                    .filter { event -> includeHistory || event.id == targetEventId || event.endExclusive.isAfter(startOfToday) }
                     .sortedBy(SchoolCalendarEvent::start),
                 lastUpdatedAt = snapshot.fetchedAt,
                 skippedRecurringEvents = snapshot.feed.skippedRecurringEvents,
@@ -139,12 +194,26 @@ class SchoolCalendarViewModel(
     }
 
     companion object {
-        fun factory(context: Context, targetEventId: String? = null): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+        fun factory(
+            context: Context,
+            targetEventId: String? = null,
+            fullCalendar: Boolean = false,
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 val repository = NetworkSchoolCalendarRepository(context.applicationContext.cacheDir)
                 return SchoolCalendarViewModel(
                     targetEventId = targetEventId,
+                    includeHistory = fullCalendar,
+                    personalRepository = if (fullCalendar) PersonalCalendarRepository(context) else null,
+                    migrateLegacyCountdowns = {
+                        // A layout read failure should not keep existing personal events out of the calendar.
+                        try {
+                            OverviewLayoutRepository.get(context).migrateLegacyCountdowns()
+                        } catch (error: Exception) {
+                            if (error is CancellationException) throw error
+                        }
+                    },
                     loadCached = repository::loadCached,
                     loadSnapshot = repository::load,
                 ) as T
