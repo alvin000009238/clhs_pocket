@@ -3,4 +3,5 @@
     <cache-path
         name="update_apks"
         path="updates/" />
+    <cache-path name="trend_exports" path="trend-exports/" />
 </paths>

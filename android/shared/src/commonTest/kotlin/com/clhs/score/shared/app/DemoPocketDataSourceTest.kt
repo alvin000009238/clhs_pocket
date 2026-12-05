@@ -77,11 +77,13 @@ class DemoPocketDataSourceTest {
     @Test
     fun weekScheduleCoversEachSlotOnceMarksChangesAndOnlyAgesToday() {
         val week = source.schedule(PocketScheduleScope.CURRENT_WEEK, wednesday(10, 35))
-        // FakeScheduleData removes Mon P4, modifies Tue P3 and adds Wed P8.
-        assertEquals(3, week.changeCount)
+        // FakeScheduleData removes Mon P4, modifies Tue P3, adds Wed P8 and moves Thu P6 and Fri P8 to other rooms.
+        assertEquals(5, week.changeCount)
         assertEquals(PocketCellChange.CANCELLED, week.cells.first { it.id == "1-4" }.change)
         assertEquals(PocketCellChange.CHANGED, week.cells.first { it.id == "2-3" }.change)
         assertEquals(PocketCellChange.ADDED, week.cells.single { it.dayOfWeek == 3 && it.period + it.span - 1 == 8 }.change)
+        assertEquals(PocketCellChange.CHANGED, week.cells.single { it.dayOfWeek == 4 && 6 in it.period until it.period + it.span }.change)
+        assertEquals(PocketCellChange.CHANGED, week.cells.single { it.dayOfWeek == 5 && 8 in it.period until it.period + it.span }.change)
         week.cells.groupBy { it.dayOfWeek }.values.forEach { day ->
             val covered = day.flatMap { cell -> (cell.period until cell.period + cell.span) }
             assertEquals(covered.distinct(), covered, "a period is rendered twice")
@@ -93,8 +95,8 @@ class DemoPocketDataSourceTest {
 
         val semester = source.schedule(PocketScheduleScope.SEMESTER, wednesday(10, 35))
         assertEquals(0, semester.changeCount)
-        // Thursday P6 is free: the grid keeps the period and later lessons stay in their own rows.
-        assertTrue(semester.cells.none { it.dayOfWeek == 4 && 6 in it.period until it.period + it.span })
+        // Lessons after a different-subject neighbour stay in their own rows.
+        assertEquals("地科", semester.cells.single { it.dayOfWeek == 4 && 6 in it.period until it.period + it.span }.subject)
         assertEquals(7, semester.cells.single { it.dayOfWeek == 4 && it.subject == "社團" }.period)
         // Only Friday has a period-8 lesson in the semester table, so period 8 stays visible.
         assertEquals((1..8).toList(), semester.periods.map { it.number })

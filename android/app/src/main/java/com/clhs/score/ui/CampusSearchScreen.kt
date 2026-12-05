@@ -70,6 +70,7 @@ import com.clhs.score.ui.announcements.ANNOUNCEMENT_FOOTER_KEY
 import com.clhs.score.ui.announcements.announcementItemKey
 import com.clhs.score.viewmodel.SchoolAnnouncementsUiState
 import com.clhs.score.viewmodel.SchoolCalendarUiState
+import com.clhs.score.viewmodel.calendarSearchTerms
 import com.clhs.score.ui.theme.PocketMotion
 import kotlinx.coroutines.delay
 import java.time.format.DateTimeFormatter
@@ -118,6 +119,7 @@ fun CampusSearchScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
     val query = searchText.trim()
+    val calendarTerms = remember(query) { calendarSearchTerms(query) }
     val events = remember(calendar.events, calendar.searchQuery) { calendar.visibleEvents }
     val messages = remember(announcements.announcements, unreadIds) {
         orderAnnouncements(announcements.announcements, unreadIds)
@@ -249,8 +251,10 @@ fun CampusSearchScreen(
                                             }
                                         }
                                     },
-                                    supportingContent = event.location?.let { location -> { Text(location) } },
-                                ) { Text(highlightedSearchText(event.title, query),
+                                    supportingContent = event.location?.let { location ->
+                                        { Text(highlightedSearchText(location, calendarTerms)) }
+                                    },
+                                ) { Text(highlightedSearchText(event.title, calendarTerms),
                                     style = MaterialTheme.typography.titleMedium,
                                     maxLines = 3, overflow = TextOverflow.Ellipsis) }
                             }
@@ -323,11 +327,18 @@ private val campusEventDateFormatter = DateTimeFormatter.ofPattern("MM/dd")
 private val campusEventWeekdayFormatter = DateTimeFormatter.ofPattern("EEE", Locale.TAIWAN)
 private val campusEventAccessibleDateFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd EEEE", Locale.TAIWAN)
 
-internal fun highlightedSearchText(text: String, query: String): AnnotatedString = buildAnnotatedString {
+internal fun highlightedSearchText(text: String, query: String): AnnotatedString =
+    highlightedSearchText(text, listOf(query))
+
+internal fun highlightedSearchText(text: String, terms: List<String>): AnnotatedString = buildAnnotatedString {
     append(text)
-    if (query.isNotBlank()) {
-        Regex(Regex.escape(query), RegexOption.IGNORE_CASE).findAll(text).forEach { match ->
-            addStyle(SpanStyle(fontWeight = FontWeight.Bold), match.range.first, match.range.last + 1)
+    for (term in terms) {
+        if (term.isBlank()) continue
+        var start = text.indexOf(term, ignoreCase = true)
+        while (start >= 0) {
+            val end = start + term.length
+            addStyle(SpanStyle(fontWeight = FontWeight.Bold), start, end)
+            start = text.indexOf(term, startIndex = end, ignoreCase = true)
         }
     }
 }

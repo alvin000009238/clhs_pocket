@@ -1,9 +1,9 @@
 package com.clhs.score.data
 
 import com.clhs.score.shared.math.BigDecimal
-import com.clhs.score.shared.math.decimalValueOf
 import com.clhs.score.shared.math.DECIMAL_ZERO
 import com.clhs.score.shared.math.RoundingMode
+import com.clhs.score.shared.math.decimalValueOf
 import com.clhs.score.shared.math.minus
 import com.clhs.score.shared.math.plus
 import com.clhs.score.shared.math.times
@@ -191,7 +191,7 @@ object SimulatorCredits {
         return Inference(status, rankedCandidates, possibleTotals, nodes, truncation)
     }
 
-    internal fun isCoreSubject(name: String): Boolean =
+    fun isCoreSubject(name: String): Boolean =
         name in setOf("國", "數", "英") ||
             listOf("國文", "國語文", "數學", "英文", "英語文").any(name::contains)
 
