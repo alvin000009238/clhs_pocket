@@ -681,6 +681,28 @@ final class LiveDataController {
                         scheduleRevision += 1
                     }
                 }
+                // Android #288: once this week's last class day is over, next week is planned too; an
+                // unpublished next week leaves the current one in place.
+                if scope == .currentWeek, let report, PocketSchedules.shared.needsNextWeek(report: report),
+                   let next = try? await backend.call({
+                       try await $0.fetchScheduleWeek(
+                           session: session, yearValue: chosenYear, year: parts[0], term: parts[1], classNo: classNo, weekOffset: 1, token: $1
+                       )
+                   }),
+                   self.session?.authorizationId == session.authorizationId {
+                    let nextReport: ScheduleReport? = switch next {
+                    case let value as ScheduleFetchResultAvailable: value.report
+                    case let value as ScheduleFetchResultEmpty: value.report
+                    default: nil
+                    }
+                    if let nextReport {
+                        live.putSchedule(classValue: classValue, report: nextReport)
+                        if isChosen(classValue: classValue, yearValue: chosenYear) {
+                            if !classValue.isEmpty { live.putSchedule(classValue: "", report: nextReport) }
+                            scheduleRevision += 1
+                        }
+                    }
+                }
                 publish()
             }
         } catch { note(error, for: session) }

@@ -150,8 +150,11 @@ struct ExamComparisonView: View {
     @State private var picking: Bool?
 
     var body: some View {
+        // Reports loaded by the task below bump the data revision, which redraws the comparison.
+        let _ = model.dataSource
         let targetValue = target ?? targetExam
-        let baseValue = base ?? PocketGradeInsights.shared.defaultBase(targetExam: targetValue)
+        // The base follows the exam the comparison opened on, not later target changes.
+        let baseValue = base ?? PocketGradeInsights.shared.defaultBase(targetExam: targetExam)
         let comparison = baseValue.flatMap { PocketGradeInsights.shared.comparison(baseExam: $0, targetExam: targetValue) }
         ScrollView {
             VStack(alignment: .leading, spacing: PocketMetrics.sectionSpacing) {
@@ -273,7 +276,7 @@ struct ExamComparisonView: View {
             switch sort {
             case 1: return items.filter(\.hasDelta).sorted { $0.delta > $1.delta } + items.filter { !$0.hasDelta }
             case 2: return items.filter(\.hasDelta).sorted { $0.delta < $1.delta } + items.filter { !$0.hasDelta }
-            case 3: return items.sorted { $0.zDelta > $1.zDelta }
+            case 3: return items.filter(\.hasZDelta).sorted { $0.zDelta > $1.zDelta } + items.filter { !$0.hasZDelta }
             default: return items
             }
         }()
