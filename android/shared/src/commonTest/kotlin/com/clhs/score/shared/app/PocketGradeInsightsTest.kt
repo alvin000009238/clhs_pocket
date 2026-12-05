@@ -8,7 +8,12 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PocketGradeInsightsTest {
-    private val exam = FakeData.CURRENT_EXAM_VALUE
+    /** The term + exam key the grade screens pass around for the newest demo exam. */
+    private val exam: String
+        get() {
+            PocketData.useDemo()
+            return assertNotNull(PocketGradeInsights.examRef(FakeData.CURRENT_EXAM_VALUE)).examValue
+        }
 
     @Test
     fun examNavigationStepsThroughTermsInSchoolOrder() {
@@ -63,5 +68,34 @@ class PocketGradeInsightsTest {
         val state = simulator.state()
         assertTrue(state.averageText.replace(",", "").toDouble() >= 85.0)
         assertTrue(state.rows.filter { it.name in names.drop(1) }.none { it.isAdjusted })
+    }
+
+    @Test
+    fun examRefsKeepTheTermWhenExamCodesRepeat() {
+        PocketData.useDemo()
+        val previous = assertNotNull(PocketGradeInsights.adjacent(exam).previous)
+        assertTrue("|" in previous.examValue, "a ref names its term as well as the exam code")
+        assertEquals(previous.examValue, PocketGradeInsights.examRef(previous.examValue)?.examValue)
+    }
+
+    @Test
+    fun targetReversalUsesDecimalMath() {
+        PocketData.useDemo()
+        val simulator = assertNotNull(PocketGrades.simulator(exam))
+        assertEquals(0, simulator.applyTarget(100.0, emptyList()), "full marks everywhere reach a 100 target")
+        assertEquals(0, simulator.applyTarget(87.35, emptyList()))
+        val scores = simulator.state().rows.filter { it.canSimulate && it.isIncluded }.map { it.scoreText }.distinct()
+        assertEquals(listOf("87.35"), scores, "the requirement is applied as is, not rounded up to 88")
+    }
+
+    @Test
+    fun relativeSortKeyIsTheClassAverageGapChange() {
+        val base = assertNotNull(PocketGradeInsights.defaultBase(exam))
+        val subjects = assertNotNull(PocketGradeInsights.comparison(base, exam)).subjects
+        assertTrue(subjects.any { it.hasZDelta })
+        assertTrue(
+            subjects.all { it.hasZDelta == it.metrics.any { metric -> metric.label == "相對班均變化" } },
+            "the 相對實力進步 key is the shown class-average change, and missing data is marked",
+        )
     }
 }
