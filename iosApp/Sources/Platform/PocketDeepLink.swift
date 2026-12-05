@@ -44,8 +44,11 @@ extension AppModel {
         guard hasCompletedOnboarding else { return }
         Self.dismissPresentedSheets()
         showingPersonal = false
+        showingDashboardEditor = false
         selectedTab = link.tab
         paths[link.tab] = link.route.map { [$0] } ?? []
+        // After this update, so the closed editor can be presented again.
+        Task { reopenDashboardEditorIfNeeded() }
     }
 
     /// Closes every sheet, popover and cover in the app's own windows, whichever page presented it,

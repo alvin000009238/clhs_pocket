@@ -623,6 +623,16 @@ final class AppModel {
             selectedTab = tab
             usage.record(UsageMetric(tab: tab))
         }
+        reopenDashboardEditorIfNeeded()
+    }
+
+    /// The home editor, presented from the root so it does not depend on which tab is on screen.
+    var showingDashboardEditor = false
+
+    /// An unsaved home draft outlives a deep link, as Android keeps Overview editing across a
+    /// notification; the editor comes back with it whenever 首頁 is selected.
+    func reopenDashboardEditorIfNeeded() {
+        if selectedTab == .home, dashboardHasChanges, !showingDashboardEditor { showingDashboardEditor = true }
     }
 
     /// An alert opens its tab at the root: 成績 on the newest exam, 課表 on the changed week.

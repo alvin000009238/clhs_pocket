@@ -20,6 +20,9 @@ struct RootView: View {
         .sheet(isPresented: Binding(get: { model.showingLogin }, set: { model.showingLogin = $0 })) {
             LoginView()
         }
+        .sheet(isPresented: Binding(get: { model.showingDashboardEditor }, set: { model.showingDashboardEditor = $0 })) {
+            DashboardEditorView()
+        }
         .pocketPrivacyProtected(lock: model.lock)
         .task(id: [scenePhase == .active, model.lock.isLocked]) {
             // Personal data is not fetched or decoded behind the lock screen.
