@@ -185,13 +185,15 @@ final class PersonalCalendarStore {
     }
 
     /// Android's importLegacyCountdowns: one write adds the events not stored yet and records every
-    /// imported id. Titles keep their original length.
+    /// imported id. Titles keep their original length. An id imported before is never added again, so
+    /// restoring an old backup does not bring back events the student deleted.
     func importLegacyCountdowns(_ imports: [PersonalCalendarEvent]) throws {
         guard !imports.isEmpty else { return }
         guard !readFailed else { throw StoreError.unreadable }
         guard imports.allSatisfy({ $0.isValid(titleLimit: .max) }) else { throw StoreError.invalid }
         var seen = Set<String>()
-        let pending = imports.filter { seen.insert($0.id).inserted }
+        let pending = imports.filter { seen.insert($0.id).inserted && !importedCountdownIds.contains($0.id) }
+        guard !pending.isEmpty else { return }
         let existing = Set(events.map(\.id))
         let added = pending.filter { !existing.contains($0.id) }
         let imported = importedCountdownIds.union(pending.map(\.id))

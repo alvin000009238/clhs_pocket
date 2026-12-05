@@ -58,6 +58,19 @@ final class PersonalCalendarTests: XCTestCase {
         XCTAssertEqual(PersonalCalendarStore(url: url).event(id: imported.id)?.title.count, 149)
     }
 
+    func testRestoringTheSameCountdownsAgainDoesNotRecreateDeletedEvents() throws {
+        let store = PersonalCalendarStore(url: url)
+        let imported = event("畢業旅行")
+        try store.importLegacyCountdowns([imported, imported])
+        XCTAssertEqual(store.events.map(\.id), [imported.id])
+
+        try store.delete(id: imported.id)
+        let restored = PersonalCalendarStore(url: url)
+        XCTAssertEqual(restored.importedCountdownIds, [imported.id])
+        try restored.importLegacyCountdowns([imported, event("新的倒數")])
+        XCTAssertEqual(PersonalCalendarStore(url: url).events.map(\.title), ["新的倒數"])
+    }
+
     func testRejectsInvalidEventsDuplicatesAndMissingEdits() throws {
         let store = PersonalCalendarStore(url: url)
         let saved = event()
