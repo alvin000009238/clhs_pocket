@@ -208,11 +208,25 @@ kotlin {
     }
 }
 
+if (providers.gradleProperty("enableComposeCompilerMetrics").map { it.toBoolean() }.getOrElse(false)) {
+    composeCompiler {
+        reportsDestination = layout.buildDirectory.dir("compose_compiler")
+        metricsDestination = layout.buildDirectory.dir("compose_compiler")
+    }
+}
+
+val enableMicrobenchmarks = providers.gradleProperty("enableMicrobenchmarks")
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
 tasks.withType<Test>().configureEach {
     testLogging.exceptionFormat = TestExceptionFormat.FULL
     // DataStore bundles protobuf using Unsafe; remove after upstream fixes it.
     // JEP 498 compatibility is limited to test JVMs, not the Gradle daemon or Android app.
     jvmArgs("--sun-misc-unsafe-memory-access=allow")
+    if (!enableMicrobenchmarks) {
+        exclude("com/clhs/score/microbench/**")
+    }
 }
 
 baselineProfile {
