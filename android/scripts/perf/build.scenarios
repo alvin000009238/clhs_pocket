@@ -21,6 +21,7 @@ config_cache_miss {
 incremental_non_abi {
     title = "assembleDemoDebug after non-ABI Kotlin change"
     tasks = [":app:assembleDemoDebug"]
+    gradle-args = ["--no-build-cache"]
     apply-non-abi-change-to = "app/src/main/java/com/clhs/score/data/SettingsRepository.kt"
     warm-ups = 3
     iterations = 10
@@ -29,6 +30,7 @@ incremental_non_abi {
 incremental_abi {
     title = "assembleDemoDebug after ABI Kotlin change"
     tasks = [":app:assembleDemoDebug"]
+    gradle-args = ["--no-build-cache"]
     apply-abi-change-to = "app/src/main/java/com/clhs/score/data/SettingsRepository.kt"
     warm-ups = 3
     iterations = 10
@@ -37,6 +39,7 @@ incremental_abi {
 clean_demo_debug {
     title = "clean assembleDemoDebug (warm daemon)"
     tasks = [":app:assembleDemoDebug"]
+    gradle-args = ["--no-build-cache"]
     cleanup-tasks = ["clean"]
     warm-ups = 2
     iterations = 6
@@ -45,6 +48,7 @@ clean_demo_debug {
 clean_production_release {
     title = "clean assembleProductionRelease (warm daemon, R8)"
     tasks = [":app:assembleProductionRelease"]
+    gradle-args = ["--no-build-cache"]
     cleanup-tasks = ["clean"]
     warm-ups = 1
     iterations = 4
