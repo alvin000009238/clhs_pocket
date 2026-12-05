@@ -69,12 +69,17 @@ def mann_whitney_p(a, b):
     return math.erfc(max(z, 0.0) / math.sqrt(2))
 
 
+def relative_change(before, after):
+    # abs(): frameOverrunMs medians can be negative; a larger value must stay a positive change.
+    return 100.0 * (after - before) / abs(before) if before else 0.0
+
+
 def bootstrap_ci(a, b, rng, rounds=2000):
     deltas = []
     for _ in range(rounds):
         ma = statistics.median(rng.choices(a, k=len(a)))
         mb = statistics.median(rng.choices(b, k=len(b)))
-        deltas.append(100.0 * (mb - ma) / ma if ma else 0.0)
+        deltas.append(relative_change(ma, mb))
     deltas.sort()
     return deltas[int(0.025 * rounds)], deltas[int(0.975 * rounds) - 1]
 
@@ -85,6 +90,9 @@ def main(argv):
         i = argv.index("--seed"); seed = int(argv[i + 1]); argv = argv[:i] + argv[i + 2:]
     before, after = load(argv[0]), load(argv[1])
     rng = random.Random(seed)
+    for side, missing in (("after", before.keys() - after.keys()), ("before", after.keys() - before.keys())):
+        for name, metric in sorted(missing):
+            print(f"warning: {name} {metric} missing from {side}; not compared", file=sys.stderr)
     print("| benchmark | metric | before median | after median | change % | 95% CI % | p | significant |")
     print("|---|---|---:|---:|---:|---:|---:|---|")
     for key in sorted(before.keys() & after.keys()):
@@ -93,7 +101,7 @@ def main(argv):
         low, high = bootstrap_ci(a, b, rng)
         p = mann_whitney_p(a, b)
         significant = "yes" if p < 0.05 and (low > 0 or high < 0) else "no"
-        print(f"| {key[0]} | {key[1]} | {ma:.1f} | {mb:.1f} | {100.0 * (mb - ma) / ma:+.1f} | "
+        print(f"| {key[0]} | {key[1]} | {ma:.1f} | {mb:.1f} | {relative_change(ma, mb):+.1f} | "
               f"[{low:+.1f}, {high:+.1f}] | {p:.3f} | {significant} |")
 
 
