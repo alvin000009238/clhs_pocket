@@ -9,6 +9,7 @@ struct GradesView: View {
     @State private var loadingExam = false
     @State private var showsExport = false
     @State private var creditsExam: CreditsExam?
+    @State private var creditsRevision = 0
     /// Android's 成績／分析 tabs; scene storage keeps the tab when returning to the page.
     @SceneStorage("grades-tab") private var tab = 0
     @State private var filter = GradeSubjectFilter.all
@@ -75,7 +76,7 @@ struct GradesView: View {
         .refreshable { await reload(report) }
         .sensoryFeedback(.selection, trigger: examValue)
         .sensoryFeedback(.selection, trigger: tab)
-        .task(id: report.examValue) {
+        .task(id: "\(report.examValue)#\(creditsRevision)") {
             creditsJson = await model.account?.simulatorCredits(examValue: report.examValue)
         }
         .task(id: report.examValue + (report.isLoaded ? "" : "?")) {
@@ -94,8 +95,8 @@ struct GradesView: View {
             GradeExportSheet(terms: model.dataSource.gradeTerms(), initial: report.examValue)
         }
         // Bound to the exam it opened for, so a refresh that changes the exam on screen never
-        // redirects the draft.
-        .sheet(item: $creditsExam) {
+        // redirects the draft; credits are read again once it closes.
+        .sheet(item: $creditsExam, onDismiss: { creditsRevision += 1 }) {
             GradeCreditSettingsSheet(examValue: $0.examValue)
         }
         .toolbar {
