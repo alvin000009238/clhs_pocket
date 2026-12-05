@@ -50,17 +50,19 @@ struct GradesView: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("trend-overview")
-                            AnalysisCard(analysis: PocketGrades.shared.analysis(examValue: report.examValue, unused: false))
-                            if !report.strengths.isEmpty || !report.weaknesses.isEmpty {
-                                InsightCard(strengths: report.strengths, weaknesses: report.weaknesses)
-                            }
+                            tools(report: report)
                         }
                     } trailing: {
+                        // Android's order, then the iOS summary cards kept from before the sync.
                         VStack(spacing: PocketMetrics.cardSpacing) {
                             if let insight = PocketGradeInsights.shared.insight(examValue: report.examValue, creditsJson: creditsJson) {
                                 GradeInsightCards(insight: insight, examValue: report.examValue)
                             }
-                            tools(report: report)
+                            AnalysisCard(analysis: PocketGrades.shared.analysis(examValue: report.examValue, unused: false))
+                            if !report.strengths.isEmpty || !report.weaknesses.isEmpty {
+                                InsightCard(strengths: report.strengths, weaknesses: report.weaknesses)
+                            }
+                            actions(report: report)
                         }
                     }
                 }
@@ -123,22 +125,24 @@ struct GradesView: View {
         loadingExam = false
     }
 
-    /// Android groups the simulator and the line chart under 工具 below the analysis; the
-    /// simulator gets the larger tinted card because it is the tool students open most.
+    /// Android's `AnalysisToolsGroup`, right under 本學期加權平均.
     private func tools(report: PocketGradeReport) -> some View {
-        VStack(alignment: .leading, spacing: PocketMetrics.cardSpacing) {
-            PocketSectionHeader(title: "工具")
-                .padding(.top, 8)
+        VStack(spacing: 2) {
             NavigationLink(value: PocketRoute.simulator(exam: report.examValue)) {
-                SimulatorEntry(report: report)
+                AnalysisToolRow(title: "成績模擬器", symbol: "plus.forwardslash.minus", index: 0)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("grades-simulator")
             NavigationLink(value: PocketRoute.comparison(exam: report.examValue)) {
-                ToolEntry(title: "兩次段考對比", detail: "比較兩次考試的平均、排名與各科變化。", symbol: "arrow.left.arrow.right")
+                AnalysisToolRow(title: "兩次段考對比", symbol: "arrow.left.arrow.right", index: 1)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("grades-comparison")
+        }
+    }
+
+    private func actions(report: PocketGradeReport) -> some View {
+        Group {
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: PocketMetrics.cardSpacing))
                 : AnyLayout(HStackLayout(spacing: PocketMetrics.cardSpacing))
@@ -682,32 +686,6 @@ private struct GradeExportSheet: View {
     }
 }
 
-/// A 工具 row of the 分析 tab.
-struct ToolEntry: View {
-    let title: String
-    let detail: String
-    let symbol: String
-
-    var body: some View {
-        PocketCard {
-            HStack(spacing: 12) {
-                PocketIconTile(systemImage: symbol, size: 40, semantic: true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.headline).foregroundStyle(PocketColor.onSurface)
-                    Text(detail).font(.subheadline).foregroundStyle(PocketColor.onSurfaceVariant)
-                }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(PocketColor.onSurfaceVariant)
-                    .accessibilityHidden(true)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-    }
-}
-
 /// One card with 表現亮點 and 值得留意 groups, each row led by a colour rule bar (Android's
 /// insight cards); a single full-width card reads better on iPhone than two cramped halves.
 private struct InsightCard: View {
@@ -767,50 +745,33 @@ private struct InsightCard: View {
     }
 }
 
-private struct SimulatorEntry: View {
-    let report: PocketGradeReport
+/// Android's `AnalysisToolRow`: a segmented secondary-container row.
+private struct AnalysisToolRow: View {
+    let title: String
+    let symbol: String
+    let index: Int
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(PocketColor.onSecondaryContainer)
-                    .frame(width: 44, height: 44)
-                    .background(PocketColor.background.opacity(0.6), in: .circle)
-                    .accessibilityHidden(true)
-                Text("成績模擬器")
-                    .font(.headline)
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .opacity(0.7)
-                    .accessibilityHidden(true)
-            }
-            HStack(spacing: 10) {
-                tile("目前平均", report.averageText)
-                tile("科目", "\(report.subjects.count) 科")
-            }
+        let shape = UnevenRoundedRectangle(
+            cornerRadii: index == 0
+                ? .init(topLeading: 20, bottomLeading: 4, bottomTrailing: 4, topTrailing: 20)
+                : .init(topLeading: 4, bottomLeading: 20, bottomTrailing: 20, topTrailing: 4),
+            style: .continuous
+        )
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.body).frame(width: 24).accessibilityHidden(true)
+            Text(title).font(.subheadline.weight(.semibold))
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).accessibilityHidden(true)
         }
         .foregroundStyle(PocketColor.onSecondaryContainer)
-        .padding(PocketMetrics.cardPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PocketColor.secondaryContainer, in: .rect(cornerRadius: PocketMetrics.cardRadius, style: .continuous))
-        .contentShape(.rect(cornerRadius: PocketMetrics.cardRadius))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("成績模擬器，目前平均 \(report.averageText)，\(report.subjects.count) 科")
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+        .background(PocketColor.secondaryContainer, in: shape)
+        .contentShape(shape)
+        .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-    }
-
-    private func tile(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).opacity(0.8)
-            Text(value).font(.title3.weight(.semibold)).monospacedDigit()
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PocketColor.background.opacity(0.55), in: .rect(cornerRadius: PocketMetrics.innerRadius, style: .continuous))
     }
 }
 
