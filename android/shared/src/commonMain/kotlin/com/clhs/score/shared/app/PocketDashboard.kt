@@ -1,5 +1,7 @@
 package com.clhs.score.shared.app
 
+import com.clhs.score.data.PersonalCalendarEvent
+import com.clhs.score.data.PersonalCalendarTime
 import com.clhs.score.data.WeatherLocation
 import com.clhs.score.data.WeatherSource
 import com.clhs.score.data.YouBikeStation
@@ -13,8 +15,8 @@ import com.clhs.score.domain.overview.OverviewWidgetInstance
 import com.clhs.score.domain.overview.OverviewWidgetSize
 import com.clhs.score.domain.overview.countdownItem
 import com.clhs.score.domain.overview.defaultOverviewWidgets
-import com.clhs.score.shared.time.parseLocalDateOrNull
-import com.clhs.score.shared.time.parseLocalTimeOrNull
+import com.clhs.score.domain.overview.legacyPersonalCalendarEvent
+import com.clhs.score.shared.text.isCanonicalUuid
 import kotlinx.serialization.builtins.ListSerializer
 
 enum class PocketWidgetSettings { NONE, WEATHER, YOUBIKE, COUNTDOWN, LIST }
@@ -98,7 +100,7 @@ object PocketDashboard {
     )
     private val details = mapOf(
         "schedule" to "現在與下一堂課", "weather" to "指定地點的即時天氣", "youbike" to "指定站點的可借車輛",
-        "countdown" to "學校行程或自訂日期", "alerts" to "調課與成績更新", "calendar" to "接下來的學校行程",
+        "countdown" to "個人或學校行程", "alerts" to "調課與成績更新", "calendar" to "接下來的學校行程",
         "announcements" to "未讀、置頂與收藏的公告",
     )
     private val privateTypes = setOf("schedule", "alerts")
@@ -212,7 +214,7 @@ object PocketDashboard {
         val lockedIds = if (signedIn) emptySet() else instances.filter { it.type in privateTypes }.map { it.id }.toSet()
         val placements = place(instances, columns, lockedIds).associateBy { it.id }
         val ownSizes = OverviewLayoutEngine.pack(instances, columns).associateBy { it.id }
-        val overview = DemoCampus.overview(clock)
+        val overview = DemoCampus.overview(clock).copy(personalCalendarEvents = personalCalendarEvents())
         return instances.mapNotNull { widget ->
             val place = placements[widget.id] ?: return@mapNotNull null
             val definition = OverviewWidgetDefinitions[widget.type] ?: return@mapNotNull null
@@ -240,6 +242,7 @@ object PocketDashboard {
                     is OverviewWidgetConfig.Weather -> config.location.name
                     is OverviewWidgetConfig.YouBike -> config.station.name
                     is OverviewWidgetConfig.SchoolEvent -> countdown?.title ?: config.title.ifBlank { "尚未選擇行程" }
+                    is OverviewWidgetConfig.PersonalEvent -> countdown?.title ?: "找不到原本連結的個人行程"
                     is OverviewWidgetConfig.CustomCountdown -> "${config.title} · ${config.date}"
                     is OverviewWidgetConfig.ListItems -> "最多 ${config.limit} 則"
                     else -> details[widget.type].orEmpty()
@@ -248,6 +251,7 @@ object PocketDashboard {
                     is OverviewWidgetConfig.Weather -> config.location.id
                     is OverviewWidgetConfig.YouBike -> config.station.id
                     is OverviewWidgetConfig.SchoolEvent -> config.eventId
+                    is OverviewWidgetConfig.PersonalEvent -> config.eventId
                     else -> ""
                 },
                 limit = list?.limit ?: 0,
@@ -329,9 +333,14 @@ object PocketDashboard {
                 val events = DemoCampus.upcomingEvents(clock)
                 val event = events.firstOrNull { it.id !in used } ?: events.firstOrNull()
                 // The calendar may not be loaded yet (offline, first launch) or hold nothing upcoming:
-                // the widget then starts as a custom countdown the student can edit.
-                if (event != null) OverviewWidgetConfig.SchoolEvent(event.id, event.title)
-                else OverviewWidgetConfig.CustomCountdown("倒數日", clock.date().toString())
+                // the widget then counts down to a personal event, or starts as a legacy countdown that
+                // becomes a personal event the student can edit.
+                val personal = personalEvents.firstOrNull()
+                when {
+                    event != null -> OverviewWidgetConfig.SchoolEvent(event.id, event.title)
+                    personal != null -> OverviewWidgetConfig.PersonalEvent(personal.id)
+                    else -> OverviewWidgetConfig.CustomCountdown("倒數日", clock.date().toString())
+                }
             }
             "calendar" -> OverviewWidgetConfig.ListItems(3)
             "announcements" -> OverviewWidgetConfig.ListItems(2)
@@ -376,15 +385,57 @@ object PocketDashboard {
         if (widget.type == "countdown") widget.withConfig(OverviewWidgetConfig.SchoolEvent(event.id, event.title)) else widget
     }
 
-    /** [date] is `yyyy-MM-dd`; [time] is `HH:mm` or blank for a whole-day countdown. Invalid input is ignored. */
-    fun setCustomCountdown(layout: String, id: String, title: String, date: String, time: String): String =
-        update(layout, id) { widget ->
-            val valid = title.isNotBlank() && parseLocalDateOrNull(date) != null &&
-                (time.isBlank() || parseLocalTimeOrNull(time) != null)
-            if (widget.type == "countdown" && valid) {
-                widget.withConfig(OverviewWidgetConfig.CustomCountdown(title.trim(), date, time.ifBlank { null }))
-            } else widget
+    /** Points a countdown widget at a personal event (Android `OverviewWidgetConfig.PersonalEvent`). */
+    fun setPersonalEvent(layout: String, id: String, eventId: String): String = update(layout, id) { widget ->
+        val config = OverviewWidgetConfig.PersonalEvent(eventId)
+        if (widget.type == "countdown" && isCanonicalUuid(eventId)) widget.withConfig(config) else widget
+    }
+
+    /** Adds a countdown widget for a personal event, as the calendar's 加入首頁倒數元件 does on Android. */
+    fun addPersonalCountdown(layout: String, eventId: String): String {
+        if (!isCanonicalUuid(eventId)) return layout
+        return encode(decode(layout) + OverviewWidgetInstance.create("countdown", OverviewWidgetConfig.PersonalEvent(eventId)))
+    }
+
+    /** Whether an enabled countdown widget already counts down to [eventId]. */
+    fun hasCountdown(layout: String, eventId: String): Boolean = decode(layout).any { widget ->
+        widget.enabled && when (val config = widget.config()) {
+            is OverviewWidgetConfig.SchoolEvent -> config.eventId == eventId
+            is OverviewWidgetConfig.PersonalEvent -> config.eventId == eventId
+            else -> false
         }
+    }
+
+    /**
+     * The device's personal events, which the countdown widgets read. The store lives on the device
+     * (Swift), so it hands its events over before the widgets are built.
+     */
+    fun setPersonalEvents(events: List<PocketPersonalEvent>) {
+        personalEvents = events.mapNotNull { it.model() }
+    }
+
+    private var personalEvents: List<PersonalCalendarEvent> = emptyList()
+
+    private fun personalCalendarEvents() = personalEvents.mapNotNull { runCatching { it.asCalendarEvent() }.getOrNull() }
+
+    /** Legacy custom countdowns still in [layout], each with the personal event Android migrates it to. */
+    fun legacyCountdowns(layout: String): List<PocketLegacyCountdown> = decode(layout).mapNotNull { widget ->
+        widget.legacyPersonalCalendarEvent()?.let { PocketLegacyCountdown(widget.id, PocketPersonalEvent.of(it)) }
+    }
+
+    /**
+     * Turns the legacy countdowns whose personal event was imported ([eventIds]) into personal-event
+     * countdowns. The others keep their original configuration, as Android does when the import fails.
+     */
+    fun migrateCountdowns(layout: String, eventIds: List<String>): String {
+        val imported = eventIds.toSet()
+        val widgets = decode(layout)
+        val migrated = widgets.map { widget ->
+            val event = widget.legacyPersonalCalendarEvent()
+            if (event != null && event.id in imported) widget.withConfig(OverviewWidgetConfig.PersonalEvent(event.id)) else widget
+        }
+        return if (migrated == widgets) layout else encode(migrated)
+    }
 
     fun setListLimit(layout: String, id: String, limit: Int): String = update(layout, id) { widget ->
         val current = widget.config() as? OverviewWidgetConfig.ListItems ?: return@update widget
@@ -514,3 +565,33 @@ internal object DemoLive {
         )
     }
 }
+
+/**
+ * A personal event as the device store keeps it: whole days ([startDate] to the exclusive
+ * [endDateExclusive], `yyyy-MM-dd`) when [isAllDay], otherwise epoch milliseconds.
+ */
+data class PocketPersonalEvent(
+    val id: String,
+    val title: String,
+    val isAllDay: Boolean,
+    val startDate: String,
+    val endDateExclusive: String,
+    val startMillis: Long,
+    val endMillis: Long,
+) {
+    internal fun model(): PersonalCalendarEvent? = runCatching {
+        val time = if (isAllDay) PersonalCalendarTime.AllDay(startDate, endDateExclusive)
+        else PersonalCalendarTime.Timed(startMillis, endMillis)
+        PersonalCalendarEvent(id, title, time).also { it.validate() }
+    }.getOrNull()
+
+    internal companion object {
+        fun of(event: PersonalCalendarEvent): PocketPersonalEvent = when (val time = event.time) {
+            is PersonalCalendarTime.AllDay -> PocketPersonalEvent(event.id, event.title, true, time.startDate, time.endDateExclusive, 0, 0)
+            is PersonalCalendarTime.Timed -> PocketPersonalEvent(event.id, event.title, false, "", "", time.startMillis, time.endMillis)
+        }
+    }
+}
+
+/** A legacy custom countdown widget and the personal event it becomes. */
+data class PocketLegacyCountdown(val widgetId: String, val event: PocketPersonalEvent)

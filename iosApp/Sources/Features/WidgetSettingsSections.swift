@@ -230,33 +230,90 @@ struct YouBikeWidgetSettings: View {
     }
 }
 
-/// School-event countdown: the calendar's upcoming events, filtered by a search like Android's.
+/// Countdown target: a personal or school event, filtered by source and search like Android's.
 struct CountdownEventChoices: View {
+    private enum Source: String, CaseIterable, Identifiable {
+        case all = "全部", personal = "個人", school = "學校"
+        var id: Self { self }
+    }
+
     @Environment(AppModel.self) private var model
     let widget: PocketWidget
     @State private var query = ""
+    @State private var source = Source.all
+    @State private var creating: PersonalEventEditor.Request?
 
     var body: some View {
-        let events = PocketDashboard.shared.countdownEvents(clock: model.clock)
         let input = query.trimmingCharacters(in: .whitespaces)
-        let shown = input.isEmpty ? events : events.filter { $0.title.localizedCaseInsensitiveContains(input) }
-        Section {
-            if !widget.selectionId.isEmpty && !events.contains(where: { $0.id == widget.selectionId }) {
-                Text("原行程已不在資料中，可保留設定或重新選擇")
-                    .font(.footnote).foregroundStyle(PocketColor.onSurfaceVariant)
+        let matches = { (title: String) in input.isEmpty || title.localizedCaseInsensitiveContains(input) }
+        let events = PocketDashboard.shared.countdownEvents(clock: model.clock)
+        let now = model.now
+        let personal = model.personalCalendar.events
+            .filter { ($0.bounds?.end ?? .distantPast) > now && matches($0.title) }
+            .sorted { ($0.bounds?.start ?? .distantPast) < ($1.bounds?.start ?? .distantPast) }
+        let school = events.filter { matches($0.title) }
+        let selected = widget.selectionId
+        Group {
+            Section {
+                if !selected.isEmpty && !events.contains(where: { $0.id == selected })
+                    && model.personalCalendar.event(id: selected) == nil {
+                    Text("找不到原本連結的行程，請重新選擇。")
+                        .font(.footnote).foregroundStyle(PocketColor.onSurfaceVariant)
+                }
+                Picker("來源", selection: $source) {
+                    ForEach(Source.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("countdown-source")
+                SearchField(prompt: "搜尋個人或學校行程", text: $query, identifier: "countdown-search")
+                Button("新增個人行程", systemImage: "plus") { creating = .init(event: nil, day: now) }
+                    .disabled(model.personalCalendar.readFailed)
+                    .accessibilityIdentifier("countdown-new-personal")
             }
-            SearchField(prompt: "搜尋行事曆", text: $query, identifier: "countdown-search")
-            if shown.isEmpty {
-                Text("找不到符合的行程").foregroundStyle(PocketColor.onSurfaceVariant)
-            }
-            ForEach(shown) { item in
-                ChoiceRow(title: item.title, detail: item.detail, selected: item.id == widget.selectionId, identifier: "choice-\(item.id)") {
-                    model.editDashboard { $0.setSchoolEvent(layout: $1, id: widget.id, eventId: item.id, clock: model.clock) }
+            if source != .school {
+                Section("個人行程") {
+                    if model.personalCalendar.readFailed {
+                        Button("個人行程讀取失敗，重試") { model.personalCalendar.reload() }
+                    } else if personal.isEmpty {
+                        Text("沒有符合的個人行程").foregroundStyle(PocketColor.onSurfaceVariant)
+                    }
+                    ForEach(personal) { event in
+                        ChoiceRow(title: event.title, detail: Self.detail(event), selected: event.id == selected,
+                                  identifier: "choice-\(event.id)") { choose(event) }
+                    }
                 }
             }
-        } header: {
-            Text("行程")
+            if source != .personal {
+                Section("學校行程") {
+                    if school.isEmpty {
+                        Text("沒有符合的學校行程").foregroundStyle(PocketColor.onSurfaceVariant)
+                    }
+                    ForEach(school) { item in
+                        ChoiceRow(title: item.title, detail: item.detail, selected: item.id == selected,
+                                  identifier: "choice-\(item.id)") {
+                            model.editDashboard {
+                                $0.setSchoolEvent(layout: $1, id: widget.id, eventId: item.id, clock: model.clock)
+                            }
+                        }
+                    }
+                }
+            }
         }
+        .sheet(item: $creating) { request in
+            PersonalEventEditor(request: request, onSaved: { event in
+                choose(event)
+                source = .personal
+            })
+        }
+    }
+
+    private func choose(_ event: PersonalCalendarEvent) {
+        model.editDashboard { $0.setPersonalEvent(layout: $1, id: widget.id, eventId: event.id) }
+    }
+
+    private static func detail(_ event: PersonalCalendarEvent) -> String {
+        guard let start = event.bounds?.start else { return "" }
+        return event.isAllDay ? SchoolCalendar.key(start) : "\(SchoolCalendar.key(start)) \(SchoolCalendar.time(start))"
     }
 }
 
