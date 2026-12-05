@@ -8,6 +8,8 @@ struct GradesView: View {
     @State private var examValue: String?
     @State private var loadingExam = false
     @State private var showsExport = false
+    @State private var showsCredits = false
+    @State private var showsReminders = false
     /// Android's 成績／分析 tabs; scene storage keeps the tab when returning to the page.
     @SceneStorage("grades-tab") private var tab = 0
     @State private var filter = GradeSubjectFilter.all
@@ -95,6 +97,35 @@ struct GradesView: View {
         .navigationTitle(PocketTab.grades.title)
         .sheet(isPresented: $showsExport) {
             GradeExportSheet(terms: model.dataSource.gradeTerms(), initial: report.examValue)
+        }
+        .sheet(isPresented: $showsCredits) {
+            GradeCreditSettingsSheet(examValue: report.examValue)
+        }
+        .sheet(isPresented: $showsReminders) {
+            NavigationStack {
+                NotificationSettingsView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("完成") { showsReminders = false } }
+                    }
+            }
+        }
+        .toolbar {
+            // Android's grades overflow menu.
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("學分設定", systemImage: "number") { showsCredits = true }
+                        .disabled(!report.isLoaded)
+                        .accessibilityIdentifier("grades-menu-credits")
+                    Button("段考更新提醒", systemImage: "bell") { showsReminders = true }
+                        .accessibilityIdentifier("grades-menu-reminders")
+                    Button("匯出成績", systemImage: "square.and.arrow.down") { showsExport = true }
+                        .disabled(source.gradeTerms().isEmpty)
+                        .accessibilityIdentifier("grades-menu-export")
+                } label: {
+                    Label("更多", systemImage: "ellipsis")
+                }
+                .accessibilityIdentifier("grades-menu")
+            }
         }
     }
 
