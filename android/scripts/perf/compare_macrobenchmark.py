@@ -8,6 +8,7 @@ relative median change and a two-sided Mann-Whitney U p-value (normal
 approximation, tie-corrected). A change counts as significant only when the
 confidence interval excludes zero and p < 0.05.
 """
+import gzip
 import json
 import math
 import random
@@ -16,7 +17,8 @@ import sys
 
 
 def load(path):
-    with open(path, encoding="utf-8") as handle:
+    opener = gzip.open if str(path).endswith(".gz") else open
+    with opener(path, "rt", encoding="utf-8") as handle:
         data = json.load(handle)
     out = {}
     for bench in data["benchmarks"]:

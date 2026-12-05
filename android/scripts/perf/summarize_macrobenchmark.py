@@ -3,6 +3,7 @@
 
 Usage: summarize_macrobenchmark.py <benchmarkData.json> [...] [--csv out.csv]
 """
+import gzip
 import json
 import statistics
 import sys
@@ -19,7 +20,8 @@ def percentile(values, pct):
 
 
 def rows(path):
-    with open(path, encoding="utf-8") as handle:
+    opener = gzip.open if str(path).endswith(".gz") else open
+    with opener(path, "rt", encoding="utf-8") as handle:
         data = json.load(handle)
     for bench in data.get("benchmarks", []):
         name = f"{bench.get('className', '').split('.')[-1]}.{bench['name']}"
