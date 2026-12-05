@@ -8,7 +8,9 @@ iterations="${2:-15}"
 filter="${3:-com.clhs.score.benchmark.StartupBenchmark}"
 : "${ANDROID_SERIAL:?pin the device with ANDROID_SERIAL}"
 out="build/perf/macro/$label"
-rm -rf "$out"
+case "$label" in ""|.*|*/*) echo "label must be a plain directory name" >&2; exit 2;; esac
+# Never mix traces from two runs or overwrite earlier results: each run needs a new label.
+[ ! -e "$out" ] || { echo "$out already exists; choose a new label" >&2; exit 2; }
 mkdir -p "$out"
 status=0
 results=benchmark/build/outputs/connected_android_test_additional_output
