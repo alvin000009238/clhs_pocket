@@ -292,6 +292,7 @@ internal fun ExamComparisonContent(
             title = if (isTarget) "對照考試" else "基準考試",
             structure = structure,
             selectedRef = if (isTarget) state.targetRef else state.baseRef,
+            unavailableRef = if (isTarget) state.baseRef else state.targetRef,
             onSelect = { ref ->
                 pickingTarget = null
                 if (isTarget) onSelectTarget(ref) else onSelectBase(ref)
@@ -551,6 +552,7 @@ private fun ExamRefSelectionSheet(
     title: String,
     structure: List<YearTermOption>,
     selectedRef: HistoryExamRef?,
+    unavailableRef: HistoryExamRef?,
     onSelect: (HistoryExamRef) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -618,6 +620,7 @@ private fun ExamRefSelectionSheet(
                         val isSelected = selectedRef?.yearValue == yearTerm.value && selectedRef.examValue == exam.value
                         SegmentedListItem(
                             onClick = { onSelect(ref) },
+                            enabled = ref.yearValue != unavailableRef?.yearValue || ref.examValue != unavailableRef.examValue,
                             shapes = ListItemDefaults.segmentedShapes(index = idx, count = reversed.size),
                             colors = ListItemDefaults.segmentedColors(
                                 containerColor = if (isSelected) {

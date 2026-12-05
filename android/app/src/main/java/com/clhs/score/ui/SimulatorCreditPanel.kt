@@ -146,8 +146,8 @@ internal fun SimulatorCreditPanel(
                         style = MaterialTheme.typography.titleLarge,
                     )
                     Text("$source · $comparison", style = MaterialTheme.typography.bodySmall)
-                    val officialTotal = report.examSummary?.totalScoreDisplay?.ifBlank { "--" } ?: "--"
-                    val officialAverage = report.examSummary?.averageScoreDisplay?.ifBlank { "--" } ?: "--"
+                    val officialTotal = report.examSummary?.totalScoreDisplay?.takeIf { SimulatorCredits.summaryTotal(it) != null } ?: "--"
+                    val officialAverage = report.examSummary?.averageScoreDisplay?.takeIf { SimulatorCredits.summaryAverage(it) != null } ?: "--"
                     val computedTotal = verification?.calculation?.weightedTotal?.stripTrailingZeros()?.toPlainString() ?: "--"
                     val computedAverage = verification?.calculation?.weightedAverage
                         ?.setScale(2, java.math.RoundingMode.HALF_UP)?.toPlainString() ?: "--"

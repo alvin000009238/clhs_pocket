@@ -11,6 +11,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -33,6 +34,24 @@ class SubjectTrendStateOwnerTest {
 
         assertEquals(setOf("英文"), owner.state.value.selectedSubjectKeys)
         assertEquals(callsAfterLoad, repository.fetchCalls.size)
+    }
+
+    @Test
+    fun partialFailureKeepsTheExamLabelAndTheGapInTheSeries() = runTest {
+        val term = FakeData.structure.last()
+        val missedExam = term.exams[1]
+        val repository = RecordingGradeRepository(setOf(missedExam.value))
+        val owner = SubjectTrendStateOwner(repository, NoOpAnalyticsLogger, this)
+
+        owner.initialize(listOf(term), SESSION)
+        runCurrent()
+
+        val result = owner.state.value
+        assertEquals("部分資料無法載入", result.errorMessage)
+        assertEquals(term.exams.size, result.reports.size)
+        assertEquals(missedExam.text, result.reports[1].examSummary?.examName)
+        val series = buildSubjectTrendSeries(result.reports, TrendMetric.RAW_SCORE, setOf("國文"))
+        assertEquals(listOf(0, 2), series.getValue("國文").map { it.examIndex })
     }
 
     @Test
@@ -93,7 +112,7 @@ class SubjectTrendStateOwnerTest {
         owner.setMetric(TrendMetric.CLASS_AVG_DIFF)
 
         assertEquals(TrendMetric.CLASS_AVG_DIFF, owner.state.value.metric)
-        assert(owner.state.value.selectedSubjectKeys.isNotEmpty())
+        assertTrue(owner.state.value.selectedSubjectKeys.isNotEmpty())
     }
 
     @Test
@@ -180,7 +199,7 @@ class SubjectTrendStateOwnerTest {
         assertEquals(82.0, series.getValue("數學").single().value, 0.001)
     }
 
-    private class RecordingGradeRepository : GradeRepository {
+    private class RecordingGradeRepository(private val failedExams: Set<String> = emptySet()) : GradeRepository {
         val fetchCalls = mutableListOf<Pair<String, String>>()
 
         override suspend fun restoreSession(): AuthenticatedSession = SESSION
@@ -202,6 +221,7 @@ class SubjectTrendStateOwnerTest {
             forceRefresh: Boolean,
         ): GradeReport {
             fetchCalls += yearValue to examValue
+            if (examValue in failedExams) throw java.io.IOException("Exam data unavailable")
             return FakeData.reportFor(yearValue, examValue)
         }
 

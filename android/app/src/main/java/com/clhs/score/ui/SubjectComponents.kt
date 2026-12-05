@@ -446,7 +446,7 @@ internal fun ClassGradeStandards(
                         textAlign = TextAlign.Center,
                     )
                     Text(
-                        text = value.formatCompactScore(),
+                        text = value?.takeIf { it.isFinite() }?.toBigDecimal()?.stripTrailingZeros()?.toPlainString() ?: "--",
                         style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                         color = if (isReached) colors.onPrimaryContainer else colors.onSurface,
                         fontWeight = FontWeight.SemiBold,
@@ -518,7 +518,6 @@ private fun scoreColor(score: Double): Color = when {
     else -> ScoreTheme.semanticColors.negative
 }
 
-private fun Double?.formatCompactScore(): String = this?.let { "%.0f".format(it) } ?: "--"
 
 internal fun SubjectScore.scoreDisplayText(): String =
     scoreDisplay.ifBlank { if (hasValidScore()) "%.1f".format(scoreValue) else "--" }

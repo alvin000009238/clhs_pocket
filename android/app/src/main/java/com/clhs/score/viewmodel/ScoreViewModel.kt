@@ -25,6 +25,7 @@ import com.clhs.score.data.GradeReminderRepository
 import com.clhs.score.data.GradeReminderIdentity
 import com.clhs.score.data.GradeReminderState
 import com.clhs.score.data.GradeReport
+import com.clhs.score.data.TrendExportCache
 import com.clhs.score.data.HistoryExamRef
 import com.clhs.score.data.GradeReportDiffer
 import com.clhs.score.data.GradeRepository
@@ -500,6 +501,7 @@ class ScoreViewModel(
                 if (sessionStore?.hasPendingCleanup() == true) {
                     finishLogout(null, "登入狀態已失效")
                 }
+                clearTrendExportCache()
                 repository.loginWithCookies(studentNo, cookies).also {
                     if (demoMode) appContext?.let { context ->
                         com.clhs.score.widget.syncAllScheduleWidgets(context)
@@ -1054,6 +1056,7 @@ class ScoreViewModel(
         )
         val analysis = withContext(analysisDispatcher) { buildGradeAnalysis(report) }
         if (requestId != gradeRequestId) return
+        if (forceRefresh) examComparisonOwner.updateCachedReport(yearValue, examValue, report)
         _gradesState.update {
             it.copy(
                 isLoadingGrades = false,
@@ -1401,6 +1404,7 @@ class ScoreViewModel(
             }
         }
         attempt(SessionCleanupFailure.SESSION_DELETE_FAILED) { repository.logout(sessionToClear) }
+        attempt(SessionCleanupFailure.PRIVATE_CACHE_DELETE_FAILED) { clearTrendExportCache() }
         attempt(SessionCleanupFailure.REMINDER_STATE_DELETE_FAILED) {
             gradeReminderRepository?.mutate { stop(reason) }
         }
@@ -1418,6 +1422,11 @@ class ScoreViewModel(
                 DeveloperDiagnostics.recordEvent(context, "PrivacyCleanup", failure.name)
             }
         }
+    }
+
+    private suspend fun clearTrendExportCache() {
+        val cacheDirectory = appContext?.cacheDir ?: return
+        withContext(Dispatchers.IO) { TrendExportCache.clear(cacheDirectory) }
     }
 
     private fun sessionJobs(): List<Job> = listOfNotNull(

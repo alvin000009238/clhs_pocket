@@ -52,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -137,7 +138,7 @@ internal fun SubjectTrendContent(
     val exportController = rememberTrendExportSaveController { message ->
         coroutineScope.launch { snackbarHostState.showSnackbar(message) }
     }
-    var selectedBaseName by remember { mutableStateOf<String?>(null) }
+    var requestedBaseName by remember { mutableStateOf<String?>(null) }
     var selectedPointDetail by remember(state.metric, state.reports, state.selectedSubjectKeys) {
         mutableStateOf<TrendPointDetail?>(null)
     }
@@ -170,6 +171,10 @@ internal fun SubjectTrendContent(
         }
     }
 
+    val selectedBaseName = requestedBaseName?.takeIf { it in groupedLegend }
+    LaunchedEffect(requestedBaseName, selectedBaseName) {
+        if (selectedBaseName == null) requestedBaseName = null
+    }
     val summaries = remember(state.reports, state.metric, state.selectedSubjectKeys) {
         buildTrendSummaries(state.reports, state.metric, state.selectedSubjectKeys)
     }
@@ -196,7 +201,7 @@ internal fun SubjectTrendContent(
                     FilterChip(
                         selected = state.metric == metric,
                         onClick = hapticClick {
-                            selectedBaseName = null
+                            requestedBaseName = null
                             onSetMetric(metric)
                         },
                         label = { Text(metric.label) },
@@ -285,7 +290,7 @@ internal fun SubjectTrendContent(
                     metric = state.metric,
                     showClassAverageOverlay = state.showClassAverageOverlay,
                     selectedBaseName = selectedBaseName,
-                    onBaseNameSelected = { selectedBaseName = it },
+                    onBaseNameSelected = { requestedBaseName = it },
                     onPointSelected = { selectedPointDetail = it },
                     modifier = Modifier
                         .fillMaxSize()
@@ -316,7 +321,7 @@ internal fun SubjectTrendContent(
                             value = isSelected,
                             role = Role.Button,
                             onValueChange = {
-                                selectedBaseName = if (isSelected) null else baseName
+                                requestedBaseName = if (isSelected) null else baseName
                             },
                         )
                         .background(
@@ -716,7 +721,7 @@ internal fun formatMetricValue(value: Double, metric: TrendMetric, isDelta: Bool
     TrendMetric.CLASS_AVG_DIFF -> "${if (!isDelta && value > 0.05) "+" else ""}${"%.1f".format(value)}"
     TrendMetric.Z_SCORE -> "${if (!isDelta && value > 0.05) "+" else ""}${"%.2f".format(value)}"
     TrendMetric.CLASS_PERCENTILE, TrendMetric.YEAR_PERCENTILE -> if (isDelta) {
-        "${"%.0f".format(value)}%"
+        "${"%.0f".format(value)} 個百分點"
     } else {
         "前 ${"%.0f".format(abs(value))}%"
     }

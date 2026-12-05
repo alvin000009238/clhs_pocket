@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -73,6 +74,7 @@ import androidx.core.graphics.withClip
 import androidx.core.graphics.withScale
 import com.clhs.score.data.FakeData
 import com.clhs.score.ui.theme.ScoreTheme
+import com.clhs.score.data.TrendExportCache
 import com.clhs.score.viewmodel.TrendMetric
 import java.io.BufferedOutputStream
 import java.io.File
@@ -84,7 +86,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.ceil
-import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 internal enum class TrendExportFormat(
@@ -144,12 +145,16 @@ internal fun trendExportFilename(metric: TrendMetric, format: TrendExportFormat)
     return "歷次走勢圖-$safeLabel.${format.extension}"
 }
 
-internal fun computeTrendExportPngScale(width: Int, height: Int): Float {
+internal fun trendExportPngSize(width: Int, height: Int): Pair<Int, Int> {
     val safeWidth = width.coerceAtLeast(1)
     val safeHeight = height.coerceAtLeast(1)
-    val maxDimScale = 8192f / maxOf(safeWidth, safeHeight)
-    val maxPixelsScale = sqrt(16_000_000f / (safeWidth.toFloat() * safeHeight.toFloat()))
-    return minOf(2f, maxDimScale, maxPixelsScale).coerceAtLeast(0.25f)
+    val scale = minOf(
+        2.0,
+        8192.0 / maxOf(safeWidth, safeHeight),
+        sqrt(16_000_000.0 / (safeWidth.toLong() * safeHeight)),
+    )
+    return (safeWidth * scale).toInt().coerceAtLeast(1) to
+        (safeHeight * scale).toInt().coerceAtLeast(1)
 }
 
 internal fun buildTrendExportSpec(
@@ -708,13 +713,12 @@ internal class TrendExportDocument(
     fun write(format: TrendExportFormat, output: OutputStream) {
         when (format) {
             TrendExportFormat.PNG -> {
-                val scale = computeTrendExportPngScale(width, height)
-                val bitmap = createBitmap(
-                    (width * scale).roundToInt().coerceAtLeast(1),
-                    (height * scale).roundToInt().coerceAtLeast(1),
-                )
+                val (pixelWidth, pixelHeight) = trendExportPngSize(width, height)
+                val bitmap = createBitmap(pixelWidth, pixelHeight)
                 try {
-                    draw(AndroidCanvas(bitmap).apply { scale(scale, scale) })
+                    draw(AndroidCanvas(bitmap).apply {
+                        scale(pixelWidth.toFloat() / width, pixelHeight.toFloat() / height)
+                    })
                     check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
                 } finally {
                     bitmap.recycle()
@@ -841,10 +845,11 @@ internal fun rememberTrendExportSaveController(
 ): TrendExportSaveController {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val cacheGeneration = remember(context) { TrendExportCache.generation }
     val staging = remember(context) {
         TrendExportStaging(
-            shareDir = File(context.cacheDir, "trend-exports"),
-            pendingDir = File(context.cacheDir, "trend-export-pending"),
+            shareDir = File(context.cacheDir, TrendExportCache.SHARE_DIRECTORY),
+            pendingDir = File(context.cacheDir, TrendExportCache.PENDING_DIRECTORY),
         )
     }
     var busy by remember { mutableStateOf(false) }
@@ -879,11 +884,19 @@ internal fun rememberTrendExportSaveController(
             try {
                 val copied = if (stagedPath != null) {
                     withContext(Dispatchers.IO) {
-                        staging.consumePending(stagedPath) { stagedFile ->
-                            val stream = requireNotNull(context.contentResolver.openOutputStream(uri, "wt"))
-                            BufferedOutputStream(stream).use { output ->
-                                stagedFile.inputStream().use { input -> input.copyTo(output) }
-                                output.flush()
+                        TrendExportCache.withActiveGeneration(cacheGeneration) {
+                            staging.consumePending(stagedPath) { stagedFile ->
+                                val resolver = context.contentResolver
+                                try {
+                                    val stream = requireNotNull(resolver.openOutputStream(uri, "wt"))
+                                    BufferedOutputStream(stream).use { output ->
+                                        stagedFile.inputStream().use { input -> input.copyTo(output) }
+                                        output.flush()
+                                    }
+                                } catch (error: Exception) {
+                                    runCatching { DocumentsContract.deleteDocument(resolver, uri) }
+                                    throw error
+                                }
                             }
                         }
                     }
@@ -941,10 +954,12 @@ internal fun rememberTrendExportSaveController(
                     var launched = false
                     try {
                         val filename = trendExportFilename(metric, targetFormat)
-                        stagedPath = withContext(Dispatchers.IO) {
-                            staging.discardPending(previousPending)
-                            staging.stagePending(filename) { output ->
-                                document.write(targetFormat, output)
+                        withContext(Dispatchers.IO) {
+                            TrendExportCache.withActiveGeneration(cacheGeneration) {
+                                staging.discardPending(previousPending)
+                                stagedPath = staging.stagePending(filename) { output ->
+                                    document.write(targetFormat, output)
+                                }
                             }
                         }
                         pendingRelativePath = stagedPath
@@ -982,12 +997,14 @@ internal fun rememberTrendExportSaveController(
                     var file: File? = null
                     var launched = false
                     try {
-                        val sharedFile = withContext(Dispatchers.IO) {
-                            staging.createShareFile(trendExportFilename(metric, targetFormat)) { output ->
-                                document.write(targetFormat, output)
+                        withContext(Dispatchers.IO) {
+                            TrendExportCache.withActiveGeneration(cacheGeneration) {
+                                file = staging.createShareFile(trendExportFilename(metric, targetFormat)) { output ->
+                                    document.write(targetFormat, output)
+                                }
                             }
                         }
-                        file = sharedFile
+                        val sharedFile = checkNotNull(file)
                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", sharedFile)
                         val sendIntent = Intent(Intent.ACTION_SEND).apply {
                             type = targetFormat.mime

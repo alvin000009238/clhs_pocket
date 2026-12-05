@@ -48,6 +48,10 @@ internal class ExamComparisonStateOwner(
 
     val state: StateFlow<ExamComparisonUiState> = _state
 
+    fun updateCachedReport(yearValue: String, examValue: String, report: GradeReport) {
+        reportCache[yearValue to examValue] = report
+    }
+
     fun open(
         structure: List<YearTermOption>,
         currentYearValue: String?,

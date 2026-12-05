@@ -508,6 +508,18 @@ class GradeAnalysisTest {
     }
 
     @Test
+    fun officialFailMarkDoesNotHideAHigherImprovementTarget() {
+        val report = FakeData.latestReport()
+        val subject = report.subjects.first().copy(scoreDisplay = "65", score = 65.0, flunk = true)
+        val standard = report.standards.first { it.subjectName == subject.subjectName }.copy(average = 70.0)
+        val analysis = buildGradeAnalysis(report.copy(subjects = listOf(subject), standards = listOf(standard)))
+
+        assertTrue(subject.isFailing())
+        val impact = buildImprovementImpacts(analysis, mapOf(subject.subjectName to 4)).single()
+        assertEquals(70.0, impact.targetScore, 0.001)
+    }
+
+    @Test
     fun improvementImpactsRequireValidScoresForAllSubjects() {
         val report = FakeData.latestReport()
         val first = report.subjects.first()

@@ -24,7 +24,9 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -187,7 +189,7 @@ class ScoreUiTest {
         composeRule.onAllNodesWithText("班排 15/38").assertCountEquals(1)
         composeRule.onAllNodesWithText("類排 88/226").assertCountEquals(1)
         composeRule.onNodeWithText("各科成績").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("國文").performScrollTo().assertIsDisplayed()
+        composeRule.onNode(reportSubject("國文")).performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -255,6 +257,9 @@ class ScoreUiTest {
         composeRule.onNodeWithText("匯出成績").assertIsDisplayed()
     }
 
+    private fun reportSubject(name: String) = hasText(name) and hasClickAction() and
+        hasAnyAncestor(hasTestTag("gradeReportSubjects"))
+
     @Test
     fun subjectRowOpensSubjectDetailSheet() {
         composeRule.setContent {
@@ -265,7 +270,7 @@ class ScoreUiTest {
 
         settleUi()
         composeRule.onAllNodesWithText("五標與分布").assertCountEquals(0)
-        composeRule.onNode(hasText("國文") and hasClickAction()).performScrollTo().performClick()
+        composeRule.onNode(reportSubject("國文")).performScrollTo().performClick()
         settleUi()
         composeRule.onNodeWithText("五標與分布").assertIsDisplayed()
         composeRule.onNodeWithText("看走勢").performScrollTo().assertIsDisplayed()
@@ -284,7 +289,7 @@ class ScoreUiTest {
         }
         settleUi()
 
-        composeRule.onNodeWithText("國文").performScrollTo().assertIsDisplayed()
+        composeRule.onNode(reportSubject("國文")).performScrollTo().assertIsDisplayed()
         composeRule.onAllNodes(hasText("分析") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
             .onFirst().performClick()
         settleUi()

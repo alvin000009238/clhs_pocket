@@ -566,7 +566,9 @@ class ScoreViewModelTest {
         runCurrent()
         repository.failFetch("113_2_E1")
         runCurrent()
-        assertEquals(listOf("期末考"), viewModel.subjectTrendState.value.reports.mapNotNull { it.examSummary?.examName })
+        val partialReports = viewModel.subjectTrendState.value.reports
+        assertEquals(listOf("第一次段考", "期末考"), partialReports.mapNotNull { it.examSummary?.examName })
+        assertTrue(partialReports.first().subjects.isEmpty())
         assertEquals("部分資料無法載入", viewModel.subjectTrendState.value.errorMessage)
 
         val totalFailureRepository = ControllableGradeRepository()

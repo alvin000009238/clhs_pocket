@@ -5,9 +5,24 @@ import com.clhs.score.viewmodel.TrendMetric
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import java.util.Locale
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 
 class SubjectTrendLineChartTest {
+    private val formatLocale = Locale.getDefault(Locale.Category.FORMAT)
+
+    @Before
+    fun useUsNumberFormatting() {
+        Locale.setDefault(Locale.Category.FORMAT, Locale.US)
+    }
+
+    @After
+    fun restoreNumberFormatting() {
+        Locale.setDefault(Locale.Category.FORMAT, formatLocale)
+    }
+
     @Test
     fun examLabelBandSelectsNearestExamInWhitespaceBelowPlot() {
         val plotBottom = 100f

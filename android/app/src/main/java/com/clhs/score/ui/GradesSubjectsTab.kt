@@ -27,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -70,7 +71,7 @@ internal fun gradeSubjectsForDisplay(
 ): List<SubjectAnalysis> {
     val filtered = when (filter) {
         GradeSubjectFilter.All -> analyses
-        GradeSubjectFilter.Flunked -> analyses.filter { it.subject.isFailing() }
+        GradeSubjectFilter.Flunked -> analyses.filter { !it.subject.absent && !it.subject.cheating && it.subject.isFailing() }
         GradeSubjectFilter.BelowAverage -> analyses.filter {
             it.subject.hasValidScore() && it.subject.hasValidClassAverage() && it.subject.diffValue < -0.05
         }
@@ -126,7 +127,7 @@ internal fun CompactSubjectsList(
     val flunkCount = maxOf(reportedFlunkCount, filterCounts.getValue(GradeSubjectFilter.Flunked))
     val countShownByFilter = filter == GradeSubjectFilter.Flunked && visibleSubjects.size == flunkCount
 
-    Column {
+    Column(Modifier.testTag("gradeReportSubjects")) {
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,

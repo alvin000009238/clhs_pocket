@@ -59,6 +59,7 @@ import com.clhs.score.data.GradeSummaryDisplay
 import com.clhs.score.data.GradeTrend
 import com.clhs.score.data.GradeTrendPoint
 import com.clhs.score.data.ImprovementImpactItem
+import com.clhs.score.data.SubjectAnalysis
 import com.clhs.score.data.SubjectStrengthMetric
 import com.clhs.score.data.buildExamDifficultySummary
 import com.clhs.score.data.buildImprovementImpacts
@@ -79,7 +80,7 @@ internal fun GradesAnalysisTab(
     isLoadingTrend: Boolean,
     trendError: String?,
     trend: GradeTrend?,
-    onSelectSubject: (String) -> Unit,
+    onSelectSubject: (SubjectAnalysis) -> Unit,
     onOpenScoreSimulator: (String?) -> Unit,
     onOpenSubjectTrend: () -> Unit,
     onOpenExamComparison: () -> Unit,
@@ -342,11 +343,16 @@ private fun TrendOverviewCard(
                     }
                 }
 
-                else -> Text(
-                    text = trendError ?: "需至少 2 次段考的加權平均",
+                trendError == null -> Text(
+                    text = "需至少 2 次段考的加權平均",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onTertiaryContainer,
                 )
+            }
+            if (!isLoadingTrend) {
+                trendError?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onTertiaryContainer)
+                }
             }
 
         }
@@ -388,7 +394,7 @@ private fun TrendExamValues(
 @Composable
 private fun SubjectStrengthDiagnosisCard(
     metrics: List<SubjectStrengthMetric>,
-    onSelectSubject: (String) -> Unit,
+    onSelectSubject: (SubjectAnalysis) -> Unit,
 ) {
     val density = LocalDensity.current
     val usesZScore = metrics.firstOrNull()?.usesZScore == true
@@ -471,7 +477,7 @@ private fun SubjectStrengthDiagnosisCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(MaterialTheme.shapes.small)
-                                .clickable(onClick = hapticClick { onSelectSubject(item.subject.subjectName) })
+                                .clickable(onClick = hapticClick { onSelectSubject(item.analysis) })
                                 .heightIn(min = 48.dp)
                                 .padding(vertical = 6.dp, horizontal = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -505,7 +511,7 @@ private fun SubjectStrengthDiagnosisCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(MaterialTheme.shapes.small)
-                                .clickable(onClick = hapticClick { onSelectSubject(item.subject.subjectName) })
+                                .clickable(onClick = hapticClick { onSelectSubject(item.analysis) })
                                 .heightIn(min = 48.dp)
                                 .padding(vertical = 6.dp, horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,

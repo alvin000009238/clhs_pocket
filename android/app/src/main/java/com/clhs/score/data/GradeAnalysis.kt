@@ -201,7 +201,7 @@ fun buildGradeAnalysis(
             subject = subject,
             standard = standard,
             level = standard?.let { gradeLevel(subject.scoreValue, it) },
-            standardDistance = standard?.let { standardDistance(subject.scoreValue, it) },
+            standardDistance = standard?.takeIf { subject.hasValidScore() }?.let { standardDistance(subject.scoreValue, it) },
             distributionSummary = standard?.let { distributionSummary(subject.scoreValue, it) },
             comparison = subjectComparisons[cleanSubjectName(subject.subjectName)],
             zScore = subjectZScore(subject, standard),
@@ -537,7 +537,7 @@ fun buildImprovementImpacts(
         if (score >= 99.95) return@mapNotNull null
         val standard = item.standard
         val (targetName, targetScore, isStretchTarget) = when {
-            subject.isFailing() -> Triple("及格", 60.0, false)
+            score < 60.0 -> Triple("及格", 60.0, false)
             standard?.average != null && score < standard.average -> Triple("均標", standard.average, false)
             standard?.front != null && score < standard.front -> Triple("前標", standard.front, false)
             standard?.top != null && score < standard.top -> Triple("頂標", standard.top, false)

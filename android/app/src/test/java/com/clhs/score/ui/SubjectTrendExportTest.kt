@@ -8,12 +8,26 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
-import kotlin.math.roundToInt
+import java.util.Locale
 
 class SubjectTrendExportTest {
+    private val formatLocale = Locale.getDefault(Locale.Category.FORMAT)
+
+    @Before
+    fun useUsNumberFormatting() {
+        Locale.setDefault(Locale.Category.FORMAT, Locale.US)
+    }
+
+    @After
+    fun restoreNumberFormatting() {
+        Locale.setDefault(Locale.Category.FORMAT, formatLocale)
+    }
+
     @get:Rule
     val tempFolder = TemporaryFolder()
     private val fakeMeasure: (String, Float, Boolean) -> Float = { text, size, bold ->
@@ -148,14 +162,13 @@ class SubjectTrendExportTest {
 
     @Test
     fun pngScaleRespectsDimensionAndPixelLimitsForExtremeCharts() {
-        assertEquals(2f, computeTrendExportPngScale(960, 600), 0.001f)
-
-        val wideScale = computeTrendExportPngScale(6000, 700)
-        assertTrue((6000 * wideScale).roundToInt() <= 8192)
-        assertTrue((6000 * wideScale) * (700 * wideScale) <= 16_000_000f + 1f)
-
-        val hugeScale = computeTrendExportPngScale(5000, 2500)
-        assertTrue((5000 * hugeScale) * (2500 * hugeScale) <= 16_000_000f + 1f)
+        assertEquals(1920 to 1200, trendExportPngSize(960, 600))
+        listOf(6000 to 700, 5000 to 2500, 3648 to 1204, 100_000 to 1).forEach { (width, height) ->
+            val (pixelWidth, pixelHeight) = trendExportPngSize(width, height)
+            assertTrue(pixelWidth in 1..8192)
+            assertTrue(pixelHeight in 1..8192)
+            assertTrue(pixelWidth.toLong() * pixelHeight <= 16_000_000L)
+        }
     }
 
     @Test
@@ -223,11 +236,14 @@ class SubjectTrendExportTest {
         assertTrue(pendingDir.listFiles().orEmpty().isEmpty())
 
         val stalePath = staging.stagePending("stale.pdf") { it.write(byteArrayOf(4, 5, 6)) }
+        val freshBytes = byteArrayOf(7, 8, 9)
+        val freshPath = staging.stagePending("fresh.pdf") { it.write(freshBytes) }
         val staleParent = checkNotNull(staging.resolvePending(stalePath)).parentFile!!
-        staleParent.setLastModified(clock - 25L * 60 * 60 * 1000)
-
-        val freshPath = staging.stagePending("fresh.pdf") { it.write(byteArrayOf(7, 8, 9)) }
+        val freshParent = checkNotNull(staging.resolvePending(freshPath)).parentFile!!
+        assertTrue(staleParent.setLastModified(clock - 25L * 60 * 60 * 1000))
+        assertTrue(freshParent.setLastModified(clock - 60_000L))
+        staging.stagePending("sweep.pdf") { it.write(0) }
         assertNull(staging.resolvePending(stalePath))
-        assertTrue(staging.resolvePending(freshPath)?.isFile == true)
+        assertArrayEquals(freshBytes, checkNotNull(staging.resolvePending(freshPath)).readBytes())
     }
 }

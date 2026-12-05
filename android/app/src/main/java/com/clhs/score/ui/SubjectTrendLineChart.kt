@@ -809,7 +809,7 @@ internal fun formatYTick(value: Double, metric: TrendMetric): String = when (met
     TrendMetric.CLASS_AVG_DIFF -> if (value > 0.05) "+%.0f".format(value) else "%.0f".format(value)
     TrendMetric.Z_SCORE -> if (value > 0.05) "+%.0f".format(value) else "%.0f".format(value)
     TrendMetric.CLASS_PERCENTILE, TrendMetric.YEAR_PERCENTILE -> {
-        val pct = value.toInt().coerceIn(1, 100)
+        val pct = value.toInt().coerceIn(0, 100)
         "$pct%"
     }
 }

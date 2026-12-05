@@ -28,15 +28,15 @@ class ScoreSimulatorAdaptiveLayoutTest {
     @Test
     fun reversalKeepsExcludedSubjectsOutOfTheCalculation() {
         val original = FakeData.latestReport().subjects.first()
-        val math = original.copy(subjectName = "數", scoreDisplay = "80", score = 80.0)
+        val math = original.copy(subjectName = "數<br/>學", scoreDisplay = "80", score = 80.0)
         val english = original.copy(subjectName = "英", scoreDisplay = "", score = null)
-        val custom = ScoreSimulatorEditorState(adjustedScores = emptyMap(), checkedSubjects = setOf("數"))
+        val custom = ScoreSimulatorEditorState(adjustedScores = emptyMap(), checkedSubjects = setOf("數學"))
             .selectMode(SimulatorMode.CustomGroup)
         val reversal = custom.selectMode(SimulatorMode.TargetReversal)
 
         assertTrue(reversal.isTargetReversalEnabled)
         assertTrue(reversal.isCustomGroupEnabled)
-        val included = listOf(math, english).filter { it.subjectName in reversal.checkedSubjects }
+        val included = reversal.includedSubjects(listOf(math, english))
         assertNull(SimulatorCredits.calculate(included).issue)
         assertEquals(SimulatorCredits.Issue.INVALID_SCORE, SimulatorCredits.calculate(listOf(math, english)).issue)
         assertFalse(reversal.selectMode(SimulatorMode.Free).isCustomGroupEnabled)

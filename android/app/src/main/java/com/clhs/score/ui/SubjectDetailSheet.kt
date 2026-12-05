@@ -366,7 +366,7 @@ internal fun CompactDistributionHistogram(
                     distributions.forEach { item ->
                         val color = if (item.isMine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         Text(
-                            text = "${item.label} · ${item.count} 人",
+                            text = "${item.label} · ${item.count} 人${if (item.isMine) " · 我的級距" else ""}",
                             style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             color = color,
                         )

@@ -6,6 +6,7 @@ import com.clhs.score.analytics.AnalyticsParams
 import com.clhs.score.analytics.AnalyticsValues
 import com.clhs.score.data.mergeDuplicateSubjects
 import com.clhs.score.data.AuthenticatedSession
+import com.clhs.score.data.ExamSummary
 import com.clhs.score.data.GradeReport
 import com.clhs.score.data.GradeRepository
 import com.clhs.score.data.SchoolAuthenticationException
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
+import kotlinx.serialization.json.JsonObject
 
 enum class TrendMetric(val label: String) {
     OVERALL_SUMMARY("加權平均"),
@@ -262,7 +264,7 @@ internal class SubjectTrendStateOwner(
         val current = _state.value
         val needsDefault = metric != TrendMetric.OVERALL_SUMMARY &&
             current.selectedSubjectKeys.isEmpty() && pendingSubjectBaseName == null
-        pendingDefaultSelection = needsDefault && current.isLoading
+        pendingDefaultSelection = needsDefault && (current.isLoading || current.reports.isEmpty())
         val nextSubjects = if (needsDefault && !current.isLoading) {
             defaultSubjectKeys(current.reports)
         } else {
@@ -355,7 +357,7 @@ internal class SubjectTrendStateOwner(
                 (year.toIntOrNull() ?: 0) * 10 + (term.toIntOrNull() ?: 0)
             }
             .flatMap { yearTerm ->
-                yearTerm.exams.map { exam -> SubjectTrendRequest(yearTerm.value, exam.value) }
+                yearTerm.exams.map { exam -> SubjectTrendRequest(yearTerm.value, exam.value, exam.text) }
             }
 
         if (requests.isEmpty()) {
@@ -392,7 +394,12 @@ internal class SubjectTrendStateOwner(
                 }
             }.onSuccess { results ->
                 if (currentRequestId != requestId) return@onSuccess
-                val reports = results.mapNotNull { it.getOrNull() }
+                val availableReports = results.mapNotNull { it.getOrNull() }
+                val reports = availableReports.firstOrNull()?.let { template ->
+                    requests.zip(results) { request, result ->
+                        result.getOrNull() ?: request.emptyReport(template)
+                    }
+                }.orEmpty()
                 logResult(
                     if (reports.isEmpty()) AnalyticsValues.RESULT_FAILURE else AnalyticsValues.RESULT_SUCCESS,
                     selectedYears.size,
@@ -403,7 +410,7 @@ internal class SubjectTrendStateOwner(
                         reports = reports,
                         errorMessage = when {
                             reports.isEmpty() -> "載入折線圖資料失敗"
-                            reports.size != results.size -> "部分資料無法載入"
+                            availableReports.size != results.size -> "部分資料無法載入"
                             else -> null
                         },
                     )
@@ -448,5 +455,29 @@ internal class SubjectTrendStateOwner(
     private data class SubjectTrendRequest(
         val yearValue: String,
         val examValue: String,
-    )
+        val examName: String,
+    ) {
+        fun emptyReport(template: GradeReport): GradeReport {
+            val (year, term) = parseYearTerm(yearValue)
+            return template.copy(
+                message = "",
+                examSummary = ExamSummary(
+                    year = year.toIntOrNull(),
+                    termText = "第 $term 學期",
+                    examName = examName,
+                    totalScoreDisplay = "",
+                    averageScoreDisplay = "",
+                    classRank = null,
+                    classCount = null,
+                    categoryRank = null,
+                    categoryRankCount = null,
+                    flunkCount = null,
+                ),
+                subjects = emptyList(),
+                standards = emptyList(),
+                rawResult = JsonObject(emptyMap()),
+                originalSubjectIndices = emptyList(),
+            )
+        }
+    }
 }

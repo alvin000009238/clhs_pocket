@@ -87,7 +87,6 @@ import com.clhs.score.data.cleanSubjectName
 import com.clhs.score.data.hasValidClassAverage
 import com.clhs.score.data.hasValidScore
 import com.clhs.score.data.requiredSimulatorAverage
-import com.clhs.score.data.weightedAverageFor
 import com.clhs.score.ui.navigation.navigationContentPadding
 import com.clhs.score.ui.theme.PocketMotion
 import com.clhs.score.ui.theme.ScoreTheme
@@ -111,6 +110,9 @@ internal data class ScoreSimulatorEditorState(
     val lockedSubjects: Set<String> = emptySet(),
     val targetAverage: String = "",
 ) {
+    fun includedSubjects(subjects: List<SubjectScore>): List<SubjectScore> =
+        if (isCustomGroupEnabled) subjects.filter { cleanSubjectName(it.subjectName) in checkedSubjects } else subjects
+
     fun selectMode(mode: SimulatorMode): ScoreSimulatorEditorState = when (mode) {
         SimulatorMode.Free -> copy(
             isTargetReversalEnabled = false,
@@ -220,28 +222,27 @@ internal fun ScoreSimulatorScreen(
         ?.toBigDecimalOrNull()?.takeIf { it >= BigDecimal.ZERO && it <= BigDecimal(100) }
 
     val activeSubjects = if (isCustomGroupEnabled) checkedSubjects else reportSubjects
-    val currentAverage = remember(report, activeSubjects, credits) {
-        weightedAverageFor(report.subjects, emptyMap(), activeSubjects, credits)
-    }
-    val adjustedAverage = remember(report, adjustedScores, activeSubjects, credits) {
-        weightedAverageFor(report.subjects, adjustedScores, activeSubjects, credits)
-    }
-    val includedSubjects = report.subjects.filter { cleanSubjectName(it.subjectName) in activeSubjects }
+    val includedSubjects = editorState.includedSubjects(report.subjects)
     val activeCredits = credits.filterKeys { it in activeSubjects }
-    val currentCalculation = remember(includedSubjects, activeCredits) {
-        SimulatorCredits.calculate(includedSubjects, activeCredits)
+    val hasActiveCredits = activeCredits.keys == activeSubjects
+    val currentCalculation = remember(includedSubjects, activeCredits, hasActiveCredits) {
+        if (hasActiveCredits) SimulatorCredits.calculate(includedSubjects, activeCredits)
+        else SimulatorCredits.Calculation(issue = SimulatorCredits.Issue.INVALID_CREDITS)
     }
-    val adjustedCalculation = remember(includedSubjects, adjustedScores, activeCredits) {
+    val adjustedCalculation = remember(includedSubjects, adjustedScores, activeCredits, hasActiveCredits) {
         val includedScores = adjustedScores.filterKeys { it in activeSubjects }
-        if (includedScores.values.any { !it.isFinite() }) SimulatorCredits.Calculation(issue = SimulatorCredits.Issue.INVALID_SCORE)
-        else SimulatorCredits.calculate(
-            includedSubjects,
-            activeCredits,
-            includedScores.mapValues { BigDecimal.valueOf(it.value).setScale(8, RoundingMode.HALF_UP) },
-        )
+        when {
+            !hasActiveCredits -> SimulatorCredits.Calculation(issue = SimulatorCredits.Issue.INVALID_CREDITS)
+            includedScores.values.any { !it.isFinite() } ->
+                SimulatorCredits.Calculation(issue = SimulatorCredits.Issue.INVALID_SCORE)
+            else -> SimulatorCredits.calculate(
+                includedSubjects,
+                activeCredits,
+                includedScores.mapValues { BigDecimal.valueOf(it.value).setScale(8, RoundingMode.HALF_UP) },
+            )
+        }
     }
-    val calculationAvailable = credits.isNotEmpty() &&
-        currentCalculation.issue == null && adjustedCalculation.issue == null
+    val calculationAvailable = adjustedCalculation.issue == null
     val showCreditAction = needsCreditAttention || (!scopedCreditState.isLoading && credits.isEmpty())
 
     val listState = rememberLazyListState()
@@ -461,17 +462,16 @@ internal fun ScoreSimulatorScreen(
                                             Button(
                                                 onClick = {
                                                     val targetAvg = targetAverage ?: return@Button
-                                                    val activeList = report.subjects.filter { cleanSubjectName(it.subjectName) in activeSubjects }
-                                                    val totalWeights = activeList.sumOf { credits[cleanSubjectName(it.subjectName)] ?: 1 }
+                                                    val totalWeights = adjustedCalculation.totalCredits
                                                     val targetTotalPoints = targetAvg * BigDecimal(totalWeights)
 
-                                                    val lockedList = activeList.filter { cleanSubjectName(it.subjectName) in lockedSubjects }
+                                                    val lockedList = includedSubjects.filter { cleanSubjectName(it.subjectName) in lockedSubjects }
                                                     val lockedPoints = lockedList.fold(BigDecimal.ZERO) { total, subject ->
                                                         val name = cleanSubjectName(subject.subjectName)
                                                         total + BigDecimal.valueOf(adjustedScores[name] ?: subject.scoreValue) *
                                                             BigDecimal(credits[name] ?: 1)
                                                     }
-                                                    val unlockedList = activeList.filter { cleanSubjectName(it.subjectName) !in lockedSubjects }
+                                                    val unlockedList = includedSubjects.filter { cleanSubjectName(it.subjectName) !in lockedSubjects }
                                                     val neededAvg = requiredSimulatorAverage(
                                                         targetTotalPoints = targetTotalPoints,
                                                         lockedPoints = lockedPoints,
@@ -611,11 +611,8 @@ internal fun ScoreSimulatorScreen(
                         .widthIn(max = summaryMaxWidth),
                 ) {
                     SimulatorSummaryCard(
-                        available = calculationAvailable,
-                        currentAverage = currentAverage,
-                        currentTotal = currentCalculation.weightedTotal?.stripTrailingZeros()?.toPlainString() ?: "--",
-                        adjustedAverage = adjustedAverage,
-                        adjustedTotal = adjustedCalculation.weightedTotal?.stripTrailingZeros()?.toPlainString() ?: "--",
+                        current = currentCalculation,
+                        adjusted = adjustedCalculation,
                         modifier = Modifier.onSizeChanged { summaryHeight = with(density) { it.height.toDp() } },
                     )
                 }
@@ -674,19 +671,20 @@ private fun ScoreDirectInputDialog(
 
 @Composable
 private fun SimulatorSummaryCard(
-    available: Boolean,
-    currentAverage: Double,
-    currentTotal: String,
-    adjustedAverage: Double,
-    adjustedTotal: String,
+    current: SimulatorCredits.Calculation,
+    adjusted: SimulatorCredits.Calculation,
     modifier: Modifier = Modifier,
 ) {
     val containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val contentColor = MaterialTheme.colorScheme.onSurface
     val changedValueColor = MaterialTheme.colorScheme.primary
     val secondaryContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val delta = adjustedAverage - currentAverage
-    val isAdjusted = abs(delta) > 0.005 || adjustedTotal != currentTotal
+    val currentAverage = current.weightedAverage
+    val adjustedAverage = adjusted.weightedAverage
+    val delta = if (currentAverage != null && adjustedAverage != null && current.totalCredits == adjusted.totalCredits) {
+        (adjustedAverage - currentAverage).toDouble()
+    } else null
+    val isAdjusted = adjustedAverage != null && (currentAverage == null || current.weightedTotal?.compareTo(checkNotNull(adjusted.weightedTotal)) != 0)
 
     Card(
         modifier = modifier.fillMaxWidth().pocketFloatingShadow(MaterialTheme.shapes.largeIncreased),
@@ -704,16 +702,15 @@ private fun SimulatorSummaryCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SummaryMetricColumn(
-                    available = available,
                     modifier = Modifier.weight(1f),
                     label = "原始平均",
                     average = currentAverage,
-                    total = currentTotal,
+                    total = current.weightedTotal,
                     valueColor = contentColor,
                     totalColor = secondaryContentColor,
                 )
 
-                if (available && abs(delta) > 0.005) {
+                if (delta != null && abs(delta) > 0.005) {
                     Text(
                         text = "%+.2f".format(delta),
                         style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
@@ -736,11 +733,10 @@ private fun SimulatorSummaryCard(
                 }
 
                 SummaryMetricColumn(
-                    available = available,
                     modifier = Modifier.weight(1f),
                     label = "模擬平均",
                     average = adjustedAverage,
-                    total = adjustedTotal,
+                    total = adjusted.weightedTotal,
                     valueColor = if (isAdjusted) changedValueColor else contentColor,
                     totalColor = if (isAdjusted) changedValueColor else secondaryContentColor,
                 )
@@ -752,10 +748,9 @@ private fun SimulatorSummaryCard(
 
 @Composable
 private fun SummaryMetricColumn(
-    available: Boolean,
     label: String,
-    average: Double,
-    total: String,
+    average: BigDecimal?,
+    total: BigDecimal?,
     valueColor: Color,
     totalColor: Color,
     modifier: Modifier = Modifier,
@@ -771,13 +766,13 @@ private fun SummaryMetricColumn(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            text = if (available) "%.2f".format(average) else "--",
+            text = average?.let { "%.2f".format(it) } ?: "--",
             style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Bold,
             color = valueColor,
         )
         Text(
-            text = "總分 ${if (available) total else "--"}",
+            text = "總分 ${total?.stripTrailingZeros()?.toPlainString() ?: "--"}",
             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             color = totalColor,
         )
@@ -964,7 +959,7 @@ private fun SubjectScoreSlider(
                 if (showResetShortcut) {
                     AssistChip(
                         onClick = hapticClick(onResetSubject),
-                        label = { Text("還原 ${formatSimulatorScore(subject.scoreValue)}") },
+                        label = { Text(originalScore?.let { "還原 ${formatSimulatorScore(it)}" } ?: "清除模擬分數") },
                     )
                 }
             }

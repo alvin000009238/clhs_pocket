@@ -47,6 +47,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -115,6 +117,7 @@ import com.clhs.score.data.GradeReport
 import com.clhs.score.data.GradeSummaryDisplay
 import com.clhs.score.data.YearTermOption
 import com.clhs.score.data.adjacentExams
+import com.clhs.score.data.SubjectAnalysis
 import com.clhs.score.data.cleanSubjectName
 import com.clhs.score.data.parseYearTerm
 import com.clhs.score.notifications.NotificationChannels
@@ -204,8 +207,8 @@ fun GradesScreen(
     var showGradeReminderDetails by rememberSaveable { mutableStateOf(false) }
     var showExportDialog by rememberSaveable { mutableStateOf(false) }
     var showExamPickerSheet by rememberSaveable { mutableStateOf(false) }
-    var selectedDetailSubjectKey by rememberSaveable(state.selectedYearValue, state.selectedExamValue) {
-        mutableStateOf<String?>(null)
+    var selectedDetailSubjectIndex by rememberSaveable(state.selectedYearValue, state.selectedExamValue) {
+        mutableStateOf<Int?>(null)
     }
     var notificationsAvailable by remember(context, inspectionMode) {
         mutableStateOf(!inspectionMode && context.canPostNotifications(NotificationChannels.GRADE_REMINDERS_CHANNEL_ID))
@@ -383,9 +386,9 @@ fun GradesScreen(
             onDismiss = { showExamPickerSheet = false },
         )
     }
-    val selectedDetailAnalysis = remember(state.analysis, selectedDetailSubjectKey) {
-        val key = selectedDetailSubjectKey ?: return@remember null
-        state.analysis?.subjects?.firstOrNull { cleanSubjectName(it.subject.subjectName) == key }
+    val selectedDetailAnalysis = remember(state.analysis, selectedDetailSubjectIndex) {
+        val index = selectedDetailSubjectIndex ?: return@remember null
+        state.analysis?.subjects?.getOrNull(index)
     }
     if (selectedDetailAnalysis != null) {
         val key = cleanSubjectName(selectedDetailAnalysis.subject.subjectName)
@@ -394,14 +397,13 @@ fun GradesScreen(
             credit = validAppliedCredits[key],
             onOpenTrend = { subjectName -> onOpenSubjectTrendForSubject(subjectName) },
             onOpenSimulator = { subjectName -> onOpenScoreSimulatorForSubject(subjectName) },
-            onDismiss = { selectedDetailSubjectKey = null },
+            onDismiss = { selectedDetailSubjectIndex = null },
         )
     }
 
-    val openSubjectDetail: (String) -> Unit = { subjectName ->
-        val key = cleanSubjectName(subjectName)
-        selectedDetailSubjectKey = key
-        onToggleSubject(subjectName)
+    val openSubjectDetail: (SubjectAnalysis) -> Unit = { subject ->
+        selectedDetailSubjectIndex = state.analysis?.subjects?.indexOf(subject)?.takeIf { it >= 0 }
+        onToggleSubject(subject.subject.subjectName)
     }
 
     RootFloatingScaffold(
@@ -415,11 +417,13 @@ fun GradesScreen(
                     },
                     shapes = IconButtonDefaults.shapes(pressedShape = IconButtonDefaults.standardShape),
                 ) {
-                    OutlinedRoundedSymbol(
-                        icon = "more_vert",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        contentDescription = "更多選項",
-                    )
+                    BadgedBox(badge = { if (summaryDisplay.needsCreditAttention) Badge() }) {
+                        OutlinedRoundedSymbol(
+                            icon = "more_vert",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            contentDescription = "更多選項",
+                        )
+                    }
                 }
                 PocketOverflowDropdownMenu(
                     state = overflowMenu,
@@ -594,7 +598,7 @@ fun GradesScreen(
                                     analysis = analysis,
                                     summaryDisplay = summaryDisplay,
                                     canOpenComparison = state.structure.sumOf { it.exams.size } >= 2,
-                                    onSelectSubject = { openSubjectDetail(it.subject.subjectName) },
+                                    onSelectSubject = openSubjectDetail,
                                     onOpenCreditSettings = onOpenCreditSettings,
                                     onOpenExamComparison = onOpenExamComparisonFromSummary,
                                 )
