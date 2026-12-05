@@ -93,6 +93,16 @@ class PlatformPlanningTest {
     }
 
     @Test
+    fun aNextWeekTheResolverRejectsKeepsThisWeek() {
+        val broken = week(ScheduleItem(1, 1, "國文", "教師丁", "高二30"), ScheduleItem(2, 99, "數學", "教師甲", "高二30"))
+            .copy(weekNo = "13", weekStartDate = "2026-11-23", weekEndDate = "2026-11-29")
+        val snapshot = assertNotNull(buildWidgetScheduleSnapshot(report, at(20, 0, day = 19), broken))
+        val alone = assertNotNull(buildWidgetScheduleSnapshot(report, at(20, 0, day = 19)))
+        assertEquals(alone.lessons, snapshot.lessons, "no lesson from a week with an unknown period")
+        assertEquals(alone.validUntilMillis, snapshot.validUntilMillis)
+    }
+
+    @Test
     fun truncatedTimelineIsOnlyValidUntilItsFirstMissingBoundary() {
         val snapshot = assertNotNull(buildWidgetScheduleSnapshot(report, at(9, 0), maxEntries = 3))
         assertEquals(3, snapshot.entries.size)
