@@ -209,6 +209,74 @@ class YouBikeRepositoryTest {
         }
     }
 
+    @Test fun streamingParserHandlesReorderedDetailEscapedStringsAndTrailingGarbage() = runTest {
+        val reordered = """
+            [
+              {"station_no":"500999001","name_tw":"跳過站","parking_spaces":10,"available_spaces":1,"empty_spaces":9,"status":1,"updated_at":"2026-10-02 12:43:03"},
+              {
+                "available_spaces_detail":{"yb1":0,"yb2":"3","eyb":1},
+                "updated_at":"2026-10-02 12:43:03",
+                "status":1,
+                "empty_spaces":44,
+                "available_spaces":4,
+                "parking_spaces":52,
+                "name_tw":"中壢\u9ad8中\"前\"",
+                "station_no":"${YouBikeStation.SCHOOL.id}"
+              }
+            ]
+        """.trimIndent()
+        val snapshot = parseYouBikeSnapshot(reordered, fetchedAt)
+        assertEquals(4, snapshot.availableBikes)
+        assertEquals(3, snapshot.ordinaryBikes)
+        assertEquals(1, snapshot.electricBikes)
+
+        assertThrows(Exception::class.java) { parseYouBikeSnapshot("$fixture trailing", fetchedAt) }
+        assertThrows(Exception::class.java) { parseYouBikeSnapshot("[${responseStation()},]", fetchedAt) }
+
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(reordered))
+            val repository = YouBikeRepository(endpoint = server.url("/station"), now = { fetchedAt })
+            val matches = repository.searchStations("""中壢高中"前"""")
+            assertEquals(listOf(YouBikeStation.SCHOOL.id), matches.map { it.id })
+        }
+    }
+
+    @Test fun conditionalEtag304ReusesSnapshotAndSearchIndexAfterTtl() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(fixture).addHeader("ETag", "\"v1\""))
+            server.enqueue(MockResponse().setResponseCode(304))
+            server.enqueue(MockResponse().setBody(fixture).addHeader("ETag", "\"s1\""))
+            server.enqueue(MockResponse().setResponseCode(304))
+
+            var clock = fetchedAt
+            val repository = YouBikeRepository(endpoint = server.url("/station"), now = { clock })
+
+            val first = repository.observe(flowOf(true), flowOf(Unit)).take(2).toList().last()
+            assertEquals(4, first.snapshot?.availableBikes)
+            assertEquals(fetchedAt, first.snapshot?.fetchedAt)
+            val req1 = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+            assertNull(req1.getHeader("If-None-Match"))
+
+            clock = fetchedAt.plusSeconds(60)
+            val second = repository.observe(flowOf(true), flowOf(Unit)).take(2).toList().last()
+            assertFalse(second.failed)
+            assertEquals(4, second.snapshot?.availableBikes)
+            assertEquals(clock, second.snapshot?.fetchedAt)
+            val req2 = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+            assertEquals("\"v1\"", req2.getHeader("If-None-Match"))
+            assertNull(req2.getHeader("Cookie"))
+            assertNull(req2.getHeader("Authorization"))
+
+            assertEquals(listOf(YouBikeStation.SCHOOL.id), repository.searchStations("中壢高中").map { it.id })
+            server.takeRequest(5, TimeUnit.SECONDS)
+
+            clock = fetchedAt.plusSeconds(400)
+            assertEquals(listOf(YouBikeStation.SCHOOL.id), repository.searchStations("中壢高中").map { it.id })
+            val req4 = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+            assertEquals("\"s1\"", req4.getHeader("If-None-Match"))
+        }
+    }
+
     private fun response(vararg fields: Pair<String, String?>): String = "[${responseStation(*fields)}]"
 
     private fun responseStation(vararg fields: Pair<String, String?>): String {
