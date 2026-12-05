@@ -522,7 +522,11 @@ struct ScheduleView: View {
     private func loadWeek() async {
         guard weekOffset != 0, !showsSemester, let live = model.account else { return }
         loadingClass = true
-        await live.loadScheduleWeek(classValue: classValue, weekOffset: weekOffset, yearValue: yearValue)
+        // Offsets count from the automatic week, which is next week once this one has rolled over.
+        let requested = PocketSchedules.shared.requestWeekOffset(
+            clock: model.clock, weekOffset: Int32(weekOffset), classValue: classValue, yearValue: yearValue
+        )
+        await live.loadScheduleWeek(classValue: classValue, weekOffset: Int(requested), yearValue: yearValue)
         loadingClass = false
     }
 
