@@ -45,6 +45,26 @@ object FakeData {
     const val CURRENT_YEAR_VALUE = "114_1"
     const val CURRENT_EXAM_VALUE = "114_1_E4"
 
+    val overviewGradeReminder: GradeReminderState = GradeReminderState(
+        studentNo = session.studentNo,
+        latestChangeSet = GradeChangeSet(
+            studentNo = session.studentNo,
+            yearValue = "114_1",
+            examValue = "114_1_E1",
+            examName = "第一次段考",
+            checkedAtMillis = 0L,
+            changes = listOf(
+                GradeChange(
+                    targetName = "國文",
+                    subjectName = "國文",
+                    field = GradeChangeField.SUBJECT_SCORE,
+                    oldValue = "70",
+                    newValue = "72",
+                ),
+            ),
+        ),
+    )
+
     val announcementPage = SchoolAnnouncementPage(
         announcements = listOf(
             SchoolAnnouncement(
@@ -181,11 +201,5 @@ object FakeData {
         "第一次段考" to reportFor("114_1", "114_1_E1"),
         "第二次段考" to reportFor("114_1", "114_1_E2"),
         "期末考" to reportFor("114_1", "114_1_E4"),
-    )
-
-    fun simulatorHistoryReports(): List<GradeReport> = listOf(
-        reportFor("114_1", "114_1_E1"),
-        reportFor("114_1", "114_1_E2"),
-        reportFor("114_1", "114_1_E4"),
     )
 }

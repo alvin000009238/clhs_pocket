@@ -8,6 +8,11 @@ struct GradesView: View {
     @State private var examValue: String?
     @State private var loadingExam = false
     @State private var showsExport = false
+    /// Android's 成績／分析 tabs; scene storage keeps the tab when returning to the page.
+    @SceneStorage("grades-tab") private var tab = 0
+    @State private var filter = GradeSubjectFilter.all
+    @State private var sort = GradeSubjectSort.school
+    @State private var creditsJson: String?
 
     var body: some View {
         let source = model.dataSource
@@ -23,43 +28,43 @@ struct GradesView: View {
                         title: "成績尚未載入", message: model.live?.lastError
                     ) { Task { await reload(report) } }
                 } else {
-                PocketColumns {
-                    VStack(spacing: PocketMetrics.cardSpacing) {
+                Picker("檢視", selection: $tab) {
+                    Text("成績").tag(0)
+                    Text("分析").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("grades-tab")
+                if tab == 0 {
+                    PocketColumns {
                         GradeSummaryCard(report: report)
-                        if !report.strengths.isEmpty || !report.weaknesses.isEmpty {
-                            InsightCard(strengths: report.strengths, weaknesses: report.weaknesses)
-                        }
-                        if report.trend.count > 1 {
-                            GradeTrendCard(report: report)
-                        }
-                        AnalysisCard(analysis: PocketGrades.shared.analysis(examValue: report.examValue, unused: false))
-                        tools(report: report)
+                    } trailing: {
+                        subjectList(report)
                     }
-                } trailing: {
-                    VStack(alignment: .leading, spacing: 8) {
-                        PocketSectionHeader(title: "各科成績") {
-                            Text("與班平均比較")
-                                .font(.footnote)
-                                .foregroundStyle(PocketColor.onSurfaceVariant)
-                        }
-                        PocketCard(padding: 8) {
-                            VStack(spacing: 0) {
-                                ForEach(Array(report.subjects.enumerated()), id: \.element.name) { index, subject in
-                                    if index > 0 { PocketRowDivider().padding(.leading, 12) }
-                                    NavigationLink(value: PocketRoute.subject(exam: report.examValue, name: subject.name)) {
-                                        SubjectGradeRow(subject: subject)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityIdentifier("subject-\(index)")
+                } else {
+                    PocketColumns {
+                        VStack(spacing: PocketMetrics.cardSpacing) {
+                            if report.trend.count > 1 {
+                                GradeTrendCard(report: report)
+                            } else {
+                                PocketCard {
+                                    Text("需至少 2 次段考的加權平均")
+                                        .font(.subheadline)
+                                        .foregroundStyle(PocketColor.onSurfaceVariant)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             }
+                            AnalysisCard(analysis: PocketGrades.shared.analysis(examValue: report.examValue, unused: false))
+                            if !report.strengths.isEmpty || !report.weaknesses.isEmpty {
+                                InsightCard(strengths: report.strengths, weaknesses: report.weaknesses)
+                            }
                         }
-                        Text("資料更新於 \(report.updatedAtText)")
-                            .font(.footnote)
-                            .monospacedDigit()
-                            .foregroundStyle(PocketColor.onSurfaceVariant)
-                            .padding(.horizontal, 4)
-                            .padding(.top, 4)
+                    } trailing: {
+                        VStack(spacing: PocketMetrics.cardSpacing) {
+                            if let insight = PocketGradeInsights.shared.insight(examValue: report.examValue, creditsJson: creditsJson) {
+                                GradeInsightCards(insight: insight, examValue: report.examValue)
+                            }
+                            tools(report: report)
+                        }
                     }
                 }
                 }
@@ -68,7 +73,11 @@ struct GradesView: View {
         }
         .refreshable { await reload(report) }
         .sensoryFeedback(.selection, trigger: examValue)
-        .onChange(of: model.gradesFocus) { examValue = nil }
+        .onChange(of: model.gradesFocus) { examValue = nil; tab = 0 }
+        .sensoryFeedback(.selection, trigger: tab)
+        .task(id: report.examValue) {
+            creditsJson = await model.account?.simulatorCredits(examValue: report.examValue)
+        }
         .task(id: report.examValue + (report.isLoaded ? "" : "?")) {
             guard !report.isLoaded, !report.examValue.isEmpty, let live = model.account else { return }
             loadingExam = true
@@ -108,6 +117,11 @@ struct GradesView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("grades-simulator")
+            NavigationLink(value: PocketRoute.comparison(exam: report.examValue)) {
+                ToolEntry(title: "兩次段考對比", detail: "比較兩次考試的平均、排名與各科變化。", symbol: "arrow.left.arrow.right")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("grades-comparison")
             NavigationLink(value: PocketRoute.subjectTrend) {
                 SubjectTrendEntry()
             }
@@ -139,8 +153,10 @@ struct GradesView: View {
             .contentShape(.rect)
     }
 
+    /// Android's merged semester and exam picker with 上一次／下一次段考 beside it.
     private func examPicker(report: PocketGradeReport, terms: [PocketGradeTerm]) -> some View {
-        Menu {
+        let adjacent = PocketGradeInsights.shared.adjacent(examValue: report.examValue)
+        let menu = Menu {
             ForEach(terms, id: \.value) { term in
                 Section(term.text) {
                     ForEach(term.exams, id: \.value) { exam in
@@ -158,14 +174,12 @@ struct GradesView: View {
             }
         } label: {
             HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(report.termTitle)
-                        .font(.caption)
-                        .foregroundStyle(PocketColor.onSurfaceVariant)
-                    Text(report.examTitle)
-                        .font(PocketFont.cardTitle)
-                        .foregroundStyle(PocketColor.onSurface)
-                }
+                Text("\(report.termTitle) · \(report.examTitle)")
+                    .font(PocketFont.cardTitle)
+                    .foregroundStyle(PocketColor.onSurface)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(PocketColor.primary)
@@ -175,8 +189,170 @@ struct GradesView: View {
             .contentShape(.capsule)
             .pocketGlass(in: .capsule, interactive: true)
         }
-        .accessibilityLabel("選擇考試，目前為\(report.termTitle)\(report.examTitle)")
+        .accessibilityLabel("選擇學期與考試")
+        .accessibilityValue("\(report.termTitle) \(report.examTitle)")
         .accessibilityIdentifier("exam-picker")
+        let steps = HStack(spacing: 8) {
+            step("上一次段考", "chevron.left", adjacent.previous, id: "exam-previous")
+            step("下一次段考", "chevron.right", adjacent.next, id: "exam-next")
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { menu; steps }
+            VStack(alignment: .leading, spacing: 8) { menu; steps }
+        }
+    }
+
+    private func step(_ title: String, _ symbol: String, _ target: PocketExamRef?, id: String) -> some View {
+        Button(title, systemImage: symbol) { examValue = target?.examValue }
+            .labelStyle(.iconOnly)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(target == nil ? PocketColor.onSurfaceVariant.opacity(0.4) : PocketColor.primary)
+            .frame(width: 52, height: 52)
+            .contentShape(.circle)
+            .pocketGlass(in: .circle, interactive: true)
+            .disabled(target == nil)
+            .accessibilityValue(target?.label ?? "")
+            .accessibilityIdentifier(id)
+    }
+
+    /// Android's 各科成績 list with 篩選 and 排序 menus.
+    private func subjectList(_ report: PocketGradeReport) -> some View {
+        let items = PocketGradeInsights.shared.subjects(examValue: report.examValue)
+        let visible = sort.apply(items.filter(filter.includes))
+        let flunks = items.filter(\.isFailing).count
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("各科成績")
+                        .font(PocketFont.cardTitle)
+                        .foregroundStyle(PocketColor.onSurface)
+                        .accessibilityAddTraits(.isHeader)
+                    if flunks > 0, filter != .failing {
+                        Text("\(flunks) 科未及格")
+                            .font(.footnote)
+                            .monospacedDigit()
+                            .foregroundStyle(PocketColor.onSurfaceVariant)
+                    }
+                }
+                Spacer(minLength: 8)
+                Menu {
+                    Picker("篩選", selection: $filter) {
+                        ForEach(GradeSubjectFilter.allCases) { option in
+                            Text("\(option.label) \(items.filter(option.includes).count)").tag(option)
+                        }
+                    }
+                } label: {
+                    Label("篩選", systemImage: "line.3.horizontal.decrease")
+                }
+                .accessibilityIdentifier("grades-filter")
+                Menu {
+                    Picker("排序", selection: $sort) {
+                        ForEach(GradeSubjectSort.allCases) { option in
+                            Text(option.label).tag(option)
+                        }
+                    }
+                } label: {
+                    Label("排序", systemImage: "arrow.up.arrow.down")
+                }
+                .accessibilityIdentifier("grades-sort")
+            }
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 4)
+            if filter != .all || sort != .school {
+                Text([filter != .all ? "\(filter.label) \(visible.count) 科" : nil, sort != .school ? sort.label : nil]
+                    .compactMap { $0 }.joined(separator: " · "))
+                    .font(.footnote)
+                    .foregroundStyle(PocketColor.onSurfaceVariant)
+                    .padding(.horizontal, 4)
+            }
+            if visible.isEmpty {
+                Text(filter == .failing ? "沒有未及格科目" : filter == .belowAverage ? "沒有低於班均的科目" : "尚無科目成績")
+                    .font(.subheadline)
+                    .foregroundStyle(PocketColor.onSurfaceVariant)
+                    .padding(.vertical, 16)
+                    .padding(.horizontal, 4)
+            } else {
+                PocketCard(padding: 8) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(visible.enumerated()), id: \.element.order) { index, item in
+                            if index > 0 { PocketRowDivider().padding(.leading, 12) }
+                            if report.subjects.indices.contains(Int(item.order)) {
+                                let subject = report.subjects[Int(item.order)]
+                                NavigationLink(value: PocketRoute.subject(exam: report.examValue, name: subject.name)) {
+                                    SubjectGradeRow(subject: subject, context: sort.context(item))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("subject-\(index)")
+                            }
+                        }
+                    }
+                }
+                .animation(.snappy, value: visible.map(\.order))
+            }
+            Text("資料更新於 \(report.updatedAtText)")
+                .font(.footnote)
+                .monospacedDigit()
+                .foregroundStyle(PocketColor.onSurfaceVariant)
+                .padding(.horizontal, 4)
+                .padding(.top, 4)
+        }
+    }
+}
+
+enum GradeSubjectFilter: String, CaseIterable, Identifiable {
+    case all, failing, belowAverage
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .all: "全部"
+        case .failing: "未及格"
+        case .belowAverage: "低於班均"
+        }
+    }
+    func includes(_ item: PocketGradeSubjectItem) -> Bool {
+        switch self {
+        case .all: true
+        case .failing: item.isFailing
+        case .belowAverage: item.isBelowAverage
+        }
+    }
+}
+
+enum GradeSubjectSort: String, CaseIterable, Identifiable {
+    case school, scoreDescending, scoreAscending, diffDescending, diffAscending, deltaDescending
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .school: "預設"
+        case .scoreDescending: "分數高到低"
+        case .scoreAscending: "分數低到高"
+        case .diffDescending: "高於班均多到少"
+        case .diffAscending: "低於班均多到少"
+        case .deltaDescending: "較上次進步最多"
+        }
+    }
+
+    /// Subjects without the sorted value keep school order after the others, as on Android.
+    func apply(_ items: [PocketGradeSubjectItem]) -> [PocketGradeSubjectItem] {
+        func ordered(_ has: (PocketGradeSubjectItem) -> Bool, _ value: (PocketGradeSubjectItem) -> Double, descending: Bool) -> [PocketGradeSubjectItem] {
+            items.filter(has).sorted { descending ? value($0) > value($1) : value($0) < value($1) } + items.filter { !has($0) }
+        }
+        switch self {
+        case .school: return items
+        case .scoreDescending: return ordered(\.hasScore, \.score, descending: true)
+        case .scoreAscending: return ordered(\.hasScore, \.score, descending: false)
+        case .diffDescending: return ordered({ $0.hasScore && $0.hasClassAverage }, \.diff, descending: true)
+        case .diffAscending: return ordered({ $0.hasScore && $0.hasClassAverage }, \.diff, descending: false)
+        case .deltaDescending: return ordered(\.hasPreviousDelta, \.previousDelta, descending: true)
+        }
+    }
+
+    func context(_ item: PocketGradeSubjectItem) -> String {
+        switch self {
+        case .diffAscending, .diffDescending: item.diffText
+        case .deltaDescending: item.previousDeltaText
+        default: ""
+        }
     }
 }
 
@@ -442,6 +618,32 @@ private struct GradeExportSheet: View {
     }
 }
 
+/// A 工具 row of the 分析 tab.
+struct ToolEntry: View {
+    let title: String
+    let detail: String
+    let symbol: String
+
+    var body: some View {
+        PocketCard {
+            HStack(spacing: 12) {
+                PocketIconTile(systemImage: symbol, size: 40, semantic: true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.headline).foregroundStyle(PocketColor.onSurface)
+                    Text(detail).font(.subheadline).foregroundStyle(PocketColor.onSurfaceVariant)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(PocketColor.onSurfaceVariant)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
 /// Android's 成績折線圖 entry card.
 private struct SubjectTrendEntry: View {
     var body: some View {
@@ -579,6 +781,7 @@ private struct SimulatorEntry: View {
 
 private struct SubjectGradeRow: View {
     let subject: PocketSubjectGrade
+    var context = ""
 
     private var tone: Color {
         if subject.isFlunk { return PocketColor.negative }
@@ -625,6 +828,10 @@ private struct SubjectGradeRow: View {
             HStack {
                 Text("班平均 \(subject.classAverageText)")
                 Spacer()
+                if !context.isEmpty {
+                    Text(context).fontWeight(.semibold).foregroundStyle(PocketColor.onSurface)
+                    Spacer()
+                }
                 Text("班排 \(subject.classRankText)")
             }
             .font(.caption)
@@ -637,7 +844,7 @@ private struct SubjectGradeRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("查看班級統計與走勢")
-        .accessibilityLabel("\(subject.name) \(subject.fraction >= 0 ? "\(subject.scoreText) 分" : subject.scoreText)，班平均 \(subject.classAverageText)，班排 \(subject.classRankText)\(subject.isFlunk ? "，不及格" : "")")
+        .accessibilityLabel("\(subject.name) \(subject.fraction >= 0 ? "\(subject.scoreText) 分" : subject.scoreText)，班平均 \(subject.classAverageText)，班排 \(subject.classRankText)\(subject.isFlunk ? "，不及格" : "")\(context.isEmpty ? "" : "，\(context)")")
     }
 }
 

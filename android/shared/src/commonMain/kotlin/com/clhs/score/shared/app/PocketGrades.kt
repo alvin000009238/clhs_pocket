@@ -9,10 +9,13 @@ import com.clhs.score.data.gradeLevel
 import com.clhs.score.data.gradeSummaryDisplay
 import com.clhs.score.data.previousExamOf
 import com.clhs.score.data.rankDeltaText
+import com.clhs.score.data.requiredSimulatorAverage
 import com.clhs.score.data.scoreDistributions
 import com.clhs.score.data.standardFor
 import com.clhs.score.data.weightedAverageFor
 import com.clhs.score.data.weightedTotalFor
+import com.clhs.score.shared.math.decimalValueOf
+import com.clhs.score.shared.math.toDoubleValue
 import kotlin.math.roundToInt
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -297,6 +300,32 @@ class PocketSimulator internal constructor(private val report: GradeReport) {
      */
     fun markCreditsSaved(json: String) {
         stored = runCatching { creditJson.decodeFromString<StoredCredits>(json) }.getOrNull() ?: stored
+    }
+
+    /** The credits in use, as Android's applied credits for the analysis tab. */
+    internal val appliedCredits: Map<String, Int> get() = credits
+
+    /**
+     * Android's 目標反推: gives every included subject that is not [locked] the score that reaches
+     * [targetAverage]. Returns 0 when applied, 1 when even full marks fall short, 2 when nothing is unlocked.
+     */
+    fun applyTarget(targetAverage: Double, locked: List<String>): Int {
+        if (!targetAverage.isFinite()) return 2
+        val active = names.filter { it in included }
+        val totalCredits = active.sumOf { credits[it] ?: 1 }
+        val lockedPoints = active.filter { it in locked }.sumOf { name ->
+            (adjusted[name] ?: subjects[names.indexOf(name)].scoreValue) * (credits[name] ?: 1)
+        }
+        val unlocked = active.filter { it !in locked }
+        val unlockedCredits = unlocked.sumOf { credits[it] ?: 1 }
+        val needed = requiredSimulatorAverage(
+            decimalValueOf(targetAverage * totalCredits),
+            decimalValueOf(lockedPoints),
+            unlockedCredits,
+        )?.toDoubleValue() ?: return 2
+        if (needed > 100.0) return 1
+        adjusted = adjusted + unlocked.associateWith { kotlin.math.ceil(needed).coerceIn(0.0, 100.0) }
+        return 0
     }
 
     fun setScore(name: String, value: Double) {
