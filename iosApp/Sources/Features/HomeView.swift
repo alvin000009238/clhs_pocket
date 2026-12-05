@@ -9,7 +9,6 @@ struct HomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var width: CGFloat = 0
-    @State private var showingEditor = false
     @State private var editing: PocketWidget?
     @State private var dropTarget: String?
     @State private var refreshes = 0
@@ -81,7 +80,7 @@ struct HomeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             brandItem
-            if hiddenAlertCount > 0 && !showingEditor {
+            if hiddenAlertCount > 0 && !model.showingDashboardEditor {
                 ToolbarItem(placement: .topBarTrailing) {
                     HomeAlertBell(hiddenCount: hiddenAlertCount, stacked: alertState.stacked) { restoreAlerts() }
                 }
@@ -92,7 +91,7 @@ struct HomeView: View {
             ToolbarItem(placement: .topBarTrailing) { PersonalButton() }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    showingEditor = true
+                    model.showingDashboardEditor = true
                 } label: {
                     Image(systemName: "square.grid.2x2")
                 }
@@ -100,10 +99,6 @@ struct HomeView: View {
                 .accessibilityIdentifier("home-edit")
             }
         }
-        .sheet(isPresented: $showingEditor) { DashboardEditorView() }
-        .onAppear(perform: reopenEditor)
-        .onChange(of: showingEditor) { reopenEditor() }
-        .onChange(of: model.selectedTab) { reopenEditor() }
         .sheet(item: $editing) { widget in
             NavigationStack { WidgetSettingsView(widgetID: widget.id, showsDone: true) }
         }
@@ -149,13 +144,7 @@ struct HomeView: View {
         return alerts.filter { !hidden.contains($0.id) }
     }
     private var hiddenAlertCount: Int { alerts.count - visibleAlerts.count }
-    /// An unsaved home draft outlives a deep link, as Android keeps Overview editing across a
-    /// notification; the editor comes back with it whenever 首頁 is on screen.
-    private func reopenEditor() {
-        if !showingEditor, model.dashboardHasChanges, model.selectedTab == .home { showingEditor = true }
-    }
-
-    private var showsAlerts: Bool { model.isSignedIn && !showingEditor && !visibleAlerts.isEmpty }
+    private var showsAlerts: Bool { model.isSignedIn && !model.showingDashboardEditor && !visibleAlerts.isEmpty }
 
     private var alertPanel: some View {
         HomeAlertPanel(
@@ -203,7 +192,7 @@ struct HomeView: View {
         if widget.settings != .none {
             Button("小工具設定", systemImage: "slider.horizontal.3") { editing = widget }
         }
-        Button("編輯首頁", systemImage: "square.grid.2x2") { showingEditor = true }
+        Button("編輯首頁", systemImage: "square.grid.2x2") { model.showingDashboardEditor = true }
         Button("移除", systemImage: "minus.circle", role: .destructive) {
             model.editDashboard { $0.remove(layout: $1, id: widget.id) }
         }
