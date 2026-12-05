@@ -8,7 +8,12 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PocketGradeInsightsTest {
-    private val exam = FakeData.CURRENT_EXAM_VALUE
+    /** The term + exam key the grade screens pass around for the newest demo exam. */
+    private val exam: String
+        get() {
+            PocketData.useDemo()
+            return assertNotNull(PocketGradeInsights.examRef(FakeData.CURRENT_EXAM_VALUE)).examValue
+        }
 
     @Test
     fun examNavigationStepsThroughTermsInSchoolOrder() {
@@ -63,5 +68,13 @@ class PocketGradeInsightsTest {
         val state = simulator.state()
         assertTrue(state.averageText.replace(",", "").toDouble() >= 85.0)
         assertTrue(state.rows.filter { it.name in names.drop(1) }.none { it.isAdjusted })
+    }
+
+    @Test
+    fun examRefsKeepTheTermWhenExamCodesRepeat() {
+        PocketData.useDemo()
+        val previous = assertNotNull(PocketGradeInsights.adjacent(exam).previous)
+        assertTrue("|" in previous.examValue, "a ref names its term as well as the exam code")
+        assertEquals(previous.examValue, PocketGradeInsights.examRef(previous.examValue)?.examValue)
     }
 }

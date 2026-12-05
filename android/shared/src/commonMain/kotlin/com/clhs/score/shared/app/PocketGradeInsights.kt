@@ -97,14 +97,15 @@ data class PocketExamComparison(
 object PocketGradeInsights {
     private val source get() = PocketData.current
 
-    private fun ref(item: HistoryExamRef) = PocketExamRef(item.examValue, item.yearTerm.text, item.examName)
+    // Exam codes repeat across terms, so a ref carries the term + exam key, never the bare code.
+    private fun ref(item: HistoryExamRef) = PocketExamRef(PocketExamKey.of(item.yearValue, item.exam.value), item.yearTerm.text, item.examName)
 
     fun examRef(examValue: String): PocketExamRef? =
-        source.locateExam(examValue)?.let { (term, exam) -> PocketExamRef(exam.value, term.text, exam.text) }
+        source.locateExam(examValue)?.let { (term, exam) -> PocketExamRef(PocketExamKey.of(term.value, exam.value), term.text, exam.text) }
 
     fun adjacent(examValue: String): PocketAdjacentExams {
-        val (term, _) = source.locateExam(examValue) ?: return PocketAdjacentExams(null, null)
-        val adjacent = source.structure.adjacentExams(term.value, examValue)
+        val (term, exam) = source.locateExam(examValue) ?: return PocketAdjacentExams(null, null)
+        val adjacent = source.structure.adjacentExams(term.value, exam.value)
         return PocketAdjacentExams(adjacent.previous?.let(::ref), adjacent.next?.let(::ref))
     }
 
