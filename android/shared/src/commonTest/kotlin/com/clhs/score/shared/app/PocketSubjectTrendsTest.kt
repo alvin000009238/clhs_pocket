@@ -79,5 +79,7 @@ class PocketSubjectTrendsTest {
         assertEquals(2, overview.examKeys.size)
         assertTrue(overview.drawable.all { it.average != null })
         assertTrue(overview.description.contains("平均"))
+        // The first exam alone still lists its published values; only the line needs two.
+        assertEquals(1, PocketSubjectTrendState.overview(PocketExamKey.of("114_1", "114_1_E1")).points.size)
     }
 }

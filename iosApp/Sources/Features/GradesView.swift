@@ -466,7 +466,9 @@ private struct TrendOverviewCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let examValue: String
     @State private var revision = 0
+    @State private var loaded = false
     @State private var width: CGFloat = 0
+    @ScaledMetric private var columnWidth: CGFloat = 94
 
     var body: some View {
         let _ = revision
@@ -483,15 +485,18 @@ private struct TrendOverviewCard: View {
                 .font(.subheadline.weight(.semibold))
                 .accessibilityHidden(true)
             }
-            if overview.isLoading, points.count < 2 {
+            // As Android: only the line needs two averages; every published exam lists its values.
+            if !loaded, overview.isLoading {
                 RoundedRectangle(cornerRadius: 12).fill(PocketColor.onTertiaryContainer.opacity(0.08)).frame(height: 72)
                 Text("正在載入歷次趨勢…").font(.footnote)
-            } else if points.count >= 2 {
-                line(points)
-                    .frame(height: 76)
-                    .accessibilityElement()
-                    .accessibilityLabel("本學期加權平均折線圖：" + overview.description_)
-                values(overview.points, stacked: width < 320 || typeSize.isAccessibilitySize)
+            } else if !overview.points.isEmpty {
+                if points.count >= 2 {
+                    line(points)
+                        .frame(height: 76)
+                        .accessibilityElement()
+                        .accessibilityLabel("本學期加權平均折線圖：" + overview.description_)
+                }
+                values(overview.points, stacked: typeSize.isAccessibilitySize || width < CGFloat(overview.points.count) * columnWidth)
             } else {
                 Text("需至少 2 次段考的加權平均").font(.subheadline)
             }
@@ -506,8 +511,11 @@ private struct TrendOverviewCard: View {
         .accessibilityElement(children: .combine)
         .accessibilityHint("開啟歷次走勢圖")
         .task(id: examValue) {
+            loaded = false
             await model.account?.loadReports(examValues: overview.examKeys)
-            if !Task.isCancelled { revision += 1 }
+            guard !Task.isCancelled else { return }
+            loaded = true
+            revision += 1
         }
     }
 
