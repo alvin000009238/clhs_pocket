@@ -101,6 +101,9 @@ struct HomeView: View {
             }
         }
         .sheet(isPresented: $showingEditor) { DashboardEditorView() }
+        .onAppear(perform: reopenEditor)
+        .onChange(of: showingEditor) { reopenEditor() }
+        .onChange(of: model.selectedTab) { reopenEditor() }
         .sheet(item: $editing) { widget in
             NavigationStack { WidgetSettingsView(widgetID: widget.id, showsDone: true) }
         }
@@ -146,6 +149,12 @@ struct HomeView: View {
         return alerts.filter { !hidden.contains($0.id) }
     }
     private var hiddenAlertCount: Int { alerts.count - visibleAlerts.count }
+    /// An unsaved home draft outlives a deep link, as Android keeps Overview editing across a
+    /// notification; the editor comes back with it whenever 首頁 is on screen.
+    private func reopenEditor() {
+        if !showingEditor, model.dashboardHasChanges, model.selectedTab == .home { showingEditor = true }
+    }
+
     private var showsAlerts: Bool { model.isSignedIn && !showingEditor && !visibleAlerts.isEmpty }
 
     private var alertPanel: some View {

@@ -92,8 +92,9 @@ struct DashboardEditorView: View {
         }
         .interactiveDismissDisabled(model.dashboardHasChanges)
         .onAppear { if model.dashboardDraft == nil { model.beginDashboardEdit() } }
-        // A swipe-down can only dismiss an unchanged draft, so nothing is lost here.
-        .onDisappear { model.discardDashboardEdit() }
+        // A swipe-down can only dismiss an unchanged draft. A changed one was closed by a deep link
+        // and stays for 首頁 to reopen.
+        .onDisappear { if !model.dashboardHasChanges { model.discardDashboardEdit() } }
     }
 
     private func close(save: Bool) {

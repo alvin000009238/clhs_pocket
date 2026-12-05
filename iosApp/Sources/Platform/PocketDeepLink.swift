@@ -48,20 +48,15 @@ extension AppModel {
         paths[link.tab] = link.route.map { [$0] } ?? []
     }
 
-    /// Closes the sheets, popovers and covers in the app's own windows, whichever page presented
-    /// them, so a link lands on an uncovered destination. A sheet guarding unsaved changes
-    /// (`interactiveDismissDisabled`, such as the home editor with a draft) stays open with what it
-    /// presented closed, so its save prompt decides; the destination is waiting underneath, as
-    /// Android keeps Overview editing when a notification switches pages. The privacy shield's
-    /// window sits above `.normal` and is left alone.
+    /// Closes every sheet, popover and cover in the app's own windows, whichever page presented it,
+    /// so a link never lands on a destination that is still covered. Unsaved work survives on its
+    /// own: the home editor keeps its draft and reopens on 首頁, as Android keeps Overview editing.
+    /// The privacy shield's window sits above `.normal` and is left alone.
     static func dismissPresentedSheets() {
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
             for window in scene.windows where window.windowLevel == .normal {
-                guard var keep = window.rootViewController else { continue }
-                while let presented = keep.presentedViewController, presented.isModalInPresentation {
-                    keep = presented
-                }
-                if keep.presentedViewController != nil { keep.dismiss(animated: false) }
+                guard let root = window.rootViewController, root.presentedViewController != nil else { continue }
+                root.dismiss(animated: false)
             }
         }
     }
