@@ -77,4 +77,14 @@ class PocketGradeInsightsTest {
         assertTrue("|" in previous.examValue, "a ref names its term as well as the exam code")
         assertEquals(previous.examValue, PocketGradeInsights.examRef(previous.examValue)?.examValue)
     }
+
+    @Test
+    fun targetReversalUsesDecimalMath() {
+        PocketData.useDemo()
+        val simulator = assertNotNull(PocketGrades.simulator(exam))
+        assertEquals(0, simulator.applyTarget(100.0, emptyList()), "full marks everywhere reach a 100 target")
+        assertEquals(0, simulator.applyTarget(87.35, emptyList()))
+        val scores = simulator.state().rows.filter { it.canSimulate && it.isIncluded }.map { it.scoreText }.distinct()
+        assertEquals(listOf("87.35"), scores, "the requirement is applied as is, not rounded up to 88")
+    }
 }
