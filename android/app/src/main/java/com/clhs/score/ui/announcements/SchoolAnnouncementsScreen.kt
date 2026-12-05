@@ -110,6 +110,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -126,6 +127,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
@@ -170,11 +172,14 @@ import com.clhs.score.ui.theme.PocketMotion
 import com.clhs.score.viewmodel.AnnouncementBookmarksUiState
 import com.clhs.score.viewmodel.SchoolAnnouncementDetailUiState
 import com.clhs.score.viewmodel.SchoolAnnouncementsUiState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
 import org.jsoup.nodes.TextNode
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
@@ -1321,20 +1326,63 @@ private fun AnnouncementTableNotice(onOpenOriginal: () -> Unit) {
 private fun AnnouncementHtml(html: String, onOpenUrl: (String) -> Unit) {
     val linkColor = MaterialTheme.colorScheme.primary
     val openUrl by rememberUpdatedState(onOpenUrl)
-    val article = remember(html, linkColor) {
-        val formatted = AnnotatedString.fromHtml(
-            htmlString = announcementHtmlWithReadableSpacing(html),
-            linkStyles = TextLinkStyles(
-                style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline),
-            ),
-        ).withAnnouncementLinks { openUrl(it) }
-        formatted.subSequence(0, formatted.text.trimEnd('\n').length)
+    val isInspection = LocalInspectionMode.current
+    val linkStyles = remember(linkColor) {
+        TextLinkStyles(
+            style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline),
+        )
     }
-    Text(
-        text = article,
-        modifier = Modifier.fillMaxWidth(),
-        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
-    )
+    val article by produceState<AnnotatedString?>(
+        initialValue = if (html.isBlank()) {
+            AnnotatedString("")
+        } else if (isInspection) {
+            buildAnnouncementAnnotatedString(html, linkStyles) { openUrl(it) }
+        } else {
+            null
+        },
+        key1 = html,
+        key2 = linkStyles,
+    ) {
+        if (html.isBlank() || isInspection) return@produceState
+        value = withContext(Dispatchers.Default) {
+            buildAnnouncementAnnotatedString(html, linkStyles) { openUrl(it) }
+        }
+    }
+    val rendered = article
+    if (rendered != null) {
+        Text(
+            text = rendered,
+            modifier = Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+        )
+    } else {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            for (widthFraction in listOf(1f, 0.94f, 0.72f)) {
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth(widthFraction)
+                        .height(14.dp)
+                        .clip(MaterialTheme.shapes.large)
+                        .background(MaterialTheme.colorScheme.surfaceContainer),
+                )
+            }
+        }
+    }
+}
+
+private fun buildAnnouncementAnnotatedString(
+    html: String,
+    linkStyles: TextLinkStyles,
+    onOpenUrl: (String) -> Unit,
+): AnnotatedString {
+    val formatted = AnnotatedString.fromHtml(
+        htmlString = announcementHtmlWithReadableSpacing(html),
+        linkStyles = linkStyles,
+    ).withAnnouncementLinks(onOpenUrl)
+    return formatted.subSequence(0, formatted.text.trimEnd('\n').length)
 }
 
 internal fun AnnotatedString.withAnnouncementLinks(onOpenUrl: (String) -> Unit): AnnotatedString =
@@ -1346,30 +1394,46 @@ internal fun AnnotatedString.withAnnouncementLinks(onOpenUrl: (String) -> Unit):
     }
 
 private fun announcementHtmlWithReadableSpacing(html: String): String {
+    if (!html.contains("<p", ignoreCase = true) &&
+        !html.contains("<div", ignoreCase = true) &&
+        !html.contains("<li", ignoreCase = true)
+    ) {
+        return html
+    }
     val document = Jsoup.parseBodyFragment(html)
     document.outputSettings().prettyPrint(false)
-    document.select("p + p, p + div, div + p, div + div").forEach { paragraph ->
-        val previous = generateSequence(paragraph.previousSibling()) { it.previousSibling() }
-            .firstOrNull { it !is TextNode || !it.isBlank }
-        if (previous == paragraph.previousElementSibling()) {
-            paragraph.before("<br>")
+    fun visit(parent: Element) {
+        val children = parent.children()
+        val parentTag = parent.normalName()
+        for (index in 0 until children.size) {
+            val child = children[index]
+            val childTag = child.normalName()
+            if (childTag == "p" || childTag == "div") {
+                val previous = generateSequence(child.previousSibling()) { it.previousSibling() }
+                    .firstOrNull { it !is TextNode || !it.isBlank }
+                val prevEl = child.previousElementSibling()
+                if (prevEl != null && previous === prevEl && (prevEl.normalName() == "p" || prevEl.normalName() == "div")) {
+                    child.before("<br>")
+                }
+            } else if (childTag == "li") {
+                val prevEl = child.previousElementSibling()
+                if (prevEl != null && prevEl.normalName() == "li") {
+                    val lastChild = prevEl.childNodes().lastOrNull { it !is TextNode || !it.isBlank }
+                    if (lastChild?.nodeName() != "br") {
+                        prevEl.appendElement("br")
+                    }
+                }
+            } else if (parentTag == "li" && (childTag == "ul" || childTag == "ol")) {
+                val previous = generateSequence(child.previousSibling()) { it.previousSibling() }
+                    .firstOrNull { it !is TextNode || !it.isBlank }
+                if (previous != null && previous.nodeName() != "br") {
+                    child.before("<br>")
+                }
+            }
+            visit(child)
         }
     }
-    // Compose renders bullets with paragraph annotations. The clipboard needs real newlines.
-    document.select("li + li").forEach { item ->
-        val previousItem = item.previousElementSibling() ?: return@forEach
-        val lastChild = previousItem.childNodes().lastOrNull { it !is TextNode || !it.isBlank }
-        if (lastChild?.nodeName() != "br") {
-            previousItem.appendElement("br")
-        }
-    }
-    document.select("li > ul, li > ol").forEach { list ->
-        val previous = generateSequence(list.previousSibling()) { it.previousSibling() }
-            .firstOrNull { it !is TextNode || !it.isBlank }
-        if (previous != null && previous.nodeName() != "br") {
-            list.before("<br>")
-        }
-    }
+    visit(document.body())
     return document.body().html()
 }
 

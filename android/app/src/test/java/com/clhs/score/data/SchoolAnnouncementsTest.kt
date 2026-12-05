@@ -310,6 +310,31 @@ class SchoolAnnouncementsTest {
     }
 
     @Test
+    fun singlePassSanitizerHandlesDisallowedTagsAttributesEscapingAndHeadings() {
+        val html = """
+            <style>body{display:none}</style>
+            <iframe src="https://evil.example"></iframe>
+            <section onclick="alert(1)"><font color="red">安全文字 &amp; 內容</font></section>
+            <h2><span><strong>已是粗體</strong></span></h2>
+            <p><a href="https://example.com/a?x=1&y=2" title='引用"標題"' onclick="evil()">連結</a><a href="mailto:test@example.com">信箱</a></p>
+        """.trimIndent()
+        val encoded = java.net.URLEncoder.encode(html, "UTF-8").replace("+", "%20")
+        val json = """[{"rcode":200,"newsId":"999","title":"測試","content":"$encoded","attachedfile":"[]"}]"""
+
+        val detail = SchoolAnnouncementParser.parseDetail(json, "999", "公告")
+        assertFalse(detail.htmlContent.contains("style", ignoreCase = true))
+        assertFalse(detail.htmlContent.contains("iframe", ignoreCase = true))
+        assertFalse(detail.htmlContent.contains("onclick", ignoreCase = true))
+        assertFalse(detail.htmlContent.contains("<font", ignoreCase = true))
+        assertFalse(detail.htmlContent.contains("mailto:", ignoreCase = true))
+        assertTrue(detail.htmlContent.contains("安全文字 &amp; 內容"))
+        assertTrue(detail.htmlContent.contains("<p><strong>已是粗體</strong></p>"))
+        assertFalse(detail.htmlContent.contains("<strong><strong>"))
+        assertTrue(detail.htmlContent.contains("""<a href="https://example.com/a?x=1&amp;y=2" title="引用&quot;標題&quot;">連結</a>"""))
+        assertTrue(detail.htmlContent.contains("<a>信箱</a>"))
+    }
+
+    @Test
     fun repositoryUsesTwoStepUidFlowForDetail() = runTest {
         server.enqueue(
             MockResponse()
