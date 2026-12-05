@@ -20,10 +20,6 @@ struct SubjectDetailView: View {
                         if !detail.distribution.isEmpty { DistributionCard(detail: detail) }
                     }
                     HStack(spacing: PocketMetrics.cardSpacing) {
-                        NavigationLink(value: PocketRoute.subjectTrend) {
-                            detailAction("看走勢", "chart.xyaxis.line")
-                        }
-                        .accessibilityIdentifier("subject-trend-entry")
                         NavigationLink(value: PocketRoute.simulator(exam: examValue)) {
                             detailAction("模擬分數", "slider.horizontal.3")
                         }
