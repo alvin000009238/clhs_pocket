@@ -774,7 +774,9 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["全部分類"].waitForExistence(timeout: 5))
         // At accessibility text sizes the half-height sheet shows only the first categories.
         let leave = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "公假")).firstMatch
-        for _ in 0..<4 where !leave.exists { app.navigationBars["全部分類"].swipeUp() }
+        // The first swipe grows the sheet; later ones scroll its list.
+        app.navigationBars["全部分類"].swipeUp()
+        for _ in 0..<6 where !leave.exists || !leave.isHittable { app.collectionViews.firstMatch.swipeUp(velocity: .slow) }
         XCTAssertTrue(leave.exists, "every category the school counts, not only the highlights")
         capture("58b-attendance-categories")
         app.buttons["關閉"].tap()
