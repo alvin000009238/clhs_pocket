@@ -76,11 +76,11 @@ struct PersonalView: View {
                             PocketRowDivider().padding(.leading, 66)
                             navRow("cloud.sun", "天氣來源", SettingsFormat.weatherSources.first { $0.id == model.weatherSource }?.title ?? "") { WeatherSourceView() }
                             PocketRowDivider().padding(.leading, 66)
-                            navRow("lock", "App 鎖定", model.appLockEnabled ? "已開啟" : "已關閉") { AppLockSettingsView() }
-                            PocketRowDivider().padding(.leading, 66)
                             navRow("externaldrive", "資料管理", "匯入、匯出與刪除") { DataSettingsView() }
                             PocketRowDivider().padding(.leading, 66)
                             navRow("chart.bar", "使用統計", "各功能使用次數") { UsageStatisticsView() }
+                            PocketRowDivider().padding(.leading, 66)
+                            navRow("lock", "App 鎖定", model.appLockEnabled ? "已開啟" : "已關閉") { AppLockSettingsView() }
                             PocketRowDivider().padding(.leading, 66)
                             navRow("info.circle", "關於", "") { AboutView() }
                             if model.developerEnabled {
