@@ -506,6 +506,28 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(done.waitForNonExistence(timeout: 5))
     }
 
+    func testSigningOutEndsAKeptHomeDraft() {
+        launch(onboarded: true, session: "demo")
+        let edit = app.buttons["home-edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        reveal(edit)
+        edit.tap()
+        let done = app.buttons["dashboard-done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        let add = app.buttons["add-widget-youbike"]
+        reveal(add)
+        add.tap()
+        XCUIDevice.shared.system.open(URL(string: "clhspocket://schedule")!)
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5), "the link keeps the draft and uncovers 課表")
+        app.buttons["personal-button"].firstMatch.tap()
+        app.buttons["sign-out"].tap()
+        app.buttons["sign-out-confirm"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["訪客模式"].waitForExistence(timeout: 5))
+        app.swipeDown()
+        tab("首頁").tap()
+        XCTAssertFalse(done.waitForExistence(timeout: 3), "the signed-out account's draft does not come back")
+    }
+
     func testGradesAreExportedAsCSV() {
         launch(onboarded: true, session: "demo")
         tab("成績").tap()
