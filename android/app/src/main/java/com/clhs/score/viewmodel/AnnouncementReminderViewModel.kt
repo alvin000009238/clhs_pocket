@@ -128,7 +128,8 @@ class AnnouncementReminderViewModel internal constructor(
                 _uiState.update { it.copy(reminder = reminder, isStateAvailable = true, stateLoadFailed = false) }
                 val next = reminder.enabled to reminder.intervalMinutes
                 if (scheduledState != next) {
-                    if (reminder.enabled) schedule(reminder.intervalMinutes) else cancel()
+                    if (reminder.enabled) schedule(reminder.intervalMinutes)
+                    else if (scheduledState?.first == true) cancel()
                     scheduledState = next
                 }
             }

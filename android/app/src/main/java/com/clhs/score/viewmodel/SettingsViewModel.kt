@@ -102,6 +102,7 @@ class SettingsViewModel internal constructor(
     private val cwaApiKeyStore: CwaApiKeyStore? = null,
     private val weatherRepository: WeatherRepository? = null,
     private val appContext: Context? = null,
+    private val initialReady: Boolean = false,
 ) : ViewModel() {
     private var lastNotificationsEnabled: Boolean? = null
     private var updateDownloadJob: Job? = null
@@ -118,7 +119,7 @@ class SettingsViewModel internal constructor(
     }
 
     // MainActivity already loaded initialSettings before creating this ViewModel.
-    private val _isReady = MutableStateFlow(false)
+    private val _isReady = MutableStateFlow(initialReady)
     val isReady: StateFlow<Boolean> = _isReady.asStateFlow()
     private val _settingsLoadFailed = MutableStateFlow(false)
     val settingsLoadFailed: StateFlow<Boolean> = _settingsLoadFailed.asStateFlow()
@@ -133,7 +134,9 @@ class SettingsViewModel internal constructor(
 
     fun retrySettings() {
         settingsJob?.cancel()
-        _isReady.value = false
+        if (!initialReady || _settingsLoadFailed.value) {
+            _isReady.value = false
+        }
         _settingsLoadFailed.value = false
         settingsJob = viewModelScope.launch {
             repository.settings.catch { error ->
@@ -526,6 +529,7 @@ class SettingsViewModel internal constructor(
                         keyStore,
                         WeatherRepository(appContext.cacheDir, keyStore),
                         appContext,
+                        initialReady = true,
                     ) as T
                 }
             }

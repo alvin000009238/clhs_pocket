@@ -62,8 +62,10 @@ import com.clhs.score.ui.theme.ScoreTheme
 import com.clhs.score.viewmodel.ScoreViewModel
 import com.clhs.score.viewmodel.SettingsViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -88,6 +90,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private var wasInBackground = false
     private var shouldApplyPreferredStartOnSchedule = false
     private var shouldLockOnInitialReady = false
+    private var savedInstanceAppLocked = false
     private var isBiometricPromptShowing = false
     private lateinit var sessionStore: SessionStore
     private lateinit var analyticsLogger: AnalyticsLogger
@@ -106,16 +109,62 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         launchSettingsFailed.value = false
         lifecycleScope.launch {
             try {
-                val settings = withContext(Dispatchers.IO) {
-                    SettingsRepository(applicationContext).loadForStartup()
+                val startup = withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        val settingsDeferred = async {
+                            SettingsRepository(applicationContext).loadForStartup()
+                        }
+                        val pendingCleanupDeferred = async {
+                            try {
+                                sessionStore.hasPendingCleanup()
+                            } catch (_: SessionStorageException) {
+                                com.clhs.score.data.DeveloperDiagnostics.recordEvent(
+                                    applicationContext, "PrivacyCleanup", "SESSION_VALIDITY_READ_FAILED",
+                                )
+                                true
+                            }
+                        }
+                        val biometricDeferred = async {
+                            try {
+                                sessionStore.hasBiometricSession() to false
+                            } catch (_: SessionStorageException) {
+                                true to true
+                            }
+                        }
+                        val (hasBiometric, invalidated) = biometricDeferred.await()
+                        LaunchStartupState(
+                            settings = settingsDeferred.await(),
+                            pendingCleanup = pendingCleanupDeferred.await(),
+                            hasBiometricSession = hasBiometric,
+                            biometricInvalidated = invalidated,
+                        )
+                    }
                 }
-                if (shouldApplyPreferredStartOnSchedule && settings.startOnSchedule &&
+                if (startup.biometricInvalidated) {
+                    isBiometricInvalidated.value = true
+                }
+                if (!isInitialLockResolved.value) {
+                    if (savedInstanceAppLocked) {
+                        isAppLocked.value = startup.hasBiometricSession
+                    } else if (shouldLockOnInitialReady &&
+                        !startup.pendingCleanup &&
+                        startup.hasBiometricSession
+                    ) {
+                        isAppLocked.value = true
+                    }
+                    shouldLockOnInitialReady = false
+                    isInitialLockResolved.value = !shouldLockOnInitialReady || isAppLocked.value
+                }
+                applySecureWindowPolicy(
+                    startup.hasBiometricSession || startup.settings.biometricEnabled || isAppLocked.value,
+                )
+                if (shouldApplyPreferredStartOnSchedule && startup.settings.startOnSchedule &&
                     pendingLaunchTarget.value == null
                 ) {
                     pendingLaunchTarget.value = AppLaunchTarget.Schedule
                 }
                 shouldApplyPreferredStartOnSchedule = false
-                launchSettings.value = settings
+                launchSettings.value = startup.settings
             } catch (_: IOException) {
                 launchSettingsFailed.value = true
             }
@@ -150,13 +199,10 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         super.onCreate(savedInstanceState)
         sessionStore = SessionStore(applicationContext)
         analyticsLogger = FirebaseAnalyticsLogger(applicationContext)
-        val hasBiometricSession = hasBiometricSessionForLock()
-        isAppLocked.value = savedInstanceState?.getBoolean(KEY_APP_LOCKED, false) == true &&
-            hasBiometricSession
+        savedInstanceAppLocked = savedInstanceState?.getBoolean(KEY_APP_LOCKED, false) == true
         pendingLaunchTarget.value = savedInstanceState?.toLaunchTarget()
         shouldLockOnInitialReady = savedInstanceState == null
-        isInitialLockResolved.value = !shouldLockOnInitialReady || isAppLocked.value
-        applySecureWindowPolicy(hasBiometricSession)
+        isInitialLockResolved.value = false
         lifecycleScope.launch(Dispatchers.IO) {
             NotificationChannels.ensureCreated(applicationContext)
         }
@@ -831,6 +877,13 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private fun Throwable.throwIfCancellation() {
         if (this is CancellationException) throw this
     }
+
+    private data class LaunchStartupState(
+        val settings: AppSettings,
+        val pendingCleanup: Boolean,
+        val hasBiometricSession: Boolean,
+        val biometricInvalidated: Boolean,
+    )
 
     private companion object {
         const val KEY_APP_LOCKED = "app_locked"
