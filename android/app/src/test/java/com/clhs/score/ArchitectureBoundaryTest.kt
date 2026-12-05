@@ -87,30 +87,6 @@ class ArchitectureBoundaryTest {
     }
 
     @Test
-    fun releaseKeepsBiweeklyClassNameUsedForRelativeResourceLookup() {
-        val rules = readSource("app/proguard-rules.pro")
-
-        assertTrue(rules.contains("-keepnames class biweekly.Biweekly"))
-    }
-
-    @Test
-    fun releaseKeepsBiweeklyParameterMembersUsedByReflection() {
-        val rules = readSource("app/proguard-rules.pro")
-
-        assertTrue(
-            rules.contains(
-                """
-                -keepclassmembers class biweekly.parameter.** extends biweekly.parameter.EnumParameterValue {
-                  <init>(java.lang.String);
-                  <init>(java.lang.String, biweekly.ICalVersion[]);
-                  public static <fields>;
-                }
-                """.trimIndent(),
-            ),
-        )
-    }
-
-    @Test
     fun releaseKeepsAppProtoFieldNamesUsedByLiteReflection() {
         val rules = readSource("app/proguard-rules.pro")
 

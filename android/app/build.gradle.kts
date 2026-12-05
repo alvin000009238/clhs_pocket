@@ -274,9 +274,6 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
-    implementation("net.sf.biweekly:biweekly:0.6.8") {
-        exclude(group = "com.fasterxml.jackson.core", module = "jackson-core")
-    }
     implementation(libs.multiplatform.markdown.renderer.android)
     implementation(libs.multiplatform.markdown.renderer.m3.android)
     implementation(libs.kotlinx.coroutines.android)

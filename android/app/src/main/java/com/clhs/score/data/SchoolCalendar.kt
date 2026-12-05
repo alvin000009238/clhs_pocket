@@ -1,8 +1,5 @@
 package com.clhs.score.data
 
-import biweekly.Biweekly
-import biweekly.component.VEvent
-import biweekly.util.ICalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -18,8 +15,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.util.Calendar
-import java.util.TimeZone
+import java.time.ZoneOffset
 
 const val SCHOOL_CALENDAR_ICS_URL =
     "https://calendar.google.com/calendar/ical/document%40clhs.tyc.edu.tw/public/basic.ics"
@@ -131,56 +127,435 @@ class NetworkSchoolCalendarRepository(
 }
 
 internal object SchoolCalendarIcsParser {
-    private val schoolZone = ZoneId.of("Asia/Taipei")
+    private val schoolZone: ZoneId = ZoneId.of("Asia/Taipei")
 
     fun parse(source: String): SchoolCalendarFeed {
-        val calendar = runCatching { Biweekly.parse(source.removePrefix("\uFEFF")).first() }
-            .getOrElse { error -> throw IOException("Invalid calendar data", error) }
-            ?: throw IOException("Invalid calendar data")
-        val (recurringEvents, singleEvents) = calendar.events.partition { it.isRecurring() }
+        val len = source.length
+        var pos = if (len > 0 && source[0] == '\uFEFF') 1 else 0
+        val unfoldBuf = StringBuilder(256)
+        val zoneCache = HashMap<String, ZoneId>(4)
+        var calendarZone = schoolZone
 
-        return SchoolCalendarFeed(
-            events = singleEvents.mapNotNull { it.toSchoolCalendarEvent() }
-                .distinctBy(SchoolCalendarEvent::id)
-                .sortedBy(SchoolCalendarEvent::start),
-            skippedRecurringEvents = recurringEvents.size,
-        )
-    }
+        var foundCalendar = false
+        var inCalendar = false
+        var inEvent = false
+        var nestedDepth = 0
+        var skippedRecurring = 0
+        val events = ArrayList<SchoolCalendarEvent>(64)
+        val seenIds = HashSet<String>(64)
+        val scratch = EventBuilder()
 
-    private fun VEvent.isRecurring(): Boolean =
-        recurrenceRule != null ||
-            exceptionRules.isNotEmpty() ||
-            recurrenceDates.isNotEmpty() ||
-            exceptionDates.isNotEmpty()
+        while (pos < len) {
+            val lineStart = pos
+            while (pos < len && source[pos] != '\n' && source[pos] != '\r') {
+                pos++
+            }
+            var lineEnd = pos
+            pos = advanceNewline(source, pos, len)
 
-    private fun VEvent.toSchoolCalendarEvent(): SchoolCalendarEvent? {
-        if (status?.isCancelled == true) return null
-        val startValue = dateStart?.value ?: return null
-        val isAllDay = !startValue.hasTime()
-        val start = startValue.toLocalDateTime()
-        val parsedEnd = dateEnd?.value?.toLocalDateTime()
-        val durationEnd = duration?.value?.toMillis()?.let { millis ->
-            start.plus(Duration.ofMillis(millis))
+            val lineSeq: CharSequence
+            val sIdx: Int
+            val eIdx: Int
+            if (pos < len && (source[pos] == ' ' || source[pos] == '\t')) {
+                unfoldBuf.setLength(0)
+                unfoldBuf.append(source, lineStart, lineEnd)
+                while (pos < len && (source[pos] == ' ' || source[pos] == '\t')) {
+                    pos++ // consume single folding whitespace per RFC 5545 Section 3.1
+                    val contStart = pos
+                    while (pos < len && source[pos] != '\n' && source[pos] != '\r') {
+                        pos++
+                    }
+                    unfoldBuf.append(source, contStart, pos)
+                    pos = advanceNewline(source, pos, len)
+                }
+                lineSeq = unfoldBuf
+                sIdx = 0
+                eIdx = unfoldBuf.length
+            } else {
+                lineSeq = source
+                sIdx = lineStart
+                eIdx = lineEnd
+            }
+
+            if (sIdx >= eIdx) continue
+
+            val nameEnd = findNameEnd(lineSeq, sIdx, eIdx)
+            if (nameEnd <= sIdx) continue
+            val colonIdx = findValueColon(lineSeq, nameEnd, eIdx)
+            if (colonIdx < 0) continue
+
+            val valStart = colonIdx + 1
+            val valEnd = eIdx
+
+            if (!inCalendar) {
+                if (!foundCalendar &&
+                    equalsAsciiIgnoreCase(lineSeq, sIdx, nameEnd, "BEGIN") &&
+                    equalsAsciiIgnoreCase(lineSeq, valStart, valEnd, "VCALENDAR")
+                ) {
+                    foundCalendar = true
+                    inCalendar = true
+                }
+                continue
+            }
+
+            if (equalsAsciiIgnoreCase(lineSeq, sIdx, nameEnd, "BEGIN")) {
+                if (!inEvent && nestedDepth == 0 && equalsAsciiIgnoreCase(lineSeq, valStart, valEnd, "VEVENT")) {
+                    scratch.reset()
+                    inEvent = true
+                } else {
+                    nestedDepth++
+                }
+                continue
+            }
+
+            if (equalsAsciiIgnoreCase(lineSeq, sIdx, nameEnd, "END")) {
+                if (nestedDepth > 0) {
+                    nestedDepth--
+                } else if (inEvent && equalsAsciiIgnoreCase(lineSeq, valStart, valEnd, "VEVENT")) {
+                    inEvent = false
+                    if (scratch.isRecurring) {
+                        skippedRecurring++
+                    } else {
+                        scratch.buildOrNull()?.let { event ->
+                            if (seenIds.add(event.id)) {
+                                events.add(event)
+                            }
+                        }
+                    }
+                } else if (!inEvent && equalsAsciiIgnoreCase(lineSeq, valStart, valEnd, "VCALENDAR")) {
+                    inCalendar = false
+                    break
+                } else {
+                    throw IOException("Invalid calendar data")
+                }
+                continue
+            }
+
+            if (!inEvent) {
+                if (nestedDepth == 0 && equalsAsciiIgnoreCase(lineSeq, sIdx, nameEnd, "X-WR-TIMEZONE")) {
+                    val tz = unescapeIcsText(lineSeq, valStart, valEnd).trim()
+                    if (tz.isNotEmpty()) {
+                        calendarZone = resolveZoneId(tz, schoolZone, zoneCache)
+                    }
+                }
+                continue
+            }
+
+            if (nestedDepth > 0) continue
+
+            when {
+                equalsAsciiIgnoreCase(lineSeq, sIdx, nameEnd, "RRULE") ||
+                    equalsAsciiIgnoreCase(lineSeq, sIdx, nameEnd, "EXRULE") ||
+                    equalsAsciiIgnoreCase(lineSeq, sIdx, nameEnd, "RDATE") ||
+                    equalsAsciiIgnoreCase(lineSeq, sIdx, nameEnd, "EXDATE") -> {
+                    scratch.isRecurring = true
+                }
+                equalsAsciiIgnoreCase(lineSeq, sIdx, nameEnd, "STATUS") -> {
+                    if (equalsAsciiIgnoreCase(lineSeq, valStart, valEnd, "CANCELLED")) {
+                        scratch.isCancelled = true
+                    }
+                }
+                equalsAsciiIgnoreCase(lineSeq, sIdx, nameEnd, "UID") -> {
+                    scratch.uid = unescapeIcsText(lineSeq, valStart, valEnd)
+                }
+                equalsAsciiIgnoreCase(lineSeq, sIdx, nameEnd, "SUMMARY") -> {
+                    scratch.summary = unescapeIcsText(lineSeq, valStart, valEnd)
+                }
+                equalsAsciiIgnoreCase(lineSeq, sIdx, nameEnd, "LOCATION") -> {
+                    scratch.location = unescapeIcsText(lineSeq, valStart, valEnd)
+                }
+                equalsAsciiIgnoreCase(lineSeq, sIdx, nameEnd, "DTSTART") -> {
+                    scratch.start = parseIcsDateTime(lineSeq, nameEnd, colonIdx, valStart, valEnd, calendarZone, zoneCache)
+                }
+                equalsAsciiIgnoreCase(lineSeq, sIdx, nameEnd, "DTEND") -> {
+                    scratch.end = parseIcsDateTime(lineSeq, nameEnd, colonIdx, valStart, valEnd, calendarZone, zoneCache)
+                }
+                equalsAsciiIgnoreCase(lineSeq, sIdx, nameEnd, "DURATION") -> {
+                    scratch.durationMillis = parseIcsDurationMillis(lineSeq, valStart, valEnd)
+                }
+            }
         }
-        val defaultEnd = if (isAllDay) start.plusDays(1) else start
-        val endExclusive = (parsedEnd ?: durationEnd)?.takeIf { !it.isBefore(start) } ?: defaultEnd
-        val title = summary?.value?.takeIf(String::isNotBlank) ?: "未命名活動"
-        return SchoolCalendarEvent(
-            id = uid?.value?.takeIf(String::isNotBlank) ?: "$start-$title",
-            title = title,
-            start = start,
-            endExclusive = endExclusive,
-            isAllDay = isAllDay,
-            location = location?.value?.takeIf(String::isNotBlank),
+
+        if (!foundCalendar || inCalendar || inEvent || nestedDepth != 0) {
+            throw IOException("Invalid calendar data")
+        }
+
+        events.sortBy(SchoolCalendarEvent::start)
+        return SchoolCalendarFeed(
+            events = events,
+            skippedRecurringEvents = skippedRecurring,
         )
     }
 
-    private fun ICalDate.toLocalDateTime(): LocalDateTime = if (hasTime()) {
-        toInstant().atZone(schoolZone).toLocalDateTime()
-    } else {
-        Calendar.getInstance(TimeZone.getDefault()).run {
-            time = this@toLocalDateTime
-            LocalDate.of(get(Calendar.YEAR), get(Calendar.MONTH) + 1, get(Calendar.DAY_OF_MONTH)).atStartOfDay()
+    private fun advanceNewline(source: String, pos: Int, len: Int): Int {
+        if (pos >= len) return pos
+        return if (source[pos] == '\r' && pos + 1 < len && source[pos + 1] == '\n') {
+            pos + 2
+        } else {
+            pos + 1
+        }
+    }
+
+    private fun findNameEnd(seq: CharSequence, start: Int, end: Int): Int {
+        var i = start
+        while (i < end) {
+            val c = seq[i]
+            if (c == ':' || c == ';') return i
+            i++
+        }
+        return -1
+    }
+
+    private fun findValueColon(seq: CharSequence, from: Int, end: Int): Int {
+        if (from < 0 || from >= end) return -1
+        if (seq[from] == ':') return from
+        var i = from + 1
+        var inQuotes = false
+        while (i < end) {
+            val c = seq[i]
+            if (c == '"') {
+                inQuotes = !inQuotes
+            } else if (c == ':' && !inQuotes) {
+                return i
+            }
+            i++
+        }
+        return -1
+    }
+
+    private fun parseIcsDateTime(
+        seq: CharSequence,
+        nameEnd: Int,
+        colonIdx: Int,
+        valStart: Int,
+        valEnd: Int,
+        defaultZone: ZoneId,
+        zoneCache: HashMap<String, ZoneId>,
+    ): ParsedDateTime? {
+        var isValueDate = false
+        var tzid: String? = null
+        if (nameEnd < colonIdx) {
+            var pStart = nameEnd + 1
+            var inQuotes = false
+            var i = pStart
+            while (i <= colonIdx) {
+                val c = if (i < colonIdx) seq[i] else ';'
+                if (c == '"' && i < colonIdx) {
+                    inQuotes = !inQuotes
+                } else if (c == ';' && !inQuotes) {
+                    val eqIdx = indexOfChar(seq, '=', pStart, i)
+                    if (eqIdx > pStart) {
+                        if (equalsAsciiIgnoreCase(seq, pStart, eqIdx, "VALUE")) {
+                            isValueDate = equalsAsciiIgnoreCase(seq, eqIdx + 1, i, "DATE")
+                        } else if (equalsAsciiIgnoreCase(seq, pStart, eqIdx, "TZID")) {
+                            var vs = eqIdx + 1
+                            var ve = i
+                            if (ve - vs >= 2 && seq[vs] == '"' && seq[ve - 1] == '"') {
+                                vs++
+                                ve--
+                            }
+                            if (ve > vs) tzid = seq.subSequence(vs, ve).toString()
+                        }
+                    }
+                    pStart = i + 1
+                }
+                i++
+            }
+        }
+
+        var vs = valStart
+        var ve = valEnd
+        while (vs < ve && seq[vs] <= ' ') vs++
+        while (ve > vs && seq[ve - 1] <= ' ') ve--
+        val vLen = ve - vs
+        if (vLen < 8) return null
+
+        val year = parseDigits(seq, vs, 4) ?: return null
+        val month = parseDigits(seq, vs + 4, 2) ?: return null
+        val day = parseDigits(seq, vs + 6, 2) ?: return null
+
+        if (vLen == 8) {
+            val date = runCatching { LocalDate.of(year, month, day) }.getOrNull() ?: return null
+            return ParsedDateTime(date.atStartOfDay(), isAllDay = true)
+        }
+
+        if (vLen < 15 || (seq[vs + 8] != 'T' && seq[vs + 8] != 't')) return null
+        val hour = parseDigits(seq, vs + 9, 2) ?: return null
+        val minute = parseDigits(seq, vs + 11, 2) ?: return null
+        val second = parseDigits(seq, vs + 13, 2) ?: return null
+        val ldt = runCatching { LocalDateTime.of(year, month, day, hour, minute, second) }.getOrNull() ?: return null
+
+        val isUtc = vLen >= 16 && (seq[vs + 15] == 'Z' || seq[vs + 15] == 'z')
+        val converted = when {
+            isUtc -> ldt.atOffset(ZoneOffset.UTC).atZoneSameInstant(schoolZone).toLocalDateTime()
+            tzid != null -> {
+                val zone = resolveZoneId(tzid, defaultZone, zoneCache)
+                ldt.atZone(zone).withZoneSameInstant(schoolZone).toLocalDateTime()
+            }
+            else -> ldt.atZone(defaultZone).withZoneSameInstant(schoolZone).toLocalDateTime()
+        }
+        return ParsedDateTime(converted, isAllDay = isValueDate)
+    }
+
+    private fun resolveZoneId(
+        tzid: String,
+        fallback: ZoneId,
+        cache: HashMap<String, ZoneId>,
+    ): ZoneId {
+        cache[tzid]?.let { return it }
+        val resolved = runCatching { ZoneId.of(tzid) }.getOrNull()
+            ?: runCatching { ZoneId.of(tzid, ZoneId.SHORT_IDS) }.getOrNull()
+            ?: fallback
+        cache[tzid] = resolved
+        return resolved
+    }
+
+    private fun parseIcsDurationMillis(seq: CharSequence, start: Int, end: Int): Long? {
+        var i = start
+        while (i < end && seq[i] <= ' ') i++
+        var lim = end
+        while (lim > i && seq[lim - 1] <= ' ') lim--
+        if (i >= lim) return null
+
+        var sign = 1L
+        when (seq[i]) {
+            '+' -> i++
+            '-' -> {
+                sign = -1L
+                i++
+            }
+        }
+        if (i >= lim || (seq[i] != 'P' && seq[i] != 'p')) return null
+        i++
+        if (i >= lim) return null
+
+        var totalMillis = 0L
+        var inTime = false
+        var hasComponent = false
+        while (i < lim) {
+            val c = seq[i]
+            if (c == 'T' || c == 't') {
+                if (inTime) return null
+                inTime = true
+                i++
+                continue
+            }
+            if (c < '0' || c > '9') return null
+            var num = 0L
+            while (i < lim && seq[i] in '0'..'9') {
+                num = num * 10L + (seq[i] - '0')
+                i++
+            }
+            if (i >= lim) return null
+            val unit = seq[i++]
+            val factor = when {
+                !inTime && (unit == 'W' || unit == 'w') -> 7L * 86_400_000L
+                !inTime && (unit == 'D' || unit == 'd') -> 86_400_000L
+                inTime && (unit == 'H' || unit == 'h') -> 3_600_000L
+                inTime && (unit == 'M' || unit == 'm') -> 60_000L
+                inTime && (unit == 'S' || unit == 's') -> 1_000L
+                else -> return null
+            }
+            totalMillis += num * factor
+            hasComponent = true
+        }
+        return if (hasComponent) sign * totalMillis else null
+    }
+
+    private fun unescapeIcsText(seq: CharSequence, start: Int, end: Int): String {
+        val backslashIdx = indexOfChar(seq, '\\', start, end)
+        if (backslashIdx < 0) {
+            return seq.subSequence(start, end).toString()
+        }
+        val sb = StringBuilder(end - start)
+        var cursor = start
+        var i = backslashIdx
+        while (i < end) {
+            if (seq[i] == '\\' && i + 1 < end) {
+                if (i > cursor) sb.append(seq, cursor, i)
+                when (val next = seq[i + 1]) {
+                    'n', 'N' -> sb.append('\n')
+                    '\\', ',', ';' -> sb.append(next)
+                    else -> sb.append(next)
+                }
+                i += 2
+                cursor = i
+            } else {
+                i++
+            }
+        }
+        if (cursor < end) sb.append(seq, cursor, end)
+        return sb.toString()
+    }
+
+    private fun indexOfChar(seq: CharSequence, target: Char, start: Int, end: Int): Int {
+        for (i in start until end) {
+            if (seq[i] == target) return i
+        }
+        return -1
+    }
+
+    private fun parseDigits(seq: CharSequence, start: Int, count: Int): Int? {
+        var value = 0
+        for (i in start until start + count) {
+            val c = seq[i]
+            if (c < '0' || c > '9') return null
+            value = value * 10 + (c - '0')
+        }
+        return value
+    }
+
+    private fun equalsAsciiIgnoreCase(seq: CharSequence, start: Int, end: Int, target: String): Boolean {
+        if (end - start != target.length) return false
+        for (i in 0 until target.length) {
+            val a = seq[start + i]
+            val b = target[i]
+            if (a != b && !(a in 'a'..'z' && a.code - 32 == b.code)) return false
+        }
+        return true
+    }
+
+    private data class ParsedDateTime(val dateTime: LocalDateTime, val isAllDay: Boolean)
+
+    private class EventBuilder {
+        var isRecurring = false
+        var isCancelled = false
+        var uid: String? = null
+        var summary: String? = null
+        var location: String? = null
+        var start: ParsedDateTime? = null
+        var end: ParsedDateTime? = null
+        var durationMillis: Long? = null
+
+        fun reset() {
+            isRecurring = false
+            isCancelled = false
+            uid = null
+            summary = null
+            location = null
+            start = null
+            end = null
+            durationMillis = null
+        }
+
+        fun buildOrNull(): SchoolCalendarEvent? {
+            if (isCancelled) return null
+            val startValue = start ?: return null
+            val isAllDay = startValue.isAllDay
+            val startTime = startValue.dateTime
+            val parsedEnd = end?.dateTime
+            val durationEnd = durationMillis?.let { millis -> startTime.plus(Duration.ofMillis(millis)) }
+            val defaultEnd = if (isAllDay) startTime.plusDays(1) else startTime
+            val endExclusive = (parsedEnd ?: durationEnd)?.takeIf { !it.isBefore(startTime) } ?: defaultEnd
+            val title = summary?.takeIf(String::isNotBlank) ?: "未命名活動"
+            return SchoolCalendarEvent(
+                id = uid?.takeIf(String::isNotBlank) ?: "$startTime-$title",
+                title = title,
+                start = startTime,
+                endExclusive = endExclusive,
+                isAllDay = isAllDay,
+                location = location?.takeIf(String::isNotBlank),
+            )
         }
     }
 }
