@@ -97,7 +97,7 @@ struct PocketShell: View {
         case .merits: StudentRecordsView(kind: .merits)
         case .subject(let exam, let name): SubjectDetailView(examValue: exam, name: name)
         case .simulator(let exam): GradeSimulatorView(examValue: exam)
-        case .subjectTrend: SubjectTrendView()
+        case .subjectTrend(let subject, let year): SubjectTrendView(subject: subject, year: year)
         case .comparison(let exam): ExamComparisonView(targetExam: exam)
         case .campusSearch: CampusSearchView()
         case .announcementReminders: AnnouncementReminderView()
