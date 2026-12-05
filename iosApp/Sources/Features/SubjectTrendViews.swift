@@ -443,87 +443,147 @@ struct TrendLineChart: View {
     }
 
     var body: some View {
-        Chart {
-            if let reference = chart.referenceValue {
-                RuleMark(y: .value("參考", plotted(reference.doubleValue)))
-                    .foregroundStyle(PocketColor.outline)
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                    .annotation(position: .top, alignment: .trailing) {
-                        Text(chart.referenceLabel ?? "").font(.caption2).foregroundStyle(PocketColor.onSurfaceVariant)
-                    }
+        Chart { marks }
+            .chartXScale(domain: -0.4...(Double(max(chart.exams.count, 1)) - 0.4))
+            .chartYScale(domain: chart.minValue...chart.maxValue)
+            .chartXAxis { xAxis }
+            .chartYAxis { yAxis }
+            .chartBackground { proxy in
+                GeometryReader { geometry in termBands(proxy, geometry) }
             }
-            ForEach(Array(chart.classAverageOverlay.enumerated()), id: \.offset) { _, point in
-                LineMark(x: .value("考試", Int(point.examIndex)), y: .value("班級平均", plotted(point.value)), series: .value("線", "class-average"))
-                    .foregroundStyle(PocketColor.onSurfaceVariant.opacity(0.7))
-                    .lineStyle(StrokeStyle(lineWidth: 2, dash: [6, 4]))
+            .chartOverlay { proxy in
+                GeometryReader { geometry in overlay(proxy, geometry) }
             }
-            ForEach(chart.series, id: \.id) { line in
-                let tint = TrendPalette.color(line.colorIndex).opacity(opacity(line.id))
-                ForEach(0..<max(line.points.count - 1, 0), id: \.self) { position in
-                    let dashed = line.dashedAfter(position: Int32(position))
-                    ForEach([line.points[position], line.points[position + 1]], id: \.examIndex) { point in
-                        LineMark(x: .value("考試", Int(point.examIndex)), y: .value("數值", plotted(point.value)), series: .value("線", "\(line.id)#\(position)"))
-                            .foregroundStyle(tint)
-                            .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, dash: dashed ? [6, 5] : []))
-                    }
+            // As Android's fixed 10sp axis text: larger sizes would overlap the slanted names and squeeze the plot.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .accessibilityLabel(chart.description_)
+            .accessibilityChartDescriptor(TrendChartDescriptor(chart: chart))
+            .accessibilityIdentifier("trend-chart")
+    }
+
+    // The chart is split into small typed builders so the type checker stays fast on slower CI machines.
+
+    @ChartContentBuilder private var marks: some ChartContent {
+        referenceMark
+        ForEach(Array(chart.classAverageOverlay.enumerated()), id: \.offset) { _, point in
+            classAverageMark(point)
+        }
+        ForEach(chart.series, id: \.id) { line in
+            seriesMarks(line)
+        }
+        if let selected {
+            RuleMark(x: .value("考試", Int(selected.exam))).foregroundStyle(PocketColor.outline.opacity(0.6))
+        }
+    }
+
+    @ChartContentBuilder private var referenceMark: some ChartContent {
+        if let reference = chart.referenceValue {
+            let y: Double = plotted(reference.doubleValue)
+            let label: String = chart.referenceLabel ?? ""
+            RuleMark(y: .value("參考", y))
+                .foregroundStyle(PocketColor.outline)
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                .annotation(position: .top, alignment: .trailing) {
+                    Text(label).font(.caption2).foregroundStyle(PocketColor.onSurfaceVariant)
                 }
-                ForEach(line.points, id: \.examIndex) { point in
-                    PointMark(x: .value("考試", Int(point.examIndex)), y: .value("數值", plotted(point.value)))
-                        .foregroundStyle(tint)
-                        .symbolSize(selected?.series == line.id && selected?.exam == point.examIndex ? 110 : 50)
+        }
+    }
+
+    private func classAverageMark(_ point: PocketTrendChartPoint) -> some ChartContent {
+        let x: Int = Int(point.examIndex)
+        let y: Double = plotted(point.value)
+        return LineMark(x: .value("考試", x), y: .value("班級平均", y), series: .value("線", "class-average"))
+            .foregroundStyle(PocketColor.onSurfaceVariant.opacity(0.7))
+            .lineStyle(StrokeStyle(lineWidth: 2, dash: [6, 4]))
+    }
+
+    @ChartContentBuilder private func seriesMarks(_ line: PocketTrendSeries) -> some ChartContent {
+        let tint: Color = TrendPalette.color(line.colorIndex).opacity(opacity(line.id))
+        let segments: [Int] = Array(0..<max(line.points.count - 1, 0))
+        ForEach(segments, id: \.self) { position in
+            segmentMarks(line, position: position, tint: tint)
+        }
+        ForEach(line.points, id: \.examIndex) { point in
+            dotMark(line, point, tint: tint)
+        }
+    }
+
+    @ChartContentBuilder private func segmentMarks(_ line: PocketTrendSeries, position: Int, tint: Color) -> some ChartContent {
+        let dashed: Bool = line.dashedAfter(position: Int32(position))
+        let style = StrokeStyle(lineWidth: 3, lineCap: .round, dash: dashed ? [6, 5] : [])
+        let ends: [PocketTrendChartPoint] = [line.points[position], line.points[position + 1]]
+        let series: String = "\(line.id)#\(position)"
+        ForEach(ends, id: \.examIndex) { point in
+            lineMark(point, series: series)
+                .foregroundStyle(tint)
+                .lineStyle(style)
+        }
+    }
+
+    private func lineMark(_ point: PocketTrendChartPoint, series: String) -> LineMark {
+        let x: Int = Int(point.examIndex)
+        let y: Double = plotted(point.value)
+        return LineMark(x: .value("考試", x), y: .value("數值", y), series: .value("線", series))
+    }
+
+    private func dotMark(_ line: PocketTrendSeries, _ point: PocketTrendChartPoint, tint: Color) -> some ChartContent {
+        let x: Int = Int(point.examIndex)
+        let y: Double = plotted(point.value)
+        let isSelected: Bool = selected?.series == line.id && selected?.exam == point.examIndex
+        return PointMark(x: .value("考試", x), y: .value("數值", y))
+            .foregroundStyle(tint)
+            .symbolSize(isSelected ? 110 : 50)
+    }
+
+    @AxisContentBuilder private var xAxis: some AxisContent {
+        // The slanted names are drawn by `axisLabels`; this only keeps their room under the plot.
+        let band: CGFloat = labelBand
+        AxisMarks(values: Array(0..<chart.exams.count)) { _ in
+            AxisValueLabel { Color.clear.frame(width: 1, height: band) }
+        }
+    }
+
+    @AxisContentBuilder private var yAxis: some AxisContent {
+        let values: [Double] = chart.ticks.map { plotted($0.value) }
+        AxisMarks(position: .leading, values: values) { value in
+            AxisGridLine().foregroundStyle(PocketColor.outline.opacity(0.4))
+            AxisValueLabel {
+                if let label = tickLabel(value.as(Double.self)) {
+                    Text(label).font(.caption2)
                 }
             }
-            if let selected {
-                RuleMark(x: .value("考試", Int(selected.exam))).foregroundStyle(PocketColor.outline.opacity(0.6))
-            }
         }
-        .chartXScale(domain: -0.4...(Double(max(chart.exams.count, 1)) - 0.4))
-        .chartYScale(domain: chart.minValue...chart.maxValue)
-        .chartXAxis {
-            // The slanted names are drawn by `axisLabels`; this only keeps their room under the plot.
-            AxisMarks(values: Array(0..<chart.exams.count)) { _ in
-                AxisValueLabel { Color.clear.frame(width: 1, height: labelBand) }
-            }
-        }
-        .chartBackground { proxy in
-            GeometryReader { geometry in termBands(proxy, geometry) }
-        }
-        .chartYAxis {
-            AxisMarks(position: .leading, values: chart.ticks.map { plotted($0.value) }) { value in
-                AxisGridLine().foregroundStyle(PocketColor.outline.opacity(0.4))
-                AxisValueLabel {
-                    if let raw = value.as(Double.self), let tick = chart.ticks.first(where: { abs(plotted($0.value) - raw) < 0.001 }) {
-                        Text(tick.label).font(.caption2)
-                    }
+    }
+
+    private func tickLabel(_ raw: Double?) -> String? {
+        guard let raw else { return nil }
+        return chart.ticks.first { abs(plotted($0.value) - raw) < 0.001 }?.label
+    }
+
+    @ViewBuilder private func overlay(_ proxy: ChartProxy, _ geometry: GeometryProxy) -> some View {
+        axisLabels(proxy, geometry)
+        if let onSelect {
+            Rectangle().fill(.clear).contentShape(.rect)
+                .onTapGesture { location in
+                    onSelect(hit(at: location, proxy, geometry))
                 }
-            }
         }
-        .chartOverlay { proxy in
-            GeometryReader { geometry in
-                axisLabels(proxy, geometry)
-                if let onSelect {
-                    Rectangle().fill(.clear).contentShape(.rect)
-                        .onTapGesture { location in
-                            guard let frame = proxy.plotFrame else { return }
-                            let plot = geometry[frame]
-                            let local = CGPoint(x: location.x - plot.minX, y: location.y - plot.minY)
-                            let near = nearest(to: local, in: proxy)
-                            // Below the plot are the exam labels: the column picks the exam, not the closest point.
-                            let labelPoint = location.y > plot.maxY
-                                ? proxy.value(atX: local.x, as: Double.self)
-                                    .flatMap { Self.examColumn(at: $0, examCount: chart.exams.count) }
-                                    .flatMap { Self.point(inExam: $0, chart: chart, highlighted: highlighted) }
-                                : nil
-                            onSelect(Self.resolve(nearest: near, hitRadius: near.map(dotRadius) ?? 0, labelPoint: labelPoint))
-                        }
-                }
-            }
-        }
-        // As Android's fixed 10sp axis text: larger sizes would overlap the slanted names and squeeze the plot.
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .accessibilityLabel(chart.description_)
-        .accessibilityChartDescriptor(TrendChartDescriptor(chart: chart))
-        .accessibilityIdentifier("trend-chart")
+    }
+
+    private func hit(at location: CGPoint, _ proxy: ChartProxy, _ geometry: GeometryProxy) -> (series: String, exam: Int32)? {
+        guard let frame = proxy.plotFrame else { return nil }
+        let plot: CGRect = geometry[frame]
+        let local = CGPoint(x: location.x - plot.minX, y: location.y - plot.minY)
+        let near: Candidate? = nearest(to: local, in: proxy)
+        let radius: CGFloat = near.map(dotRadius) ?? 0
+        return Self.resolve(nearest: near, hitRadius: radius, labelPoint: labelPoint(at: location, plot: plot, proxy))
+    }
+
+    /// Below the plot are the exam labels: the column picks the exam, not the closest point.
+    private func labelPoint(at location: CGPoint, plot: CGRect, _ proxy: ChartProxy) -> (series: String, exam: Int32)? {
+        guard location.y > plot.maxY, let x = proxy.value(atX: location.x - plot.minX, as: Double.self),
+              let exam = Self.examColumn(at: x, examCount: chart.exams.count) else { return nil }
+        return Self.point(inExam: exam, chart: chart, highlighted: highlighted)
     }
 }
 
