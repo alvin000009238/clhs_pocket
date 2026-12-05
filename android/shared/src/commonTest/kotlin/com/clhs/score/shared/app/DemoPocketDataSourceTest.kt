@@ -271,4 +271,23 @@ class DemoPocketDataSourceTest {
         val nextWeek = DemoSchedule.schedule(PocketScheduleScope.CURRENT_WEEK, PocketClock(2026, 11, 21, 6, 0), DemoSchedule.View(weekOffset = 1))
         assertEquals("11/30 – 12/4", nextWeek.rangeText)
     }
+
+    @Test
+    fun nextWeekIsRequestedFromTheRolledOverWeek() {
+        PocketData.useDemo()
+        val wednesday = wednesday(10, 0)
+        val saturday = PocketClock(2026, 11, 21, 6, 10 * 60)
+        assertEquals(1, PocketSchedules.requestWeekOffset(wednesday, 1, "", ""))
+        assertEquals(DemoSchedule.weekAnchor(wednesday), wednesday.date(), "mid-week stays on this week")
+        val anchor = DemoSchedule.weekAnchor(saturday)
+        assertTrue(anchor > saturday.date(), "after Friday's last class the automatic week is next week")
+        val requested = PocketSchedules.requestWeekOffset(saturday, 1, "", "")
+        assertEquals(2, requested)
+        // The school is asked for the same week the picker shows as 下週.
+        val shown = assertNotNull(PocketData.current.schedule(ScheduleScope.CURRENT_WEEK, anchor.shiftDays(7), "", ""))
+        val fetched = assertNotNull(
+            PocketData.current.schedule(ScheduleScope.CURRENT_WEEK, saturday.date().shiftDays(7L * requested), "", "")
+        )
+        assertEquals(shown.weekStartDate, fetched.weekStartDate)
+    }
 }
