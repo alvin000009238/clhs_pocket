@@ -88,7 +88,7 @@ final class PocketShellUITests: XCTestCase {
         capture("03-schedule-guest-gate")
 
         app.buttons["guest-gate-demo"].tap()
-        XCTAssertTrue(app.staticTexts["3 項異動"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["5 項異動"].waitForExistence(timeout: 5))
         capture("04-schedule-week")
 
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "上課中")).firstMatch.tap()
@@ -100,7 +100,7 @@ final class PocketShellUITests: XCTestCase {
         capture("06-schedule-week-lower")
         app.swipeDown()
         app.buttons["學期"].tap()
-        XCTAssertFalse(app.staticTexts["3 項異動"].waitForExistence(timeout: 1))
+        XCTAssertFalse(app.staticTexts["5 項異動"].waitForExistence(timeout: 1))
         capture("07-schedule-semester")
 
         tab("首頁").tap()
