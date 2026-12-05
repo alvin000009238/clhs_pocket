@@ -15,6 +15,7 @@ import com.clhs.score.data.standardFor
 import com.clhs.score.data.weightedAverageFor
 import com.clhs.score.data.weightedTotalFor
 import com.clhs.score.shared.math.BigDecimal
+import com.clhs.score.shared.math.RoundingMode
 import com.clhs.score.shared.math.decimalValueOf
 import com.clhs.score.shared.math.toDoubleValue
 import kotlin.math.roundToInt
@@ -327,17 +328,21 @@ class PocketSimulator internal constructor(private val report: GradeReport) {
         ) ?: return 2
         if (needed > BigDecimal(100)) return 1
         // Android applies the two-decimal requirement as it is, without rounding up to a whole point.
-        val score = needed.toDoubleValue().coerceIn(0.0, 100.0)
+        val score = simulatorScore(needed.toDoubleValue())
         adjusted = adjusted + unlocked.associateWith { score }
         return 0
     }
 
     fun setScore(name: String, value: Double) {
         if (name !in simulatable || !value.isFinite()) return
-        adjusted = adjusted + (name to value.coerceIn(0.0, 100.0).roundToInt().toDouble())
+        adjusted = adjusted + (name to simulatorScore(value))
     }
 
     fun clearScore(name: String) { adjusted = adjusted - name }
+
+    /** Every simulated score is kept as Android's simulator keeps it: 0–100, eight decimals. */
+    private fun simulatorScore(value: Double): Double =
+        decimalValueOf(value.coerceIn(0.0, 100.0)).setScale(8, RoundingMode.HALF_UP).toDoubleValue()
 
     fun setIncluded(name: String, isIncluded: Boolean) {
         if (name in simulatable) included = if (isIncluded) included + name else included - name

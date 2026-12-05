@@ -86,6 +86,9 @@ class PocketGradeInsightsTest {
         assertEquals(0, simulator.applyTarget(87.35, emptyList()))
         val scores = simulator.state().rows.filter { it.canSimulate && it.isIncluded }.map { it.scoreText }.distinct()
         assertEquals(listOf("87.35"), scores, "the requirement is applied as is, not rounded up to 88")
+        simulator.state().rows.filter { it.canSimulate && it.isIncluded }.forEach { simulator.setScore(it.name, it.score) }
+        val kept = simulator.state().rows.filter { it.canSimulate && it.isIncluded }.map { it.scoreText }.distinct()
+        assertEquals(listOf("87.35"), kept, "applying the unchanged value keeps its decimals, so the target still holds")
     }
 
     @Test
