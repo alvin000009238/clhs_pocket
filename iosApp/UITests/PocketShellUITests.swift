@@ -477,12 +477,33 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["grades-menu-reminders"].tap()
         let done = app.buttons["完成"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 5), "the reminders sheet covers 成績")
-        app.open(URL(string: "clhspocket://grades")!)
+        XCUIDevice.shared.system.open(URL(string: "clhspocket://grades")!)
         XCTAssertTrue(done.waitForNonExistence(timeout: 5), "the link closes the sheet over its destination")
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
         menu.tap()
         app.buttons["grades-menu-reminders"].tap()
         XCTAssertTrue(done.waitForExistence(timeout: 5), "the sheet opens again after the link closed it")
+    }
+
+    func testDeepLinkKeepsTheHomeEditorDraft() {
+        launch(onboarded: true, session: "demo")
+        let edit = app.buttons["home-edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        reveal(edit)
+        edit.tap()
+        let done = app.buttons["dashboard-done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        let add = app.buttons["add-widget-youbike"]
+        reveal(add)
+        add.tap()
+        XCUIDevice.shared.system.open(URL(string: "clhspocket://schedule")!)
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5), "the link uncovers its destination")
+        XCTAssertTrue(tab("課表").isSelected)
+        tab("首頁").tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "the editor comes back on 首頁")
+        XCTAssertTrue(app.buttons["dashboard-undo"].isEnabled, "with the unsaved draft")
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
     }
 
     func testGradesAreExportedAsCSV() {
