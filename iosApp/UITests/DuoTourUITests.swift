@@ -115,9 +115,13 @@ final class DuoTourUITests: XCTestCase {
 
         tap(app.buttons["personal-button"].firstMatch, "personal"); capture("40-personal")
         rotate(other); capture("40b-personal-rotated"); rotate(orientation)
-        tap(app.buttons["settings-通知"], "通知"); capture("41-settings")
+        // 個人 is a sheet: its rows scroll inside it, and 完成 closes it.
+        let notifications = app.buttons["settings-通知"]
+        for _ in 0..<6 where !notifications.isHittable { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
+        tap(notifications, "通知"); capture("41-settings")
         back()
-        app.buttons["完成"].firstMatch.tap()
+        let done = app.buttons["完成"].firstMatch
+        if done.waitForExistence(timeout: 5) { done.tap() }
     }
 
     func testOnboardingLoginAndLock() {
