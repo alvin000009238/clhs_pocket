@@ -8,7 +8,7 @@ struct GradesView: View {
     @State private var examValue: String?
     @State private var loadingExam = false
     @State private var showsExport = false
-    @State private var showsCredits = false
+    @State private var creditsExam: CreditsExam?
     /// Android's 成績／分析 tabs; scene storage keeps the tab when returning to the page.
     @SceneStorage("grades-tab") private var tab = 0
     @State private var filter = GradeSubjectFilter.all
@@ -93,14 +93,16 @@ struct GradesView: View {
         .sheet(isPresented: $showsExport) {
             GradeExportSheet(terms: model.dataSource.gradeTerms(), initial: report.examValue)
         }
-        .sheet(isPresented: $showsCredits) {
-            GradeCreditSettingsSheet(examValue: report.examValue)
+        // Bound to the exam it opened for, so a refresh that changes the exam on screen never
+        // redirects the draft.
+        .sheet(item: $creditsExam) {
+            GradeCreditSettingsSheet(examValue: $0.examValue)
         }
         .toolbar {
             // Android's grades overflow menu.
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button("學分設定", systemImage: "number") { showsCredits = true }
+                    Button("學分設定", systemImage: "number") { creditsExam = CreditsExam(examValue: report.examValue) }
                         .disabled(!report.isLoaded)
                         .accessibilityIdentifier("grades-menu-credits")
                     Button("匯出成績", systemImage: "square.and.arrow.down") { showsExport = true }
@@ -882,4 +884,9 @@ private struct AnalysisCard: View {
             PocketChip(text: change, foreground: PocketColor.onPrimaryContainer, background: PocketColor.primaryContainer)
         }
     }
+}
+
+private struct CreditsExam: Identifiable {
+    let examValue: String
+    var id: String { examValue }
 }
