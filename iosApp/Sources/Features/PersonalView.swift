@@ -6,6 +6,7 @@ struct PersonalView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showingLogin = false
     @State private var confirmingSignOut = false
     @State private var photoItem: PhotosPickerItem?
@@ -33,6 +34,17 @@ struct PersonalView: View {
                             .pickerStyle(.segmented)
                             .accessibilityIdentifier("appearance-picker")
                             .sensoryFeedback(.selection, trigger: model.appearance)
+                            if colorScheme == .dark {
+                                Toggle(isOn: $model.pureBlack) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("AMOLED 純黑").foregroundStyle(PocketColor.onSurface)
+                                        Text("深色模式使用純黑背景")
+                                            .font(.footnote)
+                                            .foregroundStyle(PocketColor.onSurfaceVariant)
+                                    }
+                                }
+                                .accessibilityIdentifier("pure-black-toggle")
+                            }
                         }
                         .padding(12)
                     }
@@ -120,6 +132,7 @@ struct PersonalView: View {
             }
         }
         .preferredColorScheme(model.appearance.colorScheme)
+        .environment(\.pocketPureBlack, model.pureBlack)
         .onAppear { model.usage.record(.personalOpen) }
         .sheet(isPresented: $showingLogin) {
             LoginView()

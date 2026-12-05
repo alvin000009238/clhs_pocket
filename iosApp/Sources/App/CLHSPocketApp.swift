@@ -14,6 +14,7 @@ struct CLHSPocketApp: App {
             RootView()
                 .environment(model)
                 .preferredColorScheme(model.appearance.colorScheme)
+                .environment(\.pocketPureBlack, model.pureBlack)
                 .tint(PocketColor.primary)
                 .environment(\.locale, Locale(identifier: "zh_Hant_TW"))
                 .pocketPlatform(model)
