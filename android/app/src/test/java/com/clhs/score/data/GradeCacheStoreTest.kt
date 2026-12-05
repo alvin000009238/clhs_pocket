@@ -81,14 +81,14 @@ class GradeCacheStoreTest {
         )
         val semester = scheduleReport("230", ScheduleScope.SEMESTER)
         store.saveScheduleReport("student", "114_2_230", semester, updateOverviewSnapshot = true)
-        assertEquals(0, authorityChecks)
+        assertEquals(1, authorityChecks)
 
         // Unrelated grade cache writes must not re-trigger migration authority or full map scan.
         store.saveGradeReport("student", "114_2", "E1", FakeData.latestReport()) { true }
         assertEquals(semester, store.loadLatestScheduleReport("student"))
         assertEquals(semester, store.loadOverviewScheduleSnapshot("student")?.report)
         assertEquals(semester, store.loadScheduleReport("student", "114_2_230"))
-        assertEquals(0, authorityChecks)
+        assertEquals(1, authorityChecks)
 
         // A new store instance sharing the persisted DataStore also skips migration via persisted marker.
         val reopened = GradeCacheStore(
@@ -102,7 +102,43 @@ class GradeCacheStoreTest {
             },
         )
         assertEquals(semester, reopened.loadScheduleReport("student", "114_2_230"))
-        assertEquals(0, authorityChecks)
+        assertEquals(1, authorityChecks)
+    }
+
+    @Test
+    fun scheduleMigrationRejectsLegacySnapshotReadDuringLogout() = runTest {
+        val disk = PreferenceDataStoreFactory.create(scope = backgroundScope) {
+            temporaryFolder.root.resolve("migration-logout.preferences_pb")
+        }
+        val key = stringPreferencesKey("schedule_latest_student")
+        disk.edit { it[key] = Json.encodeToString(scheduleReport("230", ScheduleScope.SEMESTER)) }
+        var generation = 0
+        var reads = 0
+        val preferences = object : DataStore<Preferences> by disk {
+            override val data = flow {
+                val snapshot = disk.data.first()
+                if (++reads == 2) {
+                    generation++
+                    disk.edit { it.remove(key) }
+                }
+                emit(snapshot)
+            }
+        }
+        val snapshots = testScheduleSnapshotStore { LocalDateTime.now(SCHOOL_COURSE_ZONE) }
+        val store = GradeCacheStore(
+            dataStore = preferences,
+            recordDiagnostic = {},
+            privateSnapshotAllowed = kotlinx.coroutines.flow.flowOf(true),
+            snapshots = snapshots,
+            migrationAuthority = {
+                val captured = generation
+                val guard: () -> Boolean = { generation == captured }
+                guard
+            },
+        )
+        val result = runCatching { store.loadLatestScheduleSnapshot("student") }
+        assertTrue(result.exceptionOrNull() is CancellationException)
+        assertNull(store.loadLatestScheduleSnapshot("student"))
     }
 
     @Test

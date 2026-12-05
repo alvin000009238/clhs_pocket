@@ -91,7 +91,7 @@ Run commands from `android/` in PowerShell (`./gradlew` on Unix).
 .\gradlew.bat :app:testDemoDebugUnitTest -PenableMicrobenchmarks=true --tests 'com.clhs.score.microbench.HotPathMicrobenchmarkTest'
 ```
 
-- Run `android/scripts/{bench_build,inspect_apk_size,summarize_compose_metrics}.py` (with `-PenableComposeCompilerMetrics=true`) for reproducible build, APK/DEX size, and Compose stability tracking; re-run `android/scripts/subset_huninn.py` if new UI copy introduces rare Traditional Chinese characters outside Big5 Level 1.
+- Run `android/scripts/{bench_build,inspect_apk_size,summarize_compose_metrics}.py` (with `-PenableComposeCompilerMetrics=true`) for reproducible build, APK/DEX size, and Compose stability tracking; re-run `python android/scripts/subset_huninn.py --download` or pass the complete font with `--source-font` if new UI copy introduces rare Traditional Chinese characters outside Big5 Level 1.
 
 - Run relevant owner tests while iterating; before delivery inspect Kotlin/compiler and Lint reports together, fix warnings in changed code, then rerun affected checks.
 - For subject trends include `SubjectTrendStateOwnerTest` and `ScoreViewModelTest`.

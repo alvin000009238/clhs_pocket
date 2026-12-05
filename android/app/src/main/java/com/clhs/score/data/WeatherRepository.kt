@@ -25,6 +25,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okio.Buffer
 import java.io.File
+import java.io.IOException
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
@@ -159,7 +160,11 @@ class WeatherRepository internal constructor(
     ): WeatherSnapshot? {
         val (raw, fetchedAt) = withContext(Dispatchers.IO) {
             if (!cache.file.isFile || cache.file.length() !in 1..MAX_RESPONSE_BYTES.toLong()) return@withContext null
-            cache.file.readText() to Instant.ofEpochMilli(cache.file.lastModified())
+            try {
+                cache.file.readText() to Instant.ofEpochMilli(cache.file.lastModified())
+            } catch (_: IOException) {
+                null
+            }
         } ?: return null
         return withContext(Dispatchers.Default) {
             runCatching { parse(source, raw, fetchedAt, location) }.getOrNull()
@@ -485,7 +490,7 @@ private class CwaElementIndex(private val elements: JsonArray) {
 private fun JsonObject.timeArray(): JsonArray? = (this["Time"] ?: this["time"]) as? JsonArray
 
 private fun JsonObject.cwaTime(vararg names: String): LocalDateTime? = names.firstNotNullOfOrNull { name ->
-    this[name]?.jsonPrimitive?.contentOrNull?.let { value ->
+    (this[name] as? JsonPrimitive)?.contentOrNull?.let { value ->
         runCatching { java.time.OffsetDateTime.parse(value).toLocalDateTime() }
             .getOrElse { runCatching { LocalDateTime.parse(value) }.getOrNull() }
     }

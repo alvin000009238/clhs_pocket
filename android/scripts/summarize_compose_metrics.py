@@ -74,16 +74,16 @@ def parse_composables_txt(path: Path) -> dict[str, object]:
     cur: dict[str, object] | None = None
 
     for line in text.splitlines():
-        if " fun " in line and not line.startswith("  "):
+        if line and not line[0].isspace() and (line.startswith("fun ") or " fun " in line):
             if cur is not None:
                 composables.append(cur)
-            prefixes = line.split(" fun ")[0].split()
+            prefix, _, after_fun = (" " + line).partition(" fun ")
+            prefixes = prefix.split()
             is_restartable = "restartable" in prefixes
             is_skippable = "skippable" in prefixes
             is_readonly = "readonly" in prefixes
             is_inline = "inline" in prefixes
             # Extract fun name
-            after_fun = line.split(" fun ", 1)[1]
             fun_name = after_fun.split("(", 1)[0].strip()
             cur = {
                 "name": fun_name,

@@ -74,9 +74,9 @@ class YouBikeRepository internal constructor(
     private val cacheLock = Any()
     private var latest = YouBikeState()
     private var stationStates: Map<String, YouBikeState> = emptyMap()
-    private var stationIndex: List<YouBikeStation>? = null
-    private var stationIndexFetchedAt: Instant? = null
-    private var searchEtag: String? = null
+    private data class StationIndex(val stations: List<YouBikeStation>, val fetchedAt: Instant, val etag: String?)
+
+    private var stationIndex: StationIndex? = null
     private var snapshotEtag: String? = null
     private var snapshotEtagCache: Map<String, YouBikeSnapshot> = emptyMap()
 
@@ -172,11 +172,6 @@ class YouBikeRepository internal constructor(
     private suspend fun fetchSnapshots(targetIds: Set<String>): Map<String, Result<YouBikeSnapshot>?> =
         withContext(Dispatchers.IO) {
             val (etagHeader, cachedSnapshots) = synchronized(cacheLock) {
-                if (stationIndex != null && !isWithinSearchTtl(stationIndexFetchedAt, now())) {
-                    stationIndex = null
-                    stationIndexFetchedAt = null
-                    searchEtag = null
-                }
                 val etag = snapshotEtag
                 val cache = snapshotEtagCache
                 val usableEtag = if (etag != null && targetIds.isNotEmpty() && targetIds.all { it in cache }) etag else null
@@ -189,8 +184,11 @@ class YouBikeRepository internal constructor(
                     val reused = targetIds.associateWith { id ->
                         Result.success(cachedSnapshots.getValue(id).copy(fetchedAt = fetchedAt))
                     }
-                    if (newEtag != null) {
-                        synchronized(cacheLock) { snapshotEtag = newEtag }
+                    synchronized(cacheLock) {
+                        if (snapshotEtagCache === cachedSnapshots && snapshotEtag == etagHeader) {
+                            snapshotEtag = newEtag ?: etagHeader
+                        }
+                        refreshMatchingStationIndex(etagHeader, newEtag, fetchedAt)
                     }
                     reused
                 },
@@ -201,6 +199,7 @@ class YouBikeRepository internal constructor(
                         res?.map { it.copy(fetchedAt = fetchedAt) }
                     }
                     synchronized(cacheLock) {
+                        refreshMatchingStationIndex(newEtag, newEtag, fetchedAt)
                         if (newEtag != null && targetIds.isNotEmpty()) {
                             val successful = buildMap {
                                 for ((id, res) in stamped) {
@@ -226,34 +225,37 @@ class YouBikeRepository internal constructor(
         }
 
     private suspend fun fetchStationIndex(): List<YouBikeStation> = withContext(Dispatchers.IO) {
-        val (cachedList, cachedTime, cachedEtag) = synchronized(cacheLock) {
-            Triple(stationIndex, stationIndexFetchedAt, searchEtag)
+        val cached = synchronized(cacheLock) { stationIndex }
+        if (cached != null && isWithinSearchTtl(cached.fetchedAt, now())) {
+            return@withContext cached.stations
         }
-        if (cachedList != null && isWithinSearchTtl(cachedTime, now())) {
-            return@withContext cachedList
-        }
-        val usableEtag = if (cachedList != null) cachedEtag else null
         fetchBoundedStream(
-            ifNoneMatch = usableEtag,
+            ifNoneMatch = cached?.etag,
             onNotModified = { newEtag ->
                 val fetchedAt = now()
                 synchronized(cacheLock) {
-                    stationIndexFetchedAt = fetchedAt
-                    if (newEtag != null) searchEtag = newEtag
+                    if (stationIndex === cached && cached != null) {
+                        stationIndex = cached.copy(fetchedAt = fetchedAt, etag = newEtag ?: cached.etag)
+                    }
+                    checkNotNull(stationIndex).stations
                 }
-                checkNotNull(cachedList)
             },
             onBody = { reader, newEtag ->
                 val stations = parseYouBikeStationIndex(JsonStreamCursor.fromReader(reader))
                 val fetchedAt = now()
                 synchronized(cacheLock) {
-                    stationIndex = stations
-                    stationIndexFetchedAt = fetchedAt
-                    searchEtag = newEtag
+                    if (stationIndex === cached) stationIndex = StationIndex(stations, fetchedAt, newEtag)
+                    checkNotNull(stationIndex).stations
                 }
-                stations
             },
         )
+    }
+
+    private fun refreshMatchingStationIndex(etag: String?, newEtag: String?, fetchedAt: Instant) {
+        val index = stationIndex ?: return
+        if (etag != null && index.etag == etag) {
+            stationIndex = index.copy(fetchedAt = fetchedAt, etag = newEtag ?: etag)
+        }
     }
 
     private suspend inline fun <T> fetchBoundedStream(

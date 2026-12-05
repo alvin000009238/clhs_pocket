@@ -333,6 +333,14 @@ fun AppShell(
     }
 
     var refreshAnnouncementsFromNotification by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(settings.hasCompletedOnboarding) {
+        if (settings.hasCompletedOnboarding &&
+            navigationState.currentBackStack.any { (it as? AppRoute)?.isOnboardingRoute() == true }
+        ) {
+            navigator.finishOnboarding()
+        }
+    }
+
     LaunchedEffect(launchTarget, navigator, settings.hasCompletedOnboarding) {
         if (!settings.hasCompletedOnboarding) return@LaunchedEffect
         when (launchTarget) {
@@ -360,7 +368,6 @@ fun AppShell(
         if (onboardingLoginPending) {
             onboardingLoginPending = false
             onCompleteOnboarding()
-            navigator.finishOnboarding()
             return@LaunchedEffect
         }
         navigator.popAuthRoutes()
@@ -389,7 +396,6 @@ fun AppShell(
     fun finishOnboarding() {
         onboardingLoginPending = false
         onCompleteOnboarding()
-        navigator.finishOnboarding()
     }
 
     fun restartOnboarding() {

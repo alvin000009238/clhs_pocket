@@ -33,7 +33,7 @@ def main() -> int:
     args = parser.parse_args()
 
     env = os.environ.copy()
-    if not env.get("JAVA_HOME") or not Path(env["JAVA_HOME"], "lib", "jvm.cfg").exists():
+    if not env.get("JAVA_HOME") and Path(DEFAULT_JAVA_HOME, "lib", "jvm.cfg").is_file():
         env["JAVA_HOME"] = DEFAULT_JAVA_HOME
     env["ANDROID_SERIAL"] = args.serial
 

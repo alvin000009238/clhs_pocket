@@ -616,8 +616,8 @@ internal object SchoolAnnouncementParser {
 internal fun safeAnnouncementWebUrl(value: String?): String? {
     val raw = value?.trim()?.takeIf(String::isNotEmpty) ?: return null
     val url = when {
-        raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true) ->
-            raw.toHttpUrlOrNull()
+        raw.startsWith("http:", ignoreCase = true) || raw.startsWith("https:", ignoreCase = true) ->
+            SCHOOL_BASE_URL.resolve(raw)
         hasExplicitScheme(raw) -> return null
         else -> SCHOOL_BASE_URL.resolve(raw)
     } ?: return null

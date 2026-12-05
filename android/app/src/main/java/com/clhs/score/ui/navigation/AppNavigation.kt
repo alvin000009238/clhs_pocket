@@ -391,7 +391,7 @@ fun AppNavigationState.toEntries(
     }
     val flatEntries = stacksInUse.flatMap { decoratedEntries[it].orEmpty() }
     val result = remember { mutableStateListOf<NavEntry<NavKey>>() }
-    if (result != flatEntries) {
+    if (result.toList() != flatEntries) {
         result.clear()
         result.addAll(flatEntries)
     }

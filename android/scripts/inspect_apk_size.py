@@ -20,7 +20,7 @@ def repo_root() -> Path:
 
 def run_apkanalyzer(args: list[str]) -> str:
     env = os.environ.copy()
-    if not env.get("JAVA_HOME") or not Path(env["JAVA_HOME"], "lib", "jvm.cfg").exists():
+    if not env.get("JAVA_HOME") and Path(DEFAULT_JAVA_HOME, "lib", "jvm.cfg").is_file():
         env["JAVA_HOME"] = DEFAULT_JAVA_HOME
     exe = DEFAULT_APKANALYZER if Path(DEFAULT_APKANALYZER).exists() else "apkanalyzer"
     proc = subprocess.run([exe] + args, env=env, text=True, encoding="utf-8", errors="replace", capture_output=True)
@@ -98,14 +98,16 @@ def inspect_apk(apk_path: Path) -> dict[str, object]:
         dex_name = str(dex_entry["name"])
         out = run_apkanalyzer(["dex", "packages", "--defined-only", "--files", dex_name, str(apk_path)]).splitlines()
         classes_defined = 0
-        methods_defined = 0
+        methods_defined = None
         for line in out:
-            if line.startswith("P d ") and line.endswith("\t<TOTAL>"):
+            if methods_defined is None and line.startswith("P d "):
                 header_nums = line.split("\t")[0].split()
                 if len(header_nums) >= 3:
                     methods_defined = int(header_nums[2])
             elif line.startswith("C d "):
                 classes_defined += 1
+        if methods_defined is None:
+            raise RuntimeError(f"Missing method count for {dex_name} in {apk_path}")
         dex_summary_lines.append({
             **dex_entry,
             "classes_defined": classes_defined,

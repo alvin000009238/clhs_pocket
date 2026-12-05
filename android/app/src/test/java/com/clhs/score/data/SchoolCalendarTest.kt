@@ -142,6 +142,30 @@ class SchoolCalendarTest {
     }
 
     @Test
+    fun durationUsesEventZoneAcrossDaylightSavingAndUnknownZonesAreSkipped() {
+        val feed = SchoolCalendarIcsParser.parse(
+            """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            UID:daylight
+            DTSTART;TZID=America/New_York:20260307T120000
+            DURATION:P1DT1H
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:unknown
+            DTSTART;TZID=Custom/Unsupported:20260307T120000
+            END:VEVENT
+            END:VCALENDAR
+            """.trimIndent(),
+        )
+        val event = feed.events.single()
+        assertEquals("daylight", event.id)
+        assertEquals(LocalDateTime.of(2026, 3, 8, 1, 0), event.start)
+        assertEquals(LocalDateTime.of(2026, 3, 9, 1, 0), event.endExclusive)
+    }
+
+    @Test
     fun repositoryCachesFeedAndNeverStoresServerCookies() = runTest {
         server.enqueue(calendarResponse().setHeader("Set-Cookie", "session=must-not-return"))
         server.enqueue(calendarResponse())

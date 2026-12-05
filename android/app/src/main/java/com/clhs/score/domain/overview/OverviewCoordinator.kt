@@ -31,6 +31,7 @@ import com.clhs.score.data.YouBikeRepository
 import com.clhs.score.data.YouBikeState
 import com.clhs.score.data.YouBikeStation
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -353,8 +354,16 @@ class OverviewCoordinator(
         }
     }
 
-    private fun calendarUpdates(visibilityResumes: Flow<Unit>): Flow<OverviewUpdate> = flow {
-        emit(OverviewUpdate.SourceStarted(OverviewSource.Calendar))
+    private fun calendarUpdates(visibilityResumes: Flow<Unit>): Flow<OverviewUpdate> = channelFlow {
+        val resumes = Channel<Unit>(Channel.CONFLATED)
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                visibilityResumes.collect { resumes.trySend(Unit) }
+            } finally {
+                resumes.close()
+            }
+        }
+        send(OverviewUpdate.SourceStarted(OverviewSource.Calendar))
         var cached: SchoolCalendarSnapshot? = null
         suspend fun sync(initial: Boolean) {
             try {
@@ -363,70 +372,78 @@ class OverviewCoordinator(
                     val current = calendarRepository.loadForCoordinator(
                         onCached = { snapshot ->
                             cached = snapshot
-                            emit(OverviewUpdate.Calendar(snapshot, refreshing = false, failed = false))
+                            send(OverviewUpdate.Calendar(snapshot, refreshing = false, failed = false))
                         },
                         onFetching = {
                             fetched = true
-                            emit(OverviewUpdate.Calendar(cached, refreshing = true, failed = false))
+                            send(OverviewUpdate.Calendar(cached, refreshing = true, failed = false))
                         },
                     )
                     if (fetched || cached == null) {
                         cached = current
-                        emit(OverviewUpdate.Calendar(current, refreshing = false, failed = false))
+                        send(OverviewUpdate.Calendar(current, refreshing = false, failed = false))
                     }
                 } else {
                     val shared = calendarRepository.loadCached()
                     if (shared != null && (cached?.fetchedAt?.let { shared.fetchedAt > it } != false)) {
                         cached = shared
-                        emit(OverviewUpdate.Calendar(shared, refreshing = false, failed = false))
+                        send(OverviewUpdate.Calendar(shared, refreshing = false, failed = false))
                     }
                     val currentCached = cached
                     val stale = currentCached == null || Duration.between(currentCached.fetchedAt, clock.instant()).let {
                         it.isNegative || it > CALENDAR_MAX_AGE
                     }
                     if (stale) {
-                        emit(OverviewUpdate.Calendar(currentCached, refreshing = true, failed = false))
+                        send(OverviewUpdate.Calendar(currentCached, refreshing = true, failed = false))
                         val current = calendarRepository.load(forceRefresh = false)
                         cached = current
-                        emit(OverviewUpdate.Calendar(current, refreshing = false, failed = false))
+                        send(OverviewUpdate.Calendar(current, refreshing = false, failed = false))
                     }
                 }
             } catch (error: Exception) {
                 error.rethrowCancellation()
-                emit(OverviewUpdate.Calendar(cached, refreshing = false, failed = true))
+                send(OverviewUpdate.Calendar(cached, refreshing = false, failed = true))
             }
         }
         sync(initial = true)
-        visibilityResumes.collect { sync(initial = false) }
+        for (resume in resumes) sync(initial = false)
     }
 
-    private fun announcementUpdates(visibilityResumes: Flow<Unit>): Flow<OverviewUpdate> = flow {
-        emit(OverviewUpdate.SourceStarted(OverviewSource.Announcements))
+    private fun announcementUpdates(visibilityResumes: Flow<Unit>): Flow<OverviewUpdate> = channelFlow {
+        val resumes = Channel<Unit>(Channel.CONFLATED)
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                visibilityResumes.collect { resumes.trySend(Unit) }
+            } finally {
+                resumes.close()
+            }
+        }
+        send(OverviewUpdate.SourceStarted(OverviewSource.Announcements))
         var cached: SchoolAnnouncementPage? = null
         suspend fun sync() {
             try {
                 val shared = announcementsRepository.loadCached()
                 if (shared != null && (cached?.fetchedAt?.let { shared.fetchedAt > it } != false)) {
                     cached = shared
-                    emit(OverviewUpdate.Announcements(shared, refreshing = false, failed = false))
+                    send(OverviewUpdate.Announcements(shared, refreshing = false, failed = false))
                 }
                 val currentCached = cached
                 val stale = currentCached == null || Duration.between(currentCached.fetchedAt, clock.instant()).let {
                     it.isNegative || it > ANNOUNCEMENT_MAX_AGE
                 }
                 if (stale) {
-                    emit(OverviewUpdate.Announcements(currentCached, refreshing = true, failed = false))
+                    send(OverviewUpdate.Announcements(currentCached, refreshing = true, failed = false))
                     val current = announcementsRepository.loadPage(0)
                     cached = current
-                    emit(OverviewUpdate.Announcements(current, refreshing = false, failed = false))
+                    send(OverviewUpdate.Announcements(current, refreshing = false, failed = false))
                 }
             } catch (error: Exception) {
                 error.rethrowCancellation()
-                emit(OverviewUpdate.Announcements(cached, refreshing = false, failed = true))
+                send(OverviewUpdate.Announcements(cached, refreshing = false, failed = true))
             }
         }
         sync()
-        visibilityResumes.collect { sync() }
+        for (resume in resumes) sync()
     }
 
     private fun gradeUpdates(studentNo: String): Flow<OverviewUpdate> =

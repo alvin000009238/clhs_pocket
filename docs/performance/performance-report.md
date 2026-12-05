@@ -2,6 +2,7 @@
 
 > 分支：`clhs_pocket_performance_optimization`（起點：`859c84ba` → 最終優化代碼：`96bc173a`）
 > 報告日期：2026-12-06
+> 下列效能數字記錄原始量測版本。審查後已修正微基準的計時範圍，並保留停用提醒後的取消工作與已安裝小工具的同步。比較新數字時，請用相同工具版本重測兩端。
 
 ---
 
@@ -39,25 +40,25 @@
 
 ## 2. 評測方法與可重現執行指令
 
-所有腳本與基準測試皆保留於版本控制中（均由 `android/` 執行，須設定 `$env:JAVA_HOME = 'C:\Program Files\Android\Android Studio1\jbr'`）：
+所有腳本與基準測試皆保留於版本控制中（均由 `android/` 執行，請使用 [JDK 25](../development/setup.md)）：
 
 1. **Gradle 建置時間**（[`android/scripts/bench_build.py`](../../android/scripts/bench_build.py)）：
    ```powershell
-   python scripts/bench_build.py --scenario config --runs 3 --out build/final-build-config.json
-   python scripts/bench_build.py --scenario clean-demo --runs 3 --out build/final-build-demo.json
-   python scripts/bench_build.py --scenario clean-release --runs 3 --out build/final-build-release.json
-   python scripts/bench_build.py --scenario clean-release --runs 1 --extra-args "--no-build-cache" --out build/final-build-release-nocache.json
-   python scripts/bench_build.py --scenario incremental --runs 3 --out build/final-build-incremental.json
+   python scripts/bench_build.py --mode config --iterations 3 --out android/build/final-build-config.json
+   python scripts/bench_build.py --mode clean-demo --iterations 3 --out android/build/final-build-demo.json
+   python scripts/bench_build.py --mode clean-release --iterations 3 --out android/build/final-build-release.json
+   .\gradlew.bat clean :app:assembleProductionRelease --no-build-cache -x validateSigningProductionRelease
+   python scripts/bench_build.py --mode incremental --iterations 3 --out android/build/final-build-incremental.json
    ```
 2. **APK / DEX / 資源體積剖析**（[`android/scripts/inspect_apk_size.py`](../../android/scripts/inspect_apk_size.py)）：
    ```powershell
    .\gradlew.bat :app:assembleDemoDebug :app:assembleProductionDebug :app:assembleProductionRelease -x validateSigningProductionRelease
-   python scripts/inspect_apk_size.py --all-variants --out build/final-apk-size.json
+   python scripts/inspect_apk_size.py --out android/build/final-apk-size.json
    ```
-3. **Compose 編譯器穩定性指標**（[`android/scripts/summarize_compose_metrics.py`](../../android/scripts/summarize_compose_metrics.py)，預設關閉之 opt-in 屬性 `-PenableComposeCompilerMetrics=true`）：
+3. **Compose 編譯器穩定性指標**（[`android/scripts/summarize_compose_metrics.py`](../../android/scripts/summarize_compose_metrics.py)，預設關閉的屬性 `-PenableComposeCompilerMetrics=true`）：
    ```powershell
    .\gradlew.bat :app:compileProductionReleaseKotlin --rerun -PenableComposeCompilerMetrics=true
-   python scripts/summarize_compose_metrics.py --out build/final-compose-metrics.json
+   python scripts/summarize_compose_metrics.py --out android/build/final-compose-metrics.json
    ```
 4. **JVM 熱路徑微基準**（[`HotPathMicrobenchmarkTest.kt`](../../android/app/src/test/java/com/clhs/score/microbench/HotPathMicrobenchmarkTest.kt)，預設由 `-PenableMicrobenchmarks` 隔離於日常測試之外；每項至少 500 ms 暖機 + `@Volatile` blackhole + 40 批次採樣輸出 Median / P90 / P95 / P99 / StdDev / Ops/s）：
    ```powershell
@@ -229,4 +230,4 @@ b2e5ba99 perf(startup): parallelize launch IO, lazy-init WorkManager, and skip u
 4. **`SchoolCalendarScreen.kt` 既有 Lint (`UseOfNonLambdaOffsetOverload`)**：
    - 可於後續 UI 維護時改為 lambda `offset { ... }` 以進一步消除日曆列表位移時的潛在重組。
 5. **新字元補充提醒**：
-   - 日後若於 UI 新增 Big5 常用 5,401 字以外之罕見繁體中文字元，請重新執行 `python android/scripts/subset_huninn.py` 重新子集化 `huninn_regular.ttf`（目前可透過系統後備字型顯示，不影響正確性）。
+   - 日後若於 UI 新增 Big5 常用 5,401 字以外之罕見繁體中文字元，請重新執行 `python android/scripts/subset_huninn.py --download` 重新子集化 `huninn_regular.ttf`（目前可透過系統後備字型顯示，不影響正確性）。

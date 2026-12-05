@@ -260,6 +260,7 @@ class SchoolAnnouncementsTest {
         assertEquals(245_760L, detail.attachments.single().sizeBytes)
         assertTrue(detail.attachments.single().url.endsWith("/%E5%85%AB%E6%9C%88%E9%96%8B%E9%A4%A8%E6%99%82%E9%96%93.pdf"))
         assertNull(safeAnnouncementWebUrl("javascript:alert(1)"))
+        assertEquals("https://www.clhs.tyc.edu.tw/notice", safeAnnouncementWebUrl("https:/notice"))
     }
 
     @Test

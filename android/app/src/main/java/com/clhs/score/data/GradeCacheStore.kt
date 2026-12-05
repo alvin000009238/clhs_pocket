@@ -261,6 +261,7 @@ class GradeCacheStore internal constructor(
             return
         }
         migrationMutex.withLock {
+            val shouldCommit = migrationAuthority()
             val prefs = dataStore.data.first()
             if (prefs.isCleanForSchedules(studentNo)) {
                 lastCleanPreferences = prefs
@@ -306,7 +307,6 @@ class GradeCacheStore internal constructor(
                 }
                 return@withLock
             }
-            val shouldCommit = migrationAuthority()
             entries.forEach { (student, reports) ->
                 snapshots.importLegacy(student, reports, shouldCommit)
                 dataStore.edit { current ->

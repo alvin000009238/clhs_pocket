@@ -276,14 +276,10 @@ class HotPathMicrobenchmarkTest {
         val samplesUs = DoubleArray(iterations)
         for (i in 0 until iterations) {
             val t0 = System.nanoTime()
-            var acc = 0
             for (j in 0 until batchSize) {
-                val res = op()
-                blackhole = res
-                acc = acc xor (res?.hashCode() ?: 0)
+                blackhole = op()
             }
             val dtNs = System.nanoTime() - t0
-            blackhole = acc
             samplesUs[i] = (dtNs.toDouble() / batchSize) / 1_000.0
         }
 

@@ -94,7 +94,6 @@ private val WidgetJson get() = IgnoreUnknownJson
 private const val ScheduleWidgetPreviewRevision = 5
 private const val ScheduleWidgetPreviewPreferences = "schedule_widget_preview"
 private const val ScheduleWidgetPreviewSignatureKey = "published_signature"
-private const val ScheduleWidgetThemeSignatureKey = "synced_theme_signature"
 private const val ScheduleWidgetPreviewLastAttemptKey = "last_attempt"
 private const val ScheduleWidgetPreviewRetryIntervalMillis = 60 * 60 * 1_000L
 
@@ -300,22 +299,16 @@ suspend fun syncAllScheduleWidgets(
 ) = withContext(Dispatchers.IO) {
     scheduleWidgetSyncMutex.withLock {
         val activeReports = mutableSetOf<ScheduleReport>()
+        var hasInstalledWidgets = false
         var glanceIdCount = 0
         var syncResult = "success"
         try {
             val widgetIds = AppWidgetManager.getInstance(context)
                 .getAppWidgetIds(ComponentName(context, ScheduleWidgetReceiver::class.java))
-            if (widgetIds.isEmpty()) {
+            hasInstalledWidgets = widgetIds.isNotEmpty()
+            if (!hasInstalledWidgets) {
                 syncResult = "no_active_widget"
                 return@withLock
-            }
-            if (settings != null && alarmReason == "widget_sync") {
-                val themeSignature = "${settings.themeMode}:${settings.dynamicColor}:${settings.amoledBlack}"
-                val prefs = context.getSharedPreferences(ScheduleWidgetPreviewPreferences, Context.MODE_PRIVATE)
-                if (prefs.getString(ScheduleWidgetThemeSignatureKey, null) == themeSignature) {
-                    syncResult = "theme_unchanged"
-                    return@withLock
-                }
             }
             val cacheStore = GradeCacheStore(context)
             val glanceIds = GlanceAppWidgetManager(context).getGlanceIds(ScheduleWidget::class.java)
@@ -361,9 +354,6 @@ suspend fun syncAllScheduleWidgets(
             if (refreshFailed) {
                 throw SessionCleanupException(setOf(SessionCleanupFailure.WIDGET_REFRESH_FAILED))
             }
-            val syncedThemeSignature = "${appSettings.themeMode}:${appSettings.dynamicColor}:${appSettings.amoledBlack}"
-            context.getSharedPreferences(ScheduleWidgetPreviewPreferences, Context.MODE_PRIVATE)
-                .edit { putString(ScheduleWidgetThemeSignatureKey, syncedThemeSignature) }
             cacheStore.clearLegacyWidgetPreferences()
         } catch (error: CancellationException) {
             syncResult = "cancelled"
@@ -375,7 +365,7 @@ suspend fun syncAllScheduleWidgets(
             throw error
         } finally {
             // Receiver timeouts cancel the sync; still give the normal boundary alarm a bounded rearm.
-            if (glanceIdCount > 0) {
+            if (hasInstalledWidgets) {
                 withContext(NonCancellable) {
                     withTimeout(1_000) {
                         WidgetUpdateReceiver.scheduleNextUpdate(context, activeReports, reason = alarmReason)

@@ -83,19 +83,31 @@ def bench_config_cc(iterations: int, env: dict[str, str]) -> dict[str, object]:
     cc_dir = android_dir() / ".gradle" / "configuration-cache"
     miss_samples: list[float] = []
     hit_samples: list[float] = []
+    sample_orders: list[list[str]] = []
+    args = [":app:help", "--console=plain"]
     # Warmup
-    run_gradle([":app:help", "--console=plain"], env)
+    run_gradle(args, env)
     for i in range(iterations):
-        if cc_dir.exists():
-            shutil.rmtree(cc_dir, ignore_errors=True)
-        dt_miss, _ = run_gradle([":app:help", "--console=plain"], env)
-        miss_samples.append(dt_miss)
-        dt_hit, _ = run_gradle([":app:help", "--console=plain"], env)
-        hit_samples.append(dt_hit)
-        print(f"[config] iter {i+1}/{iterations}: miss={dt_miss:.2f}s, hit={dt_hit:.2f}s", flush=True)
+        order = ["miss", "hit"] if i % 2 == 0 else ["hit", "miss"]
+        sample_orders.append(order)
+        if order[0] == "hit":
+            run_gradle(args, env)
+        for sample in order:
+            if sample == "miss" and cc_dir.exists():
+                expected_root = (android_dir() / ".gradle").resolve()
+                if cc_dir.resolve() != expected_root / "configuration-cache":
+                    raise RuntimeError(f"Unexpected configuration cache location: {cc_dir}")
+                shutil.rmtree(cc_dir)
+            elapsed, result = run_gradle(args, env)
+            expected = "Reusing configuration cache." if sample == "hit" else "Configuration cache entry stored."
+            if expected not in result.stdout:
+                raise RuntimeError(f"Gradle did not report a configuration-cache {sample}")
+            (miss_samples if sample == "miss" else hit_samples).append(elapsed)
+        print(f"[config] iter {i+1}/{iterations}: miss={miss_samples[-1]:.2f}s, hit={hit_samples[-1]:.2f}s", flush=True)
     return {
         "cc_miss": stats(miss_samples),
         "cc_hit": stats(hit_samples),
+        "sample_orders": sample_orders,
     }
 
 
@@ -121,18 +133,19 @@ def bench_incremental(target_rel: str, task: str, iterations: int, env: dict[str
     target = repo_root() / target_rel
     original = target.read_bytes()
     samples: list[float] = []
+    args = [task, "--console=plain", "--no-build-cache"]
     try:
         # Ensure up-to-date baseline before measuring incremental edits
-        run_gradle([task, "--console=plain"], env)
+        run_gradle(args, env)
         for i in range(iterations):
             marker = f"\n// incremental-benchmark-marker-{i}\n".encode("utf-8")
             target.write_bytes(original + marker)
-            dt, _ = run_gradle([task, "--console=plain"], env)
+            dt, _ = run_gradle(args, env)
             samples.append(dt)
             print(f"[incremental {task}] iter {i+1}/{iterations}: {dt:.2f}s", flush=True)
             # Revert and re-sync between iterations so every edit starts from clean state
             target.write_bytes(original)
-            run_gradle([task, "--console=plain"], env)
+            run_gradle(args, env)
     finally:
         target.write_bytes(original)
     return stats(samples)

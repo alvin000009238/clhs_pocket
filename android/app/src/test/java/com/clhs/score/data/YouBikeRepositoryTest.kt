@@ -247,6 +247,7 @@ class YouBikeRepositoryTest {
             server.enqueue(MockResponse().setResponseCode(304))
             server.enqueue(MockResponse().setBody(fixture).addHeader("ETag", "\"s1\""))
             server.enqueue(MockResponse().setResponseCode(304))
+            server.enqueue(MockResponse().setResponseCode(304))
 
             var clock = fetchedAt
             val repository = YouBikeRepository(endpoint = server.url("/station"), now = { clock })
@@ -271,6 +272,9 @@ class YouBikeRepositoryTest {
             server.takeRequest(5, TimeUnit.SECONDS)
 
             clock = fetchedAt.plusSeconds(400)
+            val polled = repository.observe(flowOf(true), flowOf(Unit)).take(2).toList().last()
+            assertFalse(polled.failed)
+            assertEquals("\"v1\"", requireNotNull(server.takeRequest(5, TimeUnit.SECONDS)).getHeader("If-None-Match"))
             assertEquals(listOf(YouBikeStation.SCHOOL.id), repository.searchStations("中壢高中").map { it.id })
             val req4 = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
             assertEquals("\"s1\"", req4.getHeader("If-None-Match"))

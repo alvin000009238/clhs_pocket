@@ -261,7 +261,7 @@ internal object SchoolCalendarIcsParser {
                 if (nestedDepth == 0 && equalsAsciiIgnoreCase(lineSeq, sIdx, nameEnd, "X-WR-TIMEZONE")) {
                     val tz = unescapeIcsText(lineSeq, valStart, valEnd).trim()
                     if (tz.isNotEmpty()) {
-                        calendarZone = resolveZoneId(tz, schoolZone, zoneCache)
+                        calendarZone = resolveZoneId(tz, zoneCache) ?: schoolZone
                     }
                 }
                 continue
@@ -297,7 +297,7 @@ internal object SchoolCalendarIcsParser {
                     scratch.end = parseIcsDateTime(lineSeq, nameEnd, colonIdx, valStart, valEnd, calendarZone, zoneCache)
                 }
                 equalsAsciiIgnoreCase(lineSeq, sIdx, nameEnd, "DURATION") -> {
-                    scratch.durationMillis = parseIcsDurationMillis(lineSeq, valStart, valEnd)
+                    scratch.duration = parseIcsDuration(lineSeq, valStart, valEnd)
                 }
             }
         }
@@ -402,7 +402,7 @@ internal object SchoolCalendarIcsParser {
 
         if (vLen == 8) {
             val date = runCatching { LocalDate.of(year, month, day) }.getOrNull() ?: return null
-            return ParsedDateTime(date.atStartOfDay(), isAllDay = true)
+            return ParsedDateTime(date.atStartOfDay(schoolZone), isAllDay = true)
         }
 
         if (vLen < 15 || (seq[vs + 8] != 'T' && seq[vs + 8] != 't')) return null
@@ -412,31 +412,27 @@ internal object SchoolCalendarIcsParser {
         val ldt = runCatching { LocalDateTime.of(year, month, day, hour, minute, second) }.getOrNull() ?: return null
 
         val isUtc = vLen >= 16 && (seq[vs + 15] == 'Z' || seq[vs + 15] == 'z')
-        val converted = when {
-            isUtc -> ldt.atOffset(ZoneOffset.UTC).atZoneSameInstant(schoolZone).toLocalDateTime()
-            tzid != null -> {
-                val zone = resolveZoneId(tzid, defaultZone, zoneCache)
-                ldt.atZone(zone).withZoneSameInstant(schoolZone).toLocalDateTime()
-            }
-            else -> ldt.atZone(defaultZone).withZoneSameInstant(schoolZone).toLocalDateTime()
+        val zone = when {
+            isUtc -> ZoneOffset.UTC
+            tzid != null -> resolveZoneId(tzid, zoneCache) ?: return null
+            else -> defaultZone
         }
-        return ParsedDateTime(converted, isAllDay = isValueDate)
+        return ParsedDateTime(ldt.atZone(zone), isAllDay = isValueDate)
     }
 
     private fun resolveZoneId(
         tzid: String,
-        fallback: ZoneId,
         cache: HashMap<String, ZoneId>,
-    ): ZoneId {
+    ): ZoneId? {
         cache[tzid]?.let { return it }
         val resolved = runCatching { ZoneId.of(tzid) }.getOrNull()
             ?: runCatching { ZoneId.of(tzid, ZoneId.SHORT_IDS) }.getOrNull()
-            ?: fallback
+            ?: return null
         cache[tzid] = resolved
         return resolved
     }
 
-    private fun parseIcsDurationMillis(seq: CharSequence, start: Int, end: Int): Long? {
+    private fun parseIcsDuration(seq: CharSequence, start: Int, end: Int): CalendarDuration? {
         var i = start
         while (i < end && seq[i] <= ' ') i++
         var lim = end
@@ -455,7 +451,8 @@ internal object SchoolCalendarIcsParser {
         i++
         if (i >= lim) return null
 
-        var totalMillis = 0L
+        var days = 0L
+        var seconds = 0L
         var inTime = false
         var hasComponent = false
         while (i < lim) {
@@ -474,18 +471,17 @@ internal object SchoolCalendarIcsParser {
             }
             if (i >= lim) return null
             val unit = seq[i++]
-            val factor = when {
-                !inTime && (unit == 'W' || unit == 'w') -> 7L * 86_400_000L
-                !inTime && (unit == 'D' || unit == 'd') -> 86_400_000L
-                inTime && (unit == 'H' || unit == 'h') -> 3_600_000L
-                inTime && (unit == 'M' || unit == 'm') -> 60_000L
-                inTime && (unit == 'S' || unit == 's') -> 1_000L
+            when {
+                !inTime && (unit == 'W' || unit == 'w') -> days += num * 7
+                !inTime && (unit == 'D' || unit == 'd') -> days += num
+                inTime && (unit == 'H' || unit == 'h') -> seconds += num * 3_600
+                inTime && (unit == 'M' || unit == 'm') -> seconds += num * 60
+                inTime && (unit == 'S' || unit == 's') -> seconds += num
                 else -> return null
             }
-            totalMillis += num * factor
             hasComponent = true
         }
-        return if (hasComponent) sign * totalMillis else null
+        return if (hasComponent) CalendarDuration(sign * days, sign * seconds) else null
     }
 
     private fun unescapeIcsText(seq: CharSequence, start: Int, end: Int): String {
@@ -541,7 +537,11 @@ internal object SchoolCalendarIcsParser {
         return true
     }
 
-    private data class ParsedDateTime(val dateTime: LocalDateTime, val isAllDay: Boolean)
+    private data class ParsedDateTime(val zoned: java.time.ZonedDateTime, val isAllDay: Boolean) {
+        val dateTime: LocalDateTime get() = zoned.withZoneSameInstant(schoolZone).toLocalDateTime()
+    }
+
+    private data class CalendarDuration(val days: Long, val seconds: Long)
 
     private class EventBuilder {
         var isRecurring = false
@@ -551,7 +551,7 @@ internal object SchoolCalendarIcsParser {
         var location: String? = null
         var start: ParsedDateTime? = null
         var end: ParsedDateTime? = null
-        var durationMillis: Long? = null
+        var duration: CalendarDuration? = null
 
         fun reset() {
             isRecurring = false
@@ -561,7 +561,7 @@ internal object SchoolCalendarIcsParser {
             location = null
             start = null
             end = null
-            durationMillis = null
+            duration = null
         }
 
         fun buildOrNull(): SchoolCalendarEvent? {
@@ -570,7 +570,12 @@ internal object SchoolCalendarIcsParser {
             val isAllDay = startValue.isAllDay
             val startTime = startValue.dateTime
             val parsedEnd = end?.dateTime
-            val durationEnd = durationMillis?.let { millis -> startTime.plus(Duration.ofMillis(millis)) }
+            val durationEnd = if (parsedEnd == null) duration?.let {
+                runCatching {
+                    startValue.zoned.plusDays(it.days).plusSeconds(it.seconds)
+                        .withZoneSameInstant(schoolZone).toLocalDateTime()
+                }.getOrNull()
+            } else null
             val defaultEnd = if (isAllDay) startTime.plusDays(1) else startTime
             val endExclusive = (parsedEnd ?: durationEnd)?.takeIf { !it.isBefore(startTime) } ?: defaultEnd
             val title = summary?.takeIf(String::isNotBlank) ?: "未命名活動"
