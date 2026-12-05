@@ -636,7 +636,11 @@ final class PocketShellUITests: XCTestCase {
         name.tap()
         name.typeText("B")
         capture("41c-schedule-custom-subject-edit")
-        app.buttons["custom-subject-save"].tap()
+        // On iPad the first tap can land while the keyboard is still settling; the sheet must close.
+        let save = app.buttons["custom-subject-save"]
+        XCTAssertTrue(waitUntil { save.isHittable && save.isEnabled })
+        save.tap()
+        if !waitUntil({ !name.exists }), save.exists { save.tap() }
         XCTAssertTrue(app.staticTexts["數學 → 數學AB"].waitForExistence(timeout: 5))
         restore.tap()
         XCTAssertTrue(app.staticTexts["尚未自訂科目"].waitForExistence(timeout: 5))
