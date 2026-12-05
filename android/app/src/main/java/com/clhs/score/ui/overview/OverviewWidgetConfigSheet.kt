@@ -3,24 +3,26 @@ package com.clhs.score.ui.overview
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -31,10 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberBottomSheetState
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +51,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.clhs.score.data.PersonalCalendarEvent
+import com.clhs.score.data.SchoolCalendarEvent
 import com.clhs.score.data.WeatherLocation
 import com.clhs.score.data.WeatherSource
 import com.clhs.score.data.YouBikeStation
@@ -65,15 +66,17 @@ import com.clhs.score.ui.OutlinedRoundedSymbol
 import com.clhs.score.ui.PocketOptionIcon
 import com.clhs.score.ui.ProfileCwaApiKeyDialog
 import com.clhs.score.ui.hapticClick
+import com.clhs.score.ui.calendar.CalendarEventEditor
+import com.clhs.score.viewmodel.calendarSearchMatches
+import com.clhs.score.viewmodel.calendarSearchTerms
+import com.clhs.score.domain.overview.legacyPersonalCalendarEvent
+import java.time.format.DateTimeFormatter
+import java.time.LocalDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.encodeToString
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZoneOffset
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -84,6 +87,8 @@ fun OverviewWidgetConfigSheet(
     onSearchStations: suspend (String) -> List<YouBikeStation>,
     onConfirm: (OverviewWidgetInstance) -> Unit,
     onDismiss: () -> Unit,
+    onCreatePersonalEvent: (suspend (PersonalCalendarEvent) -> Unit)? = null,
+    onRetryPersonalCalendar: () -> Unit = {},
     cwaKeyConfigured: Boolean = false,
     cwaKeySaving: Boolean = false,
     cwaKeyMessage: String? = null,
@@ -106,13 +111,22 @@ fun OverviewWidgetConfigSheet(
     ) }
     var query by rememberSaveable(widget.id) { mutableStateOf("") }
     var retry by rememberSaveable(widget.id) { mutableIntStateOf(0) }
-    var customCountdown by rememberSaveable(widget.id) { mutableStateOf(initial is OverviewWidgetConfig.CustomCountdown) }
-    var eventId by rememberSaveable(widget.id) { mutableStateOf((initial as? OverviewWidgetConfig.SchoolEvent)?.eventId.orEmpty()) }
-    var eventTitle by rememberSaveable(widget.id) { mutableStateOf((initial as? OverviewWidgetConfig.SchoolEvent)?.title.orEmpty()) }
-    var title by rememberSaveable(widget.id) { mutableStateOf((initial as? OverviewWidgetConfig.CustomCountdown)?.title.orEmpty()) }
-    var dateText by rememberSaveable(widget.id) { mutableStateOf((initial as? OverviewWidgetConfig.CustomCountdown)?.date.orEmpty()) }
-    var timeText by rememberSaveable(widget.id) { mutableStateOf((initial as? OverviewWidgetConfig.CustomCountdown)?.time.orEmpty()) }
-    var useTime by rememberSaveable(widget.id) { mutableStateOf((initial as? OverviewWidgetConfig.CustomCountdown)?.time != null) }
+    var countdownSource by rememberSaveable(widget.id) { mutableStateOf(CountdownSource.All) }
+    var selectedCountdownJson by rememberSaveable(widget.id) {
+        val config = when (initial) {
+            is OverviewWidgetConfig.SchoolEvent, is OverviewWidgetConfig.PersonalEvent -> initial
+            is OverviewWidgetConfig.CustomCountdown -> widget.legacyPersonalCalendarEvent()?.let { OverviewWidgetConfig.PersonalEvent(it.id) }
+            else -> null
+        }
+        mutableStateOf(config?.let { OverviewLayoutJson.encodeToString<OverviewWidgetConfig>(it) })
+    }
+    val selectedCountdown = remember(selectedCountdownJson) {
+        selectedCountdownJson?.let { OverviewLayoutJson.decodeFromString<OverviewWidgetConfig>(it) }
+    }
+    val selectCountdown: (OverviewWidgetConfig) -> Unit = { config ->
+        selectedCountdownJson = OverviewLayoutJson.encodeToString<OverviewWidgetConfig>(config)
+    }
+    var creatingPersonal by rememberSaveable(widget.id) { mutableStateOf(false) }
     var limitText by rememberSaveable(widget.id) { mutableStateOf(((initial as? OverviewWidgetConfig.ListItems)?.limit ?: 3).toString()) }
     var priorityJson by rememberSaveable(widget.id) { mutableStateOf(OverviewLayoutJson.encodeToString(
         (initial as? OverviewWidgetConfig.ListItems)?.announcementPriority ?: AnnouncementPriority.entries,
@@ -122,8 +136,6 @@ fun OverviewWidgetConfigSheet(
     var durationText by rememberSaveable(widget.id) { mutableStateOf(
         ((initial as? OverviewWidgetConfig.ListItems)?.maxEventDurationDays ?: 7).toString(),
     ) }
-    var showDate by rememberSaveable(widget.id) { mutableStateOf(false) }
-    var showTime by rememberSaveable(widget.id) { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var searchFailed by remember { mutableStateOf(false) }
     var locations by remember { mutableStateOf<List<WeatherLocation>>(emptyList()) }
@@ -133,8 +145,6 @@ fun OverviewWidgetConfigSheet(
     val location = remember(locationJson) { runCatching { OverviewLayoutJson.decodeFromString<WeatherLocation>(locationJson) }.getOrNull() }
     val station = remember(stationJson) { runCatching { OverviewLayoutJson.decodeFromString<YouBikeStation>(stationJson) }.getOrNull() }
     val source = WeatherSource.valueOf(sourceName)
-    val date = runCatching { LocalDate.parse(dateText) }.getOrNull()
-    val time = runCatching { LocalTime.parse(timeText) }.getOrNull()
     val limit = limitText.toIntOrNull()?.takeIf { it in 1..20 }
     val durationDays = durationText.toIntOrNull()?.takeIf { it > 0 }
 
@@ -168,11 +178,13 @@ fun OverviewWidgetConfigSheet(
         "weather" -> location?.takeIf { it.countryCode == "TW" && (source != WeatherSource.CWA || it.supportsCwa) }
             ?.let { OverviewWidgetConfig.Weather(it, source) }
         "youbike" -> station?.let { OverviewWidgetConfig.YouBike(it) }
-        "countdown" -> if (customCountdown) {
-            if (title.isNotBlank() && date != null && (!useTime || time != null))
-                OverviewWidgetConfig.CustomCountdown(title.trim(), date.toString(), if (useTime) time.toString() else null)
-            else null
-        } else eventId.takeIf(String::isNotBlank)?.let { OverviewWidgetConfig.SchoolEvent(it, eventTitle) }
+        "countdown" -> when (selectedCountdown) {
+            is OverviewWidgetConfig.SchoolEvent -> selectedCountdown
+            is OverviewWidgetConfig.PersonalEvent -> selectedCountdown.takeIf {
+                state.personalCalendarEvents.any { event -> event.id == it.eventId } && !state.personalCalendarFailed
+            }
+            else -> null
+        }
         "calendar" -> limit?.takeIf { !hideLongEvents || durationDays != null }?.let {
             OverviewWidgetConfig.ListItems(it, maxEventDurationDays = durationDays.takeIf { hideLongEvents })
         }
@@ -201,7 +213,20 @@ fun OverviewWidgetConfigSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(OverviewWidgetDefinitions[widget.type]?.title ?: "元件設定",
                 style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            if (widget.type == "countdown") {
+                CountdownEventChoices(
+                    state = state,
+                    query = query,
+                    onQueryChange = { query = it },
+                    source = countdownSource,
+                    onSourceChange = { countdownSource = it },
+                    selected = selectedCountdown,
+                    onSelect = selectCountdown,
+                    onCreate = if (onCreatePersonalEvent != null) ({ creatingPersonal = true }) else null,
+                    onRetry = onRetryPersonalCalendar,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            } else Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (widget.type) {
                     "weather", "youbike" -> {
@@ -250,40 +275,6 @@ fun OverviewWidgetConfigSheet(
                         if (locations.size > 50 || stations.size > 50)
                             Text("顯示前 50 筆，請輸入更完整的地點或站名", style = MaterialTheme.typography.bodySmall)
                     }
-                    "countdown" -> {
-                        ChoiceRow("學校行程", icon = "calendar_today", selected = !customCountdown, onSelect = { customCountdown = false })
-                        ChoiceRow("自訂日期", icon = "event", selected = customCountdown, onSelect = { customCountdown = true })
-                        if (customCountdown) {
-                            OutlinedTextField(title, { title = it }, modifier = Modifier.fillMaxWidth(), label = { Text("名稱") }, singleLine = true)
-                            TextButton(onClick = hapticClick { showDate = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                                shapes = ButtonDefaults.shapes()) {
-                                OutlinedRoundedSymbol("event")
-                                Text(date?.toString() ?: "選擇日期", Modifier.padding(start = 8.dp))
-                            }
-                            ChoiceRow("全天", icon = "event", selected = !useTime, onSelect = { useTime = false })
-                            ChoiceRow("指定時間", icon = "schedule", selected = useTime, onSelect = { useTime = true })
-                            if (useTime) TextButton(onClick = hapticClick { showTime = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                                shapes = ButtonDefaults.shapes()) {
-                                OutlinedRoundedSymbol("schedule")
-                                Text(time?.toString() ?: "選擇時間", Modifier.padding(start = 8.dp))
-                            }
-                            if (date != null && (if (useTime && time != null) !state.now.isBefore(date.atTime(time)) else date.isBefore(state.now.toLocalDate())))
-                                Text("已到期，元件仍會保留", style = MaterialTheme.typography.bodySmall)
-                        } else {
-                            SearchField(query, { query = it }, "搜尋學校行程")
-                            val events = state.calendarEvents.filter { (state.now.isBefore(it.endExclusive) || it.id == eventId) &&
-                                (query.isBlank() || it.title.contains(query.trim(), ignoreCase = true)) }.sortedBy { it.start }
-                            if (eventId.isNotBlank() && state.calendarEvents.none { it.id == eventId })
-                                Text("原行程已不在資料中，可保留設定或重新選擇", style = MaterialTheme.typography.bodySmall)
-                            if (state.calendarLoading) Text("正在載入行程…", style = MaterialTheme.typography.bodyMedium)
-                            if (state.calendarFailed) Text("行程更新失敗，顯示現有資料", color = MaterialTheme.colorScheme.error)
-                            if (events.isEmpty() && !state.calendarLoading) Text("找不到符合的行程", style = MaterialTheme.typography.bodyMedium)
-                            events.forEach { event ->
-                                ChoiceRow(event.title, event.start.toLocalDate().toString(), selected = event.id == eventId,
-                                    onSelect = { eventId = event.id; eventTitle = event.title })
-                            }
-                        }
-                    }
                     "calendar", "announcements" -> {
                         OutlinedTextField(limitText, { limitText = it }, modifier = Modifier.fillMaxWidth(),
                             label = { Text("最多顯示筆數") }, supportingText = { Text("1–20 筆") },
@@ -319,32 +310,114 @@ fun OverviewWidgetConfigSheet(
         }
     }
 
-    if (showDate) {
-        val initialDate = date ?: state.now.toLocalDate()
-        val picker = rememberDatePickerState(
-            initialSelectedDateMillis = initialDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-            yearRange = minOf(1900, initialDate.year)..maxOf(2100, initialDate.year),
+    if (creatingPersonal && onCreatePersonalEvent != null) {
+        CalendarEventEditor(
+            original = null,
+            initialDate = state.now.toLocalDate(),
+            onDismiss = { creatingPersonal = false },
+            onSave = { event, _ ->
+                onCreatePersonalEvent(event)
+                selectCountdown(OverviewWidgetConfig.PersonalEvent(event.id))
+                countdownSource = CountdownSource.Personal
+                query = ""
+                creatingPersonal = false
+            },
         )
-        DatePickerDialog(onDismissRequest = { showDate = false }, confirmButton = {
-            TextButton(enabled = picker.selectedDateMillis != null, onClick = {
-                picker.selectedDateMillis?.let { dateText = Instant.ofEpochMilli(it).atOffset(ZoneOffset.UTC).toLocalDate().toString() }
-                showDate = false
-            }, modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) { Text("確定") }
-        }, dismissButton = {
-            TextButton(onClick = { showDate = false }, modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) { Text("取消") }
-        }) { DatePicker(picker) }
-    }
-    if (showTime) {
-        val picker = rememberTimePickerState(initialHour = time?.hour ?: 12, initialMinute = time?.minute ?: 0, is24Hour = true)
-        AlertDialog(onDismissRequest = { showTime = false }, title = { Text("倒數時間") }, text = { TimePicker(picker) },
-            confirmButton = { TextButton(onClick = {
-                timeText = LocalTime.of(picker.hour, picker.minute).toString()
-                showTime = false
-            }, modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) { Text("確定") } },
-            dismissButton = { TextButton(onClick = { showTime = false }, modifier = Modifier.heightIn(min = 48.dp),
-                shapes = ButtonDefaults.shapes()) { Text("取消") } })
     }
 }
+
+private enum class CountdownSource(val label: String) {
+    All("全部"), Personal("個人"), School("學校"),
+}
+
+private val countdownEventTime = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
+private val countdownEventDate = DateTimeFormatter.ofPattern("yyyy/MM/dd")
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun CountdownEventChoices(
+    state: OverviewState,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    source: CountdownSource,
+    onSourceChange: (CountdownSource) -> Unit,
+    selected: OverviewWidgetConfig?,
+    onSelect: (OverviewWidgetConfig) -> Unit,
+    onCreate: (() -> Unit)?,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val terms = remember(query) { calendarSearchTerms(query.trim()) }
+    val personalId = (selected as? OverviewWidgetConfig.PersonalEvent)?.eventId
+    val schoolId = (selected as? OverviewWidgetConfig.SchoolEvent)?.eventId
+    val personal = state.personalCalendarEvents.filter { calendarSearchMatches(terms, it.title, it.location) }
+        .sortedWith(compareBy<SchoolCalendarEvent> { it.endExclusive <= state.now }.thenBy { it.start })
+    val school = state.calendarEvents.filter {
+        (it.endExclusive > state.now || it.id == schoolId) && calendarSearchMatches(terms, it.title, it.location)
+    }.sortedBy { it.start }
+    LazyColumn(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item("search") { SearchField(query, onQueryChange, "搜尋個人或學校行程") }
+        item("filters") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CountdownSource.entries.forEach { option ->
+                    FilterChip(
+                        selected = source == option,
+                        onClick = { onSourceChange(option) },
+                        label = { Text(option.label) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    )
+                }
+            }
+        }
+        if (onCreate != null) item("create") {
+            FilledTonalButton(
+                onClick = hapticClick(onCreate),
+                enabled = !state.personalCalendarLoading && !state.personalCalendarFailed,
+            ) { Text("新增個人行程") }
+        }
+        if (source != CountdownSource.School) {
+            item("personal-heading") {
+                Text("個人行程", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+            }
+            when {
+                state.personalCalendarFailed -> item("personal-status") {
+                    TextButton(onClick = onRetry) { Text("個人行程讀取失敗，重試") }
+                }
+                state.personalCalendarLoading -> item("personal-status") { Text("正在載入個人行程…") }
+                personalId != null && state.personalCalendarEvents.none { it.id == personalId } -> item("personal-status") {
+                    Text("找不到原本連結的個人行程，請重新選擇。")
+                }
+                personal.isEmpty() -> item("personal-status") { Text("沒有符合的個人行程") }
+            }
+            items(personal, key = { "personal-${it.id}" }) { event ->
+                ChoiceRow(event.title, event.countdownChoiceDate(), selected = event.id == personalId,
+                    onSelect = { onSelect(OverviewWidgetConfig.PersonalEvent(event.id)) })
+            }
+        }
+        if (source != CountdownSource.Personal) {
+            item("school-heading") {
+                Text("學校行程", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+            }
+            val status = when {
+                state.calendarLoading -> "正在載入學校行程…"
+                state.calendarFailed -> "學校行程更新失敗，顯示現有資料"
+                schoolId != null && state.calendarEvents.none { it.id == schoolId } ->
+                    "原學校行程目前未收錄，可保留設定或重新選擇。"
+                school.isEmpty() -> "沒有符合的學校行程"
+                else -> null
+            }
+            if (status != null) item("school-status") { Text(status) }
+            items(school, key = { "school-${it.id}" }) { event ->
+                ChoiceRow(event.title, event.countdownChoiceDate(), selected = event.id == schoolId,
+                    onSelect = { onSelect(OverviewWidgetConfig.SchoolEvent(event.id, event.title)) })
+            }
+        }
+    }
+}
+
+private fun SchoolCalendarEvent.countdownChoiceDate(): String =
+    listOfNotNull(start.format(if (isAllDay) countdownEventDate else countdownEventTime), location)
+        .joinToString(" · ")
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -368,14 +441,23 @@ private fun ChoiceRow(title: String, supporting: String = "", selected: Boolean,
     }
 }
 
-@androidx.compose.ui.tooling.preview.Preview(name = "首頁元件選項", widthDp = 390, showBackground = true)
+@androidx.compose.ui.tooling.preview.Preview(name = "倒數行程選擇", widthDp = 390, heightDp = 560, showBackground = true)
+@androidx.compose.ui.tooling.preview.Preview(name = "倒數行程選擇 · 大字體", widthDp = 320, heightDp = 650, fontScale = 1.5f, showBackground = true)
 @Composable
 private fun WidgetConfigurationOptionsPreview() {
+    val now = LocalDateTime.of(2026, 11, 27, 8, 0)
+    val personalId = "705a91ff-1d10-427d-9cd2-eca5eee8df09"
+    val personal = SchoolCalendarEvent(personalId, "期中複習", now.plusHours(8), now.plusHours(9), false, "圖書館")
+    val school = SchoolCalendarEvent("school-exam", "期中考", now.plusDays(3), now.plusDays(3).plusHours(2), false)
     com.clhs.score.ui.theme.ScoreTheme {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChoiceRow("學校行程", icon = "calendar_today", selected = true, onSelect = {})
-            ChoiceRow("自訂日期", icon = "event", selected = false, onSelect = {})
-            ChoiceRow("中央氣象署", icon = "sunny", selected = false, enabled = false, onSelect = {})
+        Surface {
+            CountdownEventChoices(
+                state = OverviewState(now = now, personalCalendarEvents = listOf(personal), calendarEvents = listOf(school),
+                    calendarLoading = false),
+                query = "", onQueryChange = {}, source = CountdownSource.All, onSourceChange = {},
+                selected = OverviewWidgetConfig.PersonalEvent(personalId), onSelect = {}, onCreate = {}, onRetry = {},
+                modifier = Modifier.padding(24.dp),
+            )
         }
     }
 }

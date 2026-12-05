@@ -64,6 +64,14 @@ data class CachedScheduleReport(
     val fetchedAtMillis: Long?,
 )
 
+internal data class WidgetScheduleReports(
+    val default: ScheduleReport,
+    val afterLastClass: ScheduleReport = default,
+) {
+    fun forPreference(advanceAfterClass: Boolean): ScheduleReport =
+        if (advanceAfterClass) afterLastClass else default
+}
+
 private val Context.gradeDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "grade_cache",
     corruptionHandler = gradeCacheCorruptionHandler,
@@ -322,19 +330,45 @@ class GradeCacheStore internal constructor(
         snapshots.select(studentNo, report, automatic, shouldCommit, browse)
     }
 
-    suspend fun loadWidgetScheduleReport(): ScheduleReport? {
+    internal suspend fun loadWidgetScheduleReports(
+        now: LocalDateTime = LocalDateTime.now(SCHOOL_COURSE_ZONE),
+    ): WidgetScheduleReports? {
         if (!canReadPrivateSnapshot()) return null
         migrateSchedules()
-        val (student, report) = snapshots.widget() ?: return null
-        val now = LocalDateTime.now(SCHOOL_COURSE_ZONE)
-        val selected = if (report.scope == ScheduleScope.CURRENT_WEEK &&
-            ((report.validWeekRange()?.endInclusive?.let { now.toLocalDate() > it } == true) || (report.items.isNotEmpty() && report.shouldRefreshAt(now)))) {
-            val key = report.yearTermValue + report.classNo.takeIf(String::isNotBlank)?.let { "_$it" }.orEmpty()
-            snapshots.load(student, key + "_current_week", report.refreshTargetDateAt(now))?.report
-                ?: snapshots.load(student, key)?.report ?: report
-        } else report
-        return selected.copy(changes = null, subjectOverrides = loadScheduleSubjectOverrides(student))
+        val (student, published) = snapshots.widget() ?: return null
+        val overrides = loadScheduleSubjectOverrides(student)
+        val today = now.toLocalDate()
+        val key = published.yearTermValue + published.classNo.takeIf(String::isNotBlank)?.let { "_$it" }.orEmpty()
+        val publishedRange = published.validWeekRange()
+        val selected = if (publishedRange?.endInclusive?.let { today > it } == true ||
+            (published.items.isNotEmpty() && published.shouldRefreshAt(now))
+        ) {
+            (snapshots.load(student, key + "_current_week", published.refreshTargetDateAt(now))
+                ?: snapshots.load(student, key))?.report ?: published
+        } else published
+        val report = if (selected !== published && selected.isValidOn(today) &&
+            selected.items.isNotEmpty() && selected.shouldRefreshAt(now)
+        ) {
+            snapshots.load(student, key + "_current_week", selected.refreshTargetDateAt(now))?.report ?: selected
+        } else selected
+        val current = report.copy(changes = null, subjectOverrides = overrides)
+        val range = report.validWeekRange()
+        if (range == null || today !in range) {
+            return WidgetScheduleReports(current)
+        }
+
+        val lastClass = report.items.filter { it.dayOfWeek == today.dayOfWeek.value }.maxByOrNull { it.period }
+        val classEnd = lastClass?.periodInterval()?.second
+        if (classEnd == null || now.toLocalTime() < classEnd) return WidgetScheduleReports(current)
+        val hasLaterClass = generateSequence(today.plusDays(1)) { it.plusDays(1) }
+            .takeWhile { it in range }
+            .any { date -> report.items.any { it.dayOfWeek == date.dayOfWeek.value } }
+        val nextWeek = if (hasLaterClass) null
+            else snapshots.load(student, key + "_current_week", range.start.plusWeeks(1))?.report
+        return WidgetScheduleReports(current, nextWeek?.copy(changes = null, subjectOverrides = overrides) ?: current)
     }
+
+    suspend fun loadWidgetScheduleReport(): ScheduleReport? = loadWidgetScheduleReports()?.default
 
     suspend fun loadScheduleReport(studentNo: String, yearValue: String): ScheduleReport? = loadScheduleSnapshot(studentNo, yearValue)?.report
 
@@ -450,14 +484,16 @@ class GradeCacheStore internal constructor(
     /** Widget UI treats unavailable private snapshots as empty; notification scheduling must retry I/O errors. */
     fun courseNotificationScheduleReportFlow() = scheduleReportFlow(includeSemesterFallback = true)
 
-    fun widgetScheduleReportFlow() = scheduleReportFlow()
-        .map { loadWidgetScheduleReport() }
+    internal fun widgetScheduleReportsFlow() = scheduleReportFlow()
+        .map { loadWidgetScheduleReports() }
         .catch { error ->
             if (error is CancellationException) throw error
             if (error !is IOException && error !is SessionStorageException) throw error
             recordDiagnostic("PRIVATE_SNAPSHOT_UNAVAILABLE")
             emit(null)
         }
+
+    fun widgetScheduleReportFlow() = widgetScheduleReportsFlow().map { it?.default }
 
     internal suspend fun loadLegacyWidgetPreferences(): Triple<Boolean, Boolean, Boolean> {
         val prefs = loadCacheValue("legacy widget preferences") {
