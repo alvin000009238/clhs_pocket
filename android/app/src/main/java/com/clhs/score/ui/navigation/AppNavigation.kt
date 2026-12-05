@@ -475,7 +475,7 @@ fun AuthenticatedAppShell(
                     LocalNavigationScrollConnection provides scrollConnection,
                     LocalRootReselect provides if (navigationState.currentBackStack.size == 1) rootReselect else null,
                 ) { content() }
-                androidx.compose.animation.AnimatedVisibility(
+                com.clhs.score.ui.PocketFloatingShadowAnimatedVisibility(
                     visible = showNavigation && !rail && !imeVisible,
                     modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
                         .padding(horizontal = PocketNavigationLayout.edgePadding)

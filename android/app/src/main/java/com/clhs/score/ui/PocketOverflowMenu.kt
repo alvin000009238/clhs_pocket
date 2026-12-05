@@ -65,10 +65,10 @@ import androidx.compose.ui.window.PopupProperties
 import com.clhs.score.ui.theme.PocketMotion
 import com.clhs.score.ui.theme.ScoreTheme
 
-private val OverflowMenuShadowPaddingTop = 6.dp
-private val OverflowMenuShadowPaddingHorizontal = 8.dp
-private val OverflowMenuShadowPaddingBottom = 12.dp
-private val OverflowMenuEdgeMargin = 8.dp
+private val OverflowMenuShadowPaddingTop = PocketFloatingShadowBleedTop
+private val OverflowMenuShadowPaddingHorizontal = PocketFloatingShadowBleedHorizontal
+private val OverflowMenuShadowPaddingBottom = PocketFloatingShadowBleedBottom
+private val OverflowMenuEdgeMargin = PocketFloatingShadowBleedBottom
 private val OverflowMenuMinWidth = 200.dp
 private val OverflowMenuMaxWidth = 280.dp
 
@@ -217,6 +217,29 @@ internal fun calculateOverflowMenuTransformOrigin(
     return TransformOrigin(pivotX, pivotY)
 }
 
+internal fun mapOverflowMenuTransformOriginToPaddedLayer(
+    cardOrigin: TransformOrigin,
+    cardWidth: Int,
+    cardHeight: Int,
+    shadowPaddingHorizontalPx: Int,
+    shadowPaddingTopPx: Int,
+    shadowPaddingBottomPx: Int,
+): TransformOrigin {
+    val layerWidth = cardWidth + shadowPaddingHorizontalPx * 2
+    val layerHeight = cardHeight + shadowPaddingTopPx + shadowPaddingBottomPx
+    val pivotX = if (layerWidth <= 0) {
+        cardOrigin.pivotFractionX
+    } else {
+        ((shadowPaddingHorizontalPx + cardOrigin.pivotFractionX * cardWidth) / layerWidth).coerceIn(0f, 1f)
+    }
+    val pivotY = if (layerHeight <= 0) {
+        cardOrigin.pivotFractionY
+    } else {
+        ((shadowPaddingTopPx + cardOrigin.pivotFractionY * cardHeight) / layerHeight).coerceIn(0f, 1f)
+    }
+    return TransformOrigin(pivotX, pivotY)
+}
+
 @Composable
 internal fun rememberPocketOverflowMenuState(onExpandedChange: (Boolean) -> Unit): PocketOverflowMenuState {
     val currentChange by rememberUpdatedState(onExpandedChange)
@@ -269,10 +292,18 @@ internal fun PocketOverflowDropdownMenu(
                 marginPx = marginPx,
                 preferAboveAnchor = preferAboveAnchor,
                 onPositionCalculated = { anchorBounds, cardBounds ->
-                    transformOriginState.value = calculateOverflowMenuTransformOrigin(
+                    val cardOrigin = calculateOverflowMenuTransformOrigin(
                         anchorBounds = anchorBounds,
                         cardBounds = cardBounds,
                         layoutDirection = layoutDirection,
+                    )
+                    transformOriginState.value = mapOverflowMenuTransformOriginToPaddedLayer(
+                        cardOrigin = cardOrigin,
+                        cardWidth = cardBounds.width,
+                        cardHeight = cardBounds.height,
+                        shadowPaddingHorizontalPx = shadowPaddingHorizontalPx,
+                        shadowPaddingTopPx = shadowPaddingTopPx,
+                        shadowPaddingBottomPx = shadowPaddingBottomPx,
                     )
                 },
             )
@@ -298,20 +329,20 @@ internal fun PocketOverflowDropdownMenu(
 
             Box(
                 modifier = Modifier
-                    .padding(
-                        start = OverflowMenuShadowPaddingHorizontal,
-                        top = OverflowMenuShadowPaddingTop,
-                        end = OverflowMenuShadowPaddingHorizontal,
-                        bottom = OverflowMenuShadowPaddingBottom,
-                    )
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
                         this.alpha = alpha
                         transformOrigin = transformOriginState.value
-                    },
+                    }
+                    .padding(
+                        start = OverflowMenuShadowPaddingHorizontal,
+                        top = OverflowMenuShadowPaddingTop,
+                        end = OverflowMenuShadowPaddingHorizontal,
+                        bottom = OverflowMenuShadowPaddingBottom,
+                    ),
             ) {
-                PocketOverflowMenuSurface(shadowFraction = alpha) {
+                PocketOverflowMenuSurface {
                     CompositionLocalProvider(LocalOverflowMenu provides state) {
                         content()
                     }

@@ -75,6 +75,7 @@ import com.clhs.score.data.SchoolCalendarEvent
 import com.clhs.score.data.overlaps
 import com.clhs.score.ui.FloatingSubpageLayout
 import com.clhs.score.ui.OutlinedRoundedSymbol
+import com.clhs.score.ui.PocketFloatingShadowAnimatedVisibility
 import com.clhs.score.ui.PocketOverflowDropdownMenu
 import com.clhs.score.ui.PocketOverflowMenuItem
 import com.clhs.score.ui.PocketSearchToolbar
@@ -320,7 +321,7 @@ fun SchoolCalendarScreen(
                 val preferredWidth = (maxWidth * 0.5f).coerceIn(112.dp, 188.dp)
                 val switchWidth = minOf(preferredWidth, centeredWidth.coerceAtLeast(112.dp), available)
                 val start = ((maxWidth - 60.dp - switchWidth) / 2).coerceIn(0.dp, available - switchWidth)
-                AnimatedVisibility(
+                PocketFloatingShadowAnimatedVisibility(
                     visible = !refreshIndicatorVisible && !searchOpen && search.isEmpty() &&
                         !(agendaMode && listState.isScrollInProgress),
                     modifier = Modifier.padding(start = start),
