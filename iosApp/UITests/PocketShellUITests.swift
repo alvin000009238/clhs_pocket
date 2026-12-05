@@ -537,6 +537,16 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         XCTAssertTrue(card.label.contains("本學期加權平均"), card.label)
         capture("33-trend-card")
+        // Android's order: the tool rows sit right under the card, before 各科相對表現.
+        let simulator = app.buttons["grades-simulator"]
+        XCTAssertTrue(simulator.exists)
+        if simulator.frame.minX < card.frame.maxX, simulator.frame.maxX > card.frame.minX {
+            XCTAssertGreaterThan(simulator.frame.minY, card.frame.maxY)
+            let strengths = app.staticTexts["各科相對表現"]
+            if strengths.exists, strengths.frame.minX < simulator.frame.maxX, strengths.frame.maxX > simulator.frame.minX {
+                XCTAssertLessThan(simulator.frame.maxY, strengths.frame.minY)
+            }
+        }
         reveal(card)
         card.tap()
 
@@ -546,7 +556,10 @@ final class PocketShellUITests: XCTestCase {
         capture("34-trend")
         app.buttons["trend-metric-RAW_SCORE"].tap()
         XCTAssertTrue(app.buttons["trend-subjects"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["trend-legend-國文"].exists || app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'trend-legend-'")).count == 3)
+        let legend = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'trend-legend-'"))
+        XCTAssertEqual(legend.count, 3)
+        // As Android, the button counts the subjects in the legend, not their member names.
+        XCTAssertTrue(app.buttons["trend-subjects"].label.contains("（3）"), app.buttons["trend-subjects"].label)
         capture("35-trend-raw")
         app.buttons["trend-export"].tap()
         XCTAssertTrue(app.images["trend-export-preview"].waitForExistence(timeout: 10))

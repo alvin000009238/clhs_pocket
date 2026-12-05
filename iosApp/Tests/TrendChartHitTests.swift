@@ -47,4 +47,13 @@ final class TrendChartHitTests: XCTestCase {
         XCTAssertNil(TrendLineChart.resolve(nearest: nil, hitRadius: 0, labelPoint: nil))
         XCTAssertNil(TrendLineChart.point(inExam: 1, chart: chart([("數學", [0, 2])]), highlighted: nil))
     }
+
+    @MainActor func testTermBandsSplitBetweenTerms() {
+        let exams = ["114-上", "114-上", "114-下", "115-上"].map { PocketTrendExam(termLabel: $0, examName: "期末考") }
+        XCTAssertEqual(TrendLineChart.termStarts(exams), [0, 2, 3])
+        let xs: [CGFloat] = [10, 50, 90, 130]
+        XCTAssertEqual(TrendLineChart.termBoundary(0, xs: xs, width: 160), 0)
+        XCTAssertEqual(TrendLineChart.termBoundary(2, xs: xs, width: 160), 70)
+        XCTAssertEqual(TrendLineChart.termBoundary(4, xs: xs, width: 160), 160)
+    }
 }
