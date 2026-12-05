@@ -151,7 +151,8 @@ struct ExamComparisonView: View {
 
     var body: some View {
         let targetValue = target ?? targetExam
-        let baseValue = base ?? PocketGradeInsights.shared.defaultBase(targetExam: targetValue)
+        // The base follows the exam the comparison opened on, not later target changes.
+        let baseValue = base ?? PocketGradeInsights.shared.defaultBase(targetExam: targetExam)
         let comparison = baseValue.flatMap { PocketGradeInsights.shared.comparison(baseExam: $0, targetExam: targetValue) }
         ScrollView {
             VStack(alignment: .leading, spacing: PocketMetrics.sectionSpacing) {
