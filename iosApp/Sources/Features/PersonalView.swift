@@ -23,7 +23,7 @@ struct PersonalView: View {
                     section("外觀") {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack(spacing: 14) {
-                                PocketIconTile(systemImage: "circle.lefthalf.filled", size: 40)
+                                PocketIconTile(systemImage: "circle.lefthalf.filled", size: 40, semantic: true)
                                 Text("主題")
                                     .font(.body.weight(.medium))
                                     .foregroundStyle(PocketColor.onSurface)
@@ -52,7 +52,7 @@ struct PersonalView: View {
                     section("啟動") {
                         Toggle(isOn: $model.startOnSchedule) {
                             HStack(spacing: 14) {
-                                PocketIconTile(systemImage: "calendar.day.timeline.left", size: 40)
+                                PocketIconTile(systemImage: "calendar.day.timeline.left", size: 40, semantic: true)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("啟動時開啟課表").foregroundStyle(PocketColor.onSurface)
                                     Text("從主畫面開啟時直接顯示課表")
@@ -150,7 +150,7 @@ struct PersonalView: View {
             destination()
         } label: {
             HStack(spacing: 14) {
-                PocketIconTile(systemImage: icon, size: 40)
+                PocketIconTile(systemImage: icon, size: 40, semantic: true)
                 if typeSize.isAccessibilitySize {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title).foregroundStyle(PocketColor.onSurface)
@@ -205,7 +205,7 @@ struct PersonalView: View {
         }
         .accessibilityActions {
             if model.profilePhoto != nil {
-                Button("移除大頭貼") { savePhoto(nil) }
+                Button("移除大頭貼", systemImage: "trash", role: .destructive) { savePhoto(nil) }
             }
         }
         .photosPicker(isPresented: $choosingPhoto, selection: $photoItem, matching: .images, photoLibrary: .shared())
