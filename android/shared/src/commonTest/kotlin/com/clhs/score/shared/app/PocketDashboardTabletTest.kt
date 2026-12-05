@@ -61,8 +61,10 @@ class PocketDashboardTabletTest {
     /** A guest's locked list is a one-line note: it spans the row instead of matching a tall list. */
     @Test
     fun lockedListSpansTheRowAtOneRowHigh() {
+        // Android's default layout no longer includes the alert widget; add it explicitly.
+        val layout = PocketDashboard.add(PocketDashboard.defaultLayout(), "alerts", clock)
         for (columns in listOf(6, 8)) {
-            val alerts = PocketDashboard.widgets(PocketDashboard.defaultLayout(), columns, clock, signedIn = false, unreadIds = emptySet(), bookmarkedIds = emptySet())
+            val alerts = PocketDashboard.widgets(layout, columns, clock, signedIn = false, unreadIds = emptySet(), bookmarkedIds = emptySet())
                 .first { it.type == "alerts" }
             assertEquals(listOf(columns, 1), listOf(alerts.columns, alerts.rows), "columns=$columns")
         }
