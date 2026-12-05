@@ -94,17 +94,79 @@ struct PocketChip: View {
 /// Rounded tonal icon tile shared by rows on every root screen.
 struct PocketIconTile: View {
     let systemImage: String
-    var foreground: Color = PocketColor.onPrimaryContainer
-    var background: Color = PocketColor.primaryContainer
+    var foreground: Color?
+    var background: Color?
     var size: CGFloat = 44
+    /// Settings and destination rows colour their icon by meaning; other tiles stay primary.
+    var semantic = false
+
+    init(systemImage: String, foreground: Color? = nil, background: Color? = nil, size: CGFloat = 44, semantic: Bool = false) {
+        self.systemImage = systemImage
+        self.foreground = foreground
+        self.background = background
+        self.size = size
+        self.semantic = semantic
+    }
 
     var body: some View {
+        let tone = semantic ? PocketIconTone(symbol: systemImage) : .primary
         Image(systemName: systemImage)
             .font(.system(size: size * 0.42, weight: .semibold))
-            .foregroundStyle(foreground)
+            .foregroundStyle(foreground ?? tone.content)
             .frame(width: size, height: size)
-            .background(background, in: .rect(cornerRadius: size * 0.32, style: .continuous))
+            .background(background ?? tone.container, in: .rect(cornerRadius: size * 0.32, style: .continuous))
             .accessibilityHidden(true)
+    }
+}
+
+/// Semantic option icon colours, matching `PocketOptionIcon.kt` on Android.
+enum PocketIconTone {
+    case primary, blue, sky, indigo, purple, teal, green, amber, rose, slate
+
+    init(symbol: String) {
+        let name = symbol.replacingOccurrences(of: ".fill", with: "")
+        self = switch name {
+        case "person", "person.crop.circle", "square.and.arrow.down", "arrow.left.arrow.right", "arrow.down.circle": .blue
+        case "info.circle", "arrow.clockwise", "cloud.sun", "sun.max", "cloud", "chart.line.uptrend.xyaxis": .sky
+        case "hammer", "chevron.left.forwardslash.chevron.right", "graduationcap", "books.vertical", "function", "moon": .indigo
+        case "circle.lefthalf.filled", "paintpalette", "flask", "door.left.hand.open", "chart.xyaxis.line": .purple
+        case "calendar.day.timeline.left", "calendar", "externaldrive", "chart.bar", "slider.horizontal.3": .teal
+        case "alarm", "faceid", "touchid", "moon.zzz", "lock", "key": .green
+        case "bell.badge", "bell", "doc", "doc.text", "megaphone", "bicycle", "rosette": .amber
+        case "clock", "hand.thumbsup", "exclamationmark.triangle": .rose
+        case "gearshape": .slate
+        default: .primary
+        }
+    }
+
+    var container: Color {
+        switch self {
+        case .primary: PocketColor.primaryContainer
+        case .blue: PocketColor.dynamic(0xD3E3FD, 0x1A3A63)
+        case .sky: PocketColor.dynamic(0xCBEBF9, 0x103F57)
+        case .indigo: PocketColor.dynamic(0xDFE0FF, 0x2B3166)
+        case .purple: PocketColor.dynamic(0xF3DAFF, 0x47285C)
+        case .teal: PocketColor.dynamic(0xC4EFEA, 0x10423E)
+        case .green: PocketColor.dynamic(0xC7EED0, 0x184229)
+        case .amber: PocketColor.dynamic(0xFFE2B8, 0x523510)
+        case .rose: PocketColor.dynamic(0xFFD8E4, 0x59233A)
+        case .slate: PocketColor.dynamic(0xDFE4EC, 0x313945)
+        }
+    }
+
+    var content: Color {
+        switch self {
+        case .primary: PocketColor.onPrimaryContainer
+        case .blue: PocketColor.dynamic(0x0B4699, 0xA8C7FA)
+        case .sky: PocketColor.dynamic(0x074B6B, 0x8FD3F4)
+        case .indigo: PocketColor.dynamic(0x2E3580, 0xBDC2FF)
+        case .purple: PocketColor.dynamic(0x5D1F7A, 0xE5B8FF)
+        case .teal: PocketColor.dynamic(0x005049, 0x87DCD3)
+        case .green: PocketColor.dynamic(0x0F5223, 0x9ADFA8)
+        case .amber: PocketColor.dynamic(0x7A4100, 0xFFCC80)
+        case .rose: PocketColor.dynamic(0x7D2446, 0xFFB1C8)
+        case .slate: PocketColor.dynamic(0x394554, 0xC3CDD9)
+        }
     }
 }
 

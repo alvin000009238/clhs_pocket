@@ -6,6 +6,7 @@ struct PersonalView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showingLogin = false
     @State private var confirmingSignOut = false
     @State private var photoItem: PhotosPickerItem?
@@ -22,7 +23,7 @@ struct PersonalView: View {
                     section("外觀") {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack(spacing: 14) {
-                                PocketIconTile(systemImage: "circle.lefthalf.filled", size: 40)
+                                PocketIconTile(systemImage: "circle.lefthalf.filled", size: 40, semantic: true)
                                 Text("主題")
                                     .font(.body.weight(.medium))
                                     .foregroundStyle(PocketColor.onSurface)
@@ -33,6 +34,17 @@ struct PersonalView: View {
                             .pickerStyle(.segmented)
                             .accessibilityIdentifier("appearance-picker")
                             .sensoryFeedback(.selection, trigger: model.appearance)
+                            if colorScheme == .dark {
+                                Toggle(isOn: $model.pureBlack) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("AMOLED 純黑").foregroundStyle(PocketColor.onSurface)
+                                        Text("深色模式使用純黑背景")
+                                            .font(.footnote)
+                                            .foregroundStyle(PocketColor.onSurfaceVariant)
+                                    }
+                                }
+                                .accessibilityIdentifier("pure-black-toggle")
+                            }
                         }
                         .padding(12)
                     }
@@ -40,7 +52,7 @@ struct PersonalView: View {
                     section("啟動與導覽") {
                         Toggle(isOn: $model.startOnSchedule) {
                             HStack(spacing: 14) {
-                                PocketIconTile(systemImage: "calendar.day.timeline.left", size: 40)
+                                PocketIconTile(systemImage: "calendar.day.timeline.left", size: 40, semantic: true)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("啟動時開啟課表").foregroundStyle(PocketColor.onSurface)
                                     Text("從主畫面開啟時直接顯示課表")
@@ -130,6 +142,7 @@ struct PersonalView: View {
             }
         }
         .preferredColorScheme(model.appearance.colorScheme)
+        .environment(\.pocketPureBlack, model.pureBlack)
         .onAppear { model.usage.record(.personalOpen) }
         .sheet(isPresented: $showingLogin) {
             LoginView()
@@ -147,7 +160,7 @@ struct PersonalView: View {
             destination()
         } label: {
             HStack(spacing: 14) {
-                PocketIconTile(systemImage: icon, size: 40)
+                PocketIconTile(systemImage: icon, size: 40, semantic: true)
                 if typeSize.isAccessibilitySize {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title).foregroundStyle(PocketColor.onSurface)
@@ -202,7 +215,7 @@ struct PersonalView: View {
         }
         .accessibilityActions {
             if model.profilePhoto != nil {
-                Button("移除大頭貼") { savePhoto(nil) }
+                Button("移除大頭貼", systemImage: "trash", role: .destructive) { savePhoto(nil) }
             }
         }
         .photosPicker(isPresented: $choosingPhoto, selection: $photoItem, matching: .images, photoLibrary: .shared())

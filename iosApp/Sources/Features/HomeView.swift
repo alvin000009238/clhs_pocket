@@ -112,7 +112,7 @@ struct HomeView: View {
     /// account changes.
     private struct AlertState {
         var account = ""
-        var stacked = false
+        var stacked = true
         var hidden: [String] = []
 
         init(account: String) { self.account = account }
@@ -263,15 +263,25 @@ private struct CourseHeroCard: View {
                     .foregroundStyle(PocketColor.onPrimaryContainer.opacity(0.85))
                     .padding(.top, compact ? 4 : hero.progress >= 0 ? 10 : 18)
 
-                if let next = hero.nextLine, !compact {
-                    Text(next)
-                    .monospacedDigit()
-                    .font(.subheadline.weight(.medium))
+                if let title = hero.nextTitle, !compact {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("下一節課").font(.caption.weight(.semibold))
+                        Text(title).font(.headline)
+                        if let detail = hero.nextDetail, !detail.isEmpty {
+                            Text(detail).font(.footnote).monospacedDigit()
+                        }
+                    }
                     .foregroundStyle(PocketColor.onPrimaryContainer)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(PocketColor.background.opacity(0.55), in: .rect(cornerRadius: 16, style: .continuous))
+                    .background(
+                        PocketColor.onPrimaryContainer.opacity(0.09),
+                        in: UnevenRoundedRectangle(
+                            topLeadingRadius: 16, bottomLeadingRadius: 8,
+                            bottomTrailingRadius: 20, topTrailingRadius: 16, style: .continuous
+                        )
+                    )
                     .padding(.top, 16)
                 }
             }
@@ -1002,34 +1012,24 @@ private struct CountdownCard: View {
     var body: some View {
         HomeSurface(shape: HomeShape.metric, fill: PocketColor.tertiaryContainer, padding: short ? 16 : PocketMetrics.cardPadding) {
             if let countdown {
-                if short {
-                    HStack(spacing: 12) {
-                        Text(countdown.label)
-                            .font(PocketFont.display(wide ? 30 : 26, relativeTo: .title))
-                            .foregroundStyle(PocketColor.onTertiaryContainer)
+                // As on Android: the value sits above the event name, the date only when there is room.
+                VStack(alignment: .leading, spacing: short ? 4 : 8) {
+                    value(countdown.label)
+                    if !short { Spacer(minLength: 4) }
+                    Text(countdown.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(PocketColor.onTertiaryContainer)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                    if !short {
+                        Text(countdown.dateText)
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(PocketColor.onTertiaryContainer.opacity(0.8))
                             .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-                            .layoutPriority(1)
-                        details(countdown)
-                        Spacer(minLength: 0)
                     }
-                    .frame(maxHeight: .infinity)
-                } else {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("倒數")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(PocketColor.onTertiaryContainer.opacity(0.85))
-                        Text(countdown.label)
-                            .font(PocketFont.display(44, relativeTo: .largeTitle))
-                            .foregroundStyle(PocketColor.onTertiaryContainer)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.5)
-                            .padding(.top, 8)
-                        Spacer(minLength: 12)
-                        details(countdown)
-                    }
-                    .frame(maxHeight: .infinity, alignment: .top)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: short ? .leading : .topLeading)
             } else {
                 Text("行程已不在行事曆中")
                     .font(.subheadline)
@@ -1044,18 +1044,24 @@ private struct CountdownCard: View {
         } ?? "倒數行程已不存在")
     }
 
-    private func details(_ countdown: PocketCountdown) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(countdown.title)
-                .font(.subheadline.weight(.semibold))
+    @ViewBuilder
+    private func value(_ label: String) -> some View {
+        if Int(label) != nil {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(label)
+                    .font(PocketFont.display(short ? 30 : 44, relativeTo: short ? .title : .largeTitle))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                Text("天").font(.subheadline.weight(.semibold))
+            }
+            .foregroundStyle(PocketColor.onTertiaryContainer)
+        } else {
+            Text(label)
+                .font(PocketFont.display(short ? 24 : 32, relativeTo: .title))
                 .foregroundStyle(PocketColor.onTertiaryContainer)
-                .lineLimit(2)
-                .minimumScaleFactor(0.85)
-            Text(countdown.dateText)
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundStyle(PocketColor.onTertiaryContainer.opacity(0.8))
                 .lineLimit(1)
+                .minimumScaleFactor(0.6)
         }
     }
 }

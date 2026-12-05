@@ -70,6 +70,8 @@ class DemoPocketDataSourceTest {
         val hero = assertNotNull(source.home(PocketClock(2026, 11, 17, 2, 13 * 60 + 30)).hero)
         assertEquals("現在上課 · 第 5 節", hero.headline)
         assertEquals("下一堂 美術 · 14:00", hero.nextLine)
+        assertEquals("美術", hero.nextTitle)
+        assertTrue(assertNotNull(hero.nextDetail).startsWith("第 6 節 · 14:00"))
     }
 
     @Test

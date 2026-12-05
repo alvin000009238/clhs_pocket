@@ -32,6 +32,9 @@ data class PocketCourseHero(
     val progress: Double,
     val timeText: String,
     val nextLine: String?,
+    /** The highlighted next class, as on Android's hero card. */
+    val nextTitle: String? = null,
+    val nextDetail: String? = null,
 )
 
 enum class PocketWeatherKind { SUNNY, PARTLY_CLOUDY, CLOUDY, RAIN, THUNDER }

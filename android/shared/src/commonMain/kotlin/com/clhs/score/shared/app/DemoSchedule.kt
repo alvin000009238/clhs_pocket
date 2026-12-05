@@ -211,6 +211,8 @@ internal object DemoSchedule {
         fun CourseOccurrence.date() = schoolDateTimeAt(start.epochMillis()).datePart()
         val current = resolveCourses(report(ScheduleScope.CURRENT_WEEK, clock), now).current
         val next = all.firstOrNull { it.start > now }
+        fun CourseOccurrence.detail() = listOf("第 ${item.period} 節", period(item.period).start, place(item))
+            .filter(String::isNotBlank).joinToString(" · ")
 
         if (current != null) {
             val (start, end) = current.minutes()
@@ -224,6 +226,8 @@ internal object DemoSchedule {
                 timeText = "${period.start} – ${period.end} · 還有 ${end - clock.minuteOfDay} 分鐘下課",
                 nextLine = next?.takeIf { it.date().daysUntil(today) == 0L }
                     ?.let { "下一堂 ${it.item.subjectName} · ${period(it.item.period).start}" },
+                nextTitle = next?.takeIf { it.date().daysUntil(today) == 0L }?.item?.subjectName,
+                nextDetail = next?.takeIf { it.date().daysUntil(today) == 0L }?.detail(),
             )
         }
         val upcoming = all.firstOrNull { it.start > now } ?: return null
@@ -243,6 +247,8 @@ internal object DemoSchedule {
                 progress = -1.0,
                 timeText = "${period.start} – ${period.end} · $wait",
                 nextLine = following?.let { "接著 ${it.item.subjectName} · ${period(it.item.period).start}" },
+                nextTitle = following?.item?.subjectName,
+                nextDetail = following?.detail(),
             )
         }
         val label = if (daysAhead == 1L) "明天" else "週${upcoming.date().weekdayLabel()}"

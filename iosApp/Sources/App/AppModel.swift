@@ -33,6 +33,7 @@ enum PocketRoute: Hashable {
     case subject(exam: String, name: String)
     case simulator(exam: String)
     case subjectTrend
+    case comparison(exam: String)
     case campusSearch
     case announcementReminders
 }
@@ -72,6 +73,7 @@ final class AppModel {
         static let onboarding = "hasCompletedOnboarding"
         static let alertScope = "home.alertScope"
         static let appearance = "appearance"
+        static let pureBlack = "amoledBlack"
         static let session = "session"
         static let notifications = "notificationsEnabled"
         static let dashboard = "dashboardLayout"
@@ -146,6 +148,11 @@ final class AppModel {
 
     var appearance: PocketAppearance {
         didSet { defaults.set(appearance.rawValue, forKey: Key.appearance) }
+    }
+
+    /// Android's AMOLED option: dark mode uses a pure black page background.
+    var pureBlack: Bool {
+        didSet { defaults.set(pureBlack, forKey: Key.pureBlack) }
     }
 
     var session: PocketSession {
@@ -377,6 +384,7 @@ final class AppModel {
         defaults.set(scope, forKey: Key.alertScope)
         alertScope = scope
         appearance = defaults.string(forKey: Key.appearance).flatMap(PocketAppearance.init) ?? .system
+        pureBlack = defaults.bool(forKey: Key.pureBlack)
         session = defaults.string(forKey: Key.session).flatMap(PocketSession.init) ?? .guest
         dashboardLayout = defaults.string(forKey: Key.dashboard) ?? PocketDashboard.shared.defaultLayout()
         unreadAnnouncementIds = (defaults.stringArray(forKey: Key.unread)).map(Set.init)
@@ -791,7 +799,7 @@ final class AppModel {
         case .dark: .dark
         }
         let next = stored.doCopy(
-            themeMode: theme, dynamicColor: stored.dynamicColor, amoledBlack: stored.amoledBlack,
+            themeMode: theme, dynamicColor: stored.dynamicColor, amoledBlack: pureBlack,
             notificationsEnabled: notificationsEnabled, preferExactCourseAlarms: stored.preferExactCourseAlarms,
             developerEnabled: developerEnabled, appLockEnabled: appLockEnabled, weatherSource: sharedWeatherSource,
             startOnSchedule: startOnSchedule, scheduleDisplayMode: stored.scheduleDisplayMode,
@@ -837,6 +845,7 @@ final class AppModel {
         case .dark: .dark
         default: .system
         }
+        pureBlack = restored.amoledBlack
         // The source first: choosing it rewrites the current widgets, the backup's layout then replaces them.
         weatherSource = restored.weatherSource == .cwa ? "cwa" : "open-meteo"
         dashboardLayout = PocketDashboard.shared.layout(instances: restored.overview)
@@ -886,6 +895,7 @@ final class AppModel {
         syncingUnread = true
         paths = [:]
         appearance = .system
+        pureBlack = false
         dashboardLayout = PocketDashboard.shared.defaultLayout()
         localScheduleOverrides = "[]"
         forgetScheduleChoice()
