@@ -1,8 +1,7 @@
 # CLHS Pocket 全面效能優化最終報告
 
-> 分支：`clhs_pocket_performance_optimization`（起點：`859c84ba` → 最終優化代碼：`96bc173a` / 完整紀錄：`28addcad`）  
+> 分支：`clhs_pocket_performance_optimization`（起點：`859c84ba` → 最終優化代碼：`96bc173a`）
 > 報告日期：2026-12-06  
-> 相關文件：[優化實驗日誌（optimization-log.md）](optimization-log.md)
 
 ---
 
