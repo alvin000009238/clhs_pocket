@@ -326,4 +326,26 @@ class DemoPocketDataSourceTest {
             PocketData.useDemo()
         }
     }
+
+    @Test
+    fun aCancelledDayOfThisWeekStaysEmptyAfterAnEarlyRollover() {
+        val friday = PocketClock(2026, 11, 20, 5, 7 * 60)
+        PocketData.useLive()
+        try {
+            PocketLive.clearAll()
+            val thisWeek = FakeScheduleData.report("115_1", "230", ScheduleScope.CURRENT_WEEK, friday.date())
+            PocketLive.putSchedule("", thisWeek.copy(items = thisWeek.items.filterNot { it.dayOfWeek == 5 }))
+            PocketLive.putSchedule("", FakeScheduleData.report("115_1", "230", ScheduleScope.CURRENT_WEEK, friday.date().shiftDays(7)))
+            PocketLive.putSchedule("", FakeScheduleData.report("115_1", "230", ScheduleScope.SEMESTER, friday.date()))
+            val byDate = DemoSchedule.occurrences(friday)
+                .groupBy({ schoolDateTimeAt(it.start.epochMillis()).datePart() }, { it.item.period })
+            assertNull(byDate[friday.date()], "Friday is cancelled in this week's report, not taken from the semester")
+            val monday = friday.date().shiftDays(3)
+            assertTrue(byDate[monday].orEmpty().isNotEmpty())
+            assertFalse(4 in byDate[monday].orEmpty(), "Monday comes from next week's report, which drops period 4")
+        } finally {
+            PocketLive.clearAll()
+            PocketData.useDemo()
+        }
+    }
 }
