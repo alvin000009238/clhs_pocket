@@ -9,8 +9,8 @@ struct GradeInsightCards: View {
     var body: some View {
         VStack(spacing: PocketMetrics.cardSpacing) {
             if !insight.strengths.isEmpty { strengths }
-            if !insight.difficulty.isEmpty { difficulty }
             impacts
+            if !insight.difficulty.isEmpty { difficulty }
         }
     }
 
