@@ -87,6 +87,7 @@ final class DuoTourUITests: XCTestCase {
         tab("課表").tap(); sleep(1); capture("10-schedule")
         app.swipeUp(); capture("11-schedule-lower"); app.swipeDown()
         tab("成績").tap(); sleep(1); capture("20-grades")
+        if app.buttons["分析"].firstMatch.waitForExistence(timeout: 5) { app.buttons["分析"].firstMatch.tap() }
         tap(app.buttons["grades-simulator"], "simulator"); capture("21-simulator")
         rotate(other); capture("21b-simulator-rotated"); rotate(orientation)
         back()
@@ -172,6 +173,7 @@ final class DuoTourUITests: XCTestCase {
         if app.buttons["editor-discard"].firstMatch.waitForExistence(timeout: 3) { app.buttons["editor-discard"].firstMatch.tap() }
 
         tab("成績").tap()
+        if app.buttons["分析"].firstMatch.waitForExistence(timeout: 5) { app.buttons["分析"].firstMatch.tap() }
         tap(app.buttons["grades-simulator"], "simulator")
         let slider = app.sliders["simulator-slider-0"]
         XCTAssertTrue(slider.waitForExistence(timeout: 5))

@@ -112,7 +112,7 @@ final class PocketShellUITests: XCTestCase {
 
         tab("成績").tap()
         XCTAssertTrue(app.buttons["exam-picker"].waitForExistence(timeout: 5))
-        let latestExam = app.buttons["exam-picker"].label
+        let latestExam = (app.buttons["exam-picker"].value as? String ?? "")
         capture("10-grades")
         app.swipeUp()
         capture("11-grades-lower")
@@ -124,8 +124,8 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.buttons["第一次段考"].firstMatch.waitForExistence(timeout: 5))
         capture("13-grades-exam-menu")
         app.buttons["第一次段考"].firstMatch.tap()
-        XCTAssertNotEqual(app.buttons["exam-picker"].label, latestExam)
-        let pickedExam = app.buttons["exam-picker"].label
+        XCTAssertNotEqual((app.buttons["exam-picker"].value as? String ?? ""), latestExam)
+        let pickedExam = (app.buttons["exam-picker"].value as? String ?? "")
 
         tab("校園").tap()
         XCTAssertTrue(app.buttons["campus-pinned"].waitForExistence(timeout: 5))
@@ -139,7 +139,7 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["公告"].waitForExistence(timeout: 5))
         capture("16-campus-announcements")
         tab("成績").tap()
-        XCTAssertEqual(app.buttons["exam-picker"].label, pickedExam)
+        XCTAssertEqual((app.buttons["exam-picker"].value as? String ?? ""), pickedExam)
         tab("校園").tap()
         XCTAssertTrue(app.navigationBars["公告"].waitForExistence(timeout: 5))
         app.navigationBars["公告"].buttons.firstMatch.tap()
@@ -377,7 +377,7 @@ final class PocketShellUITests: XCTestCase {
         // Each root screen is recognised by its own content. The tab's selected trait is not
         // usable for this: on the iPad Air 11-inch the compact top tab bar never reports any tab as
         // selected (it does on the 13-inch), so it would not say which screen is being audited.
-        let roots = [("首頁", "home-edit"), ("課表", "schedule-range"), ("成績", "grades-simulator"), ("校園", "campus-公告")]
+        let roots = [("首頁", "home-edit"), ("課表", "schedule-range"), ("成績", "exam-picker"), ("校園", "campus-公告")]
         for (index, (tab, marker)) in roots.enumerated() {
             if index > 0 { self.tab(tab).tap() }
             XCTAssertTrue(app.descendants(matching: .any)[marker].firstMatch.waitForExistence(timeout: 10), "the \(tab) screen never appeared")
@@ -426,6 +426,7 @@ final class PocketShellUITests: XCTestCase {
     func testGradeDetailAndSimulator() {
         launch(onboarded: true, session: "demo")
         tab("成績").tap()
+        if app.buttons["分析"].firstMatch.waitForExistence(timeout: 5) { app.buttons["分析"].firstMatch.tap() }
         XCTAssertTrue(app.buttons["grades-simulator"].waitForExistence(timeout: 10))
         let subject = app.buttons["subject-0"]
         reveal(subject)
@@ -436,6 +437,7 @@ final class PocketShellUITests: XCTestCase {
         capture("31-subject-detail-lower")
         app.navigationBars.buttons.firstMatch.tap()
 
+        if app.buttons["分析"].firstMatch.waitForExistence(timeout: 5) { app.buttons["分析"].firstMatch.tap() }
         let simulator = app.buttons["grades-simulator"]
         for _ in 0..<4 where !simulator.isHittable { app.swipeDown() }
         // Keep the button clear of the top bar and the floating tab bar before tapping it.
@@ -471,6 +473,7 @@ final class PocketShellUITests: XCTestCase {
     func testGradesAreExportedAsCSV() {
         launch(onboarded: true, session: "demo")
         tab("成績").tap()
+        if app.buttons["分析"].firstMatch.waitForExistence(timeout: 5) { app.buttons["分析"].firstMatch.tap() }
         let export = app.buttons["grades-export"]
         XCTAssertTrue(export.waitForExistence(timeout: 10))
         reveal(export)
@@ -488,6 +491,7 @@ final class PocketShellUITests: XCTestCase {
     func testSubjectTrendComparesSubjectsAcrossTerms() {
         launch(onboarded: true, session: "demo")
         tab("成績").tap()
+        if app.buttons["分析"].firstMatch.waitForExistence(timeout: 5) { app.buttons["分析"].firstMatch.tap() }
         let entry = app.buttons["grades-subject-trend"]
         XCTAssertTrue(entry.waitForExistence(timeout: 10))
         reveal(entry)
