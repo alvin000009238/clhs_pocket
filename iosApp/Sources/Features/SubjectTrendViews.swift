@@ -354,6 +354,71 @@ struct TrendLineChart: View {
         return line.map { ($0.id, Int32(exam)) }
     }
 
+    /// Exams that open a term, as Android's `termStarts`.
+    static func termStarts(_ exams: [PocketTrendExam]) -> [Int] {
+        exams.indices.filter { $0 == 0 || exams[$0].termLabel != exams[$0 - 1].termLabel }
+    }
+
+    /// As Android, a term starts halfway between its first exam and the previous term's last one.
+    static func termBoundary(_ index: Int, xs: [CGFloat], width: CGFloat) -> CGFloat {
+        index <= 0 ? 0 : index >= xs.count ? width : (xs[index - 1] + xs[index]) / 2
+    }
+
+    @ScaledMetric(relativeTo: .caption2) private var labelBand: CGFloat = 46
+
+    private func examXs(_ proxy: ChartProxy) -> [CGFloat] {
+        chart.exams.indices.map { proxy.position(forX: $0) ?? 0 }
+    }
+
+    /// Android's alternate-term tint and term dividers.
+    private func termBands(_ proxy: ChartProxy, _ geometry: GeometryProxy) -> some View {
+        let plot = proxy.plotFrame.map { geometry[$0] } ?? .zero
+        let xs = examXs(proxy)
+        let starts = Self.termStarts(chart.exams)
+        return Canvas { context, _ in
+            for band in stride(from: 0, to: starts.count, by: 2) {
+                let left = Self.termBoundary(starts[band], xs: xs, width: plot.width)
+                let right = Self.termBoundary(band + 1 < starts.count ? starts[band + 1] : xs.count, xs: xs, width: plot.width)
+                context.fill(Path(CGRect(x: plot.minX + left, y: plot.minY, width: right - left, height: plot.height)),
+                             with: .color(PocketColor.onSurfaceVariant.opacity(0.07)))
+            }
+            for start in starts.dropFirst() {
+                let x = plot.minX + Self.termBoundary(start, xs: xs, width: plot.width)
+                var line = Path()
+                line.move(to: CGPoint(x: x, y: plot.minY))
+                line.addLine(to: CGPoint(x: x, y: plot.maxY))
+                context.stroke(line, with: .color(PocketColor.outline.opacity(0.5)), lineWidth: 1)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// Android's term headers above the plot and exam names slanted by 36° under it.
+    private func axisLabels(_ proxy: ChartProxy, _ geometry: GeometryProxy) -> some View {
+        let plot = proxy.plotFrame.map { geometry[$0] } ?? .zero
+        let xs = examXs(proxy)
+        let exams = chart.exams
+        let starts = Self.termStarts(exams)
+        return Canvas { context, size in
+            for start in starts {
+                let text = context.resolve(Text(exams[start].termLabel).font(.caption2.weight(.semibold)).foregroundStyle(PocketColor.onSurfaceVariant))
+                let measured = text.measure(in: size)
+                let x = min(max(plot.minX + xs[start] - 10, 4), max(size.width - measured.width - 4, 4))
+                context.draw(text, at: CGPoint(x: x, y: plot.minY + 2), anchor: .topLeading)
+            }
+            for (index, exam) in exams.enumerated() {
+                let text = context.resolve(Text(exam.examName).font(.caption2).foregroundStyle(PocketColor.onSurfaceVariant))
+                let measured = text.measure(in: size)
+                var label = context
+                label.translateBy(x: plot.minX + xs[index], y: plot.maxY + 8)
+                label.rotate(by: .degrees(-36))
+                label.draw(text, at: CGPoint(x: -measured.width * (index == 0 ? 0.55 : 0.85), y: 0), anchor: .topLeading)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
     private func opacity(_ id: String) -> Double { active == nil || active == id ? 1 : 0.2 }
 
     /// The closest point of any line; on a tie the highlighted line wins, as Android hit-tests.
@@ -413,14 +478,13 @@ struct TrendLineChart: View {
         .chartXScale(domain: -0.4...(Double(max(chart.exams.count, 1)) - 0.4))
         .chartYScale(domain: chart.minValue...chart.maxValue)
         .chartXAxis {
-            AxisMarks(values: Array(0..<chart.exams.count)) { value in
-                AxisValueLabel {
-                    if let index = value.as(Int.self), index < chart.exams.count {
-                        let exam = chart.exams[index]
-                        Text(exam.examName.replacingOccurrences(of: "段考", with: "")).font(.caption2)
-                    }
-                }
+            // The slanted names are drawn by `axisLabels`; this only keeps their room under the plot.
+            AxisMarks(values: Array(0..<chart.exams.count)) { _ in
+                AxisValueLabel { Color.clear.frame(width: 1, height: labelBand) }
             }
+        }
+        .chartBackground { proxy in
+            GeometryReader { geometry in termBands(proxy, geometry) }
         }
         .chartYAxis {
             AxisMarks(position: .leading, values: chart.ticks.map { plotted($0.value) }) { value in
@@ -433,8 +497,9 @@ struct TrendLineChart: View {
             }
         }
         .chartOverlay { proxy in
-            if let onSelect {
-                GeometryReader { geometry in
+            GeometryReader { geometry in
+                axisLabels(proxy, geometry)
+                if let onSelect {
                     Rectangle().fill(.clear).contentShape(.rect)
                         .onTapGesture { location in
                             guard let frame = proxy.plotFrame else { return }
@@ -452,6 +517,8 @@ struct TrendLineChart: View {
                 }
             }
         }
+        // As Android's fixed 10sp axis text: larger sizes would overlap the slanted names and squeeze the plot.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .accessibilityLabel(chart.description_)
         .accessibilityChartDescriptor(TrendChartDescriptor(chart: chart))
         .accessibilityIdentifier("trend-chart")
