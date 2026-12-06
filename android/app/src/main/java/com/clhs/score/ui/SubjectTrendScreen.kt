@@ -780,7 +780,11 @@ private fun YearTermSelectionSheet(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
             ) {
-                itemsIndexed(yearTerms) { index, yearTerm ->
+                itemsIndexed(
+                    items = yearTerms,
+                    key = { index, yearTerm -> "${yearTerm.value}#$index" },
+                    contentType = { _, _ -> "year-term-option" },
+                ) { index, yearTerm ->
                     SegmentedListItem(
                         checked = yearTerm.value in draftSelection,
                         onCheckedChange = { checked ->

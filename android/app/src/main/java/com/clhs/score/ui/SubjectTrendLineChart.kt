@@ -1,6 +1,7 @@
 package com.clhs.score.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.Immutable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -24,6 +25,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
@@ -104,8 +108,10 @@ data class TrendPointDetail(
     val color: Color,
 )
 
+@Immutable
 internal data class TrendPointSelection(val seriesId: String, val examIndex: Int)
 
+@Immutable
 internal data class SeriesPoint(
     val examIndex: Int,
     val value: Double,
@@ -114,6 +120,7 @@ internal data class SeriesPoint(
     val classRankLabel: String?,
 )
 
+@Immutable
 internal data class ChartSeries(
     val id: String,
     val label: String,
@@ -121,6 +128,7 @@ internal data class ChartSeries(
     val points: List<SeriesPoint>,
 )
 
+@Immutable
 internal data class MultiMetricChartData(
     val exams: List<Pair<String, String>>,
     val series: List<ChartSeries>,
@@ -231,14 +239,31 @@ internal fun SubjectTrendLineChart(
 
     val density = LocalDensity.current
     val yTickStyle = remember(onSurfaceVariant) { TextStyle(color = onSurfaceVariant, fontSize = 10.sp) }
-    val yAxisWidth = remember(chartData.yTicks, metric, density, yTickStyle) {
-        val maxTickWidthPx = chartData.yTicks.maxOfOrNull { tick ->
-            textMeasurer.measure(text = formatYTick(tick, metric), style = yTickStyle).size.width
-        } ?: 0
+    val yTickLayouts = remember(chartData.yTicks, metric, yTickStyle, textMeasurer) {
+        chartData.yTicks.map { tick ->
+            textMeasurer.measure(text = formatYTick(tick, metric), style = yTickStyle)
+        }
+    }
+    val yAxisWidth = remember(yTickLayouts, density) {
+        val maxTickWidthPx = yTickLayouts.maxOfOrNull { it.size.width } ?: 0
         with(density) { (maxTickWidthPx.toDp() + 8.dp).coerceIn(24.dp, 44.dp) }
     }
-    val examLabelStyle = TextStyle(color = onSurfaceVariant, fontSize = 10.sp)
-    val examLabels = chartData.exams.map { textMeasurer.measure(it.second, style = examLabelStyle) }
+    val examLabelStyle = remember(onSurfaceVariant) { TextStyle(color = onSurfaceVariant, fontSize = 10.sp) }
+    val examLabels = remember(chartData.exams, examLabelStyle, textMeasurer) {
+        chartData.exams.map { textMeasurer.measure(it.second, style = examLabelStyle) }
+    }
+    val termLabelStyle = remember(onSurfaceVariant) {
+        TextStyle(color = onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+    }
+    val termHeaderLayouts = remember(chartData.exams, termStarts, termLabelStyle, textMeasurer) {
+        termStarts.associateWith { idx ->
+            textMeasurer.measure(text = chartData.exams[idx].first, style = termLabelStyle)
+        }
+    }
+    val refDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f) }
+    val avgDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
+    val seriesDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f) }
+    val avgPath = remember { Path() }
     val paddingTop = 22.dp
     val paddingBottom = 48.dp
     val plotStart = 26.dp
@@ -257,18 +282,14 @@ internal fun SubjectTrendLineChart(
             val chartHeight = (size.height - topPx - bottomPx).coerceAtLeast(1f)
             val range = (chartData.maxValue - chartData.minValue).coerceAtLeast(0.001)
 
-            chartData.yTicks.forEach { tick ->
+            chartData.yTicks.forEachIndexed { tickIdx, tick ->
                 val rawFraction = ((tick - chartData.minValue) / range).toFloat().coerceIn(0f, 1f)
                 val y = if (chartData.invertY) {
                     topPx + chartHeight * rawFraction
                 } else {
                     topPx + chartHeight * (1f - rawFraction)
                 }
-                val label = formatYTick(tick, metric)
-                val measured = textMeasurer.measure(
-                    text = label,
-                    style = yTickStyle,
-                )
+                val measured = yTickLayouts[tickIdx]
                 drawText(
                     textLayoutResult = measured,
                     color = onSurfaceVariant,
@@ -445,7 +466,7 @@ internal fun SubjectTrendLineChart(
                                 start = Offset(0f, refY),
                                 end = Offset(size.width, refY),
                                 strokeWidth = 1.4.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f),
+                                pathEffect = refDashEffect,
                             )
                         }
                     }
@@ -462,11 +483,8 @@ internal fun SubjectTrendLineChart(
                                 strokeWidth = 1.dp.toPx(),
                             )
                         }
-                        if (idx == 0 || exam.first != chartData.exams[idx - 1].first) {
-                            val termMeasured = textMeasurer.measure(
-                                text = exam.first,
-                                style = TextStyle(color = onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                            )
+                        val termMeasured = termHeaderLayouts[idx]
+                        if (termMeasured != null) {
                             drawText(
                                 textLayoutResult = termMeasured,
                                 color = onSurfaceVariant,
@@ -487,7 +505,7 @@ internal fun SubjectTrendLineChart(
 
                     // Optional class average overlay line (dashed) for single subject in RAW_SCORE mode
                     if (chartData.classAverageOverlay.size >= 2) {
-                        val avgPath = Path()
+                        avgPath.rewind()
                         chartData.classAverageOverlay.forEachIndexed { i, (examIdx, avgVal) ->
                             val px = xFor(examIdx)
                             val py = yFor(avgVal)
@@ -498,7 +516,7 @@ internal fun SubjectTrendLineChart(
                             color = onSurfaceVariant.copy(alpha = 0.65f),
                             style = Stroke(
                                 width = 2.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+                                pathEffect = avgDashEffect,
                             ),
                         )
                     }
@@ -532,7 +550,7 @@ internal fun SubjectTrendLineChart(
                                 end = Offset(xFor(p2.examIndex), yFor(p2.value)),
                                 strokeWidth = strokeW,
                                 cap = StrokeCap.Round,
-                                pathEffect = if (isDashed) PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f) else null,
+                                pathEffect = if (isDashed) seriesDashEffect else null,
                             )
                         }
 
@@ -561,18 +579,24 @@ internal fun SubjectTrendLineChart(
                     } else {
                         plotWidth / 2
                     }
-                    val scrollOffset = with(density) { scrollState.value.toDp() }
-                    val anchor = plotStart + examOffset - scrollOffset
-                    if (anchor in 0.dp..viewportWidth) {
+                    val cardVisible by remember(plotStart, examOffset, viewportWidth, density) {
+                        derivedStateOf {
+                            val scrollOffset = with(density) { scrollState.value.toDp() }
+                            val anchor = plotStart + examOffset - scrollOffset
+                            anchor in 0.dp..viewportWidth
+                        }
+                    }
+                    if (cardVisible) {
                         val gap = 8.dp
                         val cardWidth = minOf(144.dp, viewportWidth)
-                        val left = if (viewportWidth - anchor >= anchor) anchor + gap else anchor - gap - cardWidth
                         val (term, exam) = chartData.exams[examIndex]
-                        val values = chartData.series.mapNotNull { series ->
-                            series.points.firstOrNull { it.examIndex == examIndex }?.let { point ->
-                                ExamChartValue(shortenSubjectName(point.rawKey), point.value, series.color)
-                            }
-                        }.sortedBy { if (chartData.invertY) it.value else -it.value }
+                        val values = remember(chartData, examIndex, metric) {
+                            chartData.series.mapNotNull { series ->
+                                series.points.firstOrNull { it.examIndex == examIndex }?.let { point ->
+                                    ExamChartValue(shortenSubjectName(point.rawKey), point.value, series.color)
+                                }
+                            }.sortedBy { if (chartData.invertY) it.value else -it.value }
+                        }
                         ExamChartValuesCard(
                             examLabel = "$term $exam".trim(),
                             values = values,
@@ -580,7 +604,22 @@ internal fun SubjectTrendLineChart(
                             maxHeight = (viewportHeight - paddingTop - paddingBottom - gap * 2).coerceAtLeast(1.dp),
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
-                                .offset(x = scrollOffset + left.coerceIn(0.dp, viewportWidth - cardWidth), y = (paddingTop - paddingBottom) / 2)
+                                .offset {
+                                    val scrollPx = scrollState.value.toFloat()
+                                    val anchorPx = (plotStart + examOffset).toPx() - scrollPx
+                                    val viewportPx = viewportWidth.toPx()
+                                    val gapPx = gap.toPx()
+                                    val cardWidthPx = cardWidth.toPx()
+                                    val leftPx = if (viewportPx - anchorPx >= anchorPx) {
+                                        anchorPx + gapPx
+                                    } else {
+                                        anchorPx - gapPx - cardWidthPx
+                                    }
+                                    IntOffset(
+                                        x = (scrollPx + leftPx.coerceIn(0f, (viewportPx - cardWidthPx).coerceAtLeast(0f))).roundToInt(),
+                                        y = ((paddingTop - paddingBottom) / 2).roundToPx(),
+                                    )
+                                }
                                 .width(cardWidth),
                         )
                     }

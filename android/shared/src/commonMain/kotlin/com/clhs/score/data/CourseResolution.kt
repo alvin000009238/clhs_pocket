@@ -14,7 +14,6 @@ import com.clhs.score.shared.time.isoNumber
 import com.clhs.score.shared.time.localTimeOf
 import com.clhs.score.shared.time.nextOrSame
 import com.clhs.score.shared.time.parseLocalDateOrNull
-import com.clhs.score.shared.time.parseLocalTimeOrNull
 import com.clhs.score.shared.time.schoolDateTimeAt
 import com.clhs.score.shared.time.schoolEpochMillis
 import com.clhs.score.shared.time.shiftDays
@@ -29,12 +28,8 @@ fun ScheduleItem.occurrenceOn(date: LocalDate): CourseOccurrence? {
     return CourseOccurrence(this, date.schoolInstantAt(start), date.schoolInstantAt(end))
 }
 
-fun ScheduleItem.periodInterval(): Pair<LocalTime, LocalTime>? {
-    val times = PERIOD_TIMES.getOrNull(period - 1) ?: return null
-    val start = parseLocalTimeOrNull(times.start) ?: return null
-    val end = parseLocalTimeOrNull(times.end) ?: return null
-    return (start to end).takeIf { start < end }
-}
+fun ScheduleItem.periodInterval(): Pair<LocalTime, LocalTime>? =
+    PERIOD_TIMES.getOrNull(period - 1)?.interval
 
 data class CourseOccurrence(
     val item: ScheduleItem,

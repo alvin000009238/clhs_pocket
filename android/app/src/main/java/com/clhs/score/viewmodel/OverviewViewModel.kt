@@ -1,6 +1,7 @@
 package com.clhs.score.viewmodel
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
@@ -54,6 +55,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -65,6 +67,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlin.time.TimeMark
 
+@Immutable
 data class OverviewEditorState(
     val committed: List<OverviewWidgetInstance>? = null,
     val draft: List<OverviewWidgetInstance>? = null,
@@ -106,7 +109,7 @@ class OverviewViewModel(
     }
     private val _editor = MutableStateFlow(OverviewEditorState(draft = restore("overview_draft"), resetUndo = restore("overview_reset_undo")))
     val editor: StateFlow<OverviewEditorState> = _editor.asStateFlow()
-    private val widgetLayout = MutableStateFlow(_editor.value.draft.orEmpty())
+    private val widgetLayout = MutableStateFlow<List<OverviewWidgetInstance>?>(_editor.value.draft)
     private val weatherRefreshVersion = MutableStateFlow(0L)
     private var layoutJob: Job? = null
 
@@ -140,7 +143,11 @@ class OverviewViewModel(
                 }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                _editor.value = _editor.value.copy(loading = false, layoutError = "首頁排列暫時無法讀取")
+                val current = _editor.value
+                _editor.value = current.copy(loading = false, layoutError = "首頁排列暫時無法讀取")
+                if (widgetLayout.value == null) {
+                    widgetLayout.value = current.draft ?: current.committed.orEmpty()
+                }
             }
         }
     }
@@ -277,7 +284,7 @@ class OverviewViewModel(
                                 true
                             },
                             youBikeRefreshes = youBikeRefreshVersion.map { Unit },
-                            widgets = widgetLayout.takeIf { layoutRepository != null },
+                            widgets = widgetLayout.filterNotNull().takeIf { layoutRepository != null },
                             weatherRefreshes = weatherRefreshVersion.map { Unit }.drop(1),
                             announcementRefreshes = announcementRefreshes,
                             personalCalendarRefreshes = personalCalendarRefreshes,
@@ -311,7 +318,6 @@ class OverviewViewModel(
     fun setClockEnabled(enabled: Boolean) {
         if (clockEnabled.value == enabled) return
         clockEnabled.value = enabled
-        if (enabled) refresh()
     }
 
     fun refreshYouBike() {
