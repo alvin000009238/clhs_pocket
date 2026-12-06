@@ -126,16 +126,9 @@ private struct AnnouncementSplitView: View {
 
     var body: some View {
         NavigationSplitView {
-            AnnouncementListView(selection: $selection)
+            AnnouncementListView(selection: $selection, onBack: { dismiss() })
                 .background(PocketColor.background)
                 .navigationSplitViewColumnWidth(min: 300, ideal: 350, max: 420)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("返回", systemImage: "chevron.backward") { dismiss() }
-                            .labelStyle(.iconOnly)
-                            .accessibilityIdentifier("BackButton")
-                    }
-                }
         } detail: {
             if let selection {
                 AnnouncementDetailView(id: selection, showsNavigationTitle: true)
@@ -157,6 +150,8 @@ struct AnnouncementListView: View {
     @Environment(\.announcementZoom) private var announcementZoom
     @Namespace private var unreadRotor
     var selection: Binding<String?>? = nil
+    /// Set in the iPad split view, whose trailing sidebar items sit under the floating tab bar.
+    var onBack: (() -> Void)? = nil
     @State private var feed: AnnouncementFeed?
     @State private var query = ""
     @State private var filter: PocketAnnouncementFilter = .all
@@ -287,7 +282,18 @@ struct AnnouncementListView: View {
         .sensoryFeedback(.impact(weight: .light), trigger: browserTick)
         .navigationTitle("公告")
         .navigationBarTitleDisplayMode(.large)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { menu(feed, unread: unread) } }
+        .toolbar {
+            if let onBack {
+                ToolbarItemGroup(placement: .topBarLeading) {
+                    Button("返回", systemImage: "chevron.backward", action: onBack)
+                        .labelStyle(.iconOnly)
+                        .accessibilityIdentifier("BackButton")
+                    menu(feed, unread: unread)
+                }
+            } else {
+                ToolbarItem(placement: .topBarTrailing) { menu(feed, unread: unread) }
+            }
+        }
         .sheet(isPresented: $showingFilters) {
             AnnouncementFilterSheet(feed: feed)
         }
