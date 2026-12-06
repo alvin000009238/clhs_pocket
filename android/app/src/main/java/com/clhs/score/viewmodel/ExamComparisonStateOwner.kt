@@ -22,10 +22,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 
+@Immutable
 data class ExamComparisonUiState(
     val baseRef: HistoryExamRef? = null,
     val targetRef: HistoryExamRef? = null,

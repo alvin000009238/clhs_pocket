@@ -14,20 +14,16 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okio.Buffer
+import okio.ForwardingSource
+import okio.Source
+import okio.buffer
+import java.io.Reader
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
@@ -38,19 +34,20 @@ import java.util.concurrent.TimeUnit
 
 class YouBikeRepository internal constructor(
     private val useFakeData: Boolean = false,
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .cookieJar(CookieJar.NO_COOKIES)
-        .followRedirects(false)
-        .followSslRedirects(false)
+    private val client: OkHttpClient = PublicNetworkClients.httpClient.newBuilder()
         .callTimeout(15, TimeUnit.SECONDS)
         .build(),
     private val endpoint: HttpUrl = ENDPOINT,
     private val now: () -> Instant = Instant::now,
 ) {
+    private val cacheLock = Any()
     private var latest = YouBikeState()
     private var stationStates: Map<String, YouBikeState> = emptyMap()
-    private var feed: String? = null
-    private var feedFetchedAt: Instant? = null
+    private data class StationIndex(val stations: List<YouBikeStation>, val fetchedAt: Instant, val etag: String?)
+
+    private var stationIndex: StationIndex? = null
+    private var snapshotEtag: String? = null
+    private var snapshotEtagCache: Map<String, YouBikeSnapshot> = emptyMap()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeStations(stations: Flow<List<YouBikeStation>>, enabled: Flow<Boolean>, refreshes: Flow<Unit>): Flow<Map<String, YouBikeState>> =
@@ -64,16 +61,23 @@ class YouBikeRepository internal constructor(
                         while (true) {
                             emit(selected.associate { it.id to (stationStates[it.id] ?: YouBikeState()).copy(isRefreshing = true, isManuallyRefreshing = manual) })
                             stationStates = try {
-                                val stationsById = if (useFakeData) null else parseYouBikeFeed(fetchFeed())
-                                val fetchedAt = now()
-                                currentCoroutineContext().ensureActive()
-                                selected.associate { station -> station.id to try {
-                                    YouBikeState(if (stationsById == null) fakeYouBikeSnapshot(fetchedAt)
-                                        else parseYouBikeSnapshot(requireNotNull(stationsById[station.id]), fetchedAt))
-                                } catch (error: Exception) {
-                                    if (error is CancellationException) throw error
-                                    (stationStates[station.id] ?: YouBikeState()).copy(isRefreshing = false, failed = true)
-                                } }
+                                if (useFakeData) {
+                                    val fetchedAt = now()
+                                    currentCoroutineContext().ensureActive()
+                                    selected.associate { station -> station.id to YouBikeState(fakeYouBikeSnapshot(fetchedAt)) }
+                                } else {
+                                    val targetIds = selected.mapTo(LinkedHashSet(selected.size)) { it.id }
+                                    val parsed = fetchSnapshots(targetIds)
+                                    currentCoroutineContext().ensureActive()
+                                    selected.associate { station ->
+                                        station.id to try {
+                                            YouBikeState(requireNotNull(parsed[station.id]).getOrThrow())
+                                        } catch (error: Exception) {
+                                            if (error is CancellationException) throw error
+                                            (stationStates[station.id] ?: YouBikeState()).copy(isRefreshing = false, failed = true)
+                                        }
+                                    }
+                                }
                             } catch (error: Exception) {
                                 if (error is CancellationException) throw error
                                 selected.associate { it.id to (stationStates[it.id] ?: YouBikeState()).copy(isRefreshing = false, failed = true) }
@@ -91,17 +95,19 @@ class YouBikeRepository internal constructor(
         require(input.length <= 120)
         if (input.isBlank()) return emptyList()
         if (useFakeData) return listOf(YouBikeStation.SCHOOL).filter { it.matches(input) }
-        val cached = feed.takeIf { feedFetchedAt?.let { time -> Duration.between(time, now()).let { !it.isNegative && it <= Duration.ofMinutes(5) } } == true }
-        val raw = cached ?: fetchFeed()
+        val index = fetchStationIndex()
         return withContext(Dispatchers.Default) {
-            SchoolJson.parseToJsonElement(raw).jsonArray.mapNotNull { row ->
-                currentCoroutineContext().ensureActive()
-                val obj = row as? JsonObject ?: return@mapNotNull null
-                val id = obj["station_no"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                val name = obj["name_tw"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                YouBikeStation(id, name, district = obj["district_tw"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    address = obj["address_tw"]?.jsonPrimitive?.contentOrNull.orEmpty()).takeIf { it.matches(input) }
-            }.distinctBy { it.id }.take(40)
+            val normalizedQuery = input.replace('台', '臺')
+            buildList(SEARCH_RESULT_LIMIT) {
+                val seenIds = HashSet<String>()
+                for (station in index) {
+                    currentCoroutineContext().ensureActive()
+                    if (station.matchesNormalized(normalizedQuery) && seenIds.add(station.id)) {
+                        add(station)
+                        if (size >= SEARCH_RESULT_LIMIT) break
+                    }
+                }
+            }
         }
     }
 
@@ -127,63 +133,769 @@ class YouBikeRepository internal constructor(
             }
         }
 
-    private suspend fun fetch(): YouBikeSnapshot = parseYouBikeSnapshot(fetchFeed(), now())
+    private suspend fun fetch(): YouBikeSnapshot {
+        val parsed = fetchSnapshots(SCHOOL_ID_SET)
+        return requireNotNull(parsed[YouBikeStation.SCHOOL.id]).getOrThrow()
+    }
 
-    private suspend fun fetchFeed(): String = withContext(Dispatchers.IO) {
-        client.newCall(Request.Builder().url(endpoint).get().build()).executeCancellable { response ->
-            check(response.isSuccessful)
-            val source = response.body.source()
-            val buffer = Buffer()
-            while (buffer.size <= MAX_RESPONSE_BYTES) {
-                if (source.read(buffer, minOf(8_192L, MAX_RESPONSE_BYTES + 1L - buffer.size)) == -1L) break
+    private suspend fun fetchSnapshots(targetIds: Set<String>): Map<String, Result<YouBikeSnapshot>?> =
+        withContext(Dispatchers.IO) {
+            val (etagHeader, cachedSnapshots) = synchronized(cacheLock) {
+                val etag = snapshotEtag
+                val cache = snapshotEtagCache
+                val usableEtag = if (etag != null && targetIds.isNotEmpty() && targetIds.all { it in cache }) etag else null
+                usableEtag to cache
             }
-            require(buffer.size <= MAX_RESPONSE_BYTES)
-            buffer.readUtf8().also { feed = it; feedFetchedAt = now() }
+            fetchBoundedStream(
+                ifNoneMatch = etagHeader,
+                onNotModified = { newEtag ->
+                    val fetchedAt = now()
+                    val reused = targetIds.associateWith { id ->
+                        Result.success(cachedSnapshots.getValue(id).copy(fetchedAt = fetchedAt))
+                    }
+                    synchronized(cacheLock) {
+                        if (snapshotEtagCache === cachedSnapshots && snapshotEtag == etagHeader) {
+                            snapshotEtag = newEtag ?: etagHeader
+                        }
+                        refreshMatchingStationIndex(etagHeader, newEtag, fetchedAt)
+                    }
+                    reused
+                },
+                onBody = { reader, newEtag ->
+                    val parsed = parseYouBikeSnapshots(JsonStreamCursor.fromReader(reader), Instant.EPOCH, targetIds)
+                    val fetchedAt = now()
+                    val stamped = parsed.mapValues { (_, res) ->
+                        res?.map { it.copy(fetchedAt = fetchedAt) }
+                    }
+                    synchronized(cacheLock) {
+                        refreshMatchingStationIndex(newEtag, newEtag, fetchedAt)
+                        if (newEtag != null && targetIds.isNotEmpty()) {
+                            val successful = buildMap {
+                                for ((id, res) in stamped) {
+                                    val snap = res?.getOrNull()
+                                    if (snap != null) put(id, snap)
+                                }
+                            }
+                            if (successful.size == targetIds.size) {
+                                snapshotEtag = newEtag
+                                snapshotEtagCache = successful
+                            } else {
+                                snapshotEtag = null
+                                snapshotEtagCache = emptyMap()
+                            }
+                        } else {
+                            snapshotEtag = null
+                            snapshotEtagCache = emptyMap()
+                        }
+                    }
+                    stamped
+                },
+            )
+        }
+
+    private suspend fun fetchStationIndex(): List<YouBikeStation> = withContext(Dispatchers.IO) {
+        val cached = synchronized(cacheLock) { stationIndex }
+        if (cached != null && isWithinSearchTtl(cached.fetchedAt, now())) {
+            return@withContext cached.stations
+        }
+        fetchBoundedStream(
+            ifNoneMatch = cached?.etag,
+            onNotModified = { newEtag ->
+                val fetchedAt = now()
+                synchronized(cacheLock) {
+                    if (stationIndex === cached && cached != null) {
+                        stationIndex = cached.copy(fetchedAt = fetchedAt, etag = newEtag ?: cached.etag)
+                    }
+                    checkNotNull(stationIndex).stations
+                }
+            },
+            onBody = { reader, newEtag ->
+                val stations = parseYouBikeStationIndex(JsonStreamCursor.fromReader(reader))
+                val fetchedAt = now()
+                synchronized(cacheLock) {
+                    if (stationIndex === cached) stationIndex = StationIndex(stations, fetchedAt, newEtag)
+                    checkNotNull(stationIndex).stations
+                }
+            },
+        )
+    }
+
+    private fun refreshMatchingStationIndex(etag: String?, newEtag: String?, fetchedAt: Instant) {
+        val index = stationIndex ?: return
+        if (etag != null && index.etag == etag) {
+            stationIndex = index.copy(fetchedAt = fetchedAt, etag = newEtag ?: etag)
         }
     }
 
-    private companion object {
+    private suspend inline fun <T> fetchBoundedStream(
+        ifNoneMatch: String?,
+        crossinline onNotModified: (newEtag: String?) -> T,
+        crossinline onBody: (Reader, newEtag: String?) -> T,
+    ): T {
+        val requestBuilder = Request.Builder().url(endpoint).get()
+        if (ifNoneMatch != null) {
+            requestBuilder.header("If-None-Match", ifNoneMatch)
+        }
+        return client.newCall(requestBuilder.build()).executeCancellable { response ->
+            val newEtag = response.header("ETag")?.takeIf { it.isNotBlank() }
+            if (response.code == 304 && ifNoneMatch != null) {
+                return@executeCancellable onNotModified(newEtag)
+            }
+            check(response.isSuccessful)
+            require(response.body.contentLength() <= MAX_RESPONSE_BYTES)
+            val bounded = BoundedSource(response.body.source(), MAX_RESPONSE_BYTES)
+            bounded.buffer().inputStream().bufferedReader(Charsets.UTF_8).use { reader ->
+                onBody(reader, newEtag)
+            }
+        }
+    }
+
+    private fun isWithinSearchTtl(fetchedAt: Instant?, current: Instant): Boolean =
+        fetchedAt != null && Duration.between(fetchedAt, current).let {
+            !it.isNegative && it <= SEARCH_CACHE_TTL
+        }
+
+    internal companion object {
         const val MAX_RESPONSE_BYTES = 8_388_608L
+        private const val SEARCH_RESULT_LIMIT = 40
+        private val SEARCH_CACHE_TTL = Duration.ofMinutes(5)
+        private val SCHOOL_ID_SET = setOf(YouBikeStation.SCHOOL.id)
         val ENDPOINT = "https://apis.youbike.com.tw/json/station-yb2.json".toHttpUrl()
+        val UPDATED_AT_FORMATTER: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss").withResolverStyle(ResolverStyle.STRICT)
+        val TAIPEI_ZONE: ZoneId = ZoneId.of("Asia/Taipei")
     }
 }
 
-private fun YouBikeStation.matches(query: String): Boolean = listOf(name, district, address).any {
-    it.replace('台', '臺').contains(query.replace('台', '臺'), ignoreCase = true)
+private class BoundedSource(
+    delegate: Source,
+    private val maxBytes: Long,
+) : ForwardingSource(delegate) {
+    private var totalBytes = 0L
+
+    override fun read(sink: Buffer, byteCount: Long): Long {
+        val read = super.read(sink, byteCount)
+        if (read > 0L) {
+            totalBytes += read
+            require(totalBytes <= maxBytes) { "Response exceeded $maxBytes bytes" }
+        }
+        return read
+    }
 }
 
-private fun parseYouBikeFeed(raw: String): Map<String, JsonObject?> {
-    val stations = mutableMapOf<String, JsonObject?>()
-    for (row in SchoolJson.parseToJsonElement(raw).jsonArray) {
-        val station = row as? JsonObject ?: continue
-        val id = (station["station_no"] as? JsonPrimitive)?.contentOrNull ?: continue
+private fun YouBikeStation.matches(query: String): Boolean =
+    matchesNormalized(query.replace('台', '臺'))
+
+private fun YouBikeStation.matchesNormalized(normalizedQuery: String): Boolean =
+    name.containsNormalized(normalizedQuery) ||
+        district.containsNormalized(normalizedQuery) ||
+        address.containsNormalized(normalizedQuery)
+
+private fun String.containsNormalized(normalizedQuery: String): Boolean {
+    val normalized = if (indexOf('台') < 0) this else replace('台', '臺')
+    return normalized.contains(normalizedQuery, ignoreCase = true)
+}
+
+internal fun parseYouBikeSnapshot(
+    raw: String,
+    fetchedAt: Instant,
+    stationId: String = YouBikeStation.SCHOOL.id,
+): YouBikeSnapshot {
+    val parsed = parseYouBikeSnapshots(JsonStreamCursor.fromString(raw), fetchedAt, setOf(stationId))
+    return requireNotNull(parsed[stationId]).getOrThrow()
+}
+
+private fun parseYouBikeSnapshots(
+    cursor: JsonStreamCursor,
+    fetchedAt: Instant,
+    targetIds: Set<String>,
+): Map<String, Result<YouBikeSnapshot>?> {
+    val results = HashMap<String, Result<YouBikeSnapshot>?>(targetIds.size * 2)
+    val keyBuf = StringBuilder(32)
+    val valBuf = StringBuilder(64)
+    val scratch = ScratchStationSnapshot()
+    val singleTarget = if (targetIds.size == 1) targetIds.first() else null
+
+    cursor.expectArrayStart()
+    var firstElement = true
+    while (cursor.hasNextArrayElement(firstElement)) {
+        firstElement = false
+        if (cursor.peek() != '{'.code) {
+            cursor.skipValue(0)
+            continue
+        }
+        scratch.reset()
+        cursor.readObject(keyBuf) { key ->
+            if (scratch.skipRest) {
+                cursor.skipValue(0)
+                return@readObject
+            }
+            when {
+                key.contentEquals("station_no") -> {
+                    if (cursor.readPrimitiveInto(valBuf)) {
+                        val matched = if (singleTarget != null) {
+                            if (valBuf.contentEquals(singleTarget)) singleTarget else null
+                        } else {
+                            targetIds.firstOrNull { valBuf.contentEquals(it) }
+                        }
+                        if (matched != null) {
+                            scratch.matchedId = matched
+                        } else {
+                            scratch.skipRest = true
+                        }
+                    } else {
+                        scratch.skipRest = true
+                    }
+                }
+                key.contentEquals("parking_spaces") -> {
+                    scratch.parkingSpaces = if (cursor.readPrimitiveInto(valBuf)) parseStrictInt(valBuf) ?: INVALID_INT else INVALID_INT
+                }
+                key.contentEquals("available_spaces") -> {
+                    scratch.availableSpaces = if (cursor.readPrimitiveInto(valBuf)) parseStrictInt(valBuf) ?: INVALID_INT else INVALID_INT
+                }
+                key.contentEquals("empty_spaces") -> {
+                    scratch.emptySpaces = if (cursor.readPrimitiveInto(valBuf)) parseStrictInt(valBuf) ?: INVALID_INT else INVALID_INT
+                }
+                key.contentEquals("status") -> {
+                    scratch.status = if (cursor.readPrimitiveInto(valBuf)) parseStrictInt(valBuf) ?: INVALID_INT else INVALID_INT
+                }
+                key.contentEquals("updated_at") -> {
+                    scratch.hasUpdatedAt = cursor.readPrimitiveInto(scratch.updatedAtBuf)
+                }
+                key.contentEquals("available_spaces_detail") -> {
+                    cursor.skipWhitespace()
+                    if (cursor.peek() == '{'.code) {
+                        var yb2 = MISSING_INT
+                        var eyb = MISSING_INT
+                        var valid = true
+                        cursor.readObject(keyBuf) { detailKey ->
+                            when {
+                                detailKey.contentEquals("yb2") -> {
+                                    yb2 = if (cursor.readPrimitiveInto(valBuf)) parseStrictInt(valBuf) ?: INVALID_INT else INVALID_INT
+                                    if (yb2 == INVALID_INT) valid = false
+                                }
+                                detailKey.contentEquals("eyb") -> {
+                                    eyb = if (cursor.readPrimitiveInto(valBuf)) parseStrictInt(valBuf) ?: INVALID_INT else INVALID_INT
+                                    if (eyb == INVALID_INT) valid = false
+                                }
+                                else -> cursor.skipValue(0)
+                            }
+                        }
+                        if (valid && yb2 >= 0 && eyb >= 0) {
+                            scratch.yb2 = yb2
+                            scratch.eyb = eyb
+                            scratch.hasDetail = true
+                        } else {
+                            scratch.hasDetail = false
+                        }
+                    } else {
+                        cursor.skipValue(0)
+                        scratch.hasDetail = false
+                    }
+                }
+                else -> cursor.skipValue(0)
+            }
+        }
+
+        val id = scratch.matchedId ?: continue
         // A duplicate identity is ambiguous, so only that station becomes unavailable.
-        stations[id] = if (id in stations) null else station
+        results[id] = if (id in results) null else runCatching { scratch.toSnapshot(fetchedAt) }
+    }
+    return results
+}
+
+private fun parseYouBikeStationIndex(cursor: JsonStreamCursor): List<YouBikeStation> {
+    val stations = ArrayList<YouBikeStation>(512)
+    val keyBuf = StringBuilder(32)
+    val idBuf = StringBuilder(16)
+    val nameBuf = StringBuilder(32)
+    val districtBuf = StringBuilder(16)
+    val addressBuf = StringBuilder(64)
+
+    cursor.expectArrayStart()
+    var firstElement = true
+    while (cursor.hasNextArrayElement(firstElement)) {
+        firstElement = false
+        if (cursor.peek() != '{'.code) {
+            cursor.skipValue(0)
+            continue
+        }
+        var hasId = false
+        var hasName = false
+        var hasDistrict = false
+        var hasAddress = false
+        cursor.readObject(keyBuf) { key ->
+            when {
+                key.contentEquals("station_no") -> hasId = cursor.readPrimitiveInto(idBuf)
+                key.contentEquals("name_tw") -> hasName = cursor.readPrimitiveInto(nameBuf)
+                key.contentEquals("district_tw") -> hasDistrict = cursor.readPrimitiveInto(districtBuf)
+                key.contentEquals("address_tw") -> hasAddress = cursor.readPrimitiveInto(addressBuf)
+                else -> cursor.skipValue(0)
+            }
+        }
+        if (hasId && hasName) {
+            stations.add(
+                YouBikeStation(
+                    id = idBuf.toString(),
+                    name = nameBuf.toString(),
+                    district = if (hasDistrict) districtBuf.toString() else "",
+                    address = if (hasAddress) addressBuf.toString() else "",
+                ),
+            )
+        }
     }
     return stations
 }
 
-internal fun parseYouBikeSnapshot(raw: String, fetchedAt: Instant, stationId: String = YouBikeStation.SCHOOL.id): YouBikeSnapshot =
-    parseYouBikeSnapshot(requireNotNull(parseYouBikeFeed(raw)[stationId]), fetchedAt)
+private const val MISSING_INT = Int.MIN_VALUE
+private const val INVALID_INT = Int.MIN_VALUE + 1
 
-private fun parseYouBikeSnapshot(station: JsonObject, fetchedAt: Instant): YouBikeSnapshot {
-    fun count(key: String): Int = requireNotNull(station[key]?.jsonPrimitive?.intOrNull).also { require(it >= 0) }
-    val total = count("parking_spaces")
-    val bikes = count("available_spaces").also { require(it <= total) }
-    val empty = count("empty_spaces").also { require(it <= total) }
-    val operating = count("status").also { require(it in 1..2) } == 1
-    val detail = runCatching {
-        val parsed = requireNotNull(station["available_spaces_detail"]).jsonObject
-        fun JsonObject.detailCount(key: String): Int = requireNotNull(get(key)?.jsonPrimitive?.intOrNull)
-            .also { require(it in 0..bikes) }
-        val ordinary = parsed.detailCount("yb2")
-        val electric = parsed.detailCount("eyb")
-        require(ordinary.toLong() + electric == bikes.toLong())
-        ordinary to electric
-    }.getOrNull()
-    val updatedAt = LocalDateTime.parse(
-        requireNotNull(station["updated_at"]?.jsonPrimitive?.contentOrNull),
-        DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss").withResolverStyle(ResolverStyle.STRICT),
-    ).atZone(ZoneId.of("Asia/Taipei")).toInstant()
-    return YouBikeSnapshot(bikes, empty, total, detail?.first, detail?.second, operating, updatedAt, fetchedAt)
+private class ScratchStationSnapshot {
+    var matchedId: String? = null
+    var skipRest: Boolean = false
+    var parkingSpaces: Int = MISSING_INT
+    var availableSpaces: Int = MISSING_INT
+    var emptySpaces: Int = MISSING_INT
+    var status: Int = MISSING_INT
+    var hasUpdatedAt: Boolean = false
+    val updatedAtBuf = StringBuilder(24)
+    var hasDetail: Boolean = false
+    var yb2: Int = MISSING_INT
+    var eyb: Int = MISSING_INT
+
+    fun reset() {
+        matchedId = null
+        skipRest = false
+        parkingSpaces = MISSING_INT
+        availableSpaces = MISSING_INT
+        emptySpaces = MISSING_INT
+        status = MISSING_INT
+        hasUpdatedAt = false
+        updatedAtBuf.setLength(0)
+        hasDetail = false
+        yb2 = MISSING_INT
+        eyb = MISSING_INT
+    }
+
+    fun toSnapshot(fetchedAt: Instant): YouBikeSnapshot {
+        require(parkingSpaces >= 0)
+        val total = parkingSpaces
+        require(availableSpaces in 0..total)
+        val bikes = availableSpaces
+        require(emptySpaces in 0..total)
+        val empty = emptySpaces
+        require(status in 1..2)
+        val operating = status == 1
+        val detailValid = hasDetail &&
+            yb2 in 0..bikes &&
+            eyb in 0..bikes &&
+            yb2.toLong() + eyb == bikes.toLong()
+        require(hasUpdatedAt)
+        val updatedAt = LocalDateTime.parse(
+            updatedAtBuf,
+            YouBikeRepository.UPDATED_AT_FORMATTER,
+        ).atZone(YouBikeRepository.TAIPEI_ZONE).toInstant()
+        return YouBikeSnapshot(
+            availableBikes = bikes,
+            emptyDocks = empty,
+            totalDocks = total,
+            ordinaryBikes = if (detailValid) yb2 else null,
+            electricBikes = if (detailValid) eyb else null,
+            isOperating = operating,
+            updatedAt = updatedAt,
+            fetchedAt = fetchedAt,
+        )
+    }
+}
+
+private fun parseStrictInt(cs: CharSequence): Int? {
+    val len = cs.length
+    if (len == 0) return null
+    var idx = 0
+    var negative = false
+    val first = cs[0]
+    if (first == '-') {
+        negative = true
+        idx = 1
+    } else if (first == '+') {
+        idx = 1
+    }
+    if (idx >= len) return null
+    var limit = -Int.MAX_VALUE
+    if (negative) {
+        limit = Int.MIN_VALUE
+    }
+    val multmin = limit / 10
+    var result = 0
+    while (idx < len) {
+        val c = cs[idx++]
+        if (c < '0' || c > '9') return null
+        val digit = c - '0'
+        if (result < multmin) return null
+        result *= 10
+        if (result < limit + digit) return null
+        result -= digit
+    }
+    return if (negative) result else -result
+}
+
+private class JsonStreamCursor private constructor(
+    private val reader: Reader?,
+    private val text: String?,
+) {
+    private val buf = CharArray(8_192)
+    private var pos = 0
+    private var limit = 0
+    private var textOffset = 0
+
+    companion object {
+        private const val MAX_JSON_DEPTH = 64
+
+        fun fromReader(reader: Reader): JsonStreamCursor = JsonStreamCursor(reader, null)
+        fun fromString(text: String): JsonStreamCursor = JsonStreamCursor(null, text)
+    }
+
+    private fun refill(): Boolean {
+        if (pos < limit) return true
+        pos = 0
+        if (text != null) {
+            val remaining = text.length - textOffset
+            if (remaining <= 0) {
+                limit = 0
+                return false
+            }
+            val count = minOf(buf.size, remaining)
+            text.toCharArray(buf, 0, textOffset, textOffset + count)
+            textOffset += count
+            limit = count
+            return true
+        }
+        val r = reader ?: return false
+        val read = r.read(buf, 0, buf.size)
+        if (read <= 0) {
+            limit = 0
+            return false
+        }
+        limit = read
+        return true
+    }
+
+    fun peek(): Int {
+        if (pos < limit) return buf[pos].code
+        return if (refill()) buf[pos].code else -1
+    }
+
+    private fun next(): Int {
+        if (pos < limit) return buf[pos++].code
+        return if (refill()) buf[pos++].code else -1
+    }
+
+    fun skipWhitespace() {
+        while (true) {
+            while (pos < limit) {
+                val c = buf[pos]
+                if (c != ' ' && c != '\n' && c != '\r' && c != '\t') return
+                pos++
+            }
+            if (!refill()) return
+        }
+    }
+
+    fun expectArrayStart() {
+        skipWhitespace()
+        require(next() == '['.code) { "Expected JSON array" }
+    }
+
+    fun hasNextArrayElement(first: Boolean): Boolean {
+        skipWhitespace()
+        if (first) {
+            if (peek() == ']'.code) {
+                pos++
+                skipWhitespace()
+                require(peek() == -1) { "Unexpected trailing JSON content" }
+                return false
+            }
+            return true
+        }
+        val sep = next()
+        if (sep == ']'.code) {
+            skipWhitespace()
+            require(peek() == -1) { "Unexpected trailing JSON content" }
+            return false
+        }
+        require(sep == ','.code) { "Expected ',' or ']' in JSON array" }
+        skipWhitespace()
+        require(peek() != ']'.code) { "Trailing comma in JSON array" }
+        return true
+    }
+
+    inline fun readObject(keyBuf: StringBuilder, onField: (CharSequence) -> Unit) {
+        skipWhitespace()
+        require(nextCharCode() == '{'.code) { "Expected JSON object" }
+        skipWhitespace()
+        if (peek() == '}'.code) {
+            consumePeeked()
+            return
+        }
+        while (true) {
+            skipWhitespace()
+            readStringInto(keyBuf)
+            skipWhitespace()
+            require(nextCharCode() == ':'.code) { "Expected ':' in JSON object" }
+            onField(keyBuf)
+            skipWhitespace()
+            val sep = nextCharCode()
+            if (sep == '}'.code) return
+            require(sep == ','.code) { "Expected ',' or '}' in JSON object" }
+            skipWhitespace()
+            require(peek() != '}'.code) { "Trailing comma in JSON object" }
+        }
+    }
+
+    fun nextCharCode(): Int = next()
+
+    fun consumePeeked() {
+        pos++
+    }
+
+    fun readStringInto(sb: StringBuilder) {
+        sb.setLength(0)
+        skipWhitespace()
+        require(next() == '"'.code) { "Expected JSON string" }
+        while (true) {
+            if (pos >= limit && !refill()) {
+                throw IllegalArgumentException("Unterminated JSON string")
+            }
+            var i = pos
+            val lim = limit
+            while (i < lim) {
+                val ch = buf[i]
+                if (ch == '"') {
+                    if (i > pos) sb.appendRange(buf, pos, i)
+                    pos = i + 1
+                    return
+                }
+                if (ch == '\\') {
+                    if (i > pos) sb.appendRange(buf, pos, i)
+                    pos = i + 1
+                    sb.append(readEscapeChar())
+                    break
+                }
+                require(ch >= ' ') { "Unescaped control character in JSON string" }
+                i++
+            }
+            if (i == lim) {
+                if (lim > pos) sb.appendRange(buf, pos, lim)
+                pos = lim
+            }
+        }
+    }
+
+    private fun skipString() {
+        skipWhitespace()
+        require(next() == '"'.code) { "Expected JSON string" }
+        while (true) {
+            if (pos >= limit && !refill()) {
+                throw IllegalArgumentException("Unterminated JSON string")
+            }
+            var i = pos
+            val lim = limit
+            while (i < lim) {
+                val ch = buf[i]
+                if (ch == '"') {
+                    pos = i + 1
+                    return
+                }
+                if (ch == '\\') {
+                    pos = i + 1
+                    readEscapeChar()
+                    break
+                }
+                require(ch >= ' ') { "Unescaped control character in JSON string" }
+                i++
+            }
+            if (i == lim) {
+                pos = lim
+            }
+        }
+    }
+
+    private fun readEscapeChar(): Char {
+        return when (val esc = next()) {
+            '"'.code -> '"'
+            '\\'.code -> '\\'
+            '/'.code -> '/'
+            'b'.code -> '\b'
+            'f'.code -> '\u000C'
+            'n'.code -> '\n'
+            'r'.code -> '\r'
+            't'.code -> '\t'
+            'u'.code -> {
+                var code = 0
+                repeat(4) {
+                    val d = next()
+                    val hex = when (d) {
+                        in '0'.code..'9'.code -> d - '0'.code
+                        in 'a'.code..'f'.code -> d - 'a'.code + 10
+                        in 'A'.code..'F'.code -> d - 'A'.code + 10
+                        else -> throw IllegalArgumentException("Invalid unicode escape in JSON string")
+                    }
+                    code = (code shl 4) or hex
+                }
+                code.toChar()
+            }
+            else -> throw IllegalArgumentException("Invalid escape in JSON string: $esc")
+        }
+    }
+
+    fun readPrimitiveInto(sb: StringBuilder): Boolean {
+        skipWhitespace()
+        return when (peek()) {
+            '"'.code -> {
+                readStringInto(sb)
+                true
+            }
+            '-'.code, in '0'.code..'9'.code -> {
+                sb.setLength(0)
+                readNumberInto(sb)
+                true
+            }
+            't'.code -> {
+                expectLiteral("true")
+                sb.setLength(0)
+                sb.append("true")
+                true
+            }
+            'f'.code -> {
+                expectLiteral("false")
+                sb.setLength(0)
+                sb.append("false")
+                true
+            }
+            'n'.code -> {
+                expectLiteral("null")
+                false
+            }
+            '{'.code, '['.code -> {
+                skipValue(0)
+                false
+            }
+            else -> throw IllegalArgumentException("Unexpected JSON token")
+        }
+    }
+
+    fun skipValue(depth: Int) {
+        require(depth < MAX_JSON_DEPTH) { "JSON nesting depth exceeded $MAX_JSON_DEPTH" }
+        skipWhitespace()
+        when (peek()) {
+            '{'.code -> {
+                pos++
+                skipWhitespace()
+                if (peek() == '}'.code) {
+                    pos++
+                    return
+                }
+                while (true) {
+                    skipWhitespace()
+                    skipString()
+                    skipWhitespace()
+                    require(next() == ':'.code) { "Expected ':' in JSON object" }
+                    skipValue(depth + 1)
+                    skipWhitespace()
+                    val sep = next()
+                    if (sep == '}'.code) return
+                    require(sep == ','.code) { "Expected ',' or '}' in JSON object" }
+                    skipWhitespace()
+                    require(peek() != '}'.code) { "Trailing comma in JSON object" }
+                }
+            }
+            '['.code -> {
+                pos++
+                skipWhitespace()
+                if (peek() == ']'.code) {
+                    pos++
+                    return
+                }
+                while (true) {
+                    skipValue(depth + 1)
+                    skipWhitespace()
+                    val sep = next()
+                    if (sep == ']'.code) return
+                    require(sep == ','.code) { "Expected ',' or ']' in JSON array" }
+                    skipWhitespace()
+                    require(peek() != ']'.code) { "Trailing comma in JSON array" }
+                }
+            }
+            '"'.code -> skipString()
+            't'.code -> expectLiteral("true")
+            'f'.code -> expectLiteral("false")
+            'n'.code -> expectLiteral("null")
+            '-'.code, in '0'.code..'9'.code -> readNumberInto(null)
+            else -> throw IllegalArgumentException("Unexpected JSON token")
+        }
+    }
+
+    private fun readNumberInto(sb: StringBuilder?) {
+        if (peek() == '-'.code) {
+            pos++
+            sb?.append('-')
+        }
+        val first = next()
+        if (first == '0'.code) {
+            sb?.append('0')
+            require(peek() !in '0'.code..'9'.code) { "Leading zero in JSON number" }
+        } else if (first in '1'.code..'9'.code) {
+            sb?.append(first.toChar())
+            consumeDigits(sb)
+        } else {
+            throw IllegalArgumentException("Invalid JSON number")
+        }
+        if (peek() == '.'.code) {
+            pos++
+            sb?.append('.')
+            val fracFirst = next()
+            require(fracFirst in '0'.code..'9'.code) { "Invalid fraction in JSON number" }
+            sb?.append(fracFirst.toChar())
+            consumeDigits(sb)
+        }
+        val exp = peek()
+        if (exp == 'e'.code || exp == 'E'.code) {
+            pos++
+            sb?.append(exp.toChar())
+            val sign = peek()
+            if (sign == '+'.code || sign == '-'.code) {
+                pos++
+                sb?.append(sign.toChar())
+            }
+            val expFirst = next()
+            require(expFirst in '0'.code..'9'.code) { "Invalid exponent in JSON number" }
+            sb?.append(expFirst.toChar())
+            consumeDigits(sb)
+        }
+    }
+
+    private fun consumeDigits(sb: StringBuilder?) {
+        while (true) {
+            if (pos >= limit && !refill()) return
+            var i = pos
+            val lim = limit
+            while (i < lim) {
+                val c = buf[i]
+                if (c < '0' || c > '9') {
+                    if (sb != null && i > pos) sb.appendRange(buf, pos, i)
+                    pos = i
+                    return
+                }
+                i++
+            }
+            if (sb != null && lim > pos) sb.appendRange(buf, pos, lim)
+            pos = lim
+        }
+    }
+
+    private fun expectLiteral(literal: String) {
+        for (i in 0 until literal.length) {
+            require(next() == literal[i].code) { "Expected '$literal' in JSON" }
+        }
+    }
 }

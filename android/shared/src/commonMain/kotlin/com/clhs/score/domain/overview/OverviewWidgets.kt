@@ -23,6 +23,7 @@ import com.clhs.score.shared.time.yearNumber
 import com.clhs.score.shared.text.isCanonicalUuid
 import com.clhs.score.shared.text.nameUuidFromBytes
 import com.clhs.score.data.AppSettings
+import com.clhs.score.data.IgnoreUnknownDefaultsJson
 import com.clhs.score.data.OverviewPreferences
 import com.clhs.score.data.PersonalCalendarEvent
 import com.clhs.score.data.PersonalCalendarTime
@@ -35,7 +36,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-val OverviewLayoutJson get() = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+val OverviewLayoutJson: Json get() = IgnoreUnknownDefaultsJson
 
 fun OverviewWidgetConfig.Weather.resourceKey(): String = OverviewLayoutJson.encodeToString(this)
 

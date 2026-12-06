@@ -249,49 +249,30 @@ internal fun OverviewDashboard(
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     var actionsHeight by remember { mutableStateOf(statusBarHeight + 64.dp) }
     var actionsWidth by remember { mutableStateOf(144.dp) }
-    var scrollOffset by rememberSaveable { mutableFloatStateOf(0f) }
+    val scrollOffsetState = rememberSaveable { mutableFloatStateOf(0f) }
     var gridScroll by remember { mutableStateOf<ScrollableState?>(null) }
     val headerTop = actionsHeight + OverviewSpacing.headerGap
     val expandedDateTop = headerTop + with(density) { alertsHeight.toDp() }
     val navigationClearance = LocalNavigationClearance.current
-    val editProgress by animateFloatAsState(
+    val editProgressState = animateFloatAsState(
         targetValue = if (editor.editing) 1f else 0f,
         animationSpec = PocketMotion.contentReflow(),
         label = "首頁編輯版面",
     )
-    val editingClearance = navigationClearance * editProgress.coerceIn(0f, 1f)
-    val header: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { dateHeight ->
-        Column {
-            Box {
-                Spacer(Modifier.height(lerp(
-                    expandedDateTop + dateHeight + 12.dp,
-                    actionsHeight + 12.dp,
-                    editProgress.coerceIn(0f, 1f),
-                )))
-                if (!editor.editing || editProgress < 1f) {
-                    Box(Modifier.padding(top = statusBarHeight + 8.dp).graphicsLayer {
-                        alpha = 1f - editProgress.coerceIn(0f, 1f)
-                    }) {
-                        com.clhs.score.ui.PocketBrand(dynamicColor, endPadding = (actionsWidth - 8.dp).coerceAtLeast(0.dp))
-                    }
-                }
-            }
-            AnimatedVisibility(editor.editing,
-                enter = expandVertically(PocketMotion.contentReflow(), expandFrom = Alignment.Top) +
-                    fadeIn(PocketMotion.stateChange()),
-                exit = shrinkVertically(PocketMotion.contentReflow(), shrinkTowards = Alignment.Top) +
-                    fadeOut(PocketMotion.microVisualState()),
-            ) {
-                Text("長按拖曳排列，拖曳右下角調整大小", Modifier.padding(bottom = 12.dp),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            editor.error?.let { message ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = { save() }, enabled = !editor.saving) { Text("重試") }
-                }
-            }
-        }
+    val header: @Composable (Dp) -> Unit = { dateHeight ->
+        OverviewGridHeader(
+            expandedDateTop = expandedDateTop,
+            dateHeight = dateHeight,
+            actionsHeight = actionsHeight,
+            actionsWidth = actionsWidth,
+            statusBarHeight = statusBarHeight,
+            dynamicColor = dynamicColor,
+            editing = editor.editing,
+            editProgressState = editProgressState,
+            error = editor.error,
+            saving = editor.saving,
+            onRetrySave = { save() },
+        )
     }
     BoxWithConstraints(
         Modifier.fillMaxSize()
@@ -329,41 +310,40 @@ internal fun OverviewDashboard(
                 }
             } },
         ) { padding ->
-            // Editing controls reserve a fixed viewport; normal navigation stays in the scroll extent.
-            CompositionLocalProvider(LocalNavigationClearance provides (navigationClearance - editingClearance)) {
-                Column(Modifier.fillMaxSize().padding(padding)
-                    .padding(bottom = editingClearance)
-                    .padding(horizontal = OverviewSpacing.page), horizontalAlignment = Alignment.CenterHorizontally) {
-                    when {
-                        editor.loading -> Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { LoadingIndicator() }
-                        editor.layoutError != null -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                            Text(editor.layoutError)
-                            Button(onClick = actions.retryLayout) { Text("重試") }
-                        }
-                        else -> OverviewWidgetGrid(visible, editor.editing, !editor.saving,
-                            onBeginEdit = actions.beginEdit,
-                            onMove = { id, index ->
-                                val targetId = visible.getOrNull(index)?.id
-                                actions.moveWidget(id, widgets.indexOfFirst { it.id == targetId }.coerceAtLeast(0))
-                            }, onChange = actions.putWidget, onConfigure = ::configure,
-                            onRemove = actions.removeWidget,
-                            onDuplicate = { configure(it.copy(id = UUID.randomUUID().toString())) },
-                            modifier = Modifier.widthIn(max = 1200.dp).fillMaxWidth().weight(1f),
-                            revealWidgetId = revealWidgetId, onWidgetRevealed = { revealWidgetId = null },
-                            header = { header(dateHeight) },
-                            onScrollOffsetChanged = { scrollOffset = it },
-                            onScrollStateReady = { gridScroll = it },
-                            legacyOrder = editor.legacyOrder, onVisualOrderReady = actions.prepareLayoutOrder,
-                        ) { widget ->
-                            Box(bodyMotion, propagateMinConstraints = true) {
-                                OverviewWidgetContent(widget, state, authState is AuthState.Authenticated,
-                                    editor.editing, { leave(onRequestLogin) }, { destination -> leave { onOpenDestination(destination) } },
-                                    { onDismissCwaKeyMessage(); showCwaKeyDialog = true }, onRefresh,
-                                    unreadAnnouncementIds = unreadAnnouncementIds, isReadingAvailable = isReadingAvailable,
-                                    bookmarksUiState = bookmarksUiState, onRetryBookmarks = onRetryBookmarks,
-                                    authState = authState, onRetryYouBike = onRefreshYouBike, onRetryWeather = onRefreshWeather,
-                                    onRetryPersonalCalendar = actions.retryPersonalCalendar)
-                            }
+            OverviewClearanceContainer(
+                navigationClearance = navigationClearance,
+                editProgressState = editProgressState,
+                padding = padding,
+            ) {
+                when {
+                    editor.loading -> Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { LoadingIndicator() }
+                    editor.layoutError != null -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                        Text(editor.layoutError)
+                        Button(onClick = actions.retryLayout) { Text("重試") }
+                    }
+                    else -> OverviewWidgetGrid(visible, editor.editing, !editor.saving,
+                        onBeginEdit = actions.beginEdit,
+                        onMove = { id, index ->
+                            val targetId = visible.getOrNull(index)?.id
+                            actions.moveWidget(id, widgets.indexOfFirst { it.id == targetId }.coerceAtLeast(0))
+                        }, onChange = actions.putWidget, onConfigure = ::configure,
+                        onRemove = actions.removeWidget,
+                        onDuplicate = { configure(it.copy(id = UUID.randomUUID().toString())) },
+                        modifier = Modifier.widthIn(max = 1200.dp).fillMaxWidth().weight(1f),
+                        revealWidgetId = revealWidgetId, onWidgetRevealed = { revealWidgetId = null },
+                        header = { header(dateHeight) },
+                        onScrollOffsetChanged = { scrollOffsetState.floatValue = it },
+                        onScrollStateReady = { gridScroll = it },
+                        legacyOrder = editor.legacyOrder, onVisualOrderReady = actions.prepareLayoutOrder,
+                    ) { widget ->
+                        Box(bodyMotion, propagateMinConstraints = true) {
+                            OverviewWidgetContent(widget, state, authState is AuthState.Authenticated,
+                                editor.editing, { leave(onRequestLogin) }, { destination -> leave { onOpenDestination(destination) } },
+                                { onDismissCwaKeyMessage(); showCwaKeyDialog = true }, onRefresh,
+                                unreadAnnouncementIds = unreadAnnouncementIds, isReadingAvailable = isReadingAvailable,
+                                bookmarksUiState = bookmarksUiState, onRetryBookmarks = onRetryBookmarks,
+                                authState = authState, onRetryYouBike = onRefreshYouBike, onRetryWeather = onRefreshWeather,
+                                onRetryPersonalCalendar = actions.retryPersonalCalendar)
                         }
                     }
                 }
@@ -374,7 +354,7 @@ internal fun OverviewDashboard(
         )))
         val expandedDateWidth = (maxWidth - OverviewSpacing.page * 2).coerceAtMost(1200.dp)
         OverviewDateTimeHeader(
-            state.now, scrollOffset,
+            state.now, { scrollOffsetState.floatValue },
             expandedWidth = expandedDateWidth, expandedLeft = (maxWidth - expandedDateWidth) / 2,
             expandedTop = expandedDateTop, expandedHeight = dateHeight,
             dockTop = statusBarHeight + 8.dp,
@@ -650,9 +630,9 @@ private fun OverviewAlertPanel(
                             Box(Modifier.fillMaxWidth().padding(horizontal = cardGutter)) {
                                 OverviewAlertCard(
                                     item = item,
-                                    destinationArrowAlpha = expansion.value.coerceIn(0f, 1f),
+                                    destinationArrowAlpha = { expansion.value.coerceIn(0f, 1f) },
                                     enabled = enabled,
-                                    containerAlpha = if (hasStackControl) 1f - 0.1f * expansion.value.coerceIn(0f, 1f) else 0.9f,
+                                    containerAlpha = { if (hasStackControl) 1f - 0.1f * expansion.value.coerceIn(0f, 1f) else 0.9f },
                                 ) {
                                     if (isTop && collapsed) onStackedChange(false) else onOpen(item)
                                 }
@@ -920,5 +900,110 @@ private fun SwipeableOverviewAlert(
         },
     ) {
         content()
+    }
+}
+
+@Composable
+private fun OverviewClearanceContainer(
+    navigationClearance: Dp,
+    editProgressState: State<Float>,
+    padding: PaddingValues,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val editingClearance = navigationClearance * editProgressState.value.coerceIn(0f, 1f)
+    // Editing controls reserve a fixed viewport; normal navigation stays in the scroll extent.
+    CompositionLocalProvider(LocalNavigationClearance provides (navigationClearance - editingClearance)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(bottom = editingClearance)
+                .padding(horizontal = OverviewSpacing.page),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun OverviewGridHeader(
+    expandedDateTop: Dp,
+    dateHeight: Dp,
+    actionsHeight: Dp,
+    actionsWidth: Dp,
+    statusBarHeight: Dp,
+    dynamicColor: Boolean,
+    editing: Boolean,
+    editProgressState: State<Float>,
+    error: String?,
+    saving: Boolean,
+    onRetrySave: () -> Unit,
+) {
+    Column {
+        Box {
+            Spacer(
+                Modifier.layout { _, constraints ->
+                    val fraction = editProgressState.value.coerceIn(0f, 1f)
+                    val heightPx = lerp(
+                        expandedDateTop + dateHeight + 12.dp,
+                        actionsHeight + 12.dp,
+                        fraction,
+                    ).roundToPx().coerceAtLeast(0)
+                    layout(constraints.minWidth, heightPx) {}
+                },
+            )
+            OverviewBrandOverlay(
+                editing = editing,
+                editProgressState = editProgressState,
+                statusBarHeight = statusBarHeight,
+                dynamicColor = dynamicColor,
+                actionsWidth = actionsWidth,
+            )
+        }
+        AnimatedVisibility(
+            editing,
+            enter = expandVertically(PocketMotion.contentReflow(), expandFrom = Alignment.Top) +
+                fadeIn(PocketMotion.stateChange()),
+            exit = shrinkVertically(PocketMotion.contentReflow(), shrinkTowards = Alignment.Top) +
+                fadeOut(PocketMotion.microVisualState()),
+        ) {
+            Text(
+                "長按拖曳排列，拖曳右下角調整大小",
+                Modifier.padding(bottom = 12.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        error?.let { message ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = onRetrySave, enabled = !saving) { Text("重試") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverviewBrandOverlay(
+    editing: Boolean,
+    editProgressState: State<Float>,
+    statusBarHeight: Dp,
+    dynamicColor: Boolean,
+    actionsWidth: Dp,
+) {
+    val showBrand by remember(editing) {
+        derivedStateOf { !editing || editProgressState.value < 1f }
+    }
+    if (showBrand) {
+        Box(
+            Modifier
+                .padding(top = statusBarHeight + 8.dp)
+                .graphicsLayer { alpha = 1f - editProgressState.value.coerceIn(0f, 1f) },
+        ) {
+            com.clhs.score.ui.PocketBrand(
+                dynamicColor,
+                endPadding = (actionsWidth - 8.dp).coerceAtLeast(0.dp),
+            )
+        }
     }
 }

@@ -1,9 +1,12 @@
 package com.clhs.score.reminders
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.util.Log
 import com.clhs.score.notifications.CurrentCourseNotifications
 import com.clhs.score.notifications.CourseNotificationRefreshOutcome
+import com.clhs.score.widget.ScheduleWidgetReceiver
 import com.clhs.score.widget.syncAllScheduleWidgets
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -68,7 +71,12 @@ internal object AlarmReliabilityCoordinator {
         lastState = null
         val courseSucceeded = runCourseRefresh(context, reason)
         try {
-            syncAllScheduleWidgets(context, alarmReason = reason)
+            val hasWidgets = AppWidgetManager.getInstance(context)
+                .getAppWidgetIds(ComponentName(context, ScheduleWidgetReceiver::class.java))
+                .isNotEmpty()
+            if (hasWidgets) {
+                syncAllScheduleWidgets(context, alarmReason = reason)
+            }
             if (courseSucceeded) lastState = state
         } catch (error: CancellationException) {
             throw error

@@ -3,18 +3,23 @@ package com.clhs.score.data
 import com.clhs.score.shared.time.LOCAL_DATE_TIME_MIN
 import com.clhs.score.shared.time.LocalDate
 import com.clhs.score.shared.time.LocalDateTime
+import com.clhs.score.shared.time.LocalTime
 import com.clhs.score.shared.time.at
 import com.clhs.score.shared.time.compareTo
 import com.clhs.score.shared.time.datePart
 import com.clhs.score.shared.time.dayOfWeekOf
 import com.clhs.score.shared.time.epochDay
+import com.clhs.score.shared.time.hourNumber
 import com.clhs.score.shared.time.localTimeOf
+import com.clhs.score.shared.time.minuteNumber
 import com.clhs.score.shared.time.nextOrSame
 import com.clhs.score.shared.time.parseLocalDate
 import com.clhs.score.shared.time.parseLocalTime
+import com.clhs.score.shared.time.parseLocalTimeOrNull
 import com.clhs.score.shared.time.shiftDays
 import kotlin.jvm.JvmName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -23,11 +28,27 @@ import kotlinx.serialization.json.contentOrNull
 
 @Serializable
 data class PeriodTime(val start: String, val end: String) {
-    val singleLine: String get() = "$start-$end"
-    val multiLine: String get() = "$start\n$end"
+    @Transient
+    val startTime: LocalTime? = parseLocalTimeOrNull(start)
+
+    @Transient
+    val endTime: LocalTime? = parseLocalTimeOrNull(end)
+
+    @Transient
+    val interval: Pair<LocalTime, LocalTime>? =
+        if (startTime != null && endTime != null && startTime < endTime) startTime to endTime else null
+
+    @Transient
+    val endMinutes: Int? = endTime?.let { it.hourNumber() * 60 + it.minuteNumber() }
+
+    @Transient
+    val singleLine: String = "$start-$end"
+
+    @Transient
+    val multiLine: String = "$start\n$end"
 }
 
-val PERIOD_TIMES get() = listOf(
+val PERIOD_TIMES = listOf(
     PeriodTime("08:10", "09:00"),
     PeriodTime("09:10", "10:00"),
     PeriodTime("10:10", "11:00"),
