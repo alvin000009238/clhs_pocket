@@ -177,40 +177,7 @@ struct CalendarListView: View {
         }
         return PocketCard(padding: 12) {
             VStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    Button { jumping = true } label: {
-                        HStack(spacing: 4) {
-                            Text("\(String(parts.year)) 年 \(parts.month) 月")
-                                .font(PocketFont.cardTitle)
-                                .monospacedDigit()
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.6)
-                                .contentTransition(.numericText())
-                            Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).accessibilityHidden(true)
-                        }
-                        .foregroundStyle(PocketColor.onSurface)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(String(parts.year)) 年 \(parts.month) 月")
-                    .accessibilityHint("選擇日期")
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("calendar-title")
-                    Spacer(minLength: 4)
-                    if selectedDay != today {
-                        Button("回到今天") { select(today) }
-                            .font(.subheadline.weight(.medium))
-                            .accessibilityIdentifier("calendar-today")
-                    }
-                    Group {
-                        Button("上個月", systemImage: "chevron.left") { step(-1) }
-                            .accessibilityIdentifier("calendar-previous")
-                        Button("下個月", systemImage: "chevron.right") { step(1) }
-                            .accessibilityIdentifier("calendar-next")
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.circle)
-                }
+                monthHeader("\(String(parts.year)) 年 \(parts.month) 月")
                 HStack(spacing: 0) {
                     ForEach(CalendarAgenda.weekdayNames, id: \.self) { name in
                         Text(name)
@@ -238,6 +205,52 @@ struct CalendarListView: View {
                         withAnimation(reduceMotion ? nil : .snappy) { step(value.translation.width < 0 ? 1 : -1) }
                     }
                 )
+            }
+        }
+    }
+
+    private func monthHeader(_ title: String) -> some View {
+        let date = Button { jumping = true } label: {
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(PocketFont.cardTitle)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).accessibilityHidden(true)
+            }
+            .foregroundStyle(PocketColor.onSurface)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityHint("選擇日期")
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("calendar-title")
+
+        let controls = HStack(spacing: 8) {
+            if selectedDay != today {
+                Button("回到今天") { select(today) }
+                    .font(.subheadline.weight(.medium))
+                    .accessibilityIdentifier("calendar-today")
+            }
+            Group {
+                Button("上個月", systemImage: "chevron.left") { step(-1) }
+                    .accessibilityIdentifier("calendar-previous")
+                Button("下個月", systemImage: "chevron.right") { step(1) }
+                    .accessibilityIdentifier("calendar-next")
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.circle)
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                date.fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 4)
+                controls.fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                date
+                controls.frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
     }
