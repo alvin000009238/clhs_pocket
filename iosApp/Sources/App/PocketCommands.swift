@@ -16,9 +16,10 @@ struct PocketCommands: Commands {
                     .disabled(!canNavigate)
             }
             Divider()
+            // Opening 搜尋 closes sheets, so it waits while a personal event has unsaved changes.
             Button("搜尋") { open(.campus, routes: [.campusSearch]) }
                 .keyboardShortcut("f", modifiers: .command)
-                .disabled(!canNavigate)
+                .disabled(!canNavigate || model.unsavedEditor != nil)
             Button("重新整理") {
                 let refresh = screenRefresh
                 Task { if let refresh { await refresh.run() } else { await model.refreshLiveData(force: true) } }
