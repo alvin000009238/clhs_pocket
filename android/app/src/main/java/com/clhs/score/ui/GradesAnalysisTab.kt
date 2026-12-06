@@ -571,8 +571,10 @@ private fun ExamDifficultySection(summary: ExamDifficultySummary) {
         summary.hardestSubject?.let {
             DifficultyCard("班均最低", it.subjectName, "%.1f 分".format(it.classAverageValue))
         }
-        if (summary.highestSpreadSubject != null && summary.highestSpread != null) {
-            DifficultyCard("標準差最大", summary.highestSpreadSubject.subjectName, "%.1f 分".format(summary.highestSpread))
+        val spreadSubject = summary.highestSpreadSubject
+        val spread = summary.highestSpread
+        if (spreadSubject != null && spread != null) {
+            DifficultyCard("標準差最大", spreadSubject.subjectName, "%.1f 分".format(spread))
         }
         summary.easiestSubject?.let {
             DifficultyCard("班均最高", it.subjectName, "%.1f 分".format(it.classAverageValue))
