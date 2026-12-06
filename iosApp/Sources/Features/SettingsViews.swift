@@ -376,6 +376,7 @@ struct DataSettingsView: View {
     @State private var exporting = false
     @State private var exported: PocketSettingsFile?
     @State private var confirmingDelete = false
+    @State private var deleting = false
     @State private var confirmingClearEvents = false
     @State private var message: String?
     @State private var pendingImport: PendingImport?
@@ -451,13 +452,25 @@ struct DataSettingsView: View {
                     }
             }
             Section {
+                if deleting {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("正在刪除資料…").foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("data-deleting")
+                }
                 Button("刪除這台裝置上的資料", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                    .disabled(deleting)
                     .accessibilityIdentifier("data-delete")
                 .confirmationDialog("刪除這台裝置上的所有資料？", isPresented: $confirmingDelete, titleVisibility: .visible) {
                     Button("刪除資料", role: .destructive) {
+                        deleting = true
+                        message = nil
                         Task {
                             message = await model.deleteAllData()
                                 ? "已刪除資料並登出。" : "部分資料未能刪除，請再試一次。"
+                            deleting = false
                         }
                     }
                     .accessibilityIdentifier("data-delete-confirm")
