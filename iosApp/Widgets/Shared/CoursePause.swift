@@ -22,6 +22,8 @@ enum CoursePause {
 @MainActor
 enum CoursePauseHandler {
     static var apply: ((Bool) async -> Void)?
+    /// Installed by the app: routes to 課表 through the app's own link handling and App Lock.
+    static var openSchedule: (() -> Void)?
 }
 
 /// 「暫停一日」 on the Live Activity and the Control Center toggle. It never reads credentials
@@ -56,7 +58,9 @@ struct OpenScheduleControlIntent: AppIntent {
     static let isDiscoverable = false
     static let openAppWhenRun = true
 
-    func perform() async throws -> some IntentResult & OpensIntent {
-        .result(opensIntent: OpenURLIntent(PocketPlatformID.scheduleLink))
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        CoursePauseHandler.openSchedule?()
+        return .result()
     }
 }

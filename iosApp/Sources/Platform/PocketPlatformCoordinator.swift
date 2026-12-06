@@ -90,6 +90,7 @@ final class PocketPlatformCoordinator: NSObject {
     func didFinishLaunching() {
         UNUserNotificationCenter.current().delegate = self
         CoursePauseHandler.apply = { paused in await PocketPlatformCoordinator.shared.setCoursePause(paused) }
+        CoursePauseHandler.openSchedule = { PocketPlatformCoordinator.shared.handle(url: PocketPlatformID.scheduleLink) }
         SystemNotificationScheduler.registerCategories()
         // The handler is main-actor code, so it is delivered on the main queue: iOS would otherwise
         // call it on a background queue, where Swift 6 aborts a main-actor closure. The expiration
