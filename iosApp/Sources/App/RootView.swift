@@ -49,6 +49,7 @@ struct RootView: View {
 /// Four top-level destinations, each owning an independent navigation stack.
 struct PocketShell: View {
     @Environment(AppModel.self) private var model
+    @Namespace private var announcementZoom
 
     var body: some View {
         @Bindable var model = model
@@ -75,6 +76,7 @@ struct PocketShell: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .environment(\.announcementZoom, announcementZoom)
         .modifier(TabBarMinimizeOnScroll())
         .sheet(isPresented: $model.showingPersonal) {
             PersonalView()
@@ -98,9 +100,20 @@ struct PocketShell: View {
     @ViewBuilder
     private func destination(for route: PocketRoute) -> some View {
         switch route {
-        case .announcements: AnnouncementListView()
+        case .announcements:
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                AdaptiveAnnouncementView()
+            } else {
+                AnnouncementListView()
+            }
         case .calendar: CalendarListView()
-        case .announcement(let id): AnnouncementDetailView(id: id)
+        case .announcement(let id, let source):
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                AdaptiveAnnouncementView(initialSelection: id, source: source)
+            } else {
+                AnnouncementDetailView(id: id)
+                    .modifier(AnnouncementZoom(destination: id, source: source))
+            }
         case .attendance: StudentRecordsView(kind: .attendance)
         case .merits: StudentRecordsView(kind: .merits)
         case .subject(let exam, let name): SubjectDetailView(examValue: exam, name: name)

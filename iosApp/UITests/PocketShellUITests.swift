@@ -772,7 +772,7 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["announcement-share"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["announcement-original"].exists)
         capture("49c-announcement-pinned-detail")
-        app.navigationBars.buttons.firstMatch.tap()
+        leaveAnnouncements()
         XCTAssertTrue(app.buttons["campus-公告"].waitForExistence(timeout: 5))
 
         app.buttons["campus-公告"].tap()
@@ -800,7 +800,7 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.buttons["announcement-bookmark"].waitForExistence(timeout: 5))
         app.buttons["announcement-bookmark"].tap()
         capture("52-announcement-detail")
-        app.navigationBars.buttons.firstMatch.tap()
+        if !announcementFilter().isHittable { leaveAnnouncements() }
         let filter = announcementFilter()
         XCTAssertNotEqual(filter.buttons.element(boundBy: 1).label, unreadBefore)
         filter.buttons["收藏"].tap()
@@ -808,7 +808,11 @@ final class PocketShellUITests: XCTestCase {
         capture("53-announcements-bookmarked")
         app.segmentedControls["announcement-filter"].buttons["全部"].tap()
 
-        tab("校園").tap()
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            leaveAnnouncements()
+        } else {
+            tab("校園").tap()
+        }
         XCTAssertTrue(app.buttons["campus-行事曆"].waitForExistence(timeout: 5))
         app.buttons["campus-行事曆"].tap()
         XCTAssertTrue(app.buttons["calendar-title"].waitForExistence(timeout: 5))
@@ -884,6 +888,99 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 5))
     }
 
+    func testCampusAdaptiveAnnouncementAndCalendar() {
+        XCUIDevice.shared.orientation = .portrait
+        launch(onboarded: true, session: "demo", extra: ["-demoPersonalEvents", "YES", "-demoSchoolSystemCard", "YES"])
+        tab("校園").tap()
+        let hub = app.buttons["campus-公告"]
+        XCTAssertTrue(hub.waitForExistence(timeout: 10))
+        let isAccessibilityText = ProcessInfo.processInfo.environment["CONTENT_SIZE"]?.contains("Accessibility") == true
+        if UIDevice.current.userInterfaceIdiom == .pad && !isAccessibilityText {
+            let pinned = app.buttons["campus-pinned"]
+            let merits = app.buttons["campus-獎懲"]
+            XCTAssertTrue(pinned.exists)
+            XCTAssertTrue(merits.exists)
+            XCTAssertLessThan(pinned.frame.maxX, hub.frame.minX)
+            XCTAssertEqual(hub.frame.minY, merits.frame.minY, accuracy: 1)
+        }
+        capture("campus-hub")
+        captureLandscapeOnPad("campus-hub-landscape")
+        let portal = app.buttons["campus-school-system"]
+        reveal(portal)
+        XCTAssertTrue(portal.isHittable)
+        capture("campus-portal")
+        for _ in 0..<5 where !hub.isHittable { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(hub.isHittable)
+        hub.tap()
+
+        let filter = announcementFilter()
+        XCTAssertTrue(filter.waitForExistence(timeout: 10))
+        let first = announcementRow("announcement-45055")
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        capture("announcements-list")
+        first.tap()
+        let title = app.staticTexts["announcement-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        let firstTitle = title.label
+        capture("announcements-detail")
+        XCTAssertTrue(app.descendants(matching: .any)["announcement-share"].exists)
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCTAssertTrue(filter.isHittable, "opening the detail leaves the filters visible")
+            XCTAssertLessThan(filter.frame.maxX, title.frame.minX)
+            let second = announcementRow("announcement-45072")
+            XCTAssertTrue(second.waitForExistence(timeout: 5))
+            second.tap()
+            XCTAssertTrue(waitUntil { title.exists && title.label != firstTitle })
+            XCTAssertTrue(filter.isHittable)
+            leaveAnnouncements()
+        } else {
+            XCTAssertFalse(filter.isHittable, "the phone pushes the detail")
+            leaveAnnouncements()
+            XCTAssertTrue(filter.waitForExistence(timeout: 5))
+            leaveAnnouncements()
+        }
+        let calendar = app.buttons["campus-行事曆"]
+        XCTAssertTrue(calendar.waitForExistence(timeout: 5))
+        calendar.tap()
+        let day = app.buttons["day-2026-11-19"]
+        XCTAssertTrue(day.waitForExistence(timeout: 5))
+        day.tap()
+        let add = app.buttons["calendar-add"]
+        let dayHeading = app.staticTexts["calendar-day-header"]
+        XCTAssertTrue(dayHeading.waitForExistence(timeout: 5))
+        XCTAssertTrue(dayHeading.label.contains("11月19日"))
+        XCTAssertEqual(add.label, "於 11月19日新增")
+        XCTAssertLessThan(add.frame.maxY, day.frame.minY, "新增 stays in the toolbar, clear of the events")
+        capture("calendar-month")
+        let dayPane = app.descendants(matching: .any)["calendar-day-pane"].firstMatch
+        if dayPane.exists {
+            XCTAssertLessThan(day.frame.maxX, dayHeading.frame.minX)
+        }
+        app.buttons["calendar-mode-agenda"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["calendar-agenda"].firstMatch.waitForExistence(timeout: 5))
+        if dayPane.exists {
+            let yesterday = app.buttons["agenda-day-2026-11-18"]
+            let agenda = app.descendants(matching: .any)["calendar-agenda"].firstMatch
+            for _ in 0..<5 where !yesterday.isHittable { agenda.swipeDown(velocity: .slow) }
+            XCTAssertTrue(yesterday.isHittable)
+            yesterday.tap()
+            XCTAssertTrue(dayHeading.label.contains("11月18日"))
+            XCTAssertEqual(add.label, "於 11月18日新增")
+        }
+        capture("calendar-agenda")
+        add.tap()
+        XCTAssertTrue(app.textFields["editor-title"].waitForExistence(timeout: 5))
+    }
+
+    private func leaveAnnouncements() {
+        let back = app.buttons["BackButton"].firstMatch
+        if back.isHittable {
+            back.tap()
+        } else {
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+    }
+
     func testAnnouncementsScrollEveryPageFilterSearchAndRemind() {
         launch(onboarded: true, session: "demo", extra: ["-demoAnnouncementLoadMoreFailure", "YES"])
         tab("校園").tap()
@@ -895,12 +992,13 @@ final class PocketShellUITests: XCTestCase {
 
         // The second page fails once: the footer offers a retry instead of loading in a loop.
         let retry = app.buttons["announcements-load-more-retry"]
-        for _ in 0..<12 where !(retry.exists && retry.isHittable) { app.swipeUp() }
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<12 where !(retry.exists && retry.isHittable) { list.swipeUp() }
         XCTAssertTrue(retry.waitForExistence(timeout: 5))
         capture("71-announcements-load-more-error")
         retry.tap()
         let end = app.staticTexts["announcements-end"]
-        for _ in 0..<30 where !end.exists { app.swipeUp() }
+        for _ in 0..<30 where !end.exists { list.swipeUp() }
         XCTAssertTrue(end.waitForExistence(timeout: 5), "scrolling reaches the last page")
         capture("72-announcements-end")
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "announcement-4"))
@@ -911,7 +1009,7 @@ final class PocketShellUITests: XCTestCase {
         late?.tap()
         XCTAssertTrue(app.buttons["announcement-bookmark"].waitForExistence(timeout: 5))
         app.buttons["announcement-bookmark"].tap()
-        app.navigationBars.buttons.firstMatch.tap()
+        if UIDevice.current.userInterfaceIdiom != .pad { leaveAnnouncements() }
         XCTAssertTrue(app.buttons["announcements-top"].waitForExistence(timeout: 5))
         app.buttons["announcements-top"].tap()
 
@@ -951,7 +1049,7 @@ final class PocketShellUITests: XCTestCase {
         capture("77-announcement-reminders")
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.segmentedControls["announcement-filter"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons.firstMatch.tap()
+        leaveAnnouncements()
 
         let searchButton = app.buttons["搜尋公告與行事曆"].firstMatch
         XCTAssertTrue(searchButton.waitForExistence(timeout: 5))
@@ -1027,8 +1125,9 @@ final class PocketShellUITests: XCTestCase {
         pin.tap()
         XCTAssertTrue(waitUntil { pin.label == "取消釘選到校園頁" }, pin.label)
         capture("95-announcement-pinned")
-        app.navigationBars.buttons.firstMatch.tap()
-        tab("校園").tap()
+        let hasVisibleList = announcementFilter().isHittable
+        leaveAnnouncements()
+        if !hasVisibleList { tab("校園").tap() }
         let hero = app.buttons["campus-pinned"]
         XCTAssertTrue(hero.waitForExistence(timeout: 5))
         XCTAssertTrue(waitUntil { hero.label.contains("釘選公告") }, hero.label)
@@ -1043,7 +1142,7 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(waitUntil { pin.label == "取消釘選到校園頁" }, pin.label)
         bookmark.tap()
         XCTAssertTrue(waitUntil { !pin.exists }, "removing the bookmark removes the pin")
-        app.navigationBars.buttons.firstMatch.tap()
+        leaveAnnouncements()
         XCTAssertTrue(hero.waitForExistence(timeout: 5))
         XCTAssertTrue(waitUntil { hero.label.contains("置頂公告") }, hero.label)
 
