@@ -24,8 +24,22 @@ final class DuoTourUITests: XCTestCase {
         ] + extra
         app.terminate()
         app.launch()
-        if onboarded, app.buttons["onboarding-next"].waitForExistence(timeout: 2) { app.terminate(); app.launch() }
+        // A process iOS prewarmed without these arguments shows the wrong onboarding state; relaunch it.
+        let onboarding = app.buttons["onboarding-next"]
+        if onboarded ? onboarding.waitForExistence(timeout: 2) : !onboarding.waitForExistence(timeout: 5) {
+            app.terminate()
+            app.launch()
+        }
         sleep(1)
+    }
+
+    private func waitForAny(_ elements: [XCUIElement], timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if elements.contains(where: \.exists) { return true }
+            usleep(250_000)
+        } while Date() < deadline
+        return false
     }
 
     private func tab(_ title: String) -> XCUIElement {
@@ -146,7 +160,12 @@ final class DuoTourUITests: XCTestCase {
         capture("51-onboarding-account")
         tap(app.buttons["onboarding-login"], "login"); capture("52-login")
         rotate(other); capture("52b-login-rotated"); rotate(orientation)
-        app.buttons["取消"].firstMatch.tap()
+        // A process iOS prewarmed without the launch arguments shows the school login (關閉) instead of the demo form (取消).
+        let cancel = app.buttons["取消"].firstMatch
+        let close = app.buttons["關閉"].firstMatch
+        XCTAssertTrue(waitForAny([cancel, close], timeout: 10), "login sheet shows a close control")
+        (cancel.exists ? cancel : close).tap()
+        XCTAssertTrue(app.buttons["onboarding-login"].waitForExistence(timeout: 5), "closing the login returns to onboarding")
         launch(extra: ["-appLockEnabled", "YES", "-lockAuth", "manual"])
         capture("53-lock")
     }

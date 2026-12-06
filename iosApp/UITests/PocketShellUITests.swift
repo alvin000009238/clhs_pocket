@@ -740,8 +740,13 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["選擇週次"].waitForExistence(timeout: 5))
         app.navigationBars["選擇週次"].buttons["關閉"].tap()
         XCTAssertEqual(app.staticTexts["schedule-range"].label, range)
+        XCTAssertTrue(app.navigationBars["選擇週次"].waitForNonExistence(timeout: 5))
         app.buttons["schedule-next-week"].tap()
-        XCTAssertNotEqual(app.staticTexts["schedule-range"].label, range, "a tap still moves one week")
+        let rangeText = app.staticTexts["schedule-range"]
+        XCTAssertTrue(
+            waitUntil(timeout: 5, { rangeText.label != range }),
+            "a tap after the long press still moves one week"
+        )
 
         app.buttons["schedule-display-mode"].tap()
         XCTAssertFalse(app.buttons["schedule-day-3"].exists, "整週 is back")
@@ -1048,8 +1053,10 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.buttons["announcement-bookmark"].waitForExistence(timeout: 5))
         app.buttons["announcement-bookmark"].tap()
         if UIDevice.current.userInterfaceIdiom != .pad { leaveAnnouncements() }
-        XCTAssertTrue(app.buttons["announcements-top"].waitForExistence(timeout: 5))
-        app.buttons["announcements-top"].tap()
+        // Beside an open detail, the split view exposes the floating button without the button trait.
+        let top = app.descendants(matching: .any)["announcements-top"].firstMatch
+        XCTAssertTrue(top.waitForExistence(timeout: 5))
+        top.tap()
 
         app.buttons["announcements-menu"].tap()
         XCTAssertTrue(app.buttons["announcements-filters"].waitForExistence(timeout: 5))

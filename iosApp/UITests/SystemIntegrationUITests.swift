@@ -106,10 +106,17 @@ final class SystemIntegrationUITests: XCTestCase {
         capture("link-discard-prompt")
         // A compact confirmation drops its cancel button; tapping outside it is 繼續編輯.
         let keep = app.buttons["editor-keep"].firstMatch
-        if keep.exists, keep.isHittable {
-            keep.tap()
-        } else {
-            app.navigationBars["新增行程"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let outside = app.otherElements["PopoverDismissRegion"].firstMatch
+        for _ in 0..<3 where discard.exists {
+            sleep(1)
+            if keep.exists, keep.isHittable {
+                keep.tap()
+            } else if outside.exists {
+                outside.tap()
+            } else {
+                app.navigationBars["新增行程"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            }
+            _ = waitUntil(timeout: 3) { !discard.exists }
         }
         XCTAssertTrue(waitUntil { !discard.exists })
         XCTAssertEqual(field.value as? String, "草稿")
