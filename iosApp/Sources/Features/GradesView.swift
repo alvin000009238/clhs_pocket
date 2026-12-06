@@ -86,7 +86,8 @@ struct GradesView: View {
         .task(id: "\(report.examValue)#\(creditsRevision)") {
             creditsJson = await model.account?.simulatorCredits(examValue: report.examValue)
         }
-        .task(id: report.examValue + (report.isLoaded ? "" : "?")) {
+        // Also re-run once the account and exam list arrive: a cold-launch link asks before either exists.
+        .task(id: "\(report.examValue)\(report.isLoaded ? "" : "?")#\(model.account != nil)#\(source.gradeTerms().count)") {
             guard !report.isLoaded, !report.examValue.isEmpty, let live = model.account else { return }
             loadingExam = true
             await live.loadReport(examValue: report.examValue)
