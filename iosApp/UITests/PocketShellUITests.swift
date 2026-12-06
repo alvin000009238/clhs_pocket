@@ -1204,7 +1204,7 @@ final class PocketShellUITests: XCTestCase {
         let field = app.textFields["editor-title"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["editor-save"].isEnabled, "a personal event needs a title")
-        field.tap()
+        focus(field)
         field.typeText("讀書會")
         capture("91-calendar-editor")
         // Typing can still be committing when the tap lands; save once the title has reached the form.
@@ -1666,6 +1666,15 @@ final class PocketShellUITests: XCTestCase {
 
     /// Polls a condition until it holds or the timeout passes; returns whether it held.
     @discardableResult
+    /// Taps a text field until it holds keyboard focus; a tap during the sheet's presentation can be dropped.
+    private func focus(_ field: XCUIElement) {
+        for _ in 0..<3 {
+            field.tap()
+            if waitUntil(timeout: 3, { field.value(forKey: "hasKeyboardFocus") as? Bool == true }) { return }
+        }
+        XCTFail("\(field.identifier) never received keyboard focus")
+    }
+
     private func waitUntil(timeout: TimeInterval = 10, _ condition: @escaping () -> Bool) -> Bool {
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
         return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
