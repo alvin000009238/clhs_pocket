@@ -24,7 +24,7 @@ Paths below are relative to the repository root.
 | Unit / framework tests | `android/app/src/test/`, `android/app/src/androidTest/` |
 | Preview data | `android/app/src/main/java/com/clhs/score/data/FakeData.kt`, `android/app/src/main/java/com/clhs/score/ui/ScorePreviews.kt` |
 | Build / release automation | `android/`, `.github/workflows/` |
-| Performance benchmarks, Compose stability & font subsetting | `android/scripts/`, `android/app/compose-stability.conf`, `android/app/src/test/java/com/clhs/score/microbench/HotPathMicrobenchmarkTest.kt`; [performance report](docs/performance/performance-report.md) |
+| Performance benchmarks, Compose stability & font subsetting | `android/scripts/`, `android/app/compose-stability.conf`, `android/app/src/test/java/com/clhs/score/microbench/HotPathMicrobenchmarkTest.kt` |
 
 ## Read only the relevant guide
 
