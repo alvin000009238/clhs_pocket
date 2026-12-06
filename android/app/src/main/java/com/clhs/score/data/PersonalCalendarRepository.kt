@@ -1,5 +1,6 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -7,7 +8,9 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -23,13 +26,14 @@ private val calendarKey = stringPreferencesKey("calendar")
 private val importedCountdownIdsKey = stringSetPreferencesKey("imported_countdown_ids")
 private val calendarJson = Json { encodeDefaults = true }
 
+@Immutable
 @Serializable
 private data class PersonalCalendarFile(val version: Int, val events: List<PersonalCalendarEvent>)
 
 class PersonalCalendarRepository internal constructor(private val store: DataStore<Preferences>) {
     constructor(context: Context) : this(context.applicationContext.personalCalendarDataStore)
 
-    val events: Flow<List<PersonalCalendarEvent>> = store.data.map(::read)
+    val events: Flow<List<PersonalCalendarEvent>> = store.data.map(::read).flowOn(Dispatchers.Default)
 
     internal suspend fun importLegacyCountdowns(imports: List<PersonalCalendarEvent>) {
         if (imports.isEmpty()) return

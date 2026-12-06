@@ -15,7 +15,7 @@ import java.security.MessageDigest
 
 class UpdateApkDownloader(
     private val cacheDirectory: File,
-    private val client: OkHttpClient = OkHttpClient(),
+    private val client: OkHttpClient = defaultClient,
 ) {
     suspend fun removeInstalledUpdate(
         installedVersionCode: Long,
@@ -79,6 +79,11 @@ class UpdateApkDownloader(
 
     private companion object {
         const val FINAL_APK_NAME = "clhs-score-update.apk"
+
+        val defaultClient: OkHttpClient = PublicNetworkClients.httpClient.newBuilder()
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
     }
 }
 

@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.Json
 import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -37,16 +36,46 @@ internal data class ScheduleSnapshotPointer(val studentNo: String, val purpose: 
 @Entity(tableName = "schedule_imports")
 internal data class ScheduleImportMarker(@PrimaryKey val studentNo: String)
 
+internal data class ScheduleSnapshotMeta(
+    val id: String,
+    val studentNo: String,
+    val cacheKey: String,
+    val weekStart: String?,
+    val capturedAt: Long,
+    val semesterId: String?,
+    val baselineOnly: Boolean,
+)
+
 @Dao
 internal abstract class ScheduleSnapshotDao {
     @Query("SELECT * FROM schedule_snapshots WHERE studentNo = :student")
     abstract suspend fun rows(student: String): List<ScheduleSnapshotRow>
+    @Query("SELECT id, studentNo, cacheKey, weekStart, capturedAt, semesterId, baselineOnly FROM schedule_snapshots WHERE studentNo = :student")
+    abstract suspend fun rowMeta(student: String): List<ScheduleSnapshotMeta>
+    @Query("SELECT * FROM schedule_snapshots WHERE id = :id LIMIT 1")
+    abstract suspend fun rowById(id: String): ScheduleSnapshotRow?
+    @Query("SELECT * FROM schedule_snapshots WHERE studentNo = :student AND id = :id LIMIT 1")
+    abstract suspend fun rowForStudentById(student: String, id: String): ScheduleSnapshotRow?
+    @Query("SELECT * FROM schedule_snapshots WHERE id IN (:ids)")
+    abstract suspend fun rowsByIds(ids: List<String>): List<ScheduleSnapshotRow>
+    @Query("SELECT * FROM schedule_snapshots WHERE studentNo = :student AND cacheKey = :cacheKey AND baselineOnly = 0 ORDER BY capturedAt DESC")
+    abstract suspend fun rowsForCacheKey(student: String, cacheKey: String): List<ScheduleSnapshotRow>
+    @Query("SELECT * FROM schedule_snapshots WHERE studentNo = :student AND cacheKey = :cacheKey AND baselineOnly = 0 ORDER BY capturedAt DESC LIMIT 1")
+    abstract suspend fun latestRowForCacheKey(student: String, cacheKey: String): ScheduleSnapshotRow?
+    @Query("SELECT * FROM schedule_snapshots WHERE studentNo = :student AND cacheKey = :cacheKey AND baselineOnly = 0 AND ((:weekStart IS NULL AND weekStart IS NULL) OR weekStart = :weekStart) ORDER BY capturedAt DESC LIMIT 1")
+    abstract suspend fun latestRowForSelection(student: String, cacheKey: String, weekStart: String?): ScheduleSnapshotRow?
     @Query("SELECT * FROM schedule_pointers")
     abstract suspend fun pointers(): List<ScheduleSnapshotPointer>
-    @Query("SELECT * FROM schedule_snapshots")
-    abstract fun observeRows(): Flow<List<ScheduleSnapshotRow>>
-    @Query("SELECT * FROM schedule_pointers")
-    abstract fun observePointers(): Flow<List<ScheduleSnapshotPointer>>
+    @Query("SELECT * FROM schedule_pointers WHERE purpose = :purpose LIMIT 1")
+    abstract suspend fun pointerByPurpose(purpose: String): ScheduleSnapshotPointer?
+    @Query("SELECT * FROM schedule_pointers WHERE studentNo = :student AND purpose = :purpose LIMIT 1")
+    abstract suspend fun pointer(student: String, purpose: String): ScheduleSnapshotPointer?
+    @Query("SELECT * FROM schedule_pointers WHERE studentNo = :student")
+    abstract suspend fun pointersForStudent(student: String): List<ScheduleSnapshotPointer>
+    @Query("SELECT COUNT(*) FROM schedule_snapshots")
+    abstract fun observeRowCount(): Flow<Int>
+    @Query("SELECT COUNT(*) FROM schedule_pointers")
+    abstract fun observePointerCount(): Flow<Int>
     @Query("SELECT COUNT(*) FROM schedule_imports WHERE studentNo = :student")
     abstract suspend fun imported(student: String): Int
     @Upsert abstract suspend fun putRows(rows: List<ScheduleSnapshotRow>)
@@ -70,32 +99,41 @@ internal abstract class ScheduleSnapshotDao {
         importedStudent: String?, replaceWidget: Boolean, shouldCommit: () -> Boolean) {
         if (!shouldCommit()) throw CancellationException("Session changed")
         if (importedStudent != null && imported(importedStudent) != 0) return
-        val safeRows = rows.map { incoming ->
-            val previous = this.rows(incoming.studentNo).firstOrNull { it.id == incoming.id }
-            if (previous != null && previous.capturedAt > incoming.capturedAt) previous
-            else incoming.copy(baselineOnly = incoming.baselineOnly && previous?.baselineOnly != false)
+        if (rows.isNotEmpty()) {
+            val existingById = if (rows.size <= 500) {
+                rowsByIds(rows.map { it.id }).associateBy { it.id }
+            } else {
+                rows.map { it.id }.chunked(500).flatMap { rowsByIds(it) }.associateBy { it.id }
+            }
+            val safeRows = rows.map { incoming ->
+                val previous = existingById[incoming.id]
+                if (previous != null && previous.capturedAt > incoming.capturedAt) previous
+                else incoming.copy(baselineOnly = incoming.baselineOnly && previous?.baselineOnly != false)
+            }
+            val baseRows = safeRows.filter { it.semesterId == null }
+            val weekRows = safeRows.filter { it.semesterId != null }
+            if (baseRows.isNotEmpty()) putRows(baseRows)
+            if (weekRows.isNotEmpty()) putRows(weekRows)
         }
-        putRows(safeRows.filter { it.semesterId == null })
-        putRows(safeRows.filter { it.semesterId != null })
         if (replaceWidget) clearWidget()
-        putPointers(pointers)
+        if (pointers.isNotEmpty()) putPointers(pointers)
         if (importedStudent != null) markImported(ScheduleImportMarker(importedStudent))
         if (!shouldCommit()) throw CancellationException("Session changed")
     }
 
     @Transaction open suspend fun pruneRetained(student: String) {
-        val rows = rows(student)
-        val pointers = pointers()
-        val unique = rows.associateBy { it.id }.values
-        val newest = unique.filterNot { it.baselineOnly }.groupBy { it.cacheKey to it.weekStart }
+        val rows = rowMeta(student)
+        val pointers = pointersForStudent(student)
+        val unique = rows.associateBy { it.id }
+        val newest = unique.values.filterNot { it.baselineOnly }.groupBy { it.cacheKey to it.weekStart }
             .values.map { versions -> versions.maxBy { it.capturedAt } }
         val weeks = newest.filter { it.weekStart != null }.sortedByDescending { it.weekStart }.take(32)
         val keep = (weeks + newest.filter { it.weekStart == null }).map { it.id }.toMutableSet()
-        keep += pointers.filter { it.studentNo == student }.map { it.snapshotId }
+        keep += pointers.map { it.snapshotId }
         var added: Boolean
         do {
             added = false
-            unique.filter { it.id in keep }.mapNotNull { it.semesterId }.forEach { if (keep.add(it)) added = true }
+            keep.toList().mapNotNull { unique[it]?.semesterId }.forEach { if (keep.add(it)) added = true }
         } while (added)
         prune(student, keep.toList())
     }
@@ -133,8 +171,9 @@ internal class ScheduleSnapshotStore private constructor(
         val db = database
         return if (db != null) db.withTransaction { block() } else mutex.withLock { block() }
     }
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    val changes: Flow<Unit> = combine(dao.observeRows(), dao.observePointers()) { _, _ -> }
+    private val json
+        get() = IgnoreUnknownDefaultsJson
+    val changes: Flow<Unit> = combine(dao.observeRowCount(), dao.observePointerCount()) { _, _ -> }
 
     private fun key(report: ScheduleReport): String = report.yearTermValue +
         report.classNo.takeIf(String::isNotBlank)?.let { "_$it" }.orEmpty() +
@@ -167,9 +206,9 @@ internal class ScheduleSnapshotStore private constructor(
         return listOfNotNull(base, row(student, report, at, base?.id))
     }
 
-    private fun decode(row: ScheduleSnapshotRow, rows: List<ScheduleSnapshotRow>): CachedScheduleReport {
+    private suspend fun decodeRow(row: ScheduleSnapshotRow): CachedScheduleReport {
         val raw = json.decodeFromString<ScheduleReport>(row.reportJson)
-        val base = row.semesterId?.let { id -> rows.firstOrNull { it.id == id } }?.let { json.decodeFromString<ScheduleReport>(it.reportJson) }
+        val base = row.semesterId?.let { id -> dao.rowById(id) }?.let { json.decodeFromString<ScheduleReport>(it.reportJson) }
         return CachedScheduleReport(raw.copy(changes = base?.let { compareScheduleItems(it.items, raw.items) }), row.capturedAt)
     }
 
@@ -177,23 +216,27 @@ internal class ScheduleSnapshotStore private constructor(
 
     suspend fun importLegacy(student: String, legacy: List<LegacyScheduleSnapshot>, shouldCommit: () -> Boolean = { true }) = transaction {
         if (imported(student)) return@transaction
-        val existing = dao.rows(student)
-        val rows = legacy.flatMap { encodedRows(student, it.report, it.capturedAt, null) }
+        val existingCapturedAt = dao.rowMeta(student).associate { it.id to it.capturedAt }
+        val encodedLegacy = legacy.map { item -> item to encodedRows(student, item.report, item.capturedAt, null) }
+        val rows = encodedLegacy.flatMap { it.second }
             .groupBy { it.id }.map { (_, versions) ->
                 versions.maxBy { it.capturedAt }.copy(baselineOnly = versions.all { it.baselineOnly })
             }
-            .filter { incoming -> existing.none { it.id == incoming.id && it.capturedAt > incoming.capturedAt } }
-        val currentPointers = dao.pointers().filter { it.studentNo == student }.map { it.purpose }.toSet()
-        val pointers = legacy.filter { it.purpose != null && it.purpose !in currentPointers }.map {
-            ScheduleSnapshotPointer(student, requireNotNull(it.purpose), encodedRows(student, it.report, it.capturedAt, null).last().id)
+            .filter { incoming ->
+                val prev = existingCapturedAt[incoming.id]
+                prev == null || prev <= incoming.capturedAt
+            }
+        val currentPointers = dao.pointersForStudent(student).map { it.purpose }.toSet()
+        val pointers = encodedLegacy.filter { (item, _) -> item.purpose != null && item.purpose !in currentPointers }.map { (item, encoded) ->
+            ScheduleSnapshotPointer(student, requireNotNull(item.purpose), encoded.last().id)
         }
         val browser = legacy.lastOrNull { it.purpose == "browser" }?.report
-        val automatic = legacy.filter {
-            it.report.scope == ScheduleScope.CURRENT_WEEK && it.report.isValidOn(nowProvider().toLocalDate()) &&
-                (browser == null || (it.report.yearTermValue == browser.yearTermValue && it.report.classNo == browser.classNo))
-        }.maxByOrNull { it.capturedAt }
+        val automatic = encodedLegacy.filter { (item, _) ->
+            item.report.scope == ScheduleScope.CURRENT_WEEK && item.report.isValidOn(nowProvider().toLocalDate()) &&
+                (browser == null || (item.report.yearTermValue == browser.yearTermValue && item.report.classNo == browser.classNo))
+        }.maxByOrNull { it.first.capturedAt }
         val migratedPointers = if ("overview" !in currentPointers && pointers.none { it.purpose == "overview" } && automatic != null) {
-            pointers + ScheduleSnapshotPointer(student, "overview", encodedRows(student, automatic.report, automatic.capturedAt, null).last().id)
+            pointers + ScheduleSnapshotPointer(student, "overview", automatic.second.last().id)
         } else pointers
         dao.commit(rows, migratedPointers, student, migratedPointers.any { it.purpose == "widget" }, shouldCommit)
     }
@@ -201,27 +244,30 @@ internal class ScheduleSnapshotStore private constructor(
     suspend fun save(student: String, report: ScheduleReport, automatic: Boolean, shouldCommit: () -> Boolean,
         baseline: ScheduleReport? = null, capturedAt: Long = System.currentTimeMillis(), browse: Boolean = true,
         publishToWidget: Boolean = browse || automatic) = transaction {
-        val pointers = dao.pointers()
-        val oldWidget = pointers.firstOrNull { it.purpose == "widget" }?.let { pointer ->
-            dao.rows(pointer.studentNo).firstOrNull { it.id == pointer.snapshotId }?.let { decode(it, dao.rows(pointer.studentNo)).report }
-        }
+        val oldWidget = if (publishToWidget) {
+            dao.pointerByPurpose("widget")?.let { pointer ->
+                dao.rowForStudentById(pointer.studentNo, pointer.snapshotId)?.let { json.decodeFromString<ScheduleReport>(it.reportJson) }
+            }
+        } else null
         val encoded = encodedRows(student, report, capturedAt, baseline)
         val version = encoded.last()
         val updates = mutableListOf<ScheduleSnapshotPointer>()
         if (browse) updates += ScheduleSnapshotPointer(student, "browser", version.id)
         val now = nowProvider()
-        val oldOverview = pointers.firstOrNull { it.studentNo == student && it.purpose == "overview" }?.let { pointer ->
-            dao.rows(student).firstOrNull { it.id == pointer.snapshotId }?.let { decode(it, dao.rows(student)).report }
+        val replacesOverview = if (automatic) {
+            true
+        } else if (browse && report.scope == ScheduleScope.CURRENT_WEEK &&
+            report.isValidOn(now.toLocalDate()) && !report.shouldRefreshAt(now)
+        ) {
+            val oldOverview = dao.pointer(student, "overview")?.let { pointer ->
+                dao.rowForStudentById(student, pointer.snapshotId)?.let { json.decodeFromString<ScheduleReport>(it.reportJson) }
+            }
+            oldOverview == null || oldOverview.yearTermValue != report.yearTermValue ||
+                oldOverview.classNo != report.classNo || oldOverview.scope != ScheduleScope.CURRENT_WEEK ||
+                (oldOverview.weekStartDate ?: "") <= (report.weekStartDate ?: "")
+        } else {
+            false
         }
-        val replacesOverview = automatic || (
-            browse &&
-                report.scope == ScheduleScope.CURRENT_WEEK &&
-                report.isValidOn(now.toLocalDate()) &&
-                !report.shouldRefreshAt(now) &&
-                (oldOverview == null || oldOverview.yearTermValue != report.yearTermValue ||
-                    oldOverview.classNo != report.classNo || oldOverview.scope != ScheduleScope.CURRENT_WEEK ||
-                    (oldOverview.weekStartDate ?: "") <= (report.weekStartDate ?: ""))
-            )
         if (replacesOverview) {
             updates += ScheduleSnapshotPointer(student, "overview", version.id)
         }
@@ -232,47 +278,52 @@ internal class ScheduleSnapshotStore private constructor(
     }
 
     suspend fun load(student: String, cacheKey: String, date: LocalDate? = null): CachedScheduleReport? = transaction {
-        val rows = dao.rows(student)
-        rows.filter { it.cacheKey == cacheKey && !it.baselineOnly }
-            .filter { row -> date == null || json.decodeFromString<ScheduleReport>(row.reportJson).isValidOn(date) }
-            .maxByOrNull { it.capturedAt }?.let { decode(it, rows) }
+        val row = if (date == null) {
+            dao.latestRowForCacheKey(student, cacheKey)
+        } else {
+            val candidates = dao.rowsForCacheKey(student, cacheKey)
+            candidates.firstOrNull { candidate ->
+                val start = candidate.weekStart?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                if (start != null && (date < start || date > start.plusDays(31))) return@firstOrNull false
+                json.decodeFromString<ScheduleReport>(candidate.reportJson).isValidOn(date)
+            }
+        }
+        row?.let { decodeRow(it) }
     }
 
     suspend fun select(student: String, report: ScheduleReport, automatic: Boolean, shouldCommit: () -> Boolean, browse: Boolean = true) = transaction {
-        val rows = dao.rows(student)
-        val selected = rows.filter { it.cacheKey == key(report) && it.weekStart == report.weekStartDate && !it.baselineOnly }
-            .maxByOrNull { it.capturedAt } ?: return@transaction
+        val selected = dao.latestRowForSelection(student, key(report), report.weekStartDate) ?: return@transaction
         val pointers = mutableListOf<ScheduleSnapshotPointer>()
         if (browse) pointers += ScheduleSnapshotPointer(student, "browser", selected.id)
         if (automatic) pointers += ScheduleSnapshotPointer(student, "overview", selected.id)
-        val widgetPointer = dao.pointers().firstOrNull { it.purpose == "widget" }
-        val oldWidget = widgetPointer?.let { pointer ->
-            val widgetRows = dao.rows(pointer.studentNo)
-            widgetRows.firstOrNull { it.id == pointer.snapshotId }?.let { decode(it, widgetRows).report }
+        val publishWidget = if (browse || automatic) {
+            val oldWidget = dao.pointerByPurpose("widget")?.let { pointer ->
+                dao.rowForStudentById(pointer.studentNo, pointer.snapshotId)?.let { json.decodeFromString<ScheduleReport>(it.reportJson) }
+            }
+            decodeRow(selected).report.toWidgetReportOrNull(oldWidget) != null
+        } else {
+            false
         }
-        val publishWidget = (browse || automatic) && decode(selected, rows).report.toWidgetReportOrNull(oldWidget) != null
         if (publishWidget) pointers += ScheduleSnapshotPointer(student, "widget", selected.id)
         dao.commit(emptyList(), pointers, null, publishWidget, shouldCommit)
     }
 
     suspend fun selected(student: String, purpose: String): CachedScheduleReport? = transaction {
-        val rows = dao.rows(student)
         val pointers = dao.pointers()
         val selected = pointers.firstOrNull { it.studentNo == student && it.purpose == purpose } ?: return@transaction null
-        val row = rows.firstOrNull { it.id == selected.snapshotId } ?: return@transaction null
+        val row = dao.rowById(selected.snapshotId) ?: return@transaction null
         if (purpose == "overview") {
             val browseId = pointers.firstOrNull { it.studentNo == student && it.purpose == "browser" }?.snapshotId
-            val browse = rows.firstOrNull { it.id == browseId }
+            val browse = browseId?.let { dao.rowById(it) }
             if (browse != null && (browse.yearTerm != row.yearTerm || browse.classNo != row.classNo)) return@transaction null
         }
-        decode(row, rows)
+        decodeRow(row)
     }
 
     suspend fun widget(): Pair<String, ScheduleReport>? = transaction {
-        val pointer = dao.pointers().firstOrNull { it.purpose == "widget" } ?: return@transaction null
-        val rows = dao.rows(pointer.studentNo)
-        val row = rows.firstOrNull { it.id == pointer.snapshotId } ?: return@transaction null
-        pointer.studentNo to decode(row, rows).report.copy(changes = null)
+        val pointer = dao.pointerByPurpose("widget") ?: return@transaction null
+        val row = dao.rowById(pointer.snapshotId) ?: return@transaction null
+        pointer.studentNo to json.decodeFromString<ScheduleReport>(row.reportJson).copy(changes = null)
     }
     suspend fun clearWidget(student: String?) = transaction { if (student == null) dao.clearWidget() else dao.clearWidget(student) }
     suspend fun clearStudent(student: String) = transaction { dao.deleteStudent(student) }

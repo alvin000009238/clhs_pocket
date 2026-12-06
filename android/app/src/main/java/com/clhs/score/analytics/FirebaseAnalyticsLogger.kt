@@ -4,25 +4,38 @@ import android.content.Context
 import android.os.Bundle
 import com.clhs.score.BuildConfig
 import com.google.firebase.analytics.FirebaseAnalytics
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class FirebaseAnalyticsLogger(
     context: Context,
 ) : AnalyticsLogger {
+    private val appContext = context.applicationContext
     private val analytics by lazy {
-        FirebaseAnalytics.getInstance(context.applicationContext)
+        FirebaseAnalytics.getInstance(appContext)
     }
     private val usageStatistics by lazy {
-        UsageStatisticsStore(context)
+        UsageStatisticsStore(appContext)
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val logDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val logScope = CoroutineScope(SupervisorJob() + logDispatcher)
 
     override fun logEvent(name: String, parameters: Map<String, Any?>) {
         if (!isValidEventName(name)) {
             return
         }
-        runCatching { usageStatistics.recordEvent(name, parameters) }
-        if (!BuildConfig.USE_FAKE_DATA) {
-            runCatching {
-                analytics.logEvent(name, AnalyticsParameterSanitizer.sanitize(parameters).toBundle())
+        val paramsSnapshot = if (parameters.isEmpty()) emptyMap() else LinkedHashMap(parameters)
+        logScope.launch {
+            runCatching { usageStatistics.recordEvent(name, paramsSnapshot) }
+            if (!BuildConfig.USE_FAKE_DATA) {
+                runCatching {
+                    analytics.logEvent(name, AnalyticsParameterSanitizer.sanitize(paramsSnapshot).toBundle())
+                }
             }
         }
     }
