@@ -22,6 +22,8 @@ final class SystemIntegrationUITests: XCTestCase {
         }
         app.terminate()
         app.launch()
+        // The first launch after install can reuse a process iOS prewarmed without these arguments.
+        if app.buttons["onboarding-next"].waitForExistence(timeout: 2) { app.terminate(); app.launch() }
     }
 
     private func element(containing text: String) -> XCUIElement {
