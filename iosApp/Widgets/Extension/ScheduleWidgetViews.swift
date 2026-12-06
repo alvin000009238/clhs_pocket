@@ -34,7 +34,7 @@ struct ScheduleWidgetView: View {
     /// The summary, plus the lessons the medium and large layouts list after it.
     private var accessibilityText: String {
         let listed: [ScheduleSnapshot.Lesson] = switch family {
-        case .systemMedium: Array(glance.following.prefix(3))
+        case .systemMedium: Array(glance.listed.prefix(3))
         case .systemLarge: Array(glance.agenda.prefix(8))
         default: []
         }
@@ -310,14 +310,14 @@ private struct MediumScheduleView: View {
         InkReader { ink in
             HStack(spacing: 14) {
                 FocusBlock(glance: glance, ink: ink, showsTeacher: true)
-                if glance.focus != nil {
+                if glance.focus != nil || glance.keepsFinishedDay {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(glance.previewsNextDay ? "\(glance.nextDayLabel)接著" : "接下來")
+                        Text(glance.keepsFinishedDay ? "今天的課" : glance.previewsNextDay ? "\(glance.nextDayLabel)接著" : "接下來")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(ink.soft)
                             // Leaves the corner to the 今天／明天 button.
                             .frame(minHeight: glance.dayToggle == nil ? nil : 22, alignment: .center)
-                        let rows = Array(glance.following.prefix(3))
+                        let rows = Array(glance.listed.prefix(3))
                         if rows.isEmpty {
                             Spacer(minLength: 0)
                             Text(glance.state == .inClass ? "這是今天最後一堂" : "之後沒有課程")

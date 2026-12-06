@@ -30,6 +30,14 @@ enum ScheduleWidgetDay {
     }
 }
 
+extension ScheduleGlance {
+    /// After school with 放學後顯示下一個上課日 off, today's lessons stay listed until midnight.
+    var keepsFinishedDay: Bool { focus == nil && state == .dayDone && !agenda.isEmpty }
+
+    /// The lessons listed beside the focus block.
+    var listed: [ScheduleSnapshot.Lesson] { keepsFinishedDay ? agenda : following }
+}
+
 extension ScheduleSnapshot {
     /// The widget's glance: `glance(at:)` with the widget's options and its 今天／明天 choice.
     func glance(at date: Date, options: ScheduleWidgetOptions, nextDayShownOn: Int64? = nil) -> ScheduleGlance {
