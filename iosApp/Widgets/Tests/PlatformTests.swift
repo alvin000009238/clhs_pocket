@@ -135,9 +135,12 @@ final class PlatformTests: XCTestCase {
 
     func testSnapshotFileHoldsOnlyTimetableFacts() throws {
         let json = try demoJSON(at: lessonTime)
-        for forbidden in ["DEMO-000", "token", "cookie", "張三", "李四", "studentNo", "teacher"] {
+        // Teachers are timetable facts the widget's 任課教師 option shows, as on Android.
+        for forbidden in ["DEMO-000", "token", "cookie", "studentNo", "password", "score"] {
             XCTAssertFalse(json.contains(forbidden), "snapshot leaked \(forbidden)")
         }
+        let snapshot = try XCTUnwrap(ScheduleSnapshot.decode(Data(json.utf8)))
+        XCTAssertTrue(snapshot.lessons.contains { !($0.teacher ?? "").isEmpty })
     }
 
     func testUnknownSchemaIsTreatedAsNoSnapshot() throws {
