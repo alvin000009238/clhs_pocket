@@ -71,7 +71,9 @@ enum PocketSession: String {
 final class AppModel {
     private enum Key {
         static let onboarding = "hasCompletedOnboarding"
+        static let alertScope = "home.alertScope"
         static let appearance = "appearance"
+        static let pureBlack = "amoledBlack"
         static let session = "session"
         static let notifications = "notificationsEnabled"
         static let dashboard = "dashboardLayout"
@@ -116,6 +118,7 @@ final class AppModel {
     private let fixedClock: PocketClock?
 
     private var storedClock: PocketClock
+    @ObservationIgnored private var nextWeekRequestedFor: String?
     /// Every screen derives its content from the clock, so it also carries the live-data revision.
     var clock: PocketClock {
         _ = live?.revision
@@ -145,10 +148,15 @@ final class AppModel {
         didSet { defaults.set(appearance.rawValue, forKey: Key.appearance) }
     }
 
+    /// Android's AMOLED option: dark mode uses a pure black page background.
+    var pureBlack: Bool {
+        didSet { defaults.set(pureBlack, forKey: Key.pureBlack) }
+    }
+
     var session: PocketSession {
         didSet {
             defaults.set(session.rawValue, forKey: Key.session)
-            if oldValue != session { demoScheduleClass = ""; demoScheduleYear = "" }
+            if oldValue != session { demoScheduleClass = ""; demoScheduleYear = ""; dropDashboardEdit() }
             syncSource()
             syncWidgetLayout()
             guard live != nil, oldValue != session else { return }
@@ -191,6 +199,13 @@ final class AppModel {
         if let dashboardDraft, dashboardDraft != dashboardLayout { dashboardLayout = dashboardDraft }
         dashboardDraft = nil
         draftHistory = []
+    }
+
+    /// A draft kept across a deep link belongs to the account and saved layout it started from;
+    /// a sign-out, account change, delete-all or restore ends it unsaved.
+    private func dropDashboardEdit() {
+        discardDashboardEdit()
+        showingDashboardEditor = false
     }
 
     func discardDashboardEdit() {
@@ -344,7 +359,11 @@ final class AppModel {
             lockSetting.set(false)
         }
         hasCompletedOnboarding = defaults.bool(forKey: Key.onboarding)
+        let scope = defaults.string(forKey: Key.alertScope) ?? UUID().uuidString
+        defaults.set(scope, forKey: Key.alertScope)
+        alertScope = scope
         appearance = defaults.string(forKey: Key.appearance).flatMap(PocketAppearance.init) ?? .system
+        pureBlack = defaults.bool(forKey: Key.pureBlack)
         session = defaults.string(forKey: Key.session).flatMap(PocketSession.init) ?? .guest
         dashboardLayout = defaults.string(forKey: Key.dashboard) ?? PocketDashboard.shared.defaultLayout()
         unreadAnnouncementIds = (defaults.stringArray(forKey: Key.unread)).map(Set.init)
@@ -485,6 +504,18 @@ final class AppModel {
     func refreshClock() {
         let next = fixedClock ?? AppModel.systemClock()
         if next != storedClock { storedClock = next }
+        loadNextWeekIfDue()
+    }
+
+    /// Android #288: an app left open past the week's last class day loads next week at Taipei
+    /// 00:00, once per week; an unpublished next week keeps the current one.
+    private func loadNextWeekIfDue() {
+        // The school session is not used behind App Lock; RootView runs this again after unlock.
+        guard !lock.isLocked, let live = account, let week = PocketSchedules.shared.weekAwaitingNext(clock: storedClock),
+              week != nextWeekRequestedFor else { return }
+        nextWeekRequestedFor = week
+        let choice = live.scheduleChoice
+        Task { await live.loadSchedule(classValue: choice.classValue, yearValue: choice.yearValue) }
     }
 
     func widgets(columns: Int) -> [PocketWidget] {
@@ -525,6 +556,48 @@ final class AppModel {
             selectedTab = tab
             usage.record(UsageMetric(tab: tab))
         }
+        reopenDashboardEditorIfNeeded()
+    }
+
+    /// The home editor, presented from the root so it does not depend on which tab is on screen.
+    var showingDashboardEditor = false
+
+    /// An unsaved home draft outlives a deep link, as Android keeps Overview editing across a
+    /// notification; the editor comes back with it whenever 首頁 is selected.
+    func reopenDashboardEditorIfNeeded() {
+        if selectedTab == .home, dashboardHasChanges, !showingDashboardEditor { showingDashboardEditor = true }
+    }
+
+    /// An alert opens its tab at the root: 成績 on the newest exam, 課表 on the changed week.
+    /// Set by a grade alert until 成績 takes it once, so a 成績 page created afterwards still sees it.
+    private(set) var gradesFocus = false
+
+    func takeGradesFocus() -> Bool {
+        defer { gradesFocus = false }
+        return gradesFocus
+    }
+    /// Random, renewed on sign-out and 刪除所有資料: hidden home alerts kept for state restoration
+    /// are keyed by it, so they never outlive the account and never store who the student is.
+    private(set) var alertScope = ""
+
+    private func renewAlertScope(persist: Bool) {
+        alertScope = UUID().uuidString
+        if persist { defaults.set(alertScope, forKey: Key.alertScope) } else { defaults.removeObject(forKey: Key.alertScope) }
+    }
+    /// ISO date of the week 課表 should show, until 課表 takes it once.
+    private(set) var scheduleFocus: String?
+
+    func takeScheduleFocus() -> String? {
+        defer { scheduleFocus = nil }
+        return scheduleFocus
+    }
+
+    func openAlert(_ alert: PocketAlertRow) {
+        let grades = alert.destination == PocketAlertRow.companion.GRADES
+        let tab: PocketTab = grades ? .grades : .schedule
+        paths[tab] = []
+        if grades { gradesFocus = true } else { scheduleFocus = alert.date }
+        if tab != selectedTab { select(tab) }
     }
 
     /// Presents the login sheet from any guest gate.
@@ -565,6 +638,7 @@ final class AppModel {
         demoProfilePhoto = nil
         session = .guest
         paths = [:]
+        renewAlertScope(persist: true)
         guard !wasDemo, let live else { return }
         do {
             try await live.logout()
@@ -684,7 +758,7 @@ final class AppModel {
         case .dark: .dark
         }
         let next = stored.doCopy(
-            themeMode: theme, dynamicColor: stored.dynamicColor, amoledBlack: stored.amoledBlack,
+            themeMode: theme, dynamicColor: stored.dynamicColor, amoledBlack: pureBlack,
             notificationsEnabled: notificationsEnabled, preferExactCourseAlarms: stored.preferExactCourseAlarms,
             developerEnabled: developerEnabled, appLockEnabled: appLockEnabled, weatherSource: sharedWeatherSource,
             startOnSchedule: startOnSchedule, scheduleDisplayMode: stored.scheduleDisplayMode,
@@ -730,9 +804,11 @@ final class AppModel {
         case .dark: .dark
         default: .system
         }
+        pureBlack = restored.amoledBlack
         // The source first: choosing it rewrites the current widgets, the backup's layout then replaces them.
         weatherSource = restored.weatherSource == .cwa ? "cwa" : "open-meteo"
         dashboardLayout = PocketDashboard.shared.layout(instances: restored.overview)
+        dropDashboardEdit()
         pauseStart = Int(restored.backgroundPauseStartMinute)
         pauseEnd = Int(restored.backgroundPauseEndMinute)
         pauseEnabled = restored.backgroundPauseEnabled
@@ -773,7 +849,9 @@ final class AppModel {
         syncingUnread = true
         paths = [:]
         appearance = .system
+        pureBlack = false
         dashboardLayout = PocketDashboard.shared.defaultLayout()
+        dropDashboardEdit()
         localScheduleOverrides = "[]"
         forgetScheduleChoice()
         // The demo's unread markers belong to the demo's own announcements only.
@@ -783,6 +861,7 @@ final class AppModel {
         startOnSchedule = false
         developerEnabled = false
         usage.clear()
+        renewAlertScope(persist: false)
         syncingUnread = false
         resettingPreferences = false
         // Pending reminders, the widget snapshot and Live Activities go with the data, and the

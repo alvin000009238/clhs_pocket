@@ -10,6 +10,7 @@ struct GradesView: View {
     @State private var showsExport = false
     @State private var creditsExam: CreditsExam?
     @State private var creditsRevision = 0
+    @State private var showsReminders = false
     /// Android's 成績／分析 tabs; scene storage keeps the tab when returning to the page.
     @SceneStorage("grades-tab") private var tab = 0
     @State private var filter = GradeSubjectFilter.all
@@ -72,6 +73,10 @@ struct GradesView: View {
         }
         .refreshable { await reload(report) }
         .sensoryFeedback(.selection, trigger: examValue)
+        .onChange(of: model.gradesFocus, initial: true) {
+            // A grade alert opens 成績 on the newest exam, also when this page is created after it.
+            if model.takeGradesFocus() { examValue = nil; tab = 0 }
+        }
         .sensoryFeedback(.selection, trigger: tab)
         .task(id: "\(report.examValue)#\(creditsRevision)") {
             creditsJson = await model.account?.simulatorCredits(examValue: report.examValue)
@@ -96,6 +101,14 @@ struct GradesView: View {
         .sheet(item: $creditsExam, onDismiss: { creditsRevision += 1 }) {
             GradeCreditSettingsSheet(examValue: $0.examValue)
         }
+        .sheet(isPresented: $showsReminders) {
+            NavigationStack {
+                NotificationSettingsView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("完成") { showsReminders = false } }
+                    }
+            }
+        }
         .toolbar {
             // Android's grades overflow menu.
             ToolbarItem(placement: .topBarTrailing) {
@@ -103,6 +116,8 @@ struct GradesView: View {
                     Button("學分設定", systemImage: "gearshape") { creditsExam = CreditsExam(examValue: report.examValue) }
                         .disabled(!report.isLoaded)
                         .accessibilityIdentifier("grades-menu-credits")
+                    Button("段考更新提醒", systemImage: "bell") { showsReminders = true }
+                        .accessibilityIdentifier("grades-menu-reminders")
                     Button("匯出成績", systemImage: "arrow.down.to.line") { showsExport = true }
                         .disabled(source.gradeTerms().isEmpty)
                         .accessibilityIdentifier("grades-menu-export")

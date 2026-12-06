@@ -20,11 +20,16 @@ struct RootView: View {
         .sheet(isPresented: Binding(get: { model.showingLogin }, set: { model.showingLogin = $0 })) {
             LoginView()
         }
+        .sheet(isPresented: Binding(get: { model.showingDashboardEditor }, set: { model.showingDashboardEditor = $0 })) {
+            DashboardEditorView()
+        }
         .pocketPrivacyProtected(lock: model.lock)
         .task(id: [scenePhase == .active, model.lock.isLocked]) {
             // Personal data is not fetched or decoded behind the lock screen.
             guard scenePhase == .active, !model.lock.isLocked else { return }
             await model.refreshLiveData()
+            // A week rollover that came due behind the lock.
+            model.refreshClock()
         }
         .alert("帳號資料", isPresented: Binding(get: { model.accountError != nil }, set: { if !$0 { model.accountError = nil } })) {
             Button("好") { model.accountError = nil }
@@ -60,7 +65,10 @@ struct PocketShell: View {
                                     .background(PocketColor.background.ignoresSafeArea())
                             }
                             .toolbar {
-                                ToolbarItem(placement: .topBarTrailing) { PersonalButton() }
+                                // 首頁 places it itself, after its alert bell.
+                                if tab != .home {
+                                    ToolbarItem(placement: .topBarTrailing) { PersonalButton() }
+                                }
                             }
                     }
                 }
