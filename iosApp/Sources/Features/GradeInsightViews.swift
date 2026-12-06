@@ -5,6 +5,7 @@ import SwiftUI
 struct GradeInsightCards: View {
     let insight: PocketGradeInsight
     let examValue: String
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(spacing: PocketMetrics.cardSpacing) {
@@ -27,40 +28,63 @@ struct GradeInsightCards: View {
                     .foregroundStyle(PocketColor.onSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(insight.strengths, id: \.name) { bar in
-                    let up = bar.value >= 0
-                    HStack(spacing: 10) {
-                        Text(bar.name)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(PocketColor.onSurface)
-                            .frame(width: 72, alignment: .leading)
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.8)
-                        GeometryReader { proxy in
-                            let half = proxy.size.width / 2
-                            let width = max(3, half * abs(bar.value) / peak)
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(PocketColor.surfaceHigh).frame(height: 8)
-                                Rectangle().fill(PocketColor.onSurfaceVariant.opacity(0.4)).frame(width: 1, height: 14).offset(x: half)
-                                Capsule()
-                                    .fill(up ? PocketColor.positive : PocketColor.negative)
-                                    .frame(width: width, height: 8)
-                                    .offset(x: up ? half : half - width)
-                            }
-                            .frame(maxHeight: .infinity)
-                        }
-                        .frame(height: 16)
-                        Text(bar.valueText)
-                            .font(.subheadline.weight(.semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(up ? PocketColor.positive : PocketColor.negative)
-                            .frame(minWidth: 48, alignment: .trailing)
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(bar.name) \(bar.valueText)")
+                    strengthRow(bar, peak: peak)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(bar.name) \(bar.valueText)")
                 }
             }
         }
         .accessibilityIdentifier("grade-strengths")
+    }
+
+    @ViewBuilder
+    private func strengthRow(_ bar: PocketStrengthBar, peak: Double) -> some View {
+        let name = Text(bar.name)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(PocketColor.onSurface)
+        // At accessibility sizes the name gets its own line so the bar and the score keep their width.
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                name.fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) { strengthBar(bar, peak: peak); strengthValue(bar) }
+            }
+        } else {
+            HStack(spacing: 10) {
+                name
+                    .frame(width: 72, alignment: .leading)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                strengthBar(bar, peak: peak)
+                strengthValue(bar)
+            }
+        }
+    }
+
+    private func strengthBar(_ bar: PocketStrengthBar, peak: Double) -> some View {
+        let up = bar.value >= 0
+        return GeometryReader { proxy in
+            let half = proxy.size.width / 2
+            let width = max(3, half * abs(bar.value) / peak)
+            ZStack(alignment: .leading) {
+                Capsule().fill(PocketColor.surfaceHigh).frame(height: 8)
+                Rectangle().fill(PocketColor.onSurfaceVariant.opacity(0.4)).frame(width: 1, height: 14).offset(x: half)
+                Capsule()
+                    .fill(up ? PocketColor.positive : PocketColor.negative)
+                    .frame(width: width, height: 8)
+                    .offset(x: up ? half : half - width)
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .frame(height: 16)
+    }
+
+    private func strengthValue(_ bar: PocketStrengthBar) -> some View {
+        Text(bar.valueText)
+            .font(.subheadline.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(bar.value >= 0 ? PocketColor.positive : PocketColor.negative)
+            .fixedSize()
+            .frame(minWidth: 48, alignment: .trailing)
     }
 
     private var difficulty: some View {
