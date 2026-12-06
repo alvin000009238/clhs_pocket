@@ -7,10 +7,12 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.map
 
 private val Context.courseNotificationStore by preferencesDataStore("current_course_notification")
 
+@Immutable
 internal data class CourseNotificationPreference(
     val enabled: Boolean = false,
     val generation: Long = 0,

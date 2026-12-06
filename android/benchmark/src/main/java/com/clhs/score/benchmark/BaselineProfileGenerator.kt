@@ -1,7 +1,10 @@
 package com.clhs.score.benchmark
 
+import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.benchmark.macro.junit4.BaselineProfileRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Until
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -12,14 +15,25 @@ class BaselineProfileGenerator {
     val baselineProfileRule = BaselineProfileRule()
 
     @Test
-    fun generateStartup() = baselineProfileRule.collect(
-        packageName = TARGET_PACKAGE,
-        includeInStartupProfile = true,
-        profileBlock = {
+    fun generateStartup() {
+        MacrobenchmarkScope(
+            packageName = TARGET_PACKAGE,
+            launchWithClearTask = true,
+        ).apply {
             ensureDemoSession()
-            startActivityAndWait()
-        },
-    )
+            killProcess()
+        }
+        baselineProfileRule.collect(
+            packageName = TARGET_PACKAGE,
+            includeInStartupProfile = true,
+            profileBlock = {
+                startActivityAndWait()
+                check(device.wait(Until.hasObject(By.desc("首頁")), UI_TIMEOUT_MILLIS)) {
+                    "Demo startup did not reach home"
+                }
+            },
+        )
+    }
 
     @Test
     fun generate() = baselineProfileRule.collect(
@@ -27,7 +41,7 @@ class BaselineProfileGenerator {
         profileBlock = {
             ensureDemoSession()
             startActivityAndWait()
-            openDemoDestination("課表", "時間")
+            openDemoDestination("課表", "國語文")
             scrollContent()
             openDemoDestination("成績", "加權平均")
             scrollGradesContent()

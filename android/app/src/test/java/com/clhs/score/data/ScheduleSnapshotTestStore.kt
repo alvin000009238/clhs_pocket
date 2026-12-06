@@ -11,14 +11,31 @@ private class MemoryScheduleDao : ScheduleSnapshotDao() {
     private val records = linkedMapOf<String, ScheduleSnapshotRow>()
     private val selections = linkedMapOf<Pair<String, String>, ScheduleSnapshotPointer>()
     private val markers = mutableSetOf<String>()
-    private val rowFlow = MutableStateFlow<List<ScheduleSnapshotRow>>(emptyList())
-    private val pointerFlow = MutableStateFlow<List<ScheduleSnapshotPointer>>(emptyList())
+    private val rowVersionFlow = MutableStateFlow(0)
+    private val pointerVersionFlow = MutableStateFlow(0)
     private var transaction = false
-    private fun publish() { if (!transaction) { rowFlow.value = records.values.toList(); pointerFlow.value = selections.values.toList() } }
+    private fun publish() { if (!transaction) { rowVersionFlow.value++; pointerVersionFlow.value++ } }
     override suspend fun rows(student: String) = records.values.filter { it.studentNo == student }
+    override suspend fun rowMeta(student: String) = records.values
+        .filter { it.studentNo == student }
+        .map { ScheduleSnapshotMeta(it.id, it.studentNo, it.cacheKey, it.weekStart, it.capturedAt, it.semesterId, it.baselineOnly) }
+    override suspend fun rowById(id: String) = records[id]
+    override suspend fun rowForStudentById(student: String, id: String) = records[id]?.takeIf { it.studentNo == student }
+    override suspend fun rowsByIds(ids: List<String>) = ids.mapNotNull { records[it] }
+    override suspend fun rowsForCacheKey(student: String, cacheKey: String) = records.values
+        .filter { it.studentNo == student && it.cacheKey == cacheKey && !it.baselineOnly }
+        .sortedByDescending { it.capturedAt }
+    override suspend fun latestRowForCacheKey(student: String, cacheKey: String) =
+        rowsForCacheKey(student, cacheKey).firstOrNull()
+    override suspend fun latestRowForSelection(student: String, cacheKey: String, weekStart: String?) = records.values
+        .filter { it.studentNo == student && it.cacheKey == cacheKey && !it.baselineOnly && it.weekStart == weekStart }
+        .maxByOrNull { it.capturedAt }
     override suspend fun pointers() = selections.values.toList()
-    override fun observeRows(): Flow<List<ScheduleSnapshotRow>> = rowFlow
-    override fun observePointers(): Flow<List<ScheduleSnapshotPointer>> = pointerFlow
+    override suspend fun pointerByPurpose(purpose: String) = selections.values.firstOrNull { it.purpose == purpose }
+    override suspend fun pointer(student: String, purpose: String) = selections[student to purpose]
+    override suspend fun pointersForStudent(student: String) = selections.values.filter { it.studentNo == student }
+    override fun observeRowCount(): Flow<Int> = rowVersionFlow
+    override fun observePointerCount(): Flow<Int> = pointerVersionFlow
     override suspend fun imported(student: String) = if (student in markers) 1 else 0
     override suspend fun putRows(rows: List<ScheduleSnapshotRow>) { rows.forEach { records[it.id] = it }; publish() }
     override suspend fun putPointers(pointers: List<ScheduleSnapshotPointer>) { pointers.forEach { selections[it.studentNo to it.purpose] = it }; publish() }

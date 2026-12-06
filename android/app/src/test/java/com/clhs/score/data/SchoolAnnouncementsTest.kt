@@ -250,8 +250,9 @@ class SchoolAnnouncementsTest {
         assertTrue(detail.htmlContent.contains("https://www.clhs.tyc.edu.tw/notice"))
         assertFalse(detail.htmlContent.contains("script", ignoreCase = true))
         assertFalse(detail.htmlContent.contains("javascript:", ignoreCase = true))
-        assertTrue(detail.htmlContent.contains("⚠️ 此內容包含表格"))
-        assertEquals(1, detail.htmlContent.windowed("⚠️ 此內容包含表格".length).count { it == "⚠️ 此內容包含表格" })
+        assertTrue(detail.containsTables)
+        assertFalse(detail.htmlContent.contains("<table"))
+        assertFalse(detail.htmlContent.contains("請點擊下方"))
         assertEquals(2, detail.images.size)
         assertEquals(1, detail.images.count { it.canPreview })
         assertTrue(detail.images.first { it.canPreview }.url.startsWith("https://www.clhs.tyc.edu.tw/"))
@@ -259,6 +260,38 @@ class SchoolAnnouncementsTest {
         assertEquals(245_760L, detail.attachments.single().sizeBytes)
         assertTrue(detail.attachments.single().url.endsWith("/%E5%85%AB%E6%9C%88%E9%96%8B%E9%A4%A8%E6%99%82%E9%96%93.pdf"))
         assertNull(safeAnnouncementWebUrl("javascript:alert(1)"))
+        assertEquals("https://www.clhs.tyc.edu.tw/notice", safeAnnouncementWebUrl("https:/notice"))
+    }
+
+    @Test
+    fun detailParserKeepsTableImagesWithoutTableContent() {
+        val body = """[{"rcode":200,"newsId":"poster","title":"公告","content":"<table><tr><td>table text<img src='/poster.jpg' alt='海報'></td></tr></table><img src='/poster.jpg'>"}]"""
+        val detail = SchoolAnnouncementParser.parseDetail(body, "poster")
+
+        assertTrue(detail.containsTables)
+        assertFalse(detail.htmlContent.contains("table text"))
+        assertEquals("海報", detail.images.single().description)
+        assertTrue(detail.images.single().canPreview)
+    }
+
+    @Test
+    fun invalidDetailDoesNotResolveToAnAnnouncement() {
+        for (body in listOf("""[{}]""", """[{"rcode":200,"newsId":"other","title":"其他公告"}]""")) {
+            val result = runCatching { SchoolAnnouncementParser.parseDetail(body, "requested") }
+            assertTrue(result.exceptionOrNull() is java.io.IOException)
+        }
+    }
+
+    @Test
+    fun externalDetailPreservesLinkTypeEvenWhenUrlIsInvalid() {
+        val body = """[{"rcode":200,"newsId":"link","title":"公告","content_type":"url","content":"https://example.org/a"}]"""
+        val valid = SchoolAnnouncementParser.parseDetail(body, "link")
+        val invalid = SchoolAnnouncementParser.parseDetail(body.replace("https://example.org/a", "javascript:void(0)"), "link")
+
+        assertTrue(valid.isExternal)
+        assertEquals("https://example.org/a", valid.externalUrl)
+        assertTrue(invalid.isExternal)
+        assertNull(invalid.externalUrl)
     }
 
     @Test
@@ -283,8 +316,34 @@ class SchoolAnnouncementsTest {
     fun oversizedSchoolHeadingsBecomeBoldBodyParagraphs() {
         val detail = SchoolAnnouncementParser.parseDetail(HEADING_DETAIL_JSON, "45049", "公告")
 
+        assertFalse(detail.containsTables)
         assertFalse(detail.htmlContent.contains("<h1", ignoreCase = true))
         assertTrue(detail.htmlContent.contains("<p><strong>1.學生名單請參閱附加檔案</strong></p>"))
+    }
+
+    @Test
+    fun singlePassSanitizerHandlesDisallowedTagsAttributesEscapingAndHeadings() {
+        val html = """
+            <style>body{display:none}</style>
+            <iframe src="https://evil.example"></iframe>
+            <section onclick="alert(1)"><font color="red">安全文字 &amp; 內容</font></section>
+            <h2><span><strong>已是粗體</strong></span></h2>
+            <p><a href="https://example.com/a?x=1&y=2" title='引用"標題"' onclick="evil()">連結</a><a href="mailto:test@example.com">信箱</a></p>
+        """.trimIndent()
+        val encoded = java.net.URLEncoder.encode(html, "UTF-8").replace("+", "%20")
+        val json = """[{"rcode":200,"newsId":"999","title":"測試","content":"$encoded","attachedfile":"[]"}]"""
+
+        val detail = SchoolAnnouncementParser.parseDetail(json, "999", "公告")
+        assertFalse(detail.htmlContent.contains("style", ignoreCase = true))
+        assertFalse(detail.htmlContent.contains("iframe", ignoreCase = true))
+        assertFalse(detail.htmlContent.contains("onclick", ignoreCase = true))
+        assertFalse(detail.htmlContent.contains("<font", ignoreCase = true))
+        assertFalse(detail.htmlContent.contains("mailto:", ignoreCase = true))
+        assertTrue(detail.htmlContent.contains("安全文字 &amp; 內容"))
+        assertTrue(detail.htmlContent.contains("<p><strong>已是粗體</strong></p>"))
+        assertFalse(detail.htmlContent.contains("<strong><strong>"))
+        assertTrue(detail.htmlContent.contains("""<a href="https://example.com/a?x=1&amp;y=2" title="引用&quot;標題&quot;">連結</a>"""))
+        assertTrue(detail.htmlContent.contains("<a>信箱</a>"))
     }
 
     @Test

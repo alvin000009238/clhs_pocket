@@ -25,6 +25,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.io.IOException
 import java.time.Clock
 import java.time.Instant
@@ -162,11 +163,11 @@ class OverviewReliabilityTest {
         } finally { result.complete(report("current")) }
     }
 
-    @Test fun overviewAdvancesAtActualFinalClassEndAndKeepsPreparedNextWeekOnReturn() = runBlocking<Unit> {
+    @Test fun overviewAdvancesAtMidnightAfterFinalClassDayAndKeepsPreparedNextWeekOnReturn() = runBlocking<Unit> {
         val scheduler = TestCoroutineScheduler()
         dispatcher = UnconfinedTestDispatcher(scheduler)
         Dispatchers.setMain(dispatcher)
-        val beforeEnd = Instant.parse("2026-08-24T00:59:59Z")
+        val beforeEnd = Instant.parse("2026-08-24T15:59:59Z")
         val millis = AtomicLong(beforeEnd.toEpochMilli())
         clock = object : Clock() {
             override fun getZone(): ZoneId = SCHOOL_ZONE
@@ -178,7 +179,7 @@ class OverviewReliabilityTest {
         readOverviewSchedule = { CachedScheduleReport(current, beforeEnd.toEpochMilli()) }
         fetchScheduleReport = { readOverviewSchedule = { CachedScheduleReport(next, clock.millis()) }; next }
         val vm = viewModel()
-        withContext(Dispatchers.Default) { awaitState(vm) { it.hero?.courseName == "current" } }
+        withContext(Dispatchers.Default) { awaitState(vm) { it.hasSchedule && !it.isScheduleRefreshing } }
         assertTrue(fetchTargets.isEmpty())
         millis.addAndGet(1_000)
         scheduler.advanceTimeBy(1_000)
@@ -192,7 +193,7 @@ class OverviewReliabilityTest {
     }
 
     @Test fun futureBootstrapValidatesTodayThenAdvancesOnceAndPreservesFirstResultIfAdvanceFails() = runBlocking<Unit> {
-        clock = Clock.fixed(Instant.parse("2026-08-24T01:00:00Z"), SCHOOL_ZONE)
+        clock = Clock.fixed(Instant.parse("2026-08-24T16:00:00Z"), SCHOOL_ZONE)
         val next = report("next").copy(weekStartDate = "2026-08-31", weekEndDate = "2026-09-06")
         readSchedule = { CachedScheduleReport(next, clock.millis()) }
         val current = report("finished current")
@@ -200,7 +201,7 @@ class OverviewReliabilityTest {
         fetchScheduleReport = { if (attempts.incrementAndGet() == 1) current else throw IOException("next week unavailable") }
         val vm = viewModel()
         val failed = awaitState(vm) { it.scheduleFailed }
-        assertEquals(listOf(LocalDate.parse("2026-08-24"), LocalDate.parse("2026-08-31")), fetchTargets)
+        assertEquals(listOf(LocalDate.parse("2026-08-25"), LocalDate.parse("2026-08-31")), fetchTargets)
         assertTrue(failed.hasSchedule)
         assertNull(failed.hero)
         assertEquals(2, attempts.get())
@@ -360,7 +361,7 @@ class OverviewReliabilityTest {
         } finally { TimeZone.setDefault(original) }
     }
 
-    @Test fun overviewClockTicksOnlyWhileEnabledAndUpdatesImmediatelyOnReturn() = runBlocking<Unit> {
+    @Test fun overviewClockUpdatesImmediatelyOnReturn() = runBlocking<Unit> {
         val scheduler = TestCoroutineScheduler()
         dispatcher = UnconfinedTestDispatcher(scheduler)
         Dispatchers.setMain(dispatcher)
@@ -385,12 +386,6 @@ class OverviewReliabilityTest {
             awaitState(vm) { it.now != initial.now }
         }
         assertEquals(initial.now.plusSeconds(1), resumed.now)
-        vm.setClockEnabled(false)
-        currentMillis.addAndGet(1_000)
-        scheduler.advanceTimeBy(1_100)
-        scheduler.runCurrent()
-        assertEquals(initial.now.plusSeconds(1), vm.uiState.value.now)
-        viewModels.clear()
     }
 
     @Test fun latePrivateResultAfterLogoutCannotRepopulateGuestState() = runBlocking<Unit> {
@@ -518,12 +513,59 @@ class OverviewReliabilityTest {
         assertEquals(requests + 2, publicRequests.get())
     }
 
+    @Test fun returningToOverviewWithFreshPublicSourcesSkipsPublicRefetch() = runBlocking<Unit> {
+        val vm = viewModel()
+        awaitState(vm) { it.hero != null && !it.calendarLoading && !it.announcementsLoading && !it.isRefreshing }
+        vm.setClockEnabled(true)
+        awaitState(vm) { !it.isRefreshing }
+        val requests = publicRequests.get()
+        vm.setClockEnabled(false)
+        vm.setClockEnabled(true)
+        delay(100)
+        assertEquals(requests, publicRequests.get())
+    }
+
+    @Test fun returningToOverviewAdoptsNewerSharedPublicCacheWithoutRefetching() = runBlocking<Unit> {
+        val directory = temporaryFolder.newFolder()
+        val millis = AtomicLong(instant.toEpochMilli())
+        clock = object : Clock() {
+            override fun getZone(): ZoneId = ZoneId.of("UTC")
+            override fun withZone(zone: ZoneId): Clock = this
+            override fun instant(): Instant = Instant.ofEpochMilli(millis.get())
+        }
+        val vm = viewModel(directory = directory)
+        awaitState(vm) {
+            it.calendarEvents.any { event -> event.title == "校園活動" } &&
+                it.announcements.any { announcement -> announcement.title == "公開公告" }
+        }
+        val updatedAt = instant.plusSeconds(60)
+        val campusClient = OkHttpClient.Builder().addInterceptor { chain ->
+            val body = if (chain.request().url.encodedPath.endsWith("ics")) {
+                ICS.replace("校園活動", "更新活動")
+            } else {
+                ANNOUNCEMENTS.replace("公開公告", "更新公告")
+            }
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody()).build()
+        }.build()
+        NetworkSchoolCalendarRepository(directory, campusClient, nowProvider = { updatedAt }).load(forceRefresh = true)
+        NetworkSchoolAnnouncementsRepository(directory, campusClient, nowProvider = { updatedAt }).loadPage(0)
+        millis.set(updatedAt.toEpochMilli())
+        val requests = publicRequests.get()
+        vm.setClockEnabled(true)
+        awaitState(vm) {
+            it.calendarEvents.any { event -> event.title == "更新活動" } &&
+                it.announcements.any { announcement -> announcement.title == "更新公告" }
+        }
+        assertEquals(requests, publicRequests.get())
+    }
+
     private fun viewModel(
         configuration: Flow<WeatherConfiguration> = flowOf(WeatherConfiguration(WeatherSource.OPEN_METEO)),
         youBikeRepository: YouBikeRepository? = null,
         preferences: Flow<Preferences> = flowOf(emptyPreferences()),
+        directory: File = temporaryFolder.newFolder(),
     ): OverviewViewModel {
-        val directory = temporaryFolder.newFolder()
         val publicClient = OkHttpClient.Builder().addInterceptor { chain ->
             publicRequests.incrementAndGet()
             val body = if (chain.request().url.encodedPath.endsWith("ics")) ICS else ANNOUNCEMENTS

@@ -2,6 +2,7 @@ package com.clhs.score.domain.overview
 
 import com.clhs.score.data.AnnouncementBookmark
 import com.clhs.score.data.SchoolAnnouncement
+import com.clhs.score.data.parseAnnouncementDate
 import java.time.Duration
 import java.time.LocalDate
 
@@ -19,17 +20,22 @@ internal fun OverviewState.importantAnnouncements(
     }
     val comparator = config.announcementPriority.fold(compareBy<SchoolAnnouncement> { 0 }) { order, priority ->
         order.thenByDescending { matches(it.id, it.isPinned, priority) }
-    }.thenByDescending { runCatching { LocalDate.parse(it.date.replace('/', '-')) }.getOrNull() ?: LocalDate.MIN }
+    }.thenByDescending { parseAnnouncementDate(it.date) ?: LocalDate.MIN }
     return candidates.filter { item -> config.announcementPriority.any { matches(item.id, item.isPinned, it) } }
         .sortedWith(comparator).take(config.limit).map(::announcementOverviewItem)
 }
 
 internal fun OverviewState.recentEvents(config: OverviewWidgetConfig.ListItems): List<OverviewItem> {
     val eventsById = calendarEvents.associateBy { it.id }
+    val personalEventsById = personalCalendarEvents.associateBy { it.id }
     return items.asSequence().filter { it.kind == OverviewItemKind.CalendarEvent }
         .filter { item ->
             val maximum = config.maxEventDurationDays ?: return@filter true
-            val event = eventsById[(item.destination as? OverviewDestination.CalendarEvent)?.id] ?: return@filter true
+            val event = when (val destination = item.destination) {
+                is OverviewDestination.CalendarEvent -> eventsById[destination.id]
+                is OverviewDestination.PersonalCalendarEvent -> personalEventsById[destination.id]
+                else -> null
+            } ?: return@filter true
             Duration.between(event.start, event.endExclusive) <= Duration.ofDays(maximum.toLong())
         }.sortedBy { it.eventTime }.take(config.limit).toList()
 }

@@ -1,11 +1,13 @@
 package com.clhs.score.ui
 
+import androidx.compose.runtime.Immutable
 import com.clhs.score.data.AttendanceDetail
 import com.clhs.score.data.MeritRecord
 import com.clhs.score.data.RecordCategoryCount
 import java.time.DateTimeException
 import java.time.LocalDate
 
+@Immutable
 internal data class AttendanceDateGroup(val date: String, val records: List<AttendanceDetail>)
 
 internal enum class MeritFilter(val label: String) {

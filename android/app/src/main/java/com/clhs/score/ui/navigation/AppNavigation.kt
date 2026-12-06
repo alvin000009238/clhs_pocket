@@ -17,12 +17,12 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
-import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,11 +54,38 @@ sealed interface AppRoute : NavKey
 @Serializable data object ScheduleRoute : AppRoute
 @Serializable data object ScheduleCustomizationsRoute : AppRoute
 @Serializable data object GradesRoute : AppRoute
-@Serializable data object ScoreSimulatorRoute : AppRoute
-@Serializable data object SubjectTrendRoute : AppRoute
+@Serializable
+data class ScoreSimulatorRoute(
+    val focusSubject: String? = null,
+    val initialScore: Int? = null,
+    val sourceYearValue: String? = null,
+    val sourceExamValue: String? = null,
+) : AppRoute
+@Serializable data class SubjectTrendRoute(
+    val initialSubject: String? = null,
+    val sourceYearValue: String? = null,
+) : AppRoute
+@Serializable data class ExamComparisonRoute(
+    val baseYearValue: String? = null,
+    val baseExamValue: String? = null,
+    val targetYearValue: String? = null,
+    val targetExamValue: String? = null,
+) : AppRoute
 @Serializable data object CampusRoute : AppRoute
 @Serializable data object CampusSearchRoute : AppRoute
-@Serializable data class SchoolCalendarRoute(val eventId: String? = null) : AppRoute
+@Serializable
+sealed interface PersonalCalendarLaunch {
+    @Serializable data object Create : PersonalCalendarLaunch
+    @Serializable data class Detail(val id: String) : PersonalCalendarLaunch
+}
+
+@Serializable
+data class SchoolCalendarRoute(
+    val eventId: String? = null,
+    val personal: PersonalCalendarLaunch? = null,
+    val countdownId: String? = null,
+    val stayOnCalendarAfterDetail: Boolean = false,
+) : AppRoute
 @Serializable data object SchoolAnnouncementsRoute : AppRoute
 @Serializable data class SchoolAnnouncementDetailRoute(val id: String, val category: String = "") : AppRoute
 @Serializable data object AnnouncementReminderSettingsRoute : AppRoute
@@ -107,8 +134,9 @@ fun AppRoute.authRequirement(): AuthRequirement = when (this) {
     ScheduleCustomizationsRoute,
     CourseNotificationSettingsRoute,
     GradesRoute,
-    ScoreSimulatorRoute,
-    SubjectTrendRoute,
+    is ScoreSimulatorRoute,
+    is SubjectTrendRoute,
+    is ExamComparisonRoute,
     SchoolWebsiteRoute,
     AttendanceRoute,
     MeritRoute,
@@ -143,8 +171,9 @@ internal fun AppRoute.analyticsScreenName(): String = when (this) {
     ScheduleRoute -> AnalyticsScreenNames.SCHEDULE
     ScheduleCustomizationsRoute -> AnalyticsScreenNames.SCHEDULE_CUSTOMIZATIONS
     GradesRoute -> AnalyticsScreenNames.GRADES
-    ScoreSimulatorRoute -> AnalyticsScreenNames.SCORE_SIMULATOR
-    SubjectTrendRoute -> AnalyticsScreenNames.SUBJECT_TREND
+    is ScoreSimulatorRoute -> AnalyticsScreenNames.SCORE_SIMULATOR
+    is SubjectTrendRoute -> AnalyticsScreenNames.SUBJECT_TREND
+    is ExamComparisonRoute -> AnalyticsScreenNames.EXAM_COMPARISON
     CampusRoute -> AnalyticsScreenNames.CAMPUS
     CampusSearchRoute -> AnalyticsScreenNames.CAMPUS_SEARCH
     is SchoolCalendarRoute -> AnalyticsScreenNames.SCHOOL_CALENDAR
@@ -157,8 +186,7 @@ internal fun AppRoute.analyticsScreenName(): String = when (this) {
     ScheduleReliabilitySettingsRoute -> AnalyticsScreenNames.SCHEDULE_RELIABILITY_SETTINGS
     CourseNotificationSettingsRoute -> AnalyticsScreenNames.COURSE_NOTIFICATION_SETTINGS
     SchoolWebsiteRoute -> AnalyticsScreenNames.SCHOOL_WEBSITE
-    PersonalRoute -> AnalyticsScreenNames.PERSONAL
-    GeneralSettingsRoute -> "general_settings"
+    PersonalRoute, GeneralSettingsRoute -> AnalyticsScreenNames.PERSONAL
     AttendanceRoute -> "attendance_records"
     MeritRoute -> "merit_records"
     SettingsTransferRoute -> AnalyticsScreenNames.SETTINGS_TRANSFER
@@ -205,6 +233,17 @@ class AppNavigationState internal constructor(
     topLevelRoute: MutableState<NavKey>,
     val backStacks: Map<NavKey, NavBackStack<NavKey>>,
 ) {
+    init {
+        backStacks.values.forEach { stack ->
+            for (index in stack.lastIndex downTo 1) {
+                if (stack[index] == PersonalRoute) {
+                    if (stack.getOrNull(index + 1) == GeneralSettingsRoute) stack.removeAt(index)
+                    else stack[index] = GeneralSettingsRoute
+                }
+            }
+        }
+    }
+
     var topLevelRoute: NavKey by topLevelRoute
 
     val currentRoute: NavKey
@@ -223,8 +262,17 @@ class AppNavigator(private val state: AppNavigationState) {
         if (parent != null && parent.route != route) state.topLevelRoute = parent.route
         if (parent?.route == route) {
             selectTopLevel(parent)
-        } else if (state.currentBackStack.lastOrNull() != route) {
-            state.currentBackStack.add(route)
+        } else {
+            val stack = state.currentBackStack
+            val existing = when (route) {
+                SchoolAnnouncementsRoute -> stack.indexOf(route)
+                is SchoolAnnouncementDetailRoute -> stack.indexOfFirst {
+                    it is SchoolAnnouncementDetailRoute && it.id == route.id
+                }
+                else -> if (stack.lastOrNull() == route) stack.lastIndex else -1
+            }
+            if (existing < 0) stack.add(route)
+            else while (stack.lastIndex > existing) stack.removeLastOrNull()
         }
     }
 
@@ -279,18 +327,18 @@ private fun AppRoute.topLevelDestination(): TopLevelDestination? = when (this) {
     OverviewRoute -> TopLevelDestination.Overview
     ScheduleRoute, ScheduleCustomizationsRoute, CourseNotificationSettingsRoute ->
         TopLevelDestination.Schedule
-    GradesRoute, ScoreSimulatorRoute, SubjectTrendRoute -> TopLevelDestination.Grades
+    GradesRoute, is ScoreSimulatorRoute, is SubjectTrendRoute, is ExamComparisonRoute -> TopLevelDestination.Grades
+    is SchoolCalendarRoute -> if (personal == null && countdownId == null) TopLevelDestination.Campus else TopLevelDestination.Overview
     CampusRoute,
     CampusSearchRoute,
-    is SchoolCalendarRoute,
     SchoolAnnouncementsRoute,
     is SchoolAnnouncementDetailRoute,
     SchoolWebsiteRoute,
+    AttendanceRoute,
+    MeritRoute,
     -> TopLevelDestination.Campus
     PersonalRoute,
     GeneralSettingsRoute,
-    AttendanceRoute,
-    MeritRoute,
     AnnouncementReminderSettingsRoute,
     AnnouncementReminderUnitsRoute,
     BackgroundPauseSettingsRoute,
@@ -321,14 +369,15 @@ internal fun AppRoute.isOnboardingRoute(): Boolean = when (this) {
 fun AppNavigationState.toEntries(
     entryProvider: (NavKey) -> NavEntry<NavKey>,
 ): SnapshotStateList<NavEntry<NavKey>> {
-    val decorators = listOf<NavEntryDecorator<NavKey>>(
-        rememberSaveableStateHolderNavEntryDecorator(),
-        rememberViewModelStoreNavEntryDecorator(),
-    )
+    val saveableDecorator = rememberSaveableStateHolderNavEntryDecorator<NavKey>()
+    val viewModelDecorator = rememberViewModelStoreNavEntryDecorator<NavKey>()
+    val decorators = remember(saveableDecorator, viewModelDecorator) {
+        listOf(saveableDecorator, viewModelDecorator)
+    }
     val decoratedEntries = backStacks.mapValues { (parent, stack) ->
         rememberDecoratedNavEntries(stack, decorators) { route ->
             val entry = entryProvider(route)
-            // Common routes (e.g. Personal) may exist in several stacks at once.
+            // Settings can appear in several stacks at once.
             NavEntry(route, contentKey = "$parent:${entry.contentKey}", metadata = entry.metadata +
                 if (TopLevelDestination.entries.any { it.route == route }) mapOf(RootSceneDestinationKey to route)
                 else emptyMap()) {
@@ -340,7 +389,13 @@ fun AppNavigationState.toEntries(
             }
         }
     }
-    return stacksInUse.flatMap { decoratedEntries[it].orEmpty() }.toMutableStateList()
+    val flatEntries = stacksInUse.flatMap { decoratedEntries[it].orEmpty() }
+    val result = remember { mutableStateListOf<NavEntry<NavKey>>() }
+    if (result.toList() != flatEntries) {
+        result.clear()
+        result.addAll(flatEntries)
+    }
+    return result
 }
 
 @Composable
@@ -427,7 +482,7 @@ fun AuthenticatedAppShell(
                     LocalNavigationScrollConnection provides scrollConnection,
                     LocalRootReselect provides if (navigationState.currentBackStack.size == 1) rootReselect else null,
                 ) { content() }
-                androidx.compose.animation.AnimatedVisibility(
+                com.clhs.score.ui.PocketFloatingShadowAnimatedVisibility(
                     visible = showNavigation && !rail && !imeVisible,
                     modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
                         .padding(horizontal = PocketNavigationLayout.edgePadding)

@@ -1,7 +1,9 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
+@Immutable
 @Serializable
 data class GradeReminderState(
     val enabled: Boolean = false,
@@ -113,6 +115,7 @@ data class GradeReminderStandardSnapshot(
     val above0Count: String,
 )
 
+@Immutable
 @Serializable
 data class GradeChangeSet(
     val studentNo: String,
@@ -126,6 +129,7 @@ data class GradeChangeSet(
         get() = changes.isNotEmpty()
 }
 
+@Immutable
 @Serializable
 data class GradeChange(
     val targetName: String,

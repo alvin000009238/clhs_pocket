@@ -5,13 +5,6 @@
 
 package com.clhs.score.ui
 
-import com.clhs.score.ui.theme.pocketMeshBackground
-
-import com.clhs.score.ui.navigation.navigationContentPadding
-import com.clhs.score.ui.navigation.PocketNavigationLayout
-
-import com.clhs.score.ui.theme.PocketVisual
-
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -19,71 +12,67 @@ import android.content.ContextWrapper
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.BringIntoViewSpec
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.requiredWidth
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.SplitButtonLayout
-import androidx.compose.material3.SplitButtonDefaults
-import androidx.compose.material3.SplitButtonShapes
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,59 +82,58 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.clhs.score.ui.theme.PocketMotion
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.clhs.score.data.ExamSelection
-import com.clhs.score.data.ExamSummary
 import com.clhs.score.data.GradeAnalysis
 import com.clhs.score.data.GradeChangeSet
 import com.clhs.score.data.GradeReminderState
 import com.clhs.score.data.GradeReminderText
 import com.clhs.score.data.GradeReport
 import com.clhs.score.data.GradeSummaryDisplay
-import com.clhs.score.data.GradeTrend
-import com.clhs.score.data.StudentInfo
-import com.clhs.score.data.SubjectScore
 import com.clhs.score.data.YearTermOption
+import com.clhs.score.data.adjacentExams
+import com.clhs.score.data.SubjectAnalysis
+import com.clhs.score.data.cleanSubjectName
 import com.clhs.score.data.parseYearTerm
-import com.clhs.score.data.shortenSubjectName
-import com.clhs.score.viewmodel.SimulatorCreditUiState
-import com.clhs.score.viewmodel.summaryDisplay
-import com.clhs.score.notifications.canPostNotifications
 import com.clhs.score.notifications.NotificationChannels
+import com.clhs.score.notifications.canPostNotifications
 import com.clhs.score.notifications.hasPostNotificationsPermission
 import com.clhs.score.notifications.openNotificationChannelSettings
 import com.clhs.score.notifications.shouldShowPostNotificationsRationale
 import com.clhs.score.reminders.BatteryOptimizationHelper
-import com.clhs.score.ui.theme.ScoreTheme
+import com.clhs.score.ui.navigation.navigationContentPadding
 import com.clhs.score.viewmodel.GradesUiState
+import com.clhs.score.viewmodel.SimulatorCreditUiState
+import com.clhs.score.viewmodel.simulatorCreditIdentity
+import com.clhs.score.viewmodel.summaryDisplay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
-import kotlin.math.abs
 
 internal enum class GradesAdaptiveLayout {
     SingleColumn,
@@ -160,8 +148,7 @@ internal fun gradesAdaptiveLayoutForWidth(width: Dp): GradesAdaptiveLayout = whe
 }
 
 private enum class GradesDestination(val label: String) {
-    Overview("摘要"),
-    Subjects("科目"),
+    Report("成績"),
     Analysis("分析"),
 }
 
@@ -187,9 +174,25 @@ fun GradesScreen(
     onOpenCreditSettings: () -> Unit,
     onOpenSubjectTrend: () -> Unit,
     onExportGrades: (List<ExamSelection>) -> Unit,
+    onSelectExamInYear: (yearValue: String, examValue: String) -> Unit = { year, exam ->
+        if (year != state.selectedYearValue) onSelectYear(year) else onSelectExam(exam)
+    },
+    onOpenScoreSimulatorForSubject: (String?, Int?) -> Unit = { _, _ -> onOpenScoreSimulator() },
+    onOpenSubjectTrendForSubject: (String?) -> Unit = { onOpenSubjectTrend() },
+    onOpenExamComparison: () -> Unit = {},
+    onOpenExamComparisonFromSummary: () -> Unit = onOpenExamComparison,
 ) {
     val summaryDisplay = creditState.summaryDisplay(state.report, state.studentNo, state.selectedYearValue, state.selectedExamValue)
+    val validAppliedCredits = remember(creditState, state.report, state.studentNo, state.selectedYearValue, state.selectedExamValue) {
+        val report = state.report ?: return@remember emptyMap()
+        if (creditState.identity == simulatorCreditIdentity(state.studentNo, state.selectedYearValue, state.selectedExamValue, report)) {
+            creditState.appliedCredits
+        } else {
+            emptyMap()
+        }
+    }
     val context = LocalContext.current
+    val inspectionMode = LocalInspectionMode.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentOnStartGradeReminder by rememberUpdatedState(onStartGradeReminder)
     val currentOnSetNotificationsEnabled by rememberUpdatedState(onSetNotificationsEnabled)
@@ -197,43 +200,38 @@ fun GradesScreen(
     val waitingForNotificationGrant = rememberSaveable { mutableStateOf(false) }
     val waitingForBatteryOptimizationGrant = rememberSaveable { mutableStateOf(false) }
     var notificationPermissionDenied by rememberSaveable { mutableStateOf(false) }
-    var showGradeTabs by rememberSaveable { mutableStateOf(false) }
-    val currentShowGradeTabs by rememberUpdatedState(showGradeTabs)
-    var navigationBounds by remember { mutableStateOf(Rect.Zero) }
-    var contentPosition by remember { mutableStateOf(Offset.Zero) }
-    val navigationCompact = com.clhs.score.ui.navigation.LocalNavigationCompact.current
-    val expandNavigation = com.clhs.score.ui.navigation.LocalExpandNavigation.current
-    LaunchedEffect(navigationCompact) {
-        if (navigationCompact) showGradeTabs = false
-    }
-    var showGradeSelection by rememberSaveable { mutableStateOf(false) }
     var showMoreMenu by rememberSaveable { mutableStateOf(false) }
+    val overflowMenu = rememberPocketOverflowMenuState { showMoreMenu = it }
     var showGradeReminderDetails by rememberSaveable { mutableStateOf(false) }
     var showExportDialog by rememberSaveable { mutableStateOf(false) }
-    var notificationsAvailable by remember {
-        mutableStateOf(context.canPostNotifications(NotificationChannels.GRADE_REMINDERS_CHANNEL_ID))
+    var showExamPickerSheet by rememberSaveable { mutableStateOf(false) }
+    var selectedDetailSubjectIndex by rememberSaveable(state.selectedYearValue, state.selectedExamValue) {
+        mutableStateOf<Int?>(null)
     }
-    var isBatteryOptimizationIgnored by remember { mutableStateOf(BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)) }
+    var notificationsAvailable by remember(context, inspectionMode) {
+        mutableStateOf(!inspectionMode && context.canPostNotifications(NotificationChannels.GRADE_REMINDERS_CHANNEL_ID))
+    }
+    var isBatteryOptimizationIgnored by remember(context, inspectionMode) {
+        mutableStateOf(!inspectionMode && BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context))
+    }
 
     val pagerState = rememberPagerState(
-        initialPage = GradesDestination.Overview.ordinal,
+        initialPage = GradesDestination.Report.ordinal,
         pageCount = { GradesDestination.entries.size },
     )
     val pagerScope = rememberCoroutineScope()
     val isRefreshing = state.isLoadingStructure || state.isLoadingGrades
     val pullToRefreshState = rememberPullToRefreshState()
-    val overviewScrollState = rememberScrollState()
-    val subjectsScrollState = rememberScrollState()
+    val reportScrollState = rememberScrollState()
     val analysisScrollState = rememberScrollState()
-    val currentScrollState = when (pagerState.currentPage) {
-        1 -> subjectsScrollState
-        2 -> analysisScrollState
-        else -> overviewScrollState
+    val placeholderScrollState = rememberScrollState()
+    val visibleScrollState = when {
+        state.report == null || state.analysis == null -> placeholderScrollState
+        pagerState.settledPage == GradesDestination.Analysis.ordinal -> analysisScrollState
+        else -> reportScrollState
     }
-    com.clhs.score.ui.navigation.RegisterRootScroll {
-        showGradeTabs = false
-        if (currentScrollState.value > 0) currentScrollState.animateScrollTo(0)
-    }
+    com.clhs.score.ui.navigation.RegisterRootScroll(visibleScrollState)
+
     fun refreshReminderPrerequisites() {
         notificationsAvailable = context.canPostNotifications(NotificationChannels.GRADE_REMINDERS_CHANNEL_ID)
         isBatteryOptimizationIgnored = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
@@ -274,12 +272,10 @@ fun GradesScreen(
         }
     }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, inspectionMode) {
+        if (inspectionMode) return@DisposableEffect onDispose { }
         val observer = LifecycleEventObserver observer@{ _, event ->
-            if (event == Lifecycle.Event.ON_STOP) showGradeTabs = false
-            if (event != Lifecycle.Event.ON_RESUME) {
-                return@observer
-            }
+            if (event != Lifecycle.Event.ON_RESUME) return@observer
             val canPostNotifications = context.canPostNotifications(NotificationChannels.GRADE_REMINDERS_CHANNEL_ID)
             val batteryOptimizationIgnored = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
             notificationsAvailable = canPostNotifications
@@ -306,9 +302,7 @@ fun GradesScreen(
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     fun beginGradeReminderEnablement() {
@@ -318,10 +312,7 @@ fun GradesScreen(
         } else if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             !context.hasPostNotificationsPermission() &&
-            (
-                !notificationPermissionDenied ||
-                    context.shouldShowPostNotificationsRationale()
-            )
+            (!notificationPermissionDenied || context.shouldShowPostNotificationsRationale())
         ) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
@@ -332,6 +323,7 @@ fun GradesScreen(
             }
         }
     }
+
     if (showGradeReminderDetails) {
         GradeReminderDetailsDialog(
             reminderState = state.gradeReminderState,
@@ -373,298 +365,356 @@ fun GradesScreen(
             onDismiss = onDismissGradeReminderChanges,
         )
     }
-
-    val navigationClearance = com.clhs.score.ui.navigation.LocalNavigationClearance.current
-    val navigationOffset by animateDpAsState(
-        targetValue = if (navigationClearance > 0.dp && navigationCompact) {
-            PocketNavigationLayout.expandedHeight - PocketNavigationLayout.compactHeight
-        } else 0.dp,
-        animationSpec = PocketMotion.selection(),
-        label = "成績分頁隨導覽收合",
-    )
-    val bottomInset = androidx.compose.foundation.layout.WindowInsets.navigationBars
-        .asPaddingValues().calculateBottomPadding()
-    val tabsHeight = with(androidx.compose.ui.platform.LocalDensity.current) {
-        MaterialTheme.typography.labelLarge.lineHeight.toDp()
-    }.plus(24.dp).coerceAtLeast(48.dp)
-    androidx.compose.runtime.CompositionLocalProvider(
-        com.clhs.score.ui.navigation.LocalNavigationClearance provides navigationClearance + tabsHeight + 16.dp,
-    ) {
-        Box(Modifier.fillMaxSize()
-            .onGloballyPositioned { contentPosition = it.positionInRoot() }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    if (currentShowGradeTabs && !navigationBounds.contains(down.position + contentPosition)) {
-                        showGradeTabs = false
-                    }
+    if (showExamPickerSheet) {
+        ExamPickerBottomSheet(
+            structure = state.structure,
+            selectedYearValue = state.selectedYearValue,
+            selectedExamValue = state.selectedExamValue,
+            isLoadingGrades = state.isLoadingGrades,
+            onSelectExam = { yearValue, examValue ->
+                showExamPickerSheet = false
+                if (state.isLoadingGrades || yearValue != state.selectedYearValue || examValue != state.selectedExamValue) {
+                    onSelectExamInYear(yearValue, examValue)
                 }
-            }) {
-            RootFloatingScaffold(
-                dynamicColor = dynamicColor,
-                actions = {
-                    Box {
-                        IconButton(onClick = { showGradeSelection = !showGradeSelection },
-                            shapes = IconButtonDefaults.shapes(pressedShape = IconButtonDefaults.standardShape)) {
-                            OutlinedRoundedSymbol("swap_horiz", tint = MaterialTheme.colorScheme.onSurfaceVariant, contentDescription = "選擇成績")
-                        }
-                        DropdownMenu(expanded = showGradeSelection,
-                            onDismissRequest = { showGradeSelection = false },
-                            shape = CircleShape,
-                            offset = DpOffset(0.dp, 10.dp)) {
-                            Box(Modifier.padding(horizontal = 4.dp)) {
-                                GradeSelectionPill(state, onSelectYear, onSelectExam)
-                            }
-                        }
-                    }
-                    Box {
-                        IconButton(
-                            onClick = { showMoreMenu = true },
-                            modifier = Modifier.semantics {
-                                if (summaryDisplay.needsCreditAttention) stateDescription = "學分待確認"
-                            },
-                            shapes = IconButtonDefaults.shapes(pressedShape = IconButtonDefaults.standardShape),
-                        ) {
-                            BadgedBox(badge = { if (summaryDisplay.needsCreditAttention) Badge() }) {
-                                OutlinedRoundedSymbol(
-                                    icon = "more_vert",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    contentDescription = "更多選項",
-                                )
-                            }
-                        }
-                        DropdownMenu(
-                            expanded = showMoreMenu,
-                            onDismissRequest = { showMoreMenu = false },
-                            offset = DpOffset(x = 0.dp, y = 10.dp),
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("學分設定") },
-                                trailingIcon = { if (summaryDisplay.needsCreditAttention) Badge() },
-                                modifier = Modifier.semantics {
-                                    if (summaryDisplay.needsCreditAttention) stateDescription = "學分待確認"
-                                },
-                                enabled = state.report != null && state.selectedYearValue != null && state.selectedExamValue != null,
-                                onClick = {
-                                    showMoreMenu = false
-                                    onOpenCreditSettings()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("段考更新提醒") },
-                                onClick = {
-                                    showMoreMenu = false
-                                    showGradeReminderDetails = true
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("匯出成績") },
-                                enabled = !state.isExporting,
-                                onClick = {
-                                    showMoreMenu = false
-                                    showExportDialog = true
-                                },
-                            )
-                        }
-                    }
-                    AccountIconButton(onClick = onOpenPersonal, showUpdateBadge = showUpdateBadge,
-                        animateShape = false)
-                },
-                snackbarHost = snackbarHost,
-            ) { padding, pageHeader ->
-                PullToRefreshBox(
-                    isRefreshing = isRefreshing,
-                    onRefresh = hapticClick(onReload),
-                    state = pullToRefreshState,
-                    modifier = Modifier
-                        .fillMaxSize(),
-                    indicator = {},
+            },
+            onSelectEmptyYear = { yearValue ->
+                showExamPickerSheet = false
+                onSelectYear(yearValue)
+            },
+            onDismiss = { showExamPickerSheet = false },
+        )
+    }
+    val selectedDetailAnalysis = remember(state.analysis, selectedDetailSubjectIndex) {
+        val index = selectedDetailSubjectIndex ?: return@remember null
+        state.analysis?.subjects?.getOrNull(index)
+    }
+    if (selectedDetailAnalysis != null) {
+        val key = cleanSubjectName(selectedDetailAnalysis.subject.subjectName)
+        SubjectDetailSheet(
+            analysis = selectedDetailAnalysis,
+            credit = validAppliedCredits[key],
+            onOpenTrend = { subjectName -> onOpenSubjectTrendForSubject(subjectName) },
+            onOpenSimulator = { subjectName -> onOpenScoreSimulatorForSubject(subjectName, null) },
+            onDismiss = { selectedDetailSubjectIndex = null },
+        )
+    }
+
+    val openSubjectDetail: (SubjectAnalysis) -> Unit = { subject ->
+        selectedDetailSubjectIndex = state.analysis?.subjects?.indexOf(subject)?.takeIf { it >= 0 }
+        onToggleSubject(subject.subject.subjectName)
+    }
+
+    RootFloatingScaffold(
+        dynamicColor = dynamicColor,
+        actions = {
+            Box {
+                IconButton(
+                    onClick = { showMoreMenu = true },
+                    modifier = Modifier.pocketOverflowMenuAnchor(overflowMenu).semantics {
+                        if (summaryDisplay.needsCreditAttention) stateDescription = "學分待確認"
+                    },
+                    shapes = IconButtonDefaults.shapes(pressedShape = IconButtonDefaults.standardShape),
                 ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        val report = state.report
-                        val analysis = state.analysis
-                        when {
-                            report == null && (state.isLoadingStructure || state.isLoadingGrades) -> GradesTabPage(
-                                scrollState = overviewScrollState,
-                                contentPadding = padding,
-                                pageHeader = pageHeader,
-                            ) { OverviewSkeleton() }
-
-                            report == null -> GradesTabPage(
-                                scrollState = overviewScrollState,
-                                contentPadding = padding,
-                                pageHeader = pageHeader,
-                            ) {
-                                EmptyPanel(
-                                    message = when {
-                                        state.structure.isEmpty() -> "尚未取得可查詢考試"
-                                        state.structure
-                                            .firstOrNull { it.value == state.selectedYearValue }
-                                            ?.exams
-                                            ?.isEmpty() == true -> "此學期尚無可查詢的考試"
-                                        else -> "請選擇考試"
-                                    },
-                                    onReload = onReload,
-                                )
-                            }
-
-                            analysis == null -> GradesTabPage(
-                                scrollState = overviewScrollState,
-                                contentPadding = padding,
-                                pageHeader = pageHeader,
-                            ) { OverviewSkeleton() }
-
-                            else -> HorizontalPager(
-                                state = pagerState,
-                                modifier = Modifier.fillMaxSize(),
-                                beyondViewportPageCount = GradesDestination.entries.lastIndex,
-                            ) { destination ->
-                                val tabScrollState = when (destination) {
-                                    GradesDestination.Overview.ordinal -> overviewScrollState
-                                    GradesDestination.Subjects.ordinal -> subjectsScrollState
-                                    else -> analysisScrollState
-                                }
-                                GradesTabPage(
-                                    scrollState = tabScrollState,
-                                    contentPadding = padding,
-                                    pageHeader = pageHeader,
-                                    bringIntoViewSpec = if (destination == GradesDestination.Subjects.ordinal) {
-                                        SubjectCardBringIntoViewSpec
-                                    } else LocalBringIntoViewSpec.current,
-                                ) {
-                                    when (destination) {
-                                        GradesDestination.Overview.ordinal -> OverviewTab(
-                                            report = report,
-                                            analysis = analysis,
-                                            summaryDisplay = summaryDisplay,
-                                            isLoadingComparison = state.isLoadingComparison,
-                                            comparisonError = state.comparisonError,
-                                            isLoadingTrend = state.isLoadingTrend,
-                                            trendError = state.trendError,
-                                            trend = state.trend,
-                                        )
-
-                                        GradesDestination.Subjects.ordinal -> androidx.compose.runtime.CompositionLocalProvider(
-                                            com.clhs.score.ui.navigation.LocalNavigationClearance provides navigationClearance,
-                                        ) {
-                                            SubjectsTab(
-                                                analyses = analysis.subjects,
-                                                expandedSubjectKeys = state.expandedSubjectKeys,
-                                                onToggleSubject = onToggleSubject,
-                                            )
-                                        }
-
-                                        GradesDestination.Analysis.ordinal -> AdvancedTab(
-                                            report = report,
-                                            summaryDisplay = summaryDisplay,
-                                            isLoadingTrend = state.isLoadingTrend,
-                                            trendError = state.trendError,
-                                            trend = state.trend,
-                                            onOpenScoreSimulator = onOpenScoreSimulator,
-                                            onOpenSubjectTrend = onOpenSubjectTrend,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        PullToRefreshDefaults.LoadingIndicator(
-                            state = pullToRefreshState,
-                            isRefreshing = isRefreshing,
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = padding.calculateTopPadding())
-                                .zIndex(2f),
+                    BadgedBox(badge = { if (summaryDisplay.needsCreditAttention) Badge() }) {
+                        OutlinedRoundedSymbol(
+                            icon = "more_vert",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            contentDescription = "更多選項",
                         )
                     }
                 }
-            }
-            AnimatedVisibility(
-                visible = !navigationCompact,
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .zIndex(3f)
-                    .padding(bottom = navigationClearance - navigationOffset + bottomInset + 8.dp)
-                    .padding(horizontal = 24.dp),
-                enter = fadeIn(PocketMotion.stateChange()) +
-                    scaleIn(animationSpec = PocketMotion.contentReflow(), initialScale = 0.94f),
-                exit = fadeOut(PocketMotion.stateChange()) +
-                    scaleOut(animationSpec = PocketMotion.contentReflow(), targetScale = 0.94f),
-            ) {
-                BoxWithConstraints(
-                    modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().height(tabsHeight),
-                    contentAlignment = Alignment.Center,
+                PocketOverflowDropdownMenu(
+                    state = overflowMenu,
+                    expanded = showMoreMenu,
+                    onDismissRequest = { showMoreMenu = false },
                 ) {
-                    val expandedWidth = maxWidth
-                    val navigationWidth by animateDpAsState(
-                        targetValue = if (showGradeTabs) expandedWidth else 88.dp.coerceAtMost(expandedWidth),
-                        animationSpec = PocketMotion.contentReflow(),
-                        label = "成績分頁展開收合",
+                    GradeCreditSettingsMenuItem(
+                        needsAttention = summaryDisplay.needsCreditAttention,
+                        enabled = state.report != null && state.selectedYearValue != null && state.selectedExamValue != null,
+                        onClick = {
+                            showMoreMenu = false
+                            onOpenCreditSettings()
+                        },
                     )
-                    Surface(
-                        modifier = Modifier.width(navigationWidth).height(tabsHeight)
-                            .onGloballyPositioned { navigationBounds = it.boundsInRoot() }
-                            .testTag("gradesPageNavigation"),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.82f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    PocketOverflowMenuItem(
+                        text = { Text("段考更新提醒") },
+                        leadingIcon = { OutlinedRoundedSymbol("notifications", contentDescription = null) },
+                        onClick = {
+                            showMoreMenu = false
+                            showGradeReminderDetails = true
+                        },
+                    )
+                    PocketOverflowMenuItem(
+                        text = { Text("匯出成績") },
+                        leadingIcon = { OutlinedRoundedSymbol("download", contentDescription = null) },
+                        enabled = !state.isExporting,
+                        onClick = {
+                            showMoreMenu = false
+                            showExportDialog = true
+                        },
+                    )
+                }
+            }
+            AccountIconButton(
+                onClick = onOpenPersonal,
+                showUpdateBadge = showUpdateBadge,
+                animateShape = false,
+            )
+        },
+        snackbarHost = snackbarHost,
+    ) { padding, pageHeader ->
+        val hasReport = state.report != null && state.analysis != null
+        val minimumFlingVelocity = with(LocalDensity.current) { 400.dp.toPx() }
+        val headerSnapProvider = remember(pagerState, minimumFlingVelocity) {
+            object : SnapLayoutInfoProvider {
+                override fun calculateApproachOffset(velocity: Float, decayOffset: Float) = 0f
+
+                override fun calculateSnapOffset(velocity: Float): Float {
+                    // The header drag never reaches HorizontalPager's pointer input.
+                    val offset = pagerState.currentPageOffsetFraction
+                    val targetPage = pagerState.currentPage + when {
+                        velocity >= minimumFlingVelocity && offset > 0f -> 1
+                        velocity <= -minimumFlingVelocity && offset < 0f -> -1
+                        else -> 0
+                    }
+                    val pageSize = pagerState.layoutInfo.let { it.pageSize + it.pageSpacing }
+                    return pagerState.getOffsetDistanceInPages(targetPage) * pageSize
+                }
+            }
+        }
+        val headerFling = rememberSnapFlingBehavior(headerSnapProvider)
+        val reverseHorizontalDrag = ScrollableDefaults.reverseDirection(
+            LocalLayoutDirection.current, Orientation.Horizontal, reverseScrolling = false,
+        )
+        val gradesHeader: @Composable () -> Unit = {
+            pageHeader()
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                if (hasReport && maxWidth >= 720.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Crossfade(
-                            targetState = showGradeTabs,
-                            animationSpec = PocketMotion.stateChange(),
-                            label = "成績分頁內容",
-                        ) { expanded ->
-                            if (expanded) {
-                                PrimaryTabRow(
-                                    modifier = Modifier.requiredWidth(expandedWidth),
-                                    selectedTabIndex = pagerState.currentPage,
-                                    containerColor = Color.Transparent,
-                                    divider = {},
-                                ) {
-                                    GradesDestination.entries.forEach { destination ->
-                                        Tab(
-                                            selected = pagerState.currentPage == destination.ordinal,
-                                            enabled = showGradeTabs && !navigationCompact,
-                                            onClick = hapticClick {
-                                                showGradeTabs = false
-                                                pagerScope.launch { pagerState.animateScrollToPage(destination.ordinal) }
-                                            },
-                                            modifier = Modifier.height(tabsHeight),
-                                            text = {
-                                                Text(destination.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                                            },
-                                        )
-                                    }
-                                }
-                            } else {
-                                TextButton(
-                                    enabled = !showGradeTabs && !navigationCompact,
-                                    onClick = hapticClick {
-                                        expandNavigation()
-                                        showGradeTabs = true
-                                    },
-                                    modifier = Modifier.fillMaxWidth().height(tabsHeight).semantics {
-                                        contentDescription = "切換成績分頁"
-                                        stateDescription = GradesDestination.entries[pagerState.currentPage].label
-                                    },
-                                ) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        GradesDestination.entries.forEach { destination ->
-                                            val selected = pagerState.currentPage == destination.ordinal
-                                            Box(
-                                                Modifier.size(if (selected) 8.dp else 6.dp)
-                                                    .background(
-                                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        CircleShape,
-                                                    ),
-                                            )
-                                        }
-                                    }
+                        Box(modifier = Modifier.weight(1f)) {
+                            GradeExamSwitcherBar(
+                                state = state,
+                                onOpenPicker = { showExamPickerSheet = true },
+                                onSelectExamInYear = onSelectExamInYear,
+                            )
+                        }
+                        GradesTopTabBar(
+                            pagerState = pagerState,
+                            onSelectTab = { index ->
+                                pagerScope.launch { pagerState.animateScrollToPage(index) }
+                            },
+                            modifier = Modifier.width(280.dp),
+                        )
+                    }
+                } else {
+                    Column {
+                        GradeExamSwitcherBar(
+                            state = state,
+                            onOpenPicker = { showExamPickerSheet = true },
+                            onSelectExamInYear = onSelectExamInYear,
+                        )
+                        if (hasReport) {
+                            GradesTopTabBar(
+                                pagerState = pagerState,
+                                onSelectTab = { index ->
+                                    pagerScope.launch { pagerState.animateScrollToPage(index) }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = hapticClick(onReload),
+            state = pullToRefreshState,
+            modifier = Modifier.fillMaxSize(),
+            indicator = {},
+        ) {
+            Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
+                GradesHeaderLayout(
+                    scrollState = visibleScrollState,
+                    header = {
+                        BoxWithConstraints(
+                            modifier = Modifier.fillMaxWidth()
+                                .scrollable(
+                                    state = pagerState,
+                                    orientation = Orientation.Horizontal,
+                                    enabled = hasReport,
+                                    reverseDirection = reverseHorizontalDrag,
+                                    flingBehavior = headerFling,
+                                )
+                                .scrollable(visibleScrollState, Orientation.Vertical, reverseDirection = true)
+                                .background(MaterialTheme.colorScheme.surface),
+                        ) {
+                            Column(
+                                modifier = Modifier.align(Alignment.TopCenter)
+                                    .widthIn(max = 1200.dp)
+                                    .fillMaxWidth()
+                                    .padding(top = padding.calculateTopPadding())
+                                    .padding(horizontal = gradesHorizontalInset(maxWidth)),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                content = { gradesHeader() },
+                            )
+                        }
+                    },
+                ) { headerHeightPx ->
+                    val report = state.report
+                    val analysis = state.analysis
+                    when {
+                        report == null && (state.isLoadingStructure || state.isLoadingGrades) -> GradesTabPage(
+                            scrollState = placeholderScrollState,
+                            contentPadding = padding,
+                            headerHeightPx = headerHeightPx,
+                            headerScrollState = visibleScrollState,
+                        ) { OverviewSkeleton() }
+
+                        report == null -> GradesTabPage(
+                            scrollState = placeholderScrollState,
+                            contentPadding = padding,
+                            headerHeightPx = headerHeightPx,
+                            headerScrollState = visibleScrollState,
+                        ) {
+                            EmptyPanel(
+                                message = state.loadErrorMessage ?: when {
+                                    state.structure.isEmpty() -> "尚未取得可查詢考試"
+                                    state.structure
+                                        .firstOrNull { it.value == state.selectedYearValue }
+                                        ?.exams
+                                        ?.isEmpty() == true -> "此學期尚無可查詢的考試"
+                                    else -> "請選擇考試"
+                                },
+                                onReload = onReload,
+                            )
+                        }
+
+                        analysis == null -> GradesTabPage(
+                            scrollState = placeholderScrollState,
+                            contentPadding = padding,
+                            headerHeightPx = headerHeightPx,
+                            headerScrollState = visibleScrollState,
+                        ) { OverviewSkeleton() }
+
+                        else -> HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize(),
+                            beyondViewportPageCount = GradesDestination.entries.lastIndex,
+                        ) { destination ->
+                            val tabScrollState = when (destination) {
+                                GradesDestination.Analysis.ordinal -> analysisScrollState
+                                else -> reportScrollState
+                            }
+                            GradesTabPage(
+                                scrollState = tabScrollState,
+                                contentPadding = padding,
+                                headerHeightPx = headerHeightPx,
+                                headerScrollState = visibleScrollState,
+                            ) {
+                                when (destination) {
+                                    GradesDestination.Report.ordinal -> GradesReportTab(
+                                        report = report,
+                                        analysis = analysis,
+                                        summaryDisplay = summaryDisplay,
+                                        canOpenComparison = state.structure.sumOf { it.exams.size } >= 2,
+                                        onSelectSubject = openSubjectDetail,
+                                        onOpenCreditSettings = onOpenCreditSettings,
+                                        onOpenExamComparison = onOpenExamComparisonFromSummary,
+                                    )
+
+                                    GradesDestination.Analysis.ordinal -> GradesAnalysisTab(
+                                        analysis = analysis,
+                                        summaryDisplay = summaryDisplay,
+                                        appliedCredits = validAppliedCredits,
+                                        canOpenComparison = state.structure.sumOf { it.exams.size } >= 2,
+                                        isLoadingTrend = state.isLoadingTrend,
+                                        trendError = state.trendError,
+                                        trend = state.trend,
+                                        onSelectSubject = openSubjectDetail,
+                                        onOpenScoreSimulator = onOpenScoreSimulatorForSubject,
+                                        onOpenSubjectTrend = { onOpenSubjectTrendForSubject(null) },
+                                        onOpenExamComparison = onOpenExamComparison,
+                                        onOpenCreditSettings = onOpenCreditSettings,
+                                    )
                                 }
                             }
                         }
                     }
                 }
+
+                PullToRefreshDefaults.LoadingIndicator(
+                    state = pullToRefreshState,
+                    isRefreshing = isRefreshing,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = padding.calculateTopPadding())
+                        .zIndex(2f),
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun GradesHeaderLayout(
+    scrollState: ScrollState,
+    header: @Composable () -> Unit,
+    body: @Composable (headerHeightPx: Int) -> Unit,
+) {
+    SubcomposeLayout(Modifier.fillMaxSize()) { constraints ->
+        val headerPlaceable = subcompose("header", header).single()
+            .measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+        val bodyPlaceable = subcompose("body") { body(headerPlaceable.height) }.single()
+            .measure(constraints)
+
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            bodyPlaceable.placeRelative(0, 0)
+            headerPlaceable.placeRelative(0, -scrollState.value.coerceAtMost(headerPlaceable.height))
+        }
+    }
+}
+
+@Composable
+private fun GradesTopTabBar(
+    pagerState: PagerState,
+    onSelectTab: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    PrimaryTabRow(
+        selectedTabIndex = pagerState.currentPage,
+        modifier = modifier.testTag("gradesPageNavigation"),
+        containerColor = Color.Transparent,
+        indicator = {
+            TabRowDefaults.PrimaryIndicator(
+                width = Dp.Unspecified,
+                modifier = Modifier.tabIndicatorLayout { measurable, constraints, tabs ->
+                    val first = tabs.first()
+                    val last = tabs.last()
+                    val fraction = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+                    val indicatorWidth = lerp(first.contentWidth, last.contentWidth, fraction).roundToPx()
+                    val center = lerp(first.left + first.width / 2, last.left + last.width / 2, fraction)
+                    val indicator = measurable.measure(Constraints.fixedWidth(indicatorWidth))
+                    layout(constraints.maxWidth, indicator.height) {
+                        indicator.placeRelative(center.roundToPx() - indicatorWidth / 2, 0)
+                    }
+                },
+            )
+        },
+        divider = {},
+    ) {
+        GradesDestination.entries.forEach { destination ->
+            Tab(
+                selected = pagerState.currentPage == destination.ordinal,
+                onClick = hapticClick { onSelectTab(destination.ordinal) },
+                modifier = Modifier.heightIn(min = 48.dp),
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = { Text(destination.label, style = MaterialTheme.typography.titleSmall) },
+            )
         }
     }
 }
@@ -672,184 +722,283 @@ fun GradesScreen(
 @Composable
 private fun GradesTabPage(
     scrollState: ScrollState,
-    contentPadding: androidx.compose.foundation.layout.PaddingValues,
-    pageHeader: @Composable () -> Unit,
-    bringIntoViewSpec: BringIntoViewSpec = LocalBringIntoViewSpec.current,
+    contentPadding: PaddingValues,
+    headerHeightPx: Int,
+    headerScrollState: ScrollState,
     content: @Composable () -> Unit,
 ) {
-    androidx.compose.runtime.CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoViewSpec) {
-        Box(
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(scrollState)
+            .navigationContentPadding(),
+    ) {
+        val headerHeight = with(LocalDensity.current) { headerHeightPx.toDp() }
+        Column(
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .navigationContentPadding(),
+                .align(Alignment.TopCenter)
+                .widthIn(max = 1200.dp)
+                .fillMaxWidth()
+                .padding(top = headerHeight + 12.dp, bottom = contentPadding.calculateBottomPadding())
+                .padding(horizontal = gradesHorizontalInset(maxWidth)),
         ) {
             Column(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .widthIn(max = 1200.dp)
-                    .fillMaxWidth()
-                    .padding(contentPadding)
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                Modifier.offset {
+                    // Align only the shared header space. Each page keeps its deeper content offset.
+                    val pageHeaderScroll = scrollState.value.coerceAtMost(headerHeightPx)
+                    val sharedHeaderScroll = headerScrollState.value.coerceAtMost(headerHeightPx)
+                    IntOffset(0, pageHeaderScroll - sharedHeaderScroll)
+                }.rootBodyMotion(),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                pageHeader()
-                Column(Modifier.rootBodyMotion(), verticalArrangement = Arrangement.spacedBy(16.dp)) { content() }
+                content()
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private fun gradesHorizontalInset(width: Dp): Dp = when {
+    width < 360.dp -> 12.dp
+    width >= 840.dp -> 24.dp
+    else -> 16.dp
+}
+
 @Composable
-private fun GradeSelectionPill(
+private fun GradeExamSwitcherBar(
     state: GradesUiState,
-    onSelectYear: (String) -> Unit,
-    onSelectExam: (String) -> Unit,
+    onOpenPicker: () -> Unit,
+    onSelectExamInYear: (String, String) -> Unit,
 ) {
     val selectedYear = state.structure.find { it.value == state.selectedYearValue }
-    val selectedYearLabel = selectedYear?.let(::compactYearTermLabel)
-    val selectedExamLabel = selectedYear?.exams
-        ?.firstOrNull { it.value == state.selectedExamValue }
-        ?.text
-    val enabled = state.structure.isNotEmpty() && !state.isLoadingStructure
-    var yearMenuExpanded by remember { mutableStateOf(false) }
-    var examMenuExpanded by remember { mutableStateOf(false) }
-    val buttonContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    val buttonContentColor = MaterialTheme.colorScheme.onSurface
-    val buttonColors = ButtonDefaults.filledTonalButtonColors(
-        containerColor = buttonContainerColor,
-        contentColor = buttonContentColor,
-        disabledContainerColor = buttonContainerColor.copy(alpha = 0.38f),
-        disabledContentColor = buttonContentColor.copy(alpha = 0.42f),
-    )
-    val leadingButtonShapes = SplitButtonDefaults.leadingButtonShapesFor(48.dp)
-    val trailingShape = SplitButtonDefaults.trailingButtonShapesFor(48.dp).shape
-    val examButtonShapes = SplitButtonShapes(trailingShape, trailingShape, trailingShape)
-    val yearButtonShapes = SplitButtonShapes(
-        shape = leadingButtonShapes.shape,
-        pressedShape = leadingButtonShapes.shape,
-        checkedShape = leadingButtonShapes.shape,
-    )
+    val selectedExam = selectedYear?.exams?.find { it.value == state.selectedExamValue }
+    val canSelect = state.structure.isNotEmpty() && !state.isLoadingStructure
+    val adjacent = remember(state.structure, state.selectedYearValue, state.selectedExamValue) {
+        state.structure.adjacentExams(state.selectedYearValue, state.selectedExamValue)
+    }
+    val summaryLabel = when {
+        state.isLoadingStructure -> "載入考試清單中…"
+        selectedYear != null && selectedExam != null -> "${compactYearTermLabel(selectedYear)} · ${selectedExam.text}"
+        selectedYear != null -> "${compactYearTermLabel(selectedYear)} · 無考試"
+        else -> "選擇學期與考試"
+    }
 
-    Box {
-        SplitButtonLayout(
-            leadingButton = {
-                Box {
-                    SplitButtonDefaults.TonalTrailingButton(
-                        modifier = Modifier.height(48.dp),
-                        checked = yearMenuExpanded,
-                        enabled = enabled,
-                        shapes = yearButtonShapes,
-                        colors = buttonColors,
-                        contentPadding = SplitButtonDefaults.leadingButtonContentPaddingFor(48.dp),
-                        onCheckedChange = { checked ->
-                            yearMenuExpanded = checked
-                            if (checked) {
-                                examMenuExpanded = false
-                            }
-                        },
-                    ) {
-                        Text(
-                            text = selectedYearLabel ?: if (state.isLoadingStructure) "載入中" else "選擇學年度",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = yearMenuExpanded,
-                        onDismissRequest = { yearMenuExpanded = false },
-                        offset = DpOffset(x = 0.dp, y = 10.dp),
-                    ) {
-                        state.structure.forEach { year ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = compactYearTermLabel(year),
-                                        fontWeight = if (year.value == state.selectedYearValue) FontWeight.SemiBold else FontWeight.Normal,
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (year.value == state.selectedYearValue) {
-                                        FilledRoundedSymbol(icon = "check", contentDescription = null)
-                                    }
-                                },
-                                onClick = {
-                                    yearMenuExpanded = false
-                                    if (year.value != state.selectedYearValue) {
-                                        onSelectYear(year.value)
-                                    }
-                                },
-                            )
-                        }
-                    }
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stackButtons = maxWidth < 232.dp * density.fontScale
+        val pickerButton: @Composable (Modifier) -> Unit = { mod ->
+            FilledTonalButton(
+                onClick = hapticClick(onOpenPicker),
+                enabled = canSelect,
+                modifier = mod
+                    .heightIn(min = 48.dp)
+                    .testTag("gradesExamPickerButton")
+                    .semantics {
+                        contentDescription = "選擇學期與考試"
+                        stateDescription = summaryLabel
+                    },
+                shapes = ButtonDefaults.shapes(
+                    shape = MaterialTheme.shapes.large,
+                    pressedShape = MaterialTheme.shapes.small,
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = summaryLabel,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.width(4.dp))
+                OutlinedRoundedSymbol(icon = "keyboard_arrow_down", size = 20.dp, contentDescription = null)
+            }
+        }
+        val stepButtons: @Composable () -> Unit = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                IconButton(
+                    onClick = hapticClick {
+                        adjacent.previous?.let { onSelectExamInYear(it.yearValue, it.examValue) }
+                    },
+                    enabled = canSelect && adjacent.previous != null,
+                    modifier = Modifier.size(48.dp),
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
+                    OutlinedRoundedSymbol(
+                        icon = "keyboard_arrow_left",
+                        size = 22.dp,
+                        contentDescription = "上一次段考",
+                    )
                 }
+                IconButton(
+                    onClick = hapticClick {
+                        adjacent.next?.let { onSelectExamInYear(it.yearValue, it.examValue) }
+                    },
+                    enabled = canSelect && adjacent.next != null,
+                    modifier = Modifier.size(48.dp),
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
+                    OutlinedRoundedSymbol(
+                        icon = "keyboard_arrow_right",
+                        size = 22.dp,
+                        contentDescription = "下一次段考",
+                    )
+                }
+            }
+        }
+
+        if (stackButtons) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                pickerButton(Modifier.fillMaxWidth())
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    stepButtons()
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                pickerButton(Modifier.weight(1f))
+                stepButtons()
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ExamPickerBottomSheet(
+    structure: List<YearTermOption>,
+    selectedYearValue: String?,
+    selectedExamValue: String?,
+    isLoadingGrades: Boolean,
+    onSelectExam: (yearValue: String, examValue: String) -> Unit,
+    onSelectEmptyYear: (yearValue: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
+    val orderedTerms = remember(structure) {
+        structure.sortedWith(
+            compareByDescending<YearTermOption> {
+                parseYearTerm(it.value, "0", "0").first.toIntOrNull() ?: 0
+            }.thenByDescending {
+                parseYearTerm(it.value, "0", "0").second.toIntOrNull() ?: 0
             },
-            trailingButton = {
-                Box {
-                    SplitButtonDefaults.TonalTrailingButton(
-                        modifier = Modifier.height(48.dp),
-                        checked = examMenuExpanded,
-                        enabled = enabled,
-                        shapes = examButtonShapes,
-                        colors = buttonColors,
-                        onCheckedChange = { checked ->
-                            examMenuExpanded = checked
-                            if (checked) {
-                                yearMenuExpanded = false
-                            }
-                        },
-                    ) {
+        )
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.75f)
+                .padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "選擇學期與考試",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+            ) {
+                orderedTerms.forEach { yearTerm ->
+                    item(key = "header_${yearTerm.value}") {
                         Text(
-                            text = selectedExamLabel ?: if (state.isLoadingStructure) "載入中" else "選擇考試",
-                            style = MaterialTheme.typography.titleSmall,
+                            text = yearTerm.text,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(
+                                start = 4.dp,
+                                top = if (yearTerm == orderedTerms.firstOrNull()) 0.dp else 12.dp,
+                                end = 4.dp,
+                                bottom = 4.dp,
+                            ),
                         )
                     }
-                    DropdownMenu(
-                        expanded = examMenuExpanded,
-                        onDismissRequest = { examMenuExpanded = false },
-                        offset = DpOffset(x = 0.dp, y = 10.dp),
-                    ) {
-                        if (selectedYear == null || selectedYear.exams.isEmpty()) {
-                            DropdownMenuItem(
-                                enabled = false,
-                                text = { Text("此學期沒有考試資料") },
-                                onClick = {},
-                            )
-                        } else {
-                            selectedYear.exams.forEach { exam ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = exam.text,
-                                            fontWeight = if (exam.value == state.selectedExamValue) FontWeight.SemiBold else FontWeight.Normal,
+                    if (yearTerm.exams.isEmpty()) {
+                        item(key = "empty_${yearTerm.value}") {
+                            SegmentedListItem(
+                                onClick = { onSelectEmptyYear(yearTerm.value) },
+                                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+                                colors = ListItemDefaults.segmentedColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            ) {
+                                Text("此學期尚無可查詢考試", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    } else {
+                        val reversedExams = yearTerm.exams.asReversed()
+                        itemsIndexed(
+                            items = reversedExams,
+                            key = { _, exam -> "${yearTerm.value}_${exam.value}" },
+                        ) { index, exam ->
+                            val isSelected = yearTerm.value == selectedYearValue && exam.value == selectedExamValue
+                            SegmentedListItem(
+                                onClick = {
+                                    if (isLoadingGrades || !isSelected) {
+                                        onSelectExam(yearTerm.value, exam.value)
+                                    } else {
+                                        onDismiss()
+                                    }
+                                },
+                                shapes = ListItemDefaults.segmentedShapes(index = index, count = reversedExams.size),
+                                colors = ListItemDefaults.segmentedColors(
+                                    containerColor = if (isSelected) {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainer
+                                    },
+                                ),
+                                trailingContent = {
+                                    if (isSelected) {
+                                        FilledRoundedSymbol(
+                                            icon = "check",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            contentDescription = null,
                                         )
-                                    },
-                                    trailingIcon = {
-                                        if (exam.value == state.selectedExamValue) {
-                                            FilledRoundedSymbol(icon = "check", contentDescription = null)
-                                        }
-                                    },
-                                    onClick = {
-                                        examMenuExpanded = false
-                                        onSelectExam(exam.value)
-                                    },
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .semantics { selected = isSelected },
+                            ) {
+                                Text(
+                                    text = exam.text,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                 )
                             }
                         }
                     }
                 }
-            },
-        )
+            }
+        }
     }
 }
 
-private fun compactYearTermLabel(yearTerm: YearTermOption): String {
+internal fun compactYearTermLabel(yearTerm: YearTermOption): String {
     val (year, term) = parseYearTerm(yearTerm.value, defaultYear = "", defaultTerm = "")
     val termLabel = when (term) {
         "1" -> "上"
@@ -864,41 +1013,213 @@ private fun compactYearTermLabel(yearTerm: YearTermOption): String {
 }
 
 @Composable
-private fun OverviewTab(
+private fun GradesReportTab(
     report: GradeReport,
     analysis: GradeAnalysis,
     summaryDisplay: GradeSummaryDisplay,
-    isLoadingComparison: Boolean,
-    comparisonError: String?,
-    isLoadingTrend: Boolean,
-    trendError: String?,
-    trend: GradeTrend?,
+    canOpenComparison: Boolean,
+    onSelectSubject: (com.clhs.score.data.SubjectAnalysis) -> Unit,
+    onOpenCreditSettings: () -> Unit,
+    onOpenExamComparison: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        HeroCard(report = report, analysis = analysis, summaryDisplay = summaryDisplay)
-        SubjectSnapshotCard(analysis = analysis)
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            HistorySummaryCard(
-                analysis = analysis,
-                hasOfficialAverage = summaryDisplay.hasOfficialAverage,
-                isLoadingComparison = isLoadingComparison,
-                comparisonError = comparisonError,
-                isLoadingTrend = isLoadingTrend,
-                trendError = trendError,
-                trend = trend,
+    val summaryBlock: @Composable () -> Unit = {
+        ExamReportSummary(
+            report = report,
+            analysis = analysis,
+            summaryDisplay = summaryDisplay,
+            canOpenComparison = canOpenComparison,
+            onOpenCreditSettings = onOpenCreditSettings,
+            onOpenExamComparison = onOpenExamComparison,
+        )
+    }
+
+    val subjectsBlock: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CompactSubjectsList(
+                analyses = analysis.subjects,
+                reportedFlunkCount = report.examSummary?.flunkCount ?: 0,
+                onSelectSubject = onSelectSubject,
             )
+
             report.studentInfo.updatedAt.takeIf(String::isNotBlank)?.let { updatedAt ->
-                Text(
-                    text = updatedAt,
-                    modifier = Modifier.padding(end = 4.dp),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    Text(
+                        text = "資料更新 $updatedAt",
+                        modifier = Modifier.padding(end = 4.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        if (maxWidth >= 720.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Box(modifier = Modifier.weight(0.42f)) { summaryBlock() }
+                Box(modifier = Modifier.weight(0.58f)) { subjectsBlock() }
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                summaryBlock()
+                subjectsBlock()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExamReportSummary(
+    report: GradeReport,
+    analysis: GradeAnalysis,
+    summaryDisplay: GradeSummaryDisplay,
+    canOpenComparison: Boolean,
+    onOpenCreditSettings: () -> Unit,
+    onOpenExamComparison: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val summary = report.examSummary
+    val student = report.studentInfo
+    val comparison = analysis.comparison.takeIf { summaryDisplay.hasOfficialAverage }
+    val average: @Composable (Modifier) -> Unit = { modifier ->
+        Surface(
+            modifier = modifier,
+            shape = MaterialTheme.shapes.extraLarge,
+            color = colors.primary,
+            contentColor = colors.onPrimary,
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text("加權平均", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    text = summaryDisplay.averageText,
+                    style = MaterialTheme.typography.displayMediumEmphasized.copy(fontFeatureSettings = "tnum"),
+                )
+                Text(
+                    text = "總分 ${summaryDisplay.totalText}",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                )
+                if (summaryDisplay.isTotalEstimated || summaryDisplay.isAverageEstimated) {
+                    Text("* 非官方試算", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+    val ranks: @Composable (Modifier, Boolean) -> Unit = { modifier, isStacked ->
+        Surface(
+            modifier = modifier,
+            shape = MaterialTheme.shapes.extraLarge,
+            color = colors.tertiaryContainer,
+            contentColor = colors.onTertiaryContainer,
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.Center) {
+                FlowRow(
+                    maxItemsInEachRow = if (isStacked) 2 else 1,
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ExamRankMetric(
+                        label = "班排",
+                        value = if (student.showClassRank) {
+                            formatRank(summary?.classRank, summary?.classCount, student.showClassRankCount)
+                        } else "--",
+                        percentile = analysis.classPercentile?.topPercent
+                            ?.takeIf { student.showClassRank }?.let { "班級前 $it%" },
+                    )
+                    ExamRankMetric(
+                        label = "類排",
+                        value = if (student.showCategoryRank) {
+                            formatRank(summary?.categoryRank, summary?.categoryRankCount, student.showCategoryRankCount)
+                        } else "--",
+                        percentile = analysis.categoryPercentile?.topPercent
+                            ?.takeIf { student.showCategoryRank }?.let { "類組前 $it%" },
+                    )
+                }
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 312.dp * LocalDensity.current.fontScale) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    average(Modifier.weight(1.12f).fillMaxHeight())
+                    ranks(Modifier.weight(1f).fillMaxHeight(), false)
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    average(Modifier.fillMaxWidth())
+                    ranks(Modifier.fillMaxWidth(), true)
+                }
+            }
+        }
+        if (comparison != null) {
+            ExamSummaryNote(
+                text = "較${comparison.previousExamName} · ${comparison.summaryText}",
+                onClick = onOpenExamComparison.takeIf { canOpenComparison },
+                actionLabel = "查看段考對比",
+            )
+        }
+        if (summaryDisplay.needsCreditAttention) {
+            ExamSummaryNote("學分待確認", onOpenCreditSettings, "開啟學分設定")
+        }
+    }
+}
+
+@Composable
+private fun ExamRankMetric(label: String, value: String, percentile: String?) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = "$label $value",
+            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+        )
+        if (percentile != null) {
+            Text(percentile, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
+        }
+    }
+}
+
+@Composable
+private fun ExamSummaryNote(text: String, onClick: (() -> Unit)?, actionLabel: String) {
+    if (onClick == null) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            Text(
+                text = text,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            )
+        }
+    } else {
+        FilledTonalButton(
+            onClick = hapticClick(onClick),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .semantics { this.onClick(label = actionLabel, action = null) },
+            shapes = ButtonDefaults.shapes(
+                shape = MaterialTheme.shapes.large,
+                pressedShape = MaterialTheme.shapes.small,
+            ),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        ) {
+            Text(
+                text = text,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            )
+            OutlinedRoundedSymbol("keyboard_arrow_right", size = 18.dp, contentDescription = null)
         }
     }
 }
@@ -999,9 +1320,7 @@ private fun GradeReminderDetailsDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    else -> {
-                        InlineStatus(message = "點擊開始以繼續")
-                    }
+                    else -> InlineStatus(message = "點擊開始以繼續")
                 }
                 if (reminderState.isActive(now) && !notificationsAvailable) {
                     TextButton(
@@ -1013,30 +1332,17 @@ private fun GradeReminderDetailsDialog(
         },
         confirmButton = {
             if (isActiveForSelection) {
-                TextButton(
-                    enabled = !isStarting,
-                    onClick = onStop,
-                    shapes = ButtonDefaults.shapes(),
-                ) {
+                TextButton(enabled = !isStarting, onClick = onStop, shapes = ButtonDefaults.shapes()) {
                     Text(primaryActionLabel)
                 }
             } else {
-                TextButton(
-                    enabled = !isStarting,
-                    onClick = onStart,
-                    shapes = ButtonDefaults.shapes(),
-                ) {
+                TextButton(enabled = !isStarting, onClick = onStart, shapes = ButtonDefaults.shapes()) {
                     Text(primaryActionLabel)
                 }
             }
         },
         dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                shapes = ButtonDefaults.shapes(),
-            ) {
-                Text("關閉")
-            }
+            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text("關閉") }
         },
     )
 }
@@ -1073,302 +1379,9 @@ private fun GradeReminderChangeDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = onDismiss,
-                shapes = ButtonDefaults.shapes(),
-            ) {
-                Text("知道了")
-            }
+            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text("知道了") }
         },
     )
-}
-
-@Composable
-private fun HeroCard(
-    report: GradeReport,
-    analysis: GradeAnalysis,
-    summaryDisplay: GradeSummaryDisplay,
-) {
-    val student = report.studentInfo
-    val summary = report.examSummary
-    val rankLine = heroRankLine(summary, student)
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = PocketVisual.heroShape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().pocketMeshBackground(MaterialTheme.colorScheme.primaryContainer).padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "加權平均",
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = summaryDisplay.averageText,
-                            modifier = Modifier.semantics {
-                                if (summaryDisplay.isAverageEstimated) stateDescription = "非官方試算平均"
-                            },
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            style = MaterialTheme.typography.displayMediumEmphasized.copy(fontFeatureSettings = "tnum"),
-                            )
-                        val deltaText = if (summaryDisplay.hasOfficialAverage) heroAverageDeltaTextShort(analysis) else null
-                        if (deltaText != null) {
-                            val deltaColor = diffColor(analysis.comparison?.averageDelta ?: 0.0)
-                            Surface(
-                                shape = CircleShape,
-                                color = deltaColor.copy(alpha = 0.15f),
-                                modifier = Modifier.padding(bottom = 4.dp),
-                            ) {
-                                Text(
-                                    text = deltaText,
-                                    color = deltaColor,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                            )
-                            }
-                        }
-                    }
-                }
-            }
-            Text(
-                text = "總分 ${summaryDisplay.totalText}",
-                modifier = Modifier.semantics {
-                    if (summaryDisplay.isTotalEstimated) stateDescription = "非官方試算總分"
-                },
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                fontWeight = FontWeight.Medium,
-            )
-            if (summaryDisplay.isTotalEstimated || summaryDisplay.isAverageEstimated) {
-                Text(
-                    text = "* 非官方試算",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                )
-            }
-            Text(
-                text = rankLine,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-            )
-            HeroChipFlow(analysis = analysis)
-        }
-    }
-}
-
-@Composable
-private fun HeroChip(
-    text: String,
-    containerColor: Color,
-    contentColor: Color = MaterialTheme.colorScheme.onSurface,
-) {
-    Surface(
-        shape = CircleShape,
-        color = containerColor,
-    ) {
-        Text(
-            text = text,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            style = MaterialTheme.typography.labelMedium,
-            color = contentColor,
-            fontWeight = FontWeight.Medium,
-        )
-    }
-}
-
-@Composable
-private fun HeroChipFlow(analysis: GradeAnalysis) {
-    val classPercent = analysis.classPercentile?.topPercent
-    val categoryPercent = analysis.categoryPercentile?.topPercent
-    val chipContainerColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.10f)
-    val chipContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (classPercent != null) {
-            HeroChip(
-                text = "班級前 $classPercent%",
-                containerColor = chipContainerColor,
-                contentColor = chipContentColor,
-            )
-        }
-        if (categoryPercent != null) {
-            HeroChip(
-                text = "類組前 $categoryPercent%",
-                containerColor = chipContainerColor,
-                contentColor = chipContentColor,
-            )
-        }
-    }
-}
-
-private fun heroRankLine(summary: ExamSummary?, student: StudentInfo): String {
-    val classRank = formatRank(summary?.classRank, summary?.classCount, student.showClassRankCount)
-    val categoryRank = formatRank(summary?.categoryRank, summary?.categoryRankCount, student.showCategoryRankCount)
-    return "班排 ${if (student.showClassRank) classRank else "--"} ・ 類排 ${if (student.showCategoryRank) categoryRank else "--"}"
-}
-
-private fun heroAverageDeltaTextShort(analysis: GradeAnalysis): String? {
-    val delta = analysis.comparison?.averageDelta ?: return null
-    return when {
-        delta > 0.05 -> "↑ +${"%.1f".format(delta)}"
-        delta < -0.05 -> "↓ ${"%.1f".format(delta)}"
-        else -> "→ 持平"
-    }
-}
-
-@Composable
-private fun HistorySummaryCard(
-    analysis: GradeAnalysis,
-    hasOfficialAverage: Boolean,
-    isLoadingComparison: Boolean,
-    comparisonError: String?,
-    isLoadingTrend: Boolean,
-    trendError: String?,
-    trend: GradeTrend?,
-) {
-    val comparison = analysis.comparison.takeIf { hasOfficialAverage }
-    val hasPartialHistory = comparisonError == "部分資料無法載入" ||
-        trendError == "部分資料無法載入"
-    val hasComparisonStatus = isLoadingComparison || comparison != null ||
-        (comparisonError != null && !hasPartialHistory)
-    val hasTrendStatus = isLoadingTrend || (trend != null && trend.points.size >= 2) ||
-        (trendError != null && !hasPartialHistory)
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = "近期變化",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            when {
-                isLoadingComparison -> InlineStatus("正在載入上一考比較...")
-                comparison != null -> InlineStatus("${comparison.previousExamName}：${comparison.summaryText}")
-                comparisonError != null && !hasPartialHistory -> InlineStatus(comparisonError)
-            }
-            when {
-                isLoadingTrend -> InlineStatus("正在載入歷次趨勢...")
-                trend != null && trend.points.size >= 2 -> InlineStatus("近 ${trend.points.size} 次平均：${trend.averageLine}")
-                trendError != null && !hasPartialHistory -> InlineStatus(trendError)
-            }
-            if (hasPartialHistory) {
-                InlineStatus("部分資料無法載入")
-            } else if (!hasComparisonStatus && !hasTrendStatus) {
-                InlineStatus("目前沒有足夠的歷次資料")
-            }
-        }
-    }
-}
-
-@Composable
-private fun SubjectSnapshotCard(analysis: GradeAnalysis) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            SubjectHighlightSection(
-                title = "表現亮點",
-                subjects = analysis.strengths,
-                color = ScoreTheme.semanticColors.positive,
-                emptyText = "尚無明顯高於平均的科目",
-            )
-            SubjectHighlightSection(
-                title = "值得留意",
-                subjects = analysis.weaknesses,
-                color = ScoreTheme.semanticColors.warning,
-                emptyText = "目前沒有明顯需要留意的科目",
-            )
-        }
-    }
-}
-
-@Composable
-private fun SubjectHighlightSection(
-    title: String,
-    subjects: List<SubjectScore>,
-    color: Color,
-    emptyText: String,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelLarge,
-            color = color,
-            fontWeight = FontWeight.SemiBold,
-        )
-        if (subjects.isEmpty()) {
-            Text(emptyText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            Column {
-                subjects.forEachIndexed { index, subject ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(4.dp)
-                                .height(40.dp)
-                                .background(color, MaterialTheme.shapes.extraSmall),
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = shortenSubjectName(subject.subjectName),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = diffSentence(subject.diffValue),
-                                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                                color = color,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
-                        Text(
-                            text = subjectPercentLabel(subject.classRank, subject.classRankCount),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (index != subjects.lastIndex) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -1404,9 +1417,8 @@ private fun formatRemaining(expiresAtMillis: Long, nowMillis: Long): String {
 @Composable
 private fun OverviewSkeleton() {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        repeat(4) {
-            SkeletonBlock(height = if (it == 1) 190.dp else 96.dp)
-        }
+        SkeletonBlock(height = 176.dp)
+        repeat(4) { SkeletonBlock(height = 72.dp) }
     }
 }
 
@@ -1441,27 +1453,37 @@ private fun EmptyPanel(message: String, onReload: () -> Unit) {
             text = message,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
         )
-        Button(
-            onClick = onReload,
-            shapes = ButtonDefaults.shapes(),
-        ) {
+        Button(onClick = onReload, shapes = ButtonDefaults.shapes()) {
             Text("重新整理")
         }
     }
 }
 
-private fun diffSentence(diff: Double): String = when {
-    diff > 0.05 -> "高於平均 ${"%.1f".format(abs(diff))}"
-    diff < -0.05 -> "低於平均 ${"%.1f".format(abs(diff))}"
-    else -> "接近班級平均"
-}
-
 @Composable
-private fun diffColor(diff: Double): Color = when {
-    diff > 0.05 -> ScoreTheme.semanticColors.positive
-    diff < -0.05 -> ScoreTheme.semanticColors.negative
-    else -> ScoreTheme.semanticColors.neutral
+internal fun GradeCreditSettingsMenuItem(
+    needsAttention: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    PocketOverflowMenuItem(
+        text = {
+            Column {
+                Text("學分設定")
+                if (needsAttention) {
+                    Text(
+                        "學分待確認",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        leadingIcon = { OutlinedRoundedSymbol("settings", contentDescription = null) },
+        enabled = enabled,
+        onClick = onClick,
+    )
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -39,6 +40,7 @@ import com.clhs.score.data.GradeAnalysis
 import com.clhs.score.data.GradeReport
 import com.clhs.score.data.SubjectScore
 import com.clhs.score.data.gradeLevel
+import com.clhs.score.data.hasValidScore
 import com.clhs.score.data.shortenSubjectName
 import kotlin.math.abs
 import kotlin.math.cos
@@ -141,6 +143,19 @@ fun RadarScoreChart(subjects: List<SubjectScore>) {
         }
     }
 
+    val density = LocalDensity.current
+    val textPaint = remember(labelColor, density) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = labelColor.toArgb()
+            textAlign = Paint.Align.CENTER
+            textSize = with(density) { 12.dp.toPx() }
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+        }
+    }
+    val ringPath = remember { Path() }
+    val avgPath = remember { Path() }
+    val myPath = remember { Path() }
+
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
@@ -150,17 +165,11 @@ fun RadarScoreChart(subjects: List<SubjectScore>) {
         val center = Offset(size.width / 2f, size.height / 2f)
         val radius = min(size.width, size.height) * 0.28f
         val count = subjects.size
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = labelColor.toArgb()
-            textAlign = Paint.Align.CENTER
-            textSize = 12.dp.toPx()
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-        }
 
         for (ring in 1..3) {
             val ringRadius = radius * ring / 3f
             drawPath(
-                path = radarPath(center, ringRadius, count) { 1f },
+                path = radarPath(ringPath, center, ringRadius, count) { 1f },
                 color = gridColor,
                 style = Stroke(width = 1.dp.toPx()),
             )
@@ -172,11 +181,11 @@ fun RadarScoreChart(subjects: List<SubjectScore>) {
             drawContext.canvas.nativeCanvas.drawText(labels[i], labelPoint.x, labelPoint.y + 4.dp.toPx(), textPaint)
         }
 
-        val avgPath = radarPath(center, radius, count) { index -> (subjects[index].classAverageValue / 100.0).toFloat() }
+        radarPath(avgPath, center, radius, count) { index -> (subjects[index].classAverageValue / 100.0).toFloat() }
         drawPath(avgPath, avgScoreColor.copy(alpha = 0.08f))
         drawPath(avgPath, avgScoreColor.copy(alpha = 0.60f), style = Stroke(width = 1.5.dp.toPx()))
 
-        val myPath = radarPath(center, radius, count) { index -> (subjects[index].scoreValue / 100.0).toFloat() }
+        radarPath(myPath, center, radius, count) { index -> (subjects[index].scoreValue / 100.0).toFloat() }
         drawPath(myPath, myScoreColor.copy(alpha = 0.28f))
         drawPath(myPath, myScoreColor, style = Stroke(width = 3.5.dp.toPx()))
         subjects.forEachIndexed { index, subject ->
@@ -278,6 +287,7 @@ private fun StandardsTable(analysis: GradeAnalysis) {
             analysis.subjects.forEach { subjectAnalysis ->
                 val subject = subjectAnalysis.subject
                 val standard = subjectAnalysis.standard ?: return@forEach
+                val score = subject.scoreValue.takeIf { subject.hasValidScore() }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -289,19 +299,19 @@ private fun StandardsTable(analysis: GradeAnalysis) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(shortenSubjectName(subject.subjectName), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             Text(
-                                subjectAnalysis.standardDistance ?: gradeLevel(subject.scoreValue, standard),
+                                subjectAnalysis.standardDistance ?: score?.let { gradeLevel(it, standard) }.orEmpty(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         Text(
-                            text = subject.scoreValue.formatScore(),
+                            text = subject.scoreDisplayText(),
                             style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
-                    StandardPositionBar(score = subject.scoreValue, standard = standard)
+                    ClassGradeStandards(score = score, standard = standard)
                     Text(
                         text = "${subjectPercentLabel(subject.classRank, subject.classRankCount)} ・ 班排 ${formatRank(subject.classRank, subject.classRankCount)}",
                         style = MaterialTheme.typography.labelLarge,
@@ -326,12 +336,13 @@ private fun EmptyChartMessage(message: String) {
 }
 
 private fun radarPath(
+    path: Path,
     center: Offset,
     radius: Float,
     count: Int,
     valueAt: (Int) -> Float,
 ): Path {
-    val path = Path()
+    path.rewind()
     for (index in 0 until count) {
         val point = radarPoint(center, radius, index, count, valueAt(index).coerceIn(0f, 1.2f))
         if (index == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)

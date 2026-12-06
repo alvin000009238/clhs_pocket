@@ -1,9 +1,11 @@
 package com.clhs.score.data
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -22,9 +24,112 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import java.io.IOException
 
 class OverviewLayoutRepositoryTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    @Test fun savingDraftOpenedBeforeCountdownMigrationKeepsTheMigratedTarget() = runTest {
+        val personal = PersonalCalendarRepository(PreferenceDataStoreFactory.create(scope = backgroundScope) {
+            folder.root.resolve("calendar.preferences_pb")
+        })
+        val old = OverviewWidgetInstance.create("countdown", OverviewWidgetConfig.CustomCountdown("報名截止", "2026-10-05"))
+        val layout = OverviewLayoutRepository(
+            OverviewTestLayoutDao(defaultOverviewWidgets() + old, OverviewLayoutMetadata(formatVersion = 2)),
+            SettingsRepository(OverviewTestSettingsStore()),
+            personal,
+        )
+        val draft = layout.observe().first().reversed().map {
+            if (it.id == old.id) it.copy(size = OverviewWidgetSize(2, 2), enabled = false) else it
+        }
+
+        layout.migrateLegacyCountdowns()
+        val event = personal.events.first().single()
+        layout.save(draft)
+
+        val expected = draft.first().withConfig(OverviewWidgetConfig.PersonalEvent(event.id))
+        assertEquals(listOf(expected) + draft.drop(1), layout.observe().first())
+    }
+
+    @Test fun restoringDifferentVersionsOfTheSameCountdownKeepsEachTargetAndFullTitle() = runTest {
+        val personal = PersonalCalendarRepository(PreferenceDataStoreFactory.create(scope = backgroundScope) {
+            folder.root.resolve("calendar.preferences_pb")
+        })
+        val title = "報名截止".repeat(30) + "第二組"
+        val first = OverviewWidgetInstance.create("countdown", OverviewWidgetConfig.CustomCountdown(title, "2026-05-10"))
+        val second = first.withConfig(OverviewWidgetConfig.CustomCountdown(title, "2026-05-17"))
+        val dao = OverviewTestLayoutDao(listOf(first), OverviewLayoutMetadata(formatVersion = 2))
+        val layout = OverviewLayoutRepository(dao, SettingsRepository(OverviewTestSettingsStore()), personal)
+
+        suspend fun migrateAndRead(): PersonalCalendarEvent {
+            layout.migrateLegacyCountdowns()
+            val reference = layout.observe().first().single().config() as OverviewWidgetConfig.PersonalEvent
+            return personal.events.first().single { it.id == reference.eventId }
+        }
+
+        val original = migrateAndRead()
+        assertEquals(title, original.title)
+        val edited = original.copy(location = "圖書館")
+        personal.save(edited, isNew = false)
+        layout.restore(OverviewLayoutSnapshot(listOf(second), legacyOrder = false))
+        val updated = migrateAndRead()
+        assertEquals(title, updated.title)
+        assertEquals(PersonalCalendarTime.AllDay("2026-05-17", "2026-05-18"), updated.time)
+        assertEquals(setOf(edited, updated), personal.events.first().toSet())
+        layout.restore(OverviewLayoutSnapshot(listOf(first), legacyOrder = false))
+        assertEquals(edited, migrateAndRead())
+    }
+
+    @Test fun legacyCountdownMigrationPreservesLayoutAndDoesNotRecreateDeletedEventsOnRetry() = runTest {
+        val personal = PersonalCalendarRepository(PreferenceDataStoreFactory.create(scope = backgroundScope) {
+            folder.root.resolve("calendar.preferences_pb")
+        })
+        val old = OverviewWidgetInstance.create("countdown", OverviewWidgetConfig.CustomCountdown("報名截止", "2026-10-05"))
+            .copy(size = OverviewWidgetSize(2, 2), enabled = false, ownRow = true)
+        val widgets = defaultOverviewWidgets() + old
+        val metadata = OverviewLayoutMetadata(formatVersion = 1, importedLegacy = true)
+        val dao = OverviewTestLayoutDao(widgets, metadata)
+        val layout = OverviewLayoutRepository(dao, SettingsRepository(OverviewTestSettingsStore()), personal)
+
+        dao.countdownUpdateFailure = IOException("layout write interrupted")
+        assertTrue(runCatching { layout.migrateLegacyCountdowns() }.exceptionOrNull() is IOException)
+        assertEquals(widgets, layout.observe().first())
+        val imported = personal.events.first().single()
+        assertEquals("報名截止", imported.title)
+        assertEquals(PersonalCalendarTime.AllDay("2026-10-05", "2026-10-06"), imported.time)
+        personal.delete(imported.id)
+
+        dao.countdownUpdateFailure = null
+        layout.migrateLegacyCountdowns()
+        layout.migrateLegacyCountdowns()
+        assertTrue(personal.events.first().isEmpty())
+        assertEquals(widgets.dropLast(1) + old.withConfig(OverviewWidgetConfig.PersonalEvent(imported.id)), layout.observe().first())
+        assertEquals(metadata, dao.marker)
+    }
+
+    @Test fun legacyCountdownMigrationLeavesUnreadablePersonalDataAndOriginalLayoutIntact() = runTest {
+        val store = PreferenceDataStoreFactory.create(scope = backgroundScope) { folder.root.resolve("calendar.preferences_pb") }
+        val key = stringPreferencesKey("calendar")
+        val unknown = """{"version":2,"events":[]}"""
+        store.edit { it[key] = unknown }
+        val old = OverviewWidgetInstance.create("countdown", OverviewWidgetConfig.CustomCountdown("期中考", "2026-10-05", "08:30"))
+        val dao = OverviewTestLayoutDao(listOf(old), OverviewLayoutMetadata(formatVersion = 2))
+        val personal = PersonalCalendarRepository(store)
+        val layout = OverviewLayoutRepository(dao, SettingsRepository(OverviewTestSettingsStore()), personal)
+
+        layout.migrateLegacyCountdowns()
+        assertEquals(listOf(old), layout.observe().first())
+        assertEquals(unknown, store.data.first()[key])
+
+        store.edit { it.remove(key) }
+        layout.migrateLegacyCountdowns()
+        val event = personal.events.first().single()
+        assertEquals("2026-10-05T08:30", event.asCalendarEvent().start.toString())
+        assertEquals(OverviewWidgetConfig.PersonalEvent(event.id), layout.observe().first().single().config())
+    }
+
     @Test fun legacyOrderMarkerChangesOnlyAfterSuccessfulSaveAndSurvivesReopen() = runTest {
         val widgets = defaultOverviewWidgets()
         val dao = OverviewTestLayoutDao(widgets, OverviewLayoutMetadata())
@@ -105,7 +210,7 @@ class OverviewLayoutRepositoryTest {
         val dao = OverviewTestLayoutDao()
         val repository = OverviewLayoutRepository(dao, settings)
         val defaults = repository.observe().first()
-        assertEquals(listOf("schedule", "alerts", "calendar", "announcements"), defaults.map { it.type })
+        assertEquals(listOf("schedule", "weather", "calendar", "announcements"), defaults.map { it.type })
         assertFalse(dao.metadata()!!.importedLegacy)
         assertTrue(defaults.all { it.enabled && it.config() != null })
         repository.save(emptyList())
@@ -189,6 +294,7 @@ internal class OverviewTestLayoutDao(
     var saveAttempts = 0
     var saveFailure: Exception? = null
     var readFailure: Exception? = null
+    var countdownUpdateFailure: Exception? = null
 
     override suspend fun metadata(): OverviewLayoutMetadata? {
         readFailure?.let { throw it }
@@ -200,6 +306,15 @@ internal class OverviewTestLayoutDao(
     }
     override suspend fun insertMetadata(metadata: OverviewLayoutMetadata) { check(marker == null); marker = metadata }
     override suspend fun insertWidgets(widgets: List<OverviewWidgetEntity>) { rows.value += widgets }
+    override suspend fun updateCountdown(id: String, expected: String, configuration: String): Int {
+        countdownUpdateFailure?.let { throw it }
+        if (metadata()?.formatVersion !in 1..2) return 0
+        val current = rows.value.firstOrNull {
+            it.id == id && it.type == "countdown" && it.configVersion == 1 && it.configuration == expected
+        } ?: return 0
+        rows.value = rows.value.map { if (it.id == id) current.copy(configuration = configuration) else it }
+        return 1
+    }
     override suspend fun deleteWidgets() { rows.value = emptyList() }
     override suspend fun markLegacy() { marker = requireNotNull(marker).copy(formatVersion = 1) }
     override suspend fun markOrdered() { marker = requireNotNull(marker).copy(formatVersion = 2) }

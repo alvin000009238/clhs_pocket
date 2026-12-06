@@ -65,7 +65,8 @@ internal fun RootFloatingScaffold(
     var actionsWidth by remember { mutableStateOf(152.dp) }
     var actionsHeight by remember { mutableStateOf(0.dp) }
     Box(Modifier.fillMaxSize()
-        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+        .centerOnFold()) {
         PocketScaffold(
             contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom),
             snackbarHost = snackbarHost,

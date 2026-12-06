@@ -18,6 +18,15 @@ internal val SchoolJson = Json {
     isLenient = true
 }
 
+internal val IgnoreUnknownJson = Json {
+    ignoreUnknownKeys = true
+}
+
+internal val IgnoreUnknownDefaultsJson = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+}
+
 internal fun JsonElement?.asObjectOrNull(): JsonObject? = this as? JsonObject
 
 internal fun JsonElement?.asArrayOrNull(): JsonArray? = this as? JsonArray

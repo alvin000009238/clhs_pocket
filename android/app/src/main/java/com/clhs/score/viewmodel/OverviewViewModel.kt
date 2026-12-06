@@ -1,6 +1,7 @@
 package com.clhs.score.viewmodel
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
@@ -11,6 +12,7 @@ import com.clhs.score.data.YouBikeStation
 import com.clhs.score.domain.overview.OverviewLayoutEngine
 import com.clhs.score.domain.overview.OverviewLayoutJson
 import com.clhs.score.domain.overview.OverviewWidgetInstance
+import com.clhs.score.domain.overview.withMigratedCountdown
 import com.clhs.score.domain.overview.OverviewWidgetConfig
 import com.clhs.score.domain.overview.OverviewWidgetDefinitions
 import com.clhs.score.domain.overview.OverviewWidgetSize
@@ -23,12 +25,15 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.clhs.score.data.AuthenticatedSession
 import com.clhs.score.data.CwaApiKeyStore
+import com.clhs.score.data.FakeData
 import com.clhs.score.data.FakeScheduleRepository
 import com.clhs.score.data.GradeCacheStore
 import com.clhs.score.data.GradeReminderRepository
 import com.clhs.score.data.NetworkScheduleRepository
-import com.clhs.score.data.NetworkSchoolAnnouncementsRepository
+import com.clhs.score.data.schoolAnnouncementsRepository
 import com.clhs.score.data.NetworkSchoolCalendarRepository
+import com.clhs.score.data.PersonalCalendarRepository
+import com.clhs.score.data.PersonalCalendarEvent
 import com.clhs.score.data.OverviewPreferences
 import com.clhs.score.data.ScheduleRepository
 import com.clhs.score.data.SchoolGradeClient
@@ -44,12 +49,15 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
@@ -59,6 +67,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlin.time.TimeMark
 
+@Immutable
 data class OverviewEditorState(
     val committed: List<OverviewWidgetInstance>? = null,
     val draft: List<OverviewWidgetInstance>? = null,
@@ -84,10 +93,13 @@ class OverviewViewModel(
     private val savedStateHandle: SavedStateHandle? = null,
     private val locationSearch: suspend (String) -> List<WeatherLocation> = { emptyList() },
     private val stationSearch: suspend (String) -> List<YouBikeStation> = { emptyList() },
+    private val personalCalendar: PersonalCalendarRepository? = null,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(OverviewState())
     val uiState: StateFlow<OverviewState> = _uiState.asStateFlow()
     private val refreshVersion = MutableStateFlow(0L)
+    private val announcementRefreshes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val personalCalendarRefreshes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val clockEnabled = MutableStateFlow(false)
     private val youBikeRefreshVersion = MutableStateFlow(0L)
     private var lastYouBikeRefreshAt: TimeMark? = null
@@ -97,7 +109,7 @@ class OverviewViewModel(
     }
     private val _editor = MutableStateFlow(OverviewEditorState(draft = restore("overview_draft"), resetUndo = restore("overview_reset_undo")))
     val editor: StateFlow<OverviewEditorState> = _editor.asStateFlow()
-    private val widgetLayout = MutableStateFlow(_editor.value.draft.orEmpty())
+    private val widgetLayout = MutableStateFlow<List<OverviewWidgetInstance>?>(_editor.value.draft)
     private val weatherRefreshVersion = MutableStateFlow(0L)
     private var layoutJob: Job? = null
 
@@ -106,19 +118,36 @@ class OverviewViewModel(
         _editor.value = _editor.value.copy(loading = true, layoutError = null)
         layoutJob = viewModelScope.launch {
             try {
+                layoutRepository?.migrateLegacyCountdowns()
                 (layoutRepository?.observeLayout() ?: kotlinx.coroutines.flow.flowOf(
                     com.clhs.score.data.OverviewLayoutSnapshot(defaultOverviewWidgets(), legacyOrder = false),
                 )).collect { layout ->
                     val prepared = savedStateHandle?.get<List<String>>("overview_visual_order")
                     val committed = if (layout.legacyOrder && prepared != null)
                         OverviewLayoutEngine.inVisualOrder(layout.widgets, prepared) else layout.widgets
-                    _editor.value = _editor.value.copy(committed = committed, loading = false, layoutError = null,
-                        legacyOrder = layout.legacyOrder && prepared == null)
-                    widgetLayout.value = _editor.value.draft ?: committed
+                    val current = _editor.value
+                    val migratedCountdowns = committed.mapNotNull { widget ->
+                        (widget.config() as? OverviewWidgetConfig.PersonalEvent)?.let { widget.id to it }
+                    }.toMap()
+                    fun updateLegacyReferences(widgets: List<OverviewWidgetInstance>?): List<OverviewWidgetInstance>? =
+                        widgets?.map { it.withMigratedCountdown(migratedCountdowns[it.id]) }
+                    val updated = current.copy(committed = committed, loading = false, layoutError = null,
+                        legacyOrder = layout.legacyOrder && prepared == null,
+                        draft = updateLegacyReferences(current.draft), resetUndo = updateLegacyReferences(current.resetUndo))
+                    if (updated.draft != current.draft || updated.resetUndo != current.resetUndo) {
+                        updateEditor(updated)
+                    } else {
+                        _editor.value = updated
+                        widgetLayout.value = updated.draft ?: committed
+                    }
                 }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                _editor.value = _editor.value.copy(loading = false, layoutError = "首頁排列暫時無法讀取")
+                val current = _editor.value
+                _editor.value = current.copy(loading = false, layoutError = "首頁排列暫時無法讀取")
+                if (widgetLayout.value == null) {
+                    widgetLayout.value = current.draft ?: current.committed.orEmpty()
+                }
             }
         }
     }
@@ -165,14 +194,30 @@ class OverviewViewModel(
         updateEditor(_editor.value.copy(draft = null, resetUndo = null, error = null))
     }
     fun addCalendarCountdown(eventId: String, title: String): Boolean {
+        return addCountdown(eventId, OverviewWidgetConfig.SchoolEvent(eventId, title))
+    }
+
+    fun addPersonalCalendarCountdown(eventId: String): Boolean =
+        addCountdown(eventId, OverviewWidgetConfig.PersonalEvent(eventId))
+
+    private fun addCountdown(eventId: String, config: OverviewWidgetConfig): Boolean {
         val current = _editor.value
         if (eventId.isBlank() || current.loading || current.saving || current.layoutError != null) return false
         beginEditing()
-        val widget = OverviewWidgetInstance.create("countdown", OverviewWidgetConfig.SchoolEvent(eventId, title))
+        val widget = OverviewWidgetInstance.create("countdown", config)
         putWidget(widget)
         moveWidget(widget.id, 0)
         return true
     }
+    internal suspend fun createPersonalCalendarEvent(event: PersonalCalendarEvent) {
+        checkNotNull(personalCalendar).save(event, isNew = true)
+    }
+
+    fun retryPersonalCalendar() {
+        retryLayout()
+        personalCalendarRefreshes.tryEmit(Unit)
+    }
+
     private fun edit(transform: (List<OverviewWidgetInstance>) -> List<OverviewWidgetInstance>) {
         val current = _editor.value
         val draft = current.draft ?: return
@@ -204,8 +249,8 @@ class OverviewViewModel(
         if (current.saving || current.loading || current.layoutError != null) return false
         _editor.value = current.copy(saving = true, error = null)
         return try {
-            layoutRepository?.save(draft)
-            updateEditor(_editor.value.copy(committed = draft, draft = null, resetUndo = null, saving = false, error = null))
+            val saved = layoutRepository?.save(draft) ?: draft
+            updateEditor(_editor.value.copy(committed = saved, draft = null, resetUndo = null, saving = false, error = null))
             true
         } catch (error: Exception) {
             _editor.value = _editor.value.copy(saving = false)
@@ -239,8 +284,10 @@ class OverviewViewModel(
                                 true
                             },
                             youBikeRefreshes = youBikeRefreshVersion.map { Unit },
-                            widgets = widgetLayout.takeIf { layoutRepository != null },
+                            widgets = widgetLayout.filterNotNull().takeIf { layoutRepository != null },
                             weatherRefreshes = weatherRefreshVersion.map { Unit }.drop(1),
+                            announcementRefreshes = announcementRefreshes,
+                            personalCalendarRefreshes = personalCalendarRefreshes,
                         ),
                         settingsRepository.settings.retryWhen { error, _ ->
                             if (error !is IOException) throw error
@@ -264,10 +311,13 @@ class OverviewViewModel(
         refreshVersion.value++
     }
 
+    fun refreshAnnouncements() {
+        announcementRefreshes.tryEmit(Unit)
+    }
+
     fun setClockEnabled(enabled: Boolean) {
         if (clockEnabled.value == enabled) return
         clockEnabled.value = enabled
-        if (enabled) refresh()
     }
 
     fun refreshYouBike() {
@@ -319,15 +369,19 @@ class OverviewViewModel(
                 }
                 val bikes = YouBikeRepository()
                 val locations = WeatherLocationCatalog(appContext)
+                val personalCalendar = PersonalCalendarRepository(appContext)
                 return OverviewViewModel(
                     OverviewCoordinator(
                         scheduleRepository = scheduleRepository,
                         calendarRepository = NetworkSchoolCalendarRepository(appContext.cacheDir),
-                        announcementsRepository = NetworkSchoolAnnouncementsRepository(
+                        personalEvents = personalCalendar.events,
+                        announcementsRepository = schoolAnnouncementsRepository(
                             appContext.cacheDir,
+                            useFakeData,
                             readRepository = com.clhs.score.data.AnnouncementReadRepository.get(appContext),
                         ),
-                        reminderState = GradeReminderRepository(appContext).state,
+                        reminderState = if (useFakeData) flowOf(FakeData.overviewGradeReminder)
+                            else GradeReminderRepository(appContext).state,
                         weatherRepository = WeatherRepository(
                             cacheDirectory = appContext.cacheDir,
                             keyStore = CwaApiKeyStore(appContext),
@@ -340,6 +394,7 @@ class OverviewViewModel(
                     activeSessionProvider = activeSessionProvider,
                     layoutRepository = OverviewLayoutRepository.get(appContext), savedStateHandle = handle,
                     locationSearch = locations::search, stationSearch = bikes::searchStations,
+                    personalCalendar = personalCalendar,
                 ) as T
             }
         }

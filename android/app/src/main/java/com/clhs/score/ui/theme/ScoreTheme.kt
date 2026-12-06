@@ -14,7 +14,9 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -173,40 +175,43 @@ fun ScoreTheme(
         ThemeMode.DARK -> true
     }
 
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (useDark) {
-                val base = dynamicDarkColorScheme(context)
-                if (amoledBlack) {
-                    base.copy(
-                        background = Color.Black,
-                        surface = Color.Black,
-                        surfaceDim = Color.Black,
-                        surfaceBright = Color(0xFF252525),
-                        surfaceContainerLowest = Color.Black,
-                        surfaceContainerLow = Color(0xFF050505),
-                        surfaceContainer = Color(0xFF0A0A0A),
-                        surfaceContainerHigh = Color(0xFF141414),
-                        surfaceContainerHighest = Color(0xFF1E1E1E),
-                    )
-                } else base
-            } else {
-                dynamicLightColorScheme(context)
+    val context = LocalContext.current
+    val colorScheme = remember(context, themeMode, dynamicColor, amoledBlack, useDark) {
+        when {
+            dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                if (useDark) {
+                    val base = dynamicDarkColorScheme(context)
+                    if (amoledBlack) {
+                        base.copy(
+                            background = Color.Black,
+                            surface = Color.Black,
+                            surfaceDim = Color.Black,
+                            surfaceBright = Color(0xFF252525),
+                            surfaceContainerLowest = Color.Black,
+                            surfaceContainerLow = Color(0xFF050505),
+                            surfaceContainer = Color(0xFF0A0A0A),
+                            surfaceContainerHigh = Color(0xFF141414),
+                            surfaceContainerHighest = Color(0xFF1E1E1E),
+                        )
+                    } else base
+                } else {
+                    dynamicLightColorScheme(context)
+                }
             }
+            useDark && amoledBlack -> AmoledDarkColors
+            useDark -> DarkColors
+            else -> LightColors
         }
-        useDark && amoledBlack -> AmoledDarkColors
-        useDark -> DarkColors
-        else -> LightColors
     }
 
     val view = androidx.compose.ui.platform.LocalView.current
     if (!view.isInEditMode) {
-        androidx.compose.runtime.SideEffect {
+        LaunchedEffect(view, colorScheme, useDark) {
             val window = (view.context as android.app.Activity).window
             window.setBackgroundDrawable(colorScheme.background.toArgb().toDrawable())
-            androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !useDark
-            androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !useDark
+            val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !useDark
+            controller.isAppearanceLightNavigationBars = !useDark
         }
     }
 

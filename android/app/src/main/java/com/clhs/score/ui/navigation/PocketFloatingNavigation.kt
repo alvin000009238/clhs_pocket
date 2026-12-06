@@ -7,7 +7,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -15,26 +14,29 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.dropShadow
-import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.DpOffset
 import com.clhs.score.ui.FilledRoundedSymbol
 import com.clhs.score.ui.OutlinedRoundedSymbol
+import com.clhs.score.ui.pocketFloatingShadow
 import com.clhs.score.ui.theme.PocketMotion
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -115,9 +117,6 @@ internal fun PocketFloatingNavigation(
             phase = IndicatorPhase.Idle
         }
     }
-    val position = if (phase == IndicatorPhase.Dragging) dragPosition else indicatorPosition.value
-    // Distance from the nearest slot gently stretches the same pill while it travels.
-    val travel = (kotlin.math.abs(position - kotlin.math.round(position)) * 2f).coerceIn(0f, 1f)
     val verticalPadding by animateDpAsState(if (compact) 2.dp else 6.dp,
         PocketMotion.selection(), label = "導覽內距")
     val toolbarHeight by animateDpAsState(if (compact) PocketNavigationLayout.compactHeight else PocketNavigationLayout.expandedHeight,
@@ -127,14 +126,7 @@ internal fun PocketFloatingNavigation(
     HorizontalFloatingToolbar(
         expanded = true,
         modifier = modifier.widthIn(max = PocketNavigationLayout.maxWidth).height(toolbarHeight)
-            .dropShadow(
-                shape = FloatingToolbarDefaults.ContainerShape,
-                shadow = Shadow(
-                    radius = 8.dp,
-                    color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.16f),
-                    offset = DpOffset(0.dp, 2.dp),
-                ),
-            ),
+            .pocketFloatingShadow(FloatingToolbarDefaults.ContainerShape),
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = verticalPadding),
         colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
             toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -169,21 +161,16 @@ internal fun PocketFloatingNavigation(
                     phase = IndicatorPhase.Idle
                 }
             }
-            val pillWidth = (slot - 8.dp) + 6.dp * travel
-            Box(Modifier
-                .offset {
-                    IntOffset((slot * position + (slot - pillWidth) / 2).roundToPx(),
-                        ((48.dp - indicatorHeight) / 2).roundToPx())
-                }
-                .size(pillWidth, indicatorHeight - 2.dp * travel)
-                .testTag("PocketNavigationIndicator")
-                .graphicsLayer {
-                    alpha = if (phase == IndicatorPhase.Dragging) 1f else indicatorAlpha.value
-                    scaleX = if (phase == IndicatorPhase.Dragging) 1f else indicatorScale.value
-                    scaleY = 1f - (1f - scaleX) / 2f
-                }
-                .background(MaterialTheme.colorScheme.secondaryContainer,
-                    RoundedCornerShape(indicatorHeight / 2 * (1f - 0.16f * travel))))
+            FloatingNavigationIndicator(
+                phaseProvider = { phase },
+                dragPositionProvider = { dragPosition },
+                indicatorPosition = indicatorPosition,
+                indicatorAlpha = indicatorAlpha,
+                indicatorScale = indicatorScale,
+                slot = slot,
+                indicatorHeight = indicatorHeight,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            )
             Row(Modifier.fillMaxWidth().selectableGroup()) {
                 destinations.forEach { destination ->
                     val isSelected = selected == destination
@@ -281,4 +268,53 @@ internal fun navigationDragTarget(position: Float, origin: Int, velocity: Float,
     // A deliberate flick can reach the next anchor without dragging past its centre.
     val projected = if (abs(velocity) >= 3f) position + velocity.coerceIn(-8f, 8f) * 0.10f else position
     return projected.roundToInt().coerceIn(0, lastIndex)
+}
+
+@Composable
+private fun FloatingNavigationIndicator(
+    phaseProvider: () -> IndicatorPhase,
+    dragPositionProvider: () -> Float,
+    indicatorPosition: Animatable<Float, *>,
+    indicatorAlpha: Animatable<Float, *>,
+    indicatorScale: Animatable<Float, *>,
+    slot: Dp,
+    indicatorHeight: Dp,
+    containerColor: Color,
+) {
+    Box(
+        Modifier
+            .layout { measurable, _ ->
+                val phase = phaseProvider()
+                val position = if (phase == IndicatorPhase.Dragging) dragPositionProvider() else indicatorPosition.value
+                // Distance from the nearest slot gently stretches the same pill while it travels.
+                val travel = (abs(position - kotlin.math.round(position)) * 2f).coerceIn(0f, 1f)
+                val pillWidth = (slot - 8.dp) + 6.dp * travel
+                val widthPx = pillWidth.roundToPx().coerceAtLeast(0)
+                val heightPx = (indicatorHeight - 2.dp * travel).roundToPx().coerceAtLeast(0)
+                val placeable = measurable.measure(Constraints.fixed(widthPx, heightPx))
+                val x = (slot * position + (slot - pillWidth) / 2).roundToPx()
+                val y = ((48.dp - indicatorHeight) / 2).roundToPx()
+                layout(widthPx, heightPx) {
+                    placeable.placeRelative(x, y)
+                }
+            }
+            .testTag("PocketNavigationIndicator")
+            .graphicsLayer {
+                val dragging = phaseProvider() == IndicatorPhase.Dragging
+                alpha = if (dragging) 1f else indicatorAlpha.value
+                scaleX = if (dragging) 1f else indicatorScale.value
+                scaleY = 1f - (1f - scaleX) / 2f
+            }
+            .drawBehind {
+                val phase = phaseProvider()
+                val position = if (phase == IndicatorPhase.Dragging) dragPositionProvider() else indicatorPosition.value
+                val travel = (abs(position - kotlin.math.round(position)) * 2f).coerceIn(0f, 1f)
+                val corner = (indicatorHeight / 2 * (1f - 0.16f * travel)).toPx()
+                    .coerceAtMost(minOf(size.width, size.height) / 2f)
+                drawRoundRect(
+                    color = containerColor,
+                    cornerRadius = CornerRadius(corner, corner),
+                )
+            },
+    )
 }

@@ -2,7 +2,6 @@ package com.clhs.score.ui.overview
 
 import com.clhs.score.ui.navigation.navigationContentPadding
 
-import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SegmentedListItem
@@ -31,7 +31,6 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import com.clhs.score.ui.navigation.PocketScaffold as Scaffold
 import androidx.compose.material3.Surface
@@ -50,8 +49,11 @@ import java.time.ZoneId
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -59,6 +61,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.clhs.score.domain.overview.OverviewContext
 import com.clhs.score.domain.overview.OverviewDestination
@@ -72,14 +75,15 @@ import com.clhs.score.domain.overview.isPrivate
 import com.clhs.score.ui.OutlinedRoundedSymbol
 import com.clhs.score.ui.RootTopAppBar
 import com.clhs.score.ui.AccountIconButton
+import com.clhs.score.ui.hapticClick
 import com.clhs.score.ui.AuthRestoringPlaceholder
 import com.clhs.score.ui.AuthGate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.LoadingIndicator
 import com.clhs.score.ui.navigation.AuthRequirement
 import com.clhs.score.ui.theme.PocketMotion
 import com.clhs.score.ui.theme.PocketVisual
+import com.clhs.score.ui.theme.pocketMeshBackground
 import com.clhs.score.viewmodel.AuthState
 import java.time.Duration
 import java.time.LocalDate
@@ -178,15 +182,14 @@ private fun OverviewContent(
     val preferences = state.preferences
     val calendar = remember(visibleItems) { visibleItems.filter { it.kind == OverviewItemKind.CalendarEvent } }
     val announcements = remember(visibleItems) { visibleItems.filter { it.kind == OverviewItemKind.Announcement } }
-    val scheduleChanges = remember(visibleItems) { visibleItems.filter { it.kind == OverviewItemKind.ScheduleChange } }
     val alerts = remember(visibleItems) {
-        visibleItems.filter { it.kind == OverviewItemKind.GradeUpdate }
+        visibleItems.filter { it.kind.isOverviewAlert() }
     }
 
-    val sections = remember(preferences, scheduleChanges.isNotEmpty(), alerts.isNotEmpty()) {
+    val sections = remember(preferences, alerts.isNotEmpty()) {
         preferences.orderedSections().filter { section ->
             preferences.shows(section) && when (section) {
-                "alerts" -> scheduleChanges.isNotEmpty() || alerts.isNotEmpty()
+                "alerts" -> alerts.isNotEmpty()
                 "countdown" -> preferences.countdownEventIds.isNotEmpty()
                 else -> true
             }
@@ -234,10 +237,7 @@ private fun OverviewContent(
                 onRefreshYouBike,
             )
             "alerts" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (scheduleChanges.isNotEmpty()) {
-                    AlertGroup(scheduleChanges, onOpenDestination)
-                }
-                if (alerts.isNotEmpty()) AlertGroup(alerts, onOpenDestination)
+                alerts.forEach { item -> OverviewAlertCard(item) { onOpenDestination(item.destination) } }
             }
             "countdown" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CountdownCards(state.countdowns, onOpenDestination)
@@ -251,8 +251,11 @@ private fun OverviewContent(
             "calendar" -> OverviewSection(
                 title = "近期行程",
                 onViewAll = { onOpenDestination(OverviewDestination.Calendar) },
+                action = { IconButton(onClick = { onOpenDestination(OverviewDestination.NewPersonalCalendarEvent) }) {
+                    OutlinedRoundedSymbol("add", contentDescription = "新增個人行程")
+                } },
             ) {
-                EventGroup(calendar, state.calendarEvents, state.now.toLocalDate(), state.calendarLoading, state.calendarFailed, onOpenDestination)
+                EventGroup(calendar, state, onOpenDestination)
             }
             "announcements" -> OverviewSection(
                 title = "重要公告",
@@ -311,7 +314,7 @@ internal fun OverviewSection(
     action: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(OverviewSpacing.headerGap)) {
         SectionHeader(title, onViewAll, action)
         content()
     }
@@ -319,72 +322,11 @@ internal fun OverviewSection(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun HeroCard(
-    hero: OverviewHero?, now: LocalDateTime, hasSchedule: Boolean,
-    needsSetup: Boolean, nextClass: OverviewItem?, onClick: () -> Unit,
-) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = PocketVisual.heroShape,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        ),
-    ) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                hero?.statusText(now) ?: when {
-                    needsSetup -> "課表尚未設定"
-                    hasSchedule -> "目前沒有待上課程"
-                    else -> "暫無可用課表"
-                },
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
-            if (hero == null) {
-                Text(
-                    when {
-                        needsSetup -> "選擇學期與班級後，就能查看現在與下一節課。"
-                        hasSchedule -> "目前課表範圍內沒有下一節課。"
-                        else -> "前往課表重新查詢，取得最新課程資訊。"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            } else {
-                Crossfade(targetState = hero.courseName, animationSpec = PocketMotion.stateChange(), label = "課程名稱") { name ->
-                    Text(name, style = MaterialTheme.typography.headlineLargeEmphasized,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                Text(listOf(hero.courseLabel, hero.supportingText).filter(String::isNotBlank).joinToString(" · "),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
-            hero?.courseProgress?.let { progress ->
-                LinearWavyProgressIndicator(progress = { progress },
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f),
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "課程進度" })
-            }
-            nextClass?.let {
-                HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f))
-                Text("下一節課 · ${it.title.removePrefix("下一節 ")}", style = MaterialTheme.typography.titleSmall)
-                Text(listOf(it.label, it.supportingText.replace(Regex("^\\d{2}:\\d{2}[-–]\\d{2}:\\d{2}( · )?"), ""))
-                    .filter(String::isNotBlank).joinToString(" · "), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
-            if (needsSetup && hero == null) Text("設定課表", Modifier.align(Alignment.End),
-                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
-        }
-    }
-}
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
 internal fun WeatherStrip(state: OverviewWeatherState, now: LocalDateTime, modifier: Modifier = Modifier,
     compact: Boolean = false, expanded: Boolean = false, editing: Boolean = false,
-    refreshing: Boolean = false, wide: Boolean = true) {
+    refreshing: Boolean = false, wide: Boolean = true, fillHeight: Boolean = true) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(
-        if (expanded) 12.dp else if (compact) 8.dp else 4.dp,
+        if (expanded) 8.dp else 4.dp,
         alignment = if (compact) Alignment.CenterVertically else Alignment.Top,
     )) {
         when (state) {
@@ -400,19 +342,19 @@ internal fun WeatherStrip(state: OverviewWeatherState, now: LocalDateTime, modif
                 Row(Modifier.fillMaxWidth().padding(end = if (editing) 40.dp else if (refreshing) 28.dp else 0.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(weather.locationLabel, Modifier.weight(1f),
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (state.failed) Text(if (compact) "更新失敗" else "更新失敗，顯示上次資料", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error)
+                    if (state.failed && !expanded) Text("更新失敗", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error, maxLines = 1)
                 }
                 if (compact) {
                     WeatherCurrent(weather, compact = true)
                     WeatherRain(weather)
                 } else if (wide) {
-                    Row(if (expanded) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth(),
+                    Row(if (expanded && fillHeight) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Column(Modifier.weight(1f)) { WeatherCurrent(weather, compact = false) }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (showRange) WeatherRange(weather)
                             WeatherRain(weather)
                             weather.apparentTemperatureCelsius?.let { Text("體感 $it°", style = MaterialTheme.typography.bodySmall,
@@ -420,17 +362,18 @@ internal fun WeatherStrip(state: OverviewWeatherState, now: LocalDateTime, modif
                         }
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedRoundedSymbol(weatherSymbol(weather.condition), contentDescription = null,
-                                tint = MaterialTheme.colorScheme.tertiary, size = 40.dp)
-                            Text("${weather.temperatureCelsius}°", style = MaterialTheme.typography.displayMediumEmphasized,
-                                modifier = Modifier.clearAndSetSemantics { contentDescription = "攝氏 ${weather.temperatureCelsius} 度" })
+                            if (LocalDensity.current.fontScale < 1.5f) OutlinedRoundedSymbol(weatherSymbol(weather.condition), contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary, size = 28.dp)
+                            Text("${weather.temperatureCelsius}°", style = MaterialTheme.typography.displaySmallEmphasized,
+                                modifier = Modifier.weight(1f).clearAndSetSemantics { contentDescription = "攝氏 ${weather.temperatureCelsius} 度" },
+                                maxLines = 1, softWrap = false)
                         }
-                        Text(weather.condition, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(weather.condition, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     Spacer(Modifier.weight(1f))
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (showRange) WeatherRange(weather)
                         WeatherRain(weather)
                         weather.apparentTemperatureCelsius?.let { Text("體感 $it°", style = MaterialTheme.typography.bodySmall,
@@ -442,6 +385,8 @@ internal fun WeatherStrip(state: OverviewWeatherState, now: LocalDateTime, modif
                 ) "上次更新 ${weather.fetchedAt.atZone(SCHOOL_ZONE).format(DateTimeFormatter.ofPattern("HH:mm"))}" else null
                 updateLabel?.takeIf { !compact }?.let { Text(it, style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (state.failed && expanded) Text("更新失敗，顯示上次資料", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error)
             }
         }
     }
@@ -450,17 +395,19 @@ internal fun WeatherStrip(state: OverviewWeatherState, now: LocalDateTime, modif
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun WeatherCurrent(weather: com.clhs.score.domain.overview.WeatherSnapshot, compact: Boolean) {
+    val largeText = LocalDensity.current.fontScale >= 1.5f
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
-            OutlinedRoundedSymbol(weatherSymbol(weather.condition), contentDescription = null,
+            if (!compact || !largeText) OutlinedRoundedSymbol(weatherSymbol(weather.condition), contentDescription = null,
                 tint = MaterialTheme.colorScheme.tertiary, size = if (compact) 20.dp else 32.dp)
-            Text("${weather.temperatureCelsius}°", style = if (compact) MaterialTheme.typography.headlineSmallEmphasized
+            Text("${weather.temperatureCelsius}°", style = if (compact && largeText) MaterialTheme.typography.headlineSmallEmphasized
+                else if (compact) MaterialTheme.typography.headlineMediumEmphasized
                 else MaterialTheme.typography.displaySmallEmphasized, softWrap = false,
                 modifier = Modifier.clearAndSetSemantics { contentDescription = "攝氏 ${weather.temperatureCelsius} 度" })
             if (compact) Text(weather.condition, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        if (!compact) Text(weather.condition, style = MaterialTheme.typography.bodySmall,
+        if (!compact) Text(weather.condition, style = MaterialTheme.typography.bodyMedium,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -473,7 +420,7 @@ private fun WeatherRain(weather: com.clhs.score.domain.overview.WeatherSnapshot)
             OutlinedRoundedSymbol("water_drop", size = 16.dp, contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("$it%",
-                style = MaterialTheme.typography.labelSmall, softWrap = false,
+                style = MaterialTheme.typography.labelMedium, softWrap = false,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -494,7 +441,7 @@ private fun WeatherRangeValue(symbol: String, label: String, temperature: Int) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         OutlinedRoundedSymbol(symbol, size = 16.dp, contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("$temperature°", style = MaterialTheme.typography.labelSmall, softWrap = false,
+        Text("$temperature°", style = MaterialTheme.typography.labelMedium, softWrap = false,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -504,10 +451,11 @@ private fun SectionHeader(title: String, onViewAll: (() -> Unit)? = null, action
     Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f).semantics { heading() },
             style = MaterialTheme.typography.titleLargeEmphasized)
-        if (action != null) action() else onViewAll?.let {
+        action?.invoke()
+        onViewAll?.let {
             TextButton(onClick = it, modifier = Modifier.heightIn(min = 48.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp)) {
-                Text("查看全部")
+                Text("全部")
                 Spacer(Modifier.width(4.dp))
                 OutlinedRoundedSymbol("keyboard_arrow_right", size = 18.dp, contentDescription = null)
             }
@@ -517,16 +465,20 @@ private fun SectionHeader(title: String, onViewAll: (() -> Unit)? = null, action
 
 @Composable
 internal fun EventGroup(
-    items: List<OverviewItem>, events: List<SchoolCalendarEvent>, today: LocalDate, loading: Boolean, failed: Boolean,
+    items: List<OverviewItem>, state: OverviewState,
     onOpenDestination: (OverviewDestination) -> Unit,
     skeletonRows: Int = 3,
 ) {
+    val today = state.now.toLocalDate()
+    val loading = state.calendarLoading
+    val failed = state.calendarFailed
     if (items.isEmpty()) {
-        if (loading && !failed) {
+        if (loading && !failed && !state.personalCalendarFailed) {
             OverviewListSkeleton(skeletonRows, "近期行程載入中")
             return
         }
         SectionMessage(when {
+            state.personalCalendarFailed -> "暫時無法讀取個人行程"
             loading -> "行程載入中…"
             failed -> "行程暫時無法取得，請稍後重試"
             else -> "目前沒有可顯示的近期行程"
@@ -535,12 +487,16 @@ internal fun EventGroup(
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items.forEachIndexed { index, item ->
-            val eventId = (item.destination as? OverviewDestination.CalendarEvent)?.id
-            val event = events.firstOrNull { it.id == eventId }
+            val event = when (val destination = item.destination) {
+                is OverviewDestination.CalendarEvent -> state.calendarEvents.firstOrNull { it.id == destination.id }
+                is OverviewDestination.PersonalCalendarEvent -> state.personalCalendarEvents.firstOrNull { it.id == destination.id }
+                else -> null
+            }
             OverviewListRow(item, today, item.eventSupportingText(), false,
                 dateLabel = event?.overviewDateRange(today), index = index, count = items.size) { onOpenDestination(item.destination) }
         }
-        if (failed) SectionMessage("行程更新失敗，顯示上次資料")
+        if (failed) SectionMessage("學校行程更新失敗")
+        if (state.personalCalendarFailed) SectionMessage("暫時無法讀取個人行程")
     }
 }
 
@@ -602,45 +558,69 @@ private fun OverviewListRow(item: OverviewItem, today: LocalDate, supporting: St
         } } else null,
         supportingContent = if (supporting.isNotBlank() || unread) { {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (supporting.isNotBlank()) Text(supporting, style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (supporting.isNotBlank()) Text(supporting, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (unread) com.clhs.score.ui.announcements.AnnouncementBadge("未讀", unread = true)
             }
         } } else null,
         trailingContent = { OutlinedRoundedSymbol("keyboard_arrow_right", size = 20.dp, contentDescription = null) },
-    ) { Text(item.title, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    ) { Text(item.title, style = MaterialTheme.typography.titleMediumEmphasized) }
 }
+internal fun OverviewItemKind.isOverviewAlert(): Boolean =
+    this == OverviewItemKind.ScheduleChange || this == OverviewItemKind.GradeUpdate
+
 @Composable
-internal fun AlertGroup(items: List<OverviewItem>, onOpenDestination: (OverviewDestination) -> Unit) {
+internal fun OverviewAlertCard(
+    item: OverviewItem,
+    destinationArrowAlpha: () -> Float = { 1f },
+    enabled: Boolean = true,
+    containerAlpha: () -> Float = { 0.9f },
+    onClick: () -> Unit,
+) {
+    val containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val cardShape = MaterialTheme.shapes.large
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        onClick = hapticClick(onClick),
+        enabled = enabled,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(cardShape)
+            .drawBehind {
+                drawRect(containerColor.copy(alpha = containerAlpha()))
+            },
+        shape = cardShape,
+        color = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
     ) {
-        Column(modifier = Modifier.padding(8.dp)) {
-            items.forEachIndexed { index, item ->
-                Surface(
-                    onClick = { onOpenDestination(item.destination) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    shape = MaterialTheme.shapes.medium,
-                    color = Color.Transparent,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        OutlinedRoundedSymbol(
-                            item.icon,
-                            tint = MaterialTheme.colorScheme.primary,
-                            contentDescription = null,
-                        )
-                        ItemText(item, modifier = Modifier.weight(1f))
-                        OutlinedRoundedSymbol("keyboard_arrow_right", size = 18.dp, contentDescription = null)
-                    }
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                    OutlinedRoundedSymbol(item.icon, tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        contentDescription = null, size = 20.dp)
                 }
-                if (index < items.lastIndex) ListDivider(start = 48.dp)
             }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
+                if (item.supportingText.isNotBlank()) {
+                    Text(item.supportingText, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis)
+                }
+            }
+            OutlinedRoundedSymbol(
+                "keyboard_arrow_right",
+                modifier = Modifier.graphicsLayer { alpha = destinationArrowAlpha() },
+                size = 18.dp,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -672,7 +652,7 @@ private fun ItemText(
 }
 
 @Composable
-private fun ListDivider(start: androidx.compose.ui.unit.Dp = 44.dp) {
+private fun ListDivider(start: Dp = 44.dp) {
     HorizontalDivider(
         modifier = Modifier.padding(start = start, end = 8.dp),
         color = MaterialTheme.colorScheme.outlineVariant,
@@ -835,47 +815,69 @@ internal fun CountdownCards(
     items: List<OverviewItem>, onOpenDestination: (OverviewDestination) -> Unit,
     modifier: Modifier = Modifier, singleInstance: Boolean = false, showDate: Boolean = false,
 ) {
+    // A grid widget fills its cell and may grow past it; the list form pairs cards per row.
+    if (singleInstance) {
+        items.firstOrNull()?.let { CountdownTile(it, onOpenDestination, showDate, modifier.fillMaxSize()) }
+        return
+    }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val columns = if (!singleInstance && maxWidth >= 320.dp && fontScale < 1.8f) 2 else 1
-        Column(Modifier.then(if (singleInstance) Modifier.fillMaxSize() else Modifier.widthIn(max = 480.dp).fillMaxWidth()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val columns = if (maxWidth >= 320.dp && fontScale < 1.8f) 2 else 1
+        Column(Modifier.widthIn(max = 480.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items.chunked(columns).forEach { rowItems ->
-                Row(
-                    Modifier.fillMaxWidth().then(if (singleInstance) Modifier.weight(1f) else Modifier.height(IntrinsicSize.Min)),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     rowItems.forEach { item ->
-                        val countdown = item.countdownText()
-                        Surface(
-                            onClick = { onOpenDestination(item.destination) },
-                            modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
-                                .semantics(mergeDescendants = true) {
-                                    contentDescription = listOf(item.title, countdown)
-                                        .filter(String::isNotBlank).joinToString("，")
-                                },
-                            shape = PocketVisual.metricShape,
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                        ) {
-                            Column(
-                                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(countdown, style = if (showDate) MaterialTheme.typography.displaySmallEmphasized
-                                    else MaterialTheme.typography.headlineSmallEmphasized,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(item.title, style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                if (showDate) item.displayDate?.let {
-                                    Spacer(Modifier.weight(1f))
-                                    Text(it.format(DateTimeFormatter.ofPattern("M 月 d 日")), style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-                        }
+                        CountdownTile(item, onOpenDestination, showDate,
+                            Modifier.weight(1f).fillMaxHeight())
                     }
                     if (rowItems.size < columns) Spacer(Modifier.weight(1f))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CountdownTile(
+    item: OverviewItem, onOpenDestination: (OverviewDestination) -> Unit,
+    showDate: Boolean, modifier: Modifier,
+) {
+    val countdown = item.countdownText()
+    val date = item.displayDate?.format(DateTimeFormatter.ofPattern("M 月 d 日"))
+    Surface(
+        onClick = { onOpenDestination(item.destination) },
+        modifier = modifier.heightIn(min = 48.dp).semantics(mergeDescendants = true) {
+            contentDescription = listOf(item.title, countdown).filter(String::isNotBlank).joinToString("，")
+        },
+        shape = PocketVisual.metricShape,
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = if (showDate) Arrangement.spacedBy(8.dp)
+                else Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+        ) {
+            CountdownValue(countdown, showDate)
+            if (showDate) Spacer(Modifier.weight(1f))
+            Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (showDate) date?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun CountdownValue(text: String, expanded: Boolean) {
+    val number = text.takeWhile(Char::isDigit)
+    if (number.isEmpty()) {
+        Text(text, style = if (expanded) MaterialTheme.typography.headlineLargeEmphasized
+            else MaterialTheme.typography.headlineSmallEmphasized)
+    } else {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            Text(number, Modifier.alignByBaseline(), style = if (expanded) MaterialTheme.typography.displayMediumEmphasized
+                else MaterialTheme.typography.headlineMediumEmphasized, softWrap = false)
+            Text(text.removePrefix(number).trim(), Modifier.alignByBaseline(), style = MaterialTheme.typography.labelLarge)
         }
     }
 }

@@ -24,10 +24,14 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -45,6 +49,7 @@ import com.clhs.score.data.buildGradeTrend
 import com.clhs.score.data.cleanSubjectName
 import com.clhs.score.ui.theme.ScoreTheme
 import com.clhs.score.viewmodel.GradesUiState
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
@@ -160,7 +165,7 @@ class ScoreUiTest {
     }
 
     @Test
-    fun gradesScreenUsesAdaptiveNavigationAndSegmentedOverview() {
+    fun gradesScreenUsesTopTwoTabsAndMergedExamPicker() {
         composeRule.setContent {
             ScoreTheme {
                 TestGradesScreen()
@@ -168,27 +173,62 @@ class ScoreUiTest {
         }
         settleUi()
 
-        composeRule.onNodeWithContentDescription("切換成績分頁").performClick()
-        settleUi()
         val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-        composeRule.onNode(hasText("摘要") and tab).assertIsDisplayed()
-        composeRule.onNode(hasText("科目") and tab).assertIsDisplayed()
-        composeRule.onNode(hasText("分析") and tab).assertIsDisplayed()
-        composeRule.onAllNodesWithText("114-上").assertCountEquals(0)
-        composeRule.onNodeWithContentDescription("選擇成績").performClick()
-        composeRule.onNodeWithText("114-上").assertIsDisplayed()
-        composeRule.onNode(hasText("期末考") and hasClickAction()).assertIsDisplayed()
+        composeRule.onAllNodes(hasText("成績") and tab).onFirst().assertIsDisplayed()
+        composeRule.onAllNodes(hasText("分析") and tab).onFirst().assertIsDisplayed()
+        composeRule.onAllNodesWithContentDescription("選擇學期與考試").onFirst().assertIsDisplayed().performClick()
+        settleUi()
+        composeRule.onNodeWithText("114學年度 上學期").assertIsDisplayed()
+        composeRule.onNode(hasText("期中考") and
+            SemanticsMatcher.expectValue(SemanticsProperties.Selected, false)).assertIsDisplayed()
+        composeRule.onNode(hasText("期末考") and
+            SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)).assertIsDisplayed()
         androidx.test.espresso.Espresso.pressBack()
-        composeRule.onAllNodesWithText("全部科目").assertCountEquals(0)
-        composeRule.onAllNodesWithText("圖表").assertCountEquals(0)
+        settleUi()
         composeRule.onAllNodesWithText("加權平均").assertCountEquals(1)
-        composeRule.onAllNodesWithText("班排 15/38 ・ 類排 88/226").assertCountEquals(1)
-        composeRule.onNodeWithText("表現亮點").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("近期變化").performScrollTo().assertIsDisplayed()
-        composeRule.onAllNodesWithText("ROI").assertCountEquals(0)
-        composeRule.onAllNodesWithText("科目分析").assertCountEquals(0)
-        composeRule.onAllNodesWithText("圖表分析").assertCountEquals(0)
-        composeRule.onAllNodesWithText("更多資料").assertCountEquals(0)
+        composeRule.onAllNodesWithText("班排 15/38").assertCountEquals(1)
+        composeRule.onAllNodesWithText("類排 88/226").assertCountEquals(1)
+        composeRule.onNodeWithText("各科成績").performScrollTo().assertIsDisplayed()
+        composeRule.onNode(reportSubject("國文")).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun gradeSelectorsHonorReturningToCurrentOptionsWhileLoading() {
+        var loading by mutableStateOf(false)
+        val requestedExams = mutableListOf<String>()
+        val selected = SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)
+        composeRule.setContent {
+            ScoreTheme {
+                TestGradesScreen(
+                    isLoadingGrades = loading,
+                    onSelectExamInYear = { _, exam ->
+                        requestedExams += exam
+                        loading = true
+                    },
+                )
+            }
+        }
+        settleUi()
+
+        // Unchanged selection is a no-op while idle.
+        composeRule.onAllNodesWithContentDescription("選擇學期與考試").onFirst().performClick()
+        settleUi()
+        composeRule.onNode(hasText("期末考") and selected).performClick()
+        settleUi()
+
+        // The displayed report remains E2 while E1 is loading; E2 must still dispatch.
+        composeRule.onAllNodesWithContentDescription("選擇學期與考試").onFirst().performClick()
+        settleUi()
+        composeRule.onNode(hasText("期中考") and
+            SemanticsMatcher.expectValue(SemanticsProperties.Selected, false)).performClick()
+        settleUi()
+        composeRule.onAllNodesWithContentDescription("選擇學期與考試").onFirst().performClick()
+        settleUi()
+        composeRule.onNode(hasText("期末考") and selected).performClick()
+
+        composeRule.runOnIdle {
+            assertEquals(listOf("E1", "E2"), requestedExams)
+        }
     }
 
     @Test
@@ -204,48 +244,44 @@ class ScoreUiTest {
         }
         settleUi()
 
-        composeRule.onNodeWithContentDescription("選擇成績").performClick()
-        composeRule.onNode(hasText("期末考") and hasClickAction()).assertIsDisplayed()
+        composeRule.onAllNodesWithContentDescription("選擇學期與考試").onFirst().performScrollTo().assertIsDisplayed().performClick()
+        settleUi()
+        composeRule.onNode(hasText("期末考") and
+            SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)).assertIsDisplayed()
         androidx.test.espresso.Espresso.pressBack()
+        settleUi()
         composeRule.onAllNodesWithText("班級前", substring = true)[0].performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("類組前", substring = true).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("表現亮點").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("近期變化").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithContentDescription("更多選項").performClick()
         composeRule.onNodeWithText("段考更新提醒").assertIsDisplayed()
         composeRule.onNodeWithText("匯出成績").assertIsDisplayed()
     }
 
+    private fun reportSubject(name: String) = hasText(name) and hasClickAction() and
+        hasAnyAncestor(hasTestTag("gradeReportSubjects"))
+
     @Test
-    fun subjectCardExpandsDetails() {
+    fun subjectRowOpensSubjectDetailSheet() {
         composeRule.setContent {
             ScoreTheme {
                 TestGradesScreen()
             }
         }
 
-        composeRule.onNodeWithContentDescription("切換成績分頁").performClick()
         settleUi()
-        composeRule.onNode(hasText("科目") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
+        composeRule.onAllNodesWithText("五標與分布").assertCountEquals(0)
+        composeRule.onNode(reportSubject("國文")).performScrollTo().performClick()
         settleUi()
-        composeRule.onAllNodesWithText("班級五標").assertCountEquals(0)
-        clickSubjectCard("國文")
+        composeRule.onNodeWithText("五標與分布").assertIsDisplayed()
+        composeRule.onNodeWithText("看走勢").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("模擬分數").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("關閉單科詳情").performClick()
         settleUi()
-        composeRule.onNodeWithText("班級五標").assertIsDisplayed()
-        composeRule.onNodeWithText("分數分布").assertIsDisplayed()
-        composeRule.onNodeWithText("上次成績").assertIsDisplayed()
-
-        clickSubjectCard("數學")
-        settleUi()
-        composeRule.onAllNodesWithText("班級五標").assertCountEquals(1)
-
-        clickSubjectCard("數學")
-        settleUi()
-        composeRule.onAllNodesWithText("班級五標").assertCountEquals(0)
+        composeRule.onAllNodesWithText("五標與分布").assertCountEquals(0)
     }
 
     @Test
-    fun navigationSwitchesBetweenSubjectsAndAdvanced() {
+    fun navigationSwitchesBetweenReportAndAnalysis() {
         composeRule.setContent {
             ScoreTheme {
                 TestGradesScreen()
@@ -253,21 +289,16 @@ class ScoreUiTest {
         }
         settleUi()
 
-        composeRule.onNodeWithContentDescription("切換成績分頁").performClick()
+        composeRule.onNode(reportSubject("國文")).performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodes(hasText("分析") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+            .onFirst().performClick()
         settleUi()
-        composeRule.onNode(hasText("科目") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
-        settleUi()
-        composeRule.onNodeWithText("國文").performScrollTo().assertIsDisplayed()
-
-        composeRule.onNodeWithContentDescription("切換成績分頁").performClick()
-        settleUi()
-        composeRule.onNode(hasText("分析") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
-        settleUi()
+        composeRule.onNodeWithText("各科相對表現").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("成績模擬器").performScrollTo().assertIsDisplayed()
     }
 
     @Test
-    fun overviewShowsTrendLoadingAndNoHistoryStates() {
+    fun analysisShowsTrendLoadingAndErrorStates() {
         var isLoadingTrend by mutableStateOf(true)
         var showTrend by mutableStateOf(true)
         var trendError by mutableStateOf<String?>(null)
@@ -281,7 +312,10 @@ class ScoreUiTest {
             }
         }
         settleUi()
-        composeRule.onNodeWithText("正在載入歷次趨勢...").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodes(hasText("分析") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+            .onFirst().performClick()
+        settleUi()
+        composeRule.onNodeWithText("正在載入歷次趨勢…").performScrollTo().assertIsDisplayed()
 
         composeRule.runOnIdle {
             isLoadingTrend = false
@@ -336,6 +370,10 @@ class ScoreUiTest {
         isLoadingTrend: Boolean = false,
         showTrend: Boolean = true,
         trendError: String? = null,
+        isLoadingGrades: Boolean = false,
+        onSelectYear: (String) -> Unit = {},
+        onSelectExam: (String) -> Unit = {},
+        onSelectExamInYear: (String, String) -> Unit = { y, e -> if (y != "114_1") onSelectYear(y) else onSelectExam(e) },
     ) {
         val report = MockGradeSystem.generateReport(StudentScenario.NORMAL)
         val analysis = buildGradeAnalysis(report)
@@ -368,13 +406,15 @@ class ScoreUiTest {
                 report = report,
                 analysis = analysis,
                 isLoadingTrend = isLoadingTrend,
+                isLoadingGrades = isLoadingGrades,
                 trendError = trendError,
                 trend = trend,
                 expandedSubjectKeys = expanded,
             ),
             snackbarHost = {},
-            onSelectYear = {},
-            onSelectExam = {},
+            onSelectYear = onSelectYear,
+            onSelectExam = onSelectExam,
+            onSelectExamInYear = onSelectExamInYear,
             onReload = {},
             onToggleSubject = { subjectName ->
                 val key = cleanSubjectName(subjectName)

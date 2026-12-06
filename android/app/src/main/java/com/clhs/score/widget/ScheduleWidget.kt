@@ -13,6 +13,7 @@ import android.util.Log
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -57,6 +58,7 @@ import com.clhs.score.AlarmDebugLog
 import com.clhs.score.data.AppSettings
 import com.clhs.score.data.FakeScheduleData
 import com.clhs.score.data.GradeCacheStore
+import com.clhs.score.data.IgnoreUnknownJson
 import com.clhs.score.data.occurrenceOn
 import com.clhs.score.data.SCHOOL_COURSE_ZONE
 import com.clhs.score.data.PERIOD_TIMES
@@ -76,7 +78,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.Json
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -89,24 +90,27 @@ val WidgetScheduleReportKey = stringPreferencesKey("widget_schedule_report")
 val WidgetThemeModeKey = stringPreferencesKey("widget_theme_mode")
 val WidgetDynamicColorKey = booleanPreferencesKey("widget_dynamic_color")
 val WidgetAmoledBlackKey = booleanPreferencesKey("widget_amoled_black")
-private val WidgetJson = Json { ignoreUnknownKeys = true }
+private val WidgetJson get() = IgnoreUnknownJson
 private const val ScheduleWidgetPreviewRevision = 5
 private const val ScheduleWidgetPreviewPreferences = "schedule_widget_preview"
 private const val ScheduleWidgetPreviewSignatureKey = "published_signature"
 private const val ScheduleWidgetPreviewLastAttemptKey = "last_attempt"
 private const val ScheduleWidgetPreviewRetryIntervalMillis = 60 * 60 * 1_000L
 
+@Immutable
 internal data class WidgetScheduleSelection(
     val date: LocalDate,
     val items: List<ScheduleItem>,
 )
 
+@Immutable
 internal data class WidgetScheduleView(
     val today: LocalDate,
     val selection: WidgetScheduleSelection,
     val sections: WidgetScheduleSections,
 )
 
+@Immutable
 internal data class ScheduleWidgetPreferences(
     val showTeacher: Boolean = true,
     val showClassroom: Boolean = true,
@@ -114,6 +118,7 @@ internal data class ScheduleWidgetPreferences(
     val afterLastClass: Boolean = false,
 )
 
+@Immutable
 internal data class WidgetScheduleSections(
     val current: ScheduleItem?,
     val upcoming: List<ScheduleItem>,
@@ -154,12 +159,6 @@ internal fun classifyWidgetScheduleItems(
     return WidgetScheduleSections(current, upcoming, completed)
 }
 
-private fun String.toMinutesOrNull(): Int? {
-    val hour = substringBefore(":").toIntOrNull() ?: return null
-    val minute = substringAfter(":", missingDelimiterValue = "").toIntOrNull() ?: return null
-    return hour * 60 + minute
-}
-
 internal fun selectWidgetSchedule(
     items: List<ScheduleItem>,
     today: LocalDate,
@@ -171,7 +170,7 @@ internal fun selectWidgetSchedule(
     val selectedDateItems = items.filter { it.dayOfWeek == selectionDate.dayOfWeek.value }.sortedBy { it.period }
     val shouldAdvance = if (afterLastClass && selectionDate == today) {
         val endMinutes = selectedDateItems.maxOfOrNull { it.period }
-            ?.let { PERIOD_TIMES.getOrNull(it - 1)?.end?.toMinutesOrNull() }
+            ?.let { PERIOD_TIMES.getOrNull(it - 1)?.endMinutes }
         endMinutes != null && currentMinutes >= endMinutes
     } else false
 
@@ -299,11 +298,19 @@ suspend fun syncAllScheduleWidgets(
     alarmReason: String = "widget_sync",
 ) = withContext(Dispatchers.IO) {
     scheduleWidgetSyncMutex.withLock {
-        var report: ScheduleReport? = null
+        val activeReports = mutableSetOf<ScheduleReport>()
+        var hasInstalledWidgets = false
         var glanceIdCount = 0
         var syncResult = "success"
-        val cacheStore = GradeCacheStore(context)
         try {
+            val widgetIds = AppWidgetManager.getInstance(context)
+                .getAppWidgetIds(ComponentName(context, ScheduleWidgetReceiver::class.java))
+            hasInstalledWidgets = widgetIds.isNotEmpty()
+            if (!hasInstalledWidgets) {
+                syncResult = "no_active_widget"
+                return@withLock
+            }
+            val cacheStore = GradeCacheStore(context)
             val glanceIds = GlanceAppWidgetManager(context).getGlanceIds(ScheduleWidget::class.java)
             glanceIdCount = glanceIds.size
             AlarmDebugLog.event(context, "widget", "sync_start", "activeGlanceIdCount" to glanceIdCount)
@@ -312,8 +319,10 @@ suspend fun syncAllScheduleWidgets(
                 return@withLock
             }
 
-            report = cacheStore.loadWidgetScheduleReport()
-            val reportStr = report?.let { WidgetJson.encodeToString(it) }
+            val reports = cacheStore.loadWidgetScheduleReports()
+            val defaultReport = reports?.default?.let { WidgetJson.encodeToString(it) }
+            val afterLastClassReport = if (reports?.afterLastClass == reports?.default) defaultReport
+                else reports?.afterLastClass?.let { WidgetJson.encodeToString(it) }
             val appSettings = settings ?: SettingsRepository(context).settings.first()
             val legacyPreferences = cacheStore.loadLegacyWidgetPreferences()
             val widget = ScheduleWidget()
@@ -321,7 +330,13 @@ suspend fun syncAllScheduleWidgets(
             glanceIds.forEachIndexed { index, glanceId ->
                 try {
                     updateAppWidgetState(context, glanceId) { state ->
-                        state.syncScheduleWidgetState(reportStr, appSettings, legacyPreferences)
+                        val afterLastClass = state[WidgetAfterLastClassKey] == true
+                        reports?.forPreference(afterLastClass)?.let(activeReports::add)
+                        state.syncScheduleWidgetState(
+                            if (afterLastClass) afterLastClassReport else defaultReport,
+                            appSettings,
+                            legacyPreferences,
+                        )
                     }
                     widget.update(context, glanceId)
                     AlarmDebugLog.event(context, "widget", "update_result", "result" to "success",
@@ -350,14 +365,16 @@ suspend fun syncAllScheduleWidgets(
             throw error
         } finally {
             // Receiver timeouts cancel the sync; still give the normal boundary alarm a bounded rearm.
-            withContext(NonCancellable) {
-                withTimeout(1_000) {
-                    WidgetUpdateReceiver.scheduleNextUpdate(context, report, reason = alarmReason)
+            if (hasInstalledWidgets) {
+                withContext(NonCancellable) {
+                    withTimeout(1_000) {
+                        WidgetUpdateReceiver.scheduleNextUpdate(context, activeReports, reason = alarmReason)
+                    }
                 }
+                AlarmDebugLog.event(context, "widget", "sync_finish",
+                    "activeGlanceIdCount" to glanceIdCount, "dataAvailable" to activeReports.isNotEmpty(),
+                    "result" to syncResult, "success" to (syncResult == "success"))
             }
-            AlarmDebugLog.event(context, "widget", "sync_finish",
-                "activeGlanceIdCount" to glanceIdCount, "dataAvailable" to (report != null),
-                "result" to syncResult, "success" to (syncResult == "success" || syncResult == "no_active_widget"))
         }
     }
 }
@@ -374,51 +391,53 @@ internal fun shouldRefreshScheduleWidgetPreview(
 suspend fun refreshScheduleWidgetPreview(context: Context, settings: AppSettings) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
 
-    val component = ComponentName(context, ScheduleWidgetReceiver::class.java)
-    val providerInfo = AppWidgetManager.getInstance(context).installedProviders
-        .firstOrNull { it.provider == component }
-    val hasGeneratedPreview = providerInfo
-        ?.generatedPreviewCategories
-        ?.and(AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) != 0
-    val preferences = context.getSharedPreferences(
-        ScheduleWidgetPreviewPreferences,
-        Context.MODE_PRIVATE,
-    )
-    val currentSignature = buildString {
-        append(BuildConfig.VERSION_CODE)
-        append(':')
-        append(ScheduleWidgetPreviewRevision)
-        append(':')
-        append(settings.themeMode)
-        append(':')
-        append(settings.dynamicColor)
-        append(':')
-        append(settings.amoledBlack)
-    }
-    val nowMillis = System.currentTimeMillis()
-    if (!shouldRefreshScheduleWidgetPreview(
-            hasGeneratedPreview = hasGeneratedPreview,
-            publishedSignature = preferences.getString(ScheduleWidgetPreviewSignatureKey, null),
-            currentSignature = currentSignature,
-            lastAttemptMillis = preferences.getLong(ScheduleWidgetPreviewLastAttemptKey, 0L),
-            nowMillis = nowMillis,
+    withContext(Dispatchers.IO) {
+        val component = ComponentName(context, ScheduleWidgetReceiver::class.java)
+        val providerInfo = AppWidgetManager.getInstance(context).installedProviders
+            .firstOrNull { it.provider == component }
+        val hasGeneratedPreview = providerInfo
+            ?.generatedPreviewCategories
+            ?.and(AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) != 0
+        val preferences = context.getSharedPreferences(
+            ScheduleWidgetPreviewPreferences,
+            Context.MODE_PRIVATE,
         )
-    ) {
-        return
-    }
-
-    preferences.edit { putLong(ScheduleWidgetPreviewLastAttemptKey, nowMillis) }
-    runCatching {
-        GlanceAppWidgetManager(context).setWidgetPreviews(ScheduleWidgetReceiver::class)
-    }.onSuccess { result ->
-        if (result == GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_RATE_LIMITED) {
-            Log.w("ScheduleWidget", "Widget preview refresh was rate limited")
-        } else {
-            preferences.edit {
-                putString(ScheduleWidgetPreviewSignatureKey, currentSignature)
-            }
+        val currentSignature = buildString {
+            append(BuildConfig.VERSION_CODE)
+            append(':')
+            append(ScheduleWidgetPreviewRevision)
+            append(':')
+            append(settings.themeMode)
+            append(':')
+            append(settings.dynamicColor)
+            append(':')
+            append(settings.amoledBlack)
         }
-    }.onFailure { Log.w("ScheduleWidget", "Failed to publish widget preview", it) }
+        val nowMillis = System.currentTimeMillis()
+        if (!shouldRefreshScheduleWidgetPreview(
+                hasGeneratedPreview = hasGeneratedPreview,
+                publishedSignature = preferences.getString(ScheduleWidgetPreviewSignatureKey, null),
+                currentSignature = currentSignature,
+                lastAttemptMillis = preferences.getLong(ScheduleWidgetPreviewLastAttemptKey, 0L),
+                nowMillis = nowMillis,
+            )
+        ) {
+            return@withContext
+        }
+
+        preferences.edit { putLong(ScheduleWidgetPreviewLastAttemptKey, nowMillis) }
+        runCatching {
+            GlanceAppWidgetManager(context).setWidgetPreviews(ScheduleWidgetReceiver::class)
+        }.onSuccess { result ->
+            if (result == GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_RATE_LIMITED) {
+                Log.w("ScheduleWidget", "Widget preview refresh was rate limited")
+            } else {
+                preferences.edit {
+                    putString(ScheduleWidgetPreviewSignatureKey, currentSignature)
+                }
+            }
+        }.onFailure { Log.w("ScheduleWidget", "Failed to publish widget preview", it) }
+    }
 }
 
 internal suspend fun loadScheduleWidgetPreferences(

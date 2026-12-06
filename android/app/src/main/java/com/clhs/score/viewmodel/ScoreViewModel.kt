@@ -1,5 +1,6 @@
 package com.clhs.score.viewmodel
 
+import androidx.compose.runtime.Immutable
 import java.io.IOException
 import kotlinx.coroutines.CoroutineStart
 import android.content.Context
@@ -13,6 +14,7 @@ import com.clhs.score.analytics.AnalyticsParams
 import com.clhs.score.analytics.AnalyticsValues
 import com.clhs.score.analytics.FirebaseAnalyticsLogger
 import com.clhs.score.analytics.NoOpAnalyticsLogger
+import com.clhs.score.data.mergeDuplicateSubjects
 import com.clhs.score.data.AuthenticatedSession
 import com.clhs.score.data.ExamSelection
 import com.clhs.score.data.FakeData
@@ -24,6 +26,8 @@ import com.clhs.score.data.GradeReminderRepository
 import com.clhs.score.data.GradeReminderIdentity
 import com.clhs.score.data.GradeReminderState
 import com.clhs.score.data.GradeReport
+import com.clhs.score.data.TrendExportCache
+import com.clhs.score.data.HistoryExamRef
 import com.clhs.score.data.GradeReportDiffer
 import com.clhs.score.data.GradeRepository
 import com.clhs.score.data.GradeTrend
@@ -47,7 +51,6 @@ import com.clhs.score.data.latestYearTerm
 import com.clhs.score.data.identity
 import com.clhs.score.data.sameTermHistorySource
 import com.clhs.score.data.sameTermTrendSource
-import com.clhs.score.data.simulationHistorySource
 import com.clhs.score.reminders.GradeReminderScheduler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -71,11 +74,13 @@ private data class HistoricalExamRequest(
     val examName: String,
 )
 
+@Immutable
 data class LoginUiState(
     val isWebViewLoginInProgress: Boolean = false,
     val errorMessage: String? = null,
 )
 
+@Immutable
 data class GradesUiState(
     val studentNo: String = "",
     val studentInfo: StudentInfo? = null,
@@ -88,18 +93,16 @@ data class GradesUiState(
     val selectedExamValue: String? = null,
     val report: GradeReport? = null,
     val comparisonReport: GradeReport? = null,
-    val comparisonExamName: String? = null,
+    val comparisonRef: HistoryExamRef? = null,
     val comparisonError: String? = null,
     val trendReports: List<GradeReport> = emptyList(),
     val trendError: String? = null,
     val trendHistoryLabel: String? = null,
     val trend: GradeTrend? = null,
-    val isLoadingSimulatorHistory: Boolean = false,
-    val simulatorHistoryReports: List<GradeReport> = emptyList(),
-    val simulatorHistoryLabel: String? = null,
     val analysis: GradeAnalysis? = null,
     val expandedSubjectKeys: Set<String> = emptySet(),
     val errorMessage: String? = null,
+    val loadErrorMessage: String? = null,
     val isExporting: Boolean = false,
     val exportResult: String? = null,
     val gradeReminderState: GradeReminderState = GradeReminderState(),
@@ -166,6 +169,14 @@ class ScoreViewModel(
         onAuthenticationExpired = ::handleSessionExpired,
     )
     val subjectTrendState: StateFlow<SubjectTrendUiState> = subjectTrendOwner.state
+
+    private val examComparisonOwner = ExamComparisonStateOwner(
+        repository = repository,
+        scope = viewModelScope,
+        dispatcher = analysisDispatcher,
+        onAuthenticationExpired = ::handleSessionExpired,
+    )
+    val examComparisonState: StateFlow<ExamComparisonUiState> = examComparisonOwner.state
 
     internal val simulatorCreditOwner = SimulatorCreditStateOwner(
         repository = repository,
@@ -262,20 +273,18 @@ class ScoreViewModel(
                     isLoadingGrades = false,
                     isLoadingComparison = false,
                     comparisonReport = null,
-                    comparisonExamName = null,
+                    comparisonRef = null,
                     comparisonError = null,
                     isLoadingTrend = false,
-                    isLoadingSimulatorHistory = false,
                     trendReports = emptyList(),
                     trendError = null,
                     trendHistoryLabel = null,
                     trend = null,
-                    simulatorHistoryReports = emptyList(),
-                    simulatorHistoryLabel = null,
                     report = null,
                     analysis = null,
                     expandedSubjectKeys = emptySet(),
                     errorMessage = null,
+                    loadErrorMessage = null,
                     gradeReminderChangeSet = null,
                 )
             }
@@ -284,7 +293,6 @@ class ScoreViewModel(
         _gradesState.update {
             it.copy(
                 isLoadingTrend = false,
-                isLoadingSimulatorHistory = false,
                 expandedSubjectKeys = emptySet(),
                 errorMessage = null,
                 gradeReminderChangeSet = null,
@@ -299,13 +307,37 @@ class ScoreViewModel(
         _gradesState.update {
             it.copy(
                 isLoadingTrend = false,
-                isLoadingSimulatorHistory = false,
                 expandedSubjectKeys = emptySet(),
                 errorMessage = null,
                 gradeReminderChangeSet = null,
             )
         }
         fetchGrades(yearValue, value, analyticsTrigger = AnalyticsValues.TRIGGER_EXAM_SELECT)
+    }
+
+    fun selectExamInYear(yearValue: String, examValue: String) {
+        val year = _gradesState.value.structure.firstOrNull { it.value == yearValue } ?: return
+        val exam = year.exams.firstOrNull { it.value == examValue } ?: return
+        val current = _gradesState.value
+        if (!current.isLoadingGrades &&
+            current.selectedYearValue == year.value &&
+            current.selectedExamValue == exam.value
+        ) return
+        gradeRequestId++
+        _gradesState.update {
+            it.copy(
+                isLoadingTrend = false,
+                expandedSubjectKeys = emptySet(),
+                errorMessage = null,
+                gradeReminderChangeSet = null,
+            )
+        }
+        val trigger = if (year.value == current.selectedYearValue) {
+            AnalyticsValues.TRIGGER_EXAM_SELECT
+        } else {
+            AnalyticsValues.TRIGGER_YEAR_SELECT
+        }
+        fetchGrades(year.value, exam.value, analyticsTrigger = trigger)
     }
 
     fun toggleSubjectExpanded(subjectName: String) {
@@ -472,6 +504,7 @@ class ScoreViewModel(
                 if (sessionStore?.hasPendingCleanup() == true) {
                     finishLogout(null, "登入狀態已失效")
                 }
+                clearTrendExportCache()
                 repository.loginWithCookies(studentNo, cookies).also {
                     if (demoMode) appContext?.let { context ->
                         com.clhs.score.widget.syncAllScheduleWidgets(context)
@@ -479,6 +512,7 @@ class ScoreViewModel(
                 }
             }.onSuccess { authenticatedSession ->
                 resetSubjectTrendState()
+                examComparisonOwner.reset()
                 simulatorCreditOwner.reset()
                 publishAuthenticated(authenticatedSession)
                 _loginState.update {
@@ -664,7 +698,7 @@ class ScoreViewModel(
                     currentSession = currentSession,
                     yearValue = yearValue,
                     examValue = examValue,
-                    report = report,
+                    rawReport = report,
                     forceRefresh = true,
                     gradeReminderChangeSet = changeSet,
                 )
@@ -736,20 +770,21 @@ class ScoreViewModel(
             pendingReminderTarget = null
             gradeRequestId++
             _gradesState.update {
+                val sameExam = it.selectedYearValue == year.value && it.selectedExamValue == exam.value
                 it.copy(
                     selectedYearValue = year.value,
                     selectedExamValue = exam.value,
+                    report = it.report.takeIf { sameExam },
+                    analysis = it.analysis.takeIf { sameExam },
+                    gradeReminderChangeSet = it.gradeReminderChangeSet.takeIf { sameExam },
                     comparisonReport = null,
-                    comparisonExamName = null,
+                    comparisonRef = null,
                     comparisonError = null,
                     isLoadingTrend = false,
-                    isLoadingSimulatorHistory = false,
                     trendReports = emptyList(),
                     trendError = null,
                     trendHistoryLabel = null,
                     trend = null,
-                    simulatorHistoryReports = emptyList(),
-                    simulatorHistoryLabel = null,
                     expandedSubjectKeys = emptySet(),
                     errorMessage = null,
                 )
@@ -823,7 +858,9 @@ class ScoreViewModel(
         val requestId = ++structureRequestId
         structureJob?.cancel()
         structureJob = viewModelScope.launch {
-            _gradesState.update { it.copy(isLoadingStructure = true, errorMessage = null) }
+            _gradesState.update {
+                it.copy(isLoadingStructure = true, errorMessage = null, loadErrorMessage = null)
+            }
             runCatching { repository.loadStructure(currentSession, forceRefresh) }
                 .onSuccess { structure ->
                     if (requestId != structureRequestId) return@onSuccess
@@ -862,12 +899,17 @@ class ScoreViewModel(
                         pendingReminderTarget = null
                     }
                     _gradesState.update {
+                        val sameExam = it.selectedYearValue == selectedYear?.value && it.selectedExamValue == selectedExam?.value
                         it.copy(
                             isLoadingStructure = false,
                             structure = structure,
                             selectedYearValue = selectedYear?.value,
                             selectedExamValue = selectedExam?.value,
+                            report = it.report.takeIf { sameExam },
+                            analysis = it.analysis.takeIf { sameExam },
+                            gradeReminderChangeSet = it.gradeReminderChangeSet.takeIf { sameExam },
                             errorMessage = null,
+                            loadErrorMessage = null,
                         )
                     }
                     if (selectedYear != null && selectedExam != null) {
@@ -899,6 +941,7 @@ class ScoreViewModel(
                         it.copy(
                             isLoadingStructure = false,
                             errorMessage = error.message ?: "載入可查詢考試失敗",
+                            loadErrorMessage = "考試清單載入失敗，請稍後再試。",
                         )
                     }
                 }
@@ -945,8 +988,8 @@ class ScoreViewModel(
                     isLoadingGrades = true,
                     isLoadingComparison = false,
                     isLoadingTrend = false,
-                    isLoadingSimulatorHistory = false,
                     errorMessage = null,
+                    loadErrorMessage = null,
                 )
             }
             runCatching { repository.fetchGrades(currentSession, yearValue, examValue, forceRefresh) }
@@ -956,7 +999,7 @@ class ScoreViewModel(
                         currentSession = currentSession,
                         yearValue = yearValue,
                         examValue = examValue,
-                        report = report,
+                        rawReport = report,
                         forceRefresh = forceRefresh,
                         analyticsTrigger = analyticsTrigger,
                     )
@@ -981,8 +1024,8 @@ class ScoreViewModel(
                             isLoadingGrades = false,
                             isLoadingComparison = false,
                             isLoadingTrend = false,
-                            isLoadingSimulatorHistory = false,
                             errorMessage = error.message ?: "查詢成績失敗",
+                            loadErrorMessage = "成績載入失敗，請稍後再試。",
                         )
                     }
                 }
@@ -994,7 +1037,7 @@ class ScoreViewModel(
         currentSession: AuthenticatedSession,
         yearValue: String,
         examValue: String,
-        report: GradeReport,
+        rawReport: GradeReport,
         forceRefresh: Boolean = false,
         gradeReminderChangeSet: GradeChangeSet? = _gradesState.value.gradeReminderChangeSet,
         analyticsTrigger: String = if (forceRefresh) {
@@ -1004,6 +1047,7 @@ class ScoreViewModel(
         },
     ) {
         if (requestId != gradeRequestId) return
+        val report = rawReport.mergeDuplicateSubjects()
         analyticsLogger.logEvent(
             AnalyticsEvents.GRADE_QUERY,
             mapOf(
@@ -1015,6 +1059,7 @@ class ScoreViewModel(
         )
         val analysis = withContext(analysisDispatcher) { buildGradeAnalysis(report) }
         if (requestId != gradeRequestId) return
+        if (forceRefresh) examComparisonOwner.updateCachedReport(yearValue, examValue, report)
         _gradesState.update {
             it.copy(
                 isLoadingGrades = false,
@@ -1022,16 +1067,15 @@ class ScoreViewModel(
                 selectedExamValue = examValue,
                 report = report,
                 comparisonReport = null,
-                comparisonExamName = null,
+                comparisonRef = null,
                 comparisonError = null,
                 trendReports = emptyList(),
                 trendError = null,
                 trendHistoryLabel = null,
                 trend = null,
-                simulatorHistoryReports = emptyList(),
-                simulatorHistoryLabel = null,
                 analysis = analysis,
                 errorMessage = null,
+                loadErrorMessage = null,
                 gradeReminderChangeSet = gradeReminderChangeSet,
             )
         }
@@ -1054,20 +1098,16 @@ class ScoreViewModel(
         val structure = _gradesState.value.structure
         val comparisonSource = structure.sameTermHistorySource(yearValue, examValue)
         val trendSource = structure.sameTermTrendSource(yearValue)
-        val simulatorSource = structure.simulationHistorySource(yearValue, examValue)
-        if (comparisonSource == null && trendSource == null && simulatorSource == null) {
+        if (comparisonSource == null && trendSource == null) {
             _gradesState.update {
                 if (requestId != gradeRequestId) it else it.copy(
                     isLoadingComparison = false,
                     isLoadingTrend = false,
-                    isLoadingSimulatorHistory = false,
                     comparisonError = "尚無上一考可比較",
                     trendReports = emptyList(),
                     trend = null,
                     trendError = "尚無當學期歷次趨勢可比較",
                     trendHistoryLabel = null,
-                    simulatorHistoryReports = emptyList(),
-                    simulatorHistoryLabel = null,
                 )
             }
             return
@@ -1079,19 +1119,18 @@ class ScoreViewModel(
                 if (requestId != gradeRequestId) it else it.copy(
                     isLoadingComparison = comparisonSource != null,
                     isLoadingTrend = trendSource != null,
-                    isLoadingSimulatorHistory = simulatorSource != null,
                     comparisonError = null,
                     trendError = if (trendSource == null) "尚無當學期歷次趨勢可比較" else null,
                 )
             }
             runCatching {
-                val requests = historicalRequests(comparisonSource, trendSource, simulatorSource)
+                val requests = historicalRequests(comparisonSource, trendSource)
                     .filterNot { it.yearValue == yearValue && it.examValue == examValue }
                 val results = supervisorScope {
                     requests.map { request ->
                         async {
                             request to runCatching {
-                                repository.fetchGrades(session, request.yearValue, request.examValue, false)
+                                repository.fetchGrades(session, request.yearValue, request.examValue, false).mergeDuplicateSubjects()
                             }.onFailure { error ->
                                 error.throwIfCancellation()
                                 if (error is SchoolAuthenticationException) handleSessionExpired()
@@ -1111,7 +1150,7 @@ class ScoreViewModel(
                 }.toMap()
                 val comparisonPairs = comparisonSource?.historyExams.orEmpty().mapNotNull { historyExam ->
                     val request = HistoricalExamRequest(historyExam.yearValue, historyExam.examValue, historyExam.examName)
-                    reportsByRequest[request]?.let { historyExam.examName to it }
+                    reportsByRequest[request]?.let { historyExam to it }
                 }
                 val trendPairs = trendSource?.historyExams.orEmpty().mapNotNull { historyExam ->
                     val request = HistoricalExamRequest(historyExam.yearValue, historyExam.examValue, historyExam.examName)
@@ -1122,10 +1161,6 @@ class ScoreViewModel(
                     }
                     trendReport?.let { historyExam.examName to it }
                 }
-                val simulatorReports = simulatorSource?.historyExams.orEmpty().mapNotNull { historyExam ->
-                    val request = HistoricalExamRequest(historyExam.yearValue, historyExam.examValue, historyExam.examName)
-                    reportsByRequest[request]
-                }
                 val comparison = comparisonPairs.lastOrNull()
                 val (trend, analysis) = withContext(analysisDispatcher) {
                     val trend = trendPairs.takeIf { it.size >= 2 }?.let(::buildGradeTrend)
@@ -1133,7 +1168,7 @@ class ScoreViewModel(
                         buildGradeAnalysis(
                             report = report,
                             comparisonReport = comparison.second,
-                            previousExamName = comparison.first,
+                            previousExamName = comparison.first.examName,
                         )
                     } else {
                         buildGradeAnalysis(report)
@@ -1145,9 +1180,8 @@ class ScoreViewModel(
                     it.copy(
                         isLoadingComparison = false,
                         isLoadingTrend = false,
-                        isLoadingSimulatorHistory = false,
                         comparisonReport = comparison?.second,
-                        comparisonExamName = comparison?.first,
+                        comparisonRef = comparison?.first,
                         comparisonError = when {
                             failedCount > 0 -> "部分資料無法載入"
                             comparison == null -> "尚無上一考可比較"
@@ -1161,8 +1195,6 @@ class ScoreViewModel(
                         },
                         trendHistoryLabel = trendSource?.label,
                         trend = trend,
-                        simulatorHistoryReports = simulatorReports,
-                        simulatorHistoryLabel = simulatorSource?.label,
                         analysis = analysis,
                     )
                 }
@@ -1173,14 +1205,11 @@ class ScoreViewModel(
                     it.copy(
                         isLoadingComparison = false,
                         isLoadingTrend = false,
-                        isLoadingSimulatorHistory = false,
                         comparisonError = "歷次資料載入失敗",
                         trendReports = emptyList(),
                         trend = null,
                         trendError = "歷次趨勢載入失敗",
                         trendHistoryLabel = null,
-                        simulatorHistoryReports = emptyList(),
-                        simulatorHistoryLabel = null,
                     )
                 }
             }
@@ -1198,8 +1227,12 @@ class ScoreViewModel(
         return requests.distinctBy { it.yearValue to it.examValue }
     }
 
-    fun initSubjectTrend() {
-        subjectTrendOwner.initialize(_gradesState.value.structure, session)
+    fun initSubjectTrend(initialSubject: String? = null, sourceYearValue: String? = null) {
+        if (initialSubject != null) {
+            subjectTrendOwner.openForSubject(initialSubject, _gradesState.value.structure, session, sourceYearValue)
+        } else {
+            subjectTrendOwner.initialize(_gradesState.value.structure, session)
+        }
     }
 
     fun setSubjectTrendYears(yearValues: Set<String>) {
@@ -1208,6 +1241,61 @@ class ScoreViewModel(
 
     fun toggleSubjectTrendSubject(subjectKey: String) {
         subjectTrendOwner.toggleSubject(subjectKey)
+    }
+
+    fun toggleSubjectTrendFamily(family: SubjectFamilyOption) {
+        subjectTrendOwner.toggleSubjectFamily(family)
+    }
+
+    fun setSubjectTrendMetric(metric: TrendMetric) {
+        subjectTrendOwner.setMetric(metric)
+    }
+
+    fun setSubjectTrendClassAverageOverlay(show: Boolean) {
+        subjectTrendOwner.setShowClassAverageOverlay(show)
+    }
+
+    fun openExamComparison(
+        baseYearValue: String? = null,
+        baseExamValue: String? = null,
+        targetYearValue: String? = null,
+        targetExamValue: String? = null,
+        preserveSelection: Boolean = false,
+    ) {
+        val state = _gradesState.value
+        val yearValue = targetYearValue ?: state.selectedYearValue
+        val examValue = targetExamValue ?: state.selectedExamValue
+        val preferredBase = if (baseYearValue != null && baseExamValue != null) baseYearValue to baseExamValue else null
+        examComparisonOwner.open(
+            structure = state.structure,
+            currentYearValue = yearValue,
+            currentExamValue = examValue,
+            currentReport = state.report.takeIf {
+                yearValue == state.selectedYearValue && examValue == state.selectedExamValue
+            },
+            cachedPreviousReport = state.comparisonRef?.let { ref ->
+                state.comparisonReport?.let { ref to it }
+            },
+            session = session,
+            preferredBase = preferredBase,
+            preserveSelection = preserveSelection,
+        )
+    }
+
+    fun selectExamComparisonBase(ref: com.clhs.score.data.HistoryExamRef) {
+        examComparisonOwner.selectBase(ref, session)
+    }
+
+    fun selectExamComparisonTarget(ref: com.clhs.score.data.HistoryExamRef) {
+        examComparisonOwner.selectTarget(ref, session)
+    }
+
+    fun swapExamComparison() {
+        examComparisonOwner.swap(session)
+    }
+
+    fun retryExamComparison() {
+        examComparisonOwner.retry(session)
     }
 
     companion object {
@@ -1289,8 +1377,9 @@ class ScoreViewModel(
         pendingReminderTarget = null
         ensuredGradeReminderWorkKey = null
         val subjectTrendJob = resetSubjectTrendState()
+        val examComparisonJob = examComparisonOwner.reset()
         val simulatorCreditJob = simulatorCreditOwner.reset()
-        val jobs = sessionJobs() + listOfNotNull(subjectTrendJob, simulatorCreditJob) + studentRecordsJobs
+        val jobs = sessionJobs() + listOfNotNull(subjectTrendJob, examComparisonJob, simulatorCreditJob) + studentRecordsJobs
         jobs.forEach(Job::cancel)
         val previousLogout = logoutJob
         logoutJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -1318,6 +1407,7 @@ class ScoreViewModel(
             }
         }
         attempt(SessionCleanupFailure.SESSION_DELETE_FAILED) { repository.logout(sessionToClear) }
+        attempt(SessionCleanupFailure.PRIVATE_CACHE_DELETE_FAILED) { clearTrendExportCache() }
         attempt(SessionCleanupFailure.REMINDER_STATE_DELETE_FAILED) {
             gradeReminderRepository?.mutate { stop(reason) }
         }
@@ -1335,6 +1425,11 @@ class ScoreViewModel(
                 DeveloperDiagnostics.recordEvent(context, "PrivacyCleanup", failure.name)
             }
         }
+    }
+
+    private suspend fun clearTrendExportCache() {
+        val cacheDirectory = appContext?.cacheDir ?: return
+        withContext(Dispatchers.IO) { TrendExportCache.clear(cacheDirectory) }
     }
 
     private fun sessionJobs(): List<Job> = listOfNotNull(

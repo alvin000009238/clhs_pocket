@@ -22,6 +22,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.IOException
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 class GradeCacheStoreTest {
     @Test fun backgroundSemesterFallbackDoesNotPublishWidgetWhenMissingOrExpired() = runTest {
@@ -59,6 +60,85 @@ class GradeCacheStoreTest {
             assertEquals(current, store.loadOverviewScheduleSnapshot("student")?.report)
             assertEquals(0L, store.loadOverviewScheduleSnapshot("student")?.fetchedAtMillis)
         }
+    }
+
+    @Test
+    fun scheduleMigrationFastPathSkipsAuthorityAndRescanAfterCompletion() = runTest {
+        val disk = PreferenceDataStoreFactory.create(scope = backgroundScope) {
+            temporaryFolder.root.resolve("migration-fast-path.preferences_pb")
+        }
+        val snapshots = testScheduleSnapshotStore { LocalDateTime.now(SCHOOL_COURSE_ZONE) }
+        var authorityChecks = 0
+        val store = GradeCacheStore(
+            dataStore = disk,
+            recordDiagnostic = {},
+            privateSnapshotAllowed = kotlinx.coroutines.flow.flowOf(true),
+            snapshots = snapshots,
+            migrationAuthority = {
+                authorityChecks++
+                { true }
+            },
+        )
+        val semester = scheduleReport("230", ScheduleScope.SEMESTER)
+        store.saveScheduleReport("student", "114_2_230", semester, updateOverviewSnapshot = true)
+        assertEquals(1, authorityChecks)
+
+        // Unrelated grade cache writes must not re-trigger migration authority or full map scan.
+        store.saveGradeReport("student", "114_2", "E1", FakeData.latestReport()) { true }
+        assertEquals(semester, store.loadLatestScheduleReport("student"))
+        assertEquals(semester, store.loadOverviewScheduleSnapshot("student")?.report)
+        assertEquals(semester, store.loadScheduleReport("student", "114_2_230"))
+        assertEquals(1, authorityChecks)
+
+        // A new store instance sharing the persisted DataStore also skips migration via persisted marker.
+        val reopened = GradeCacheStore(
+            dataStore = disk,
+            recordDiagnostic = {},
+            privateSnapshotAllowed = kotlinx.coroutines.flow.flowOf(true),
+            snapshots = snapshots,
+            migrationAuthority = {
+                authorityChecks++
+                { true }
+            },
+        )
+        assertEquals(semester, reopened.loadScheduleReport("student", "114_2_230"))
+        assertEquals(1, authorityChecks)
+    }
+
+    @Test
+    fun scheduleMigrationRejectsLegacySnapshotReadDuringLogout() = runTest {
+        val disk = PreferenceDataStoreFactory.create(scope = backgroundScope) {
+            temporaryFolder.root.resolve("migration-logout.preferences_pb")
+        }
+        val key = stringPreferencesKey("schedule_latest_student")
+        disk.edit { it[key] = Json.encodeToString(scheduleReport("230", ScheduleScope.SEMESTER)) }
+        var generation = 0
+        var reads = 0
+        val preferences = object : DataStore<Preferences> by disk {
+            override val data = flow {
+                val snapshot = disk.data.first()
+                if (++reads == 2) {
+                    generation++
+                    disk.edit { it.remove(key) }
+                }
+                emit(snapshot)
+            }
+        }
+        val snapshots = testScheduleSnapshotStore { LocalDateTime.now(SCHOOL_COURSE_ZONE) }
+        val store = GradeCacheStore(
+            dataStore = preferences,
+            recordDiagnostic = {},
+            privateSnapshotAllowed = kotlinx.coroutines.flow.flowOf(true),
+            snapshots = snapshots,
+            migrationAuthority = {
+                val captured = generation
+                val guard: () -> Boolean = { generation == captured }
+                guard
+            },
+        )
+        val result = runCatching { store.loadLatestScheduleSnapshot("student") }
+        assertTrue(result.exceptionOrNull() is CancellationException)
+        assertNull(store.loadLatestScheduleSnapshot("student"))
     }
 
     @Test
@@ -581,7 +661,7 @@ class GradeCacheStoreTest {
 
     @Test
     fun manualBrowseOfExpiredCurrentWeekDoesNotOverwriteUpcomingOverviewPointer() = runTest {
-        val now = java.time.LocalDateTime.parse("2026-07-24T17:00:00")
+        val now = java.time.LocalDateTime.parse("2026-07-25T00:00:00")
         val store = testScheduleSnapshotStore { now }
         val currentExpired = ScheduleReport(
             yearTermValue = "114_2",
@@ -602,6 +682,51 @@ class GradeCacheStoreTest {
 
         assertEquals("2026-07-26", store.selected("student", "overview")?.report?.weekStartDate)
         assertEquals("2026-07-19", store.selected("student", "browser")?.report?.weekStartDate)
+    }
+
+    @Test
+    fun widgetUsesCachedNextWeeksCoursesAfterClassOnlyWhenEnabled() = runTest {
+        val beforeEnd = LocalDateTime.parse("2026-11-13T16:54:59")
+        val atEnd = beforeEnd.plusSeconds(1)
+        val snapshots = testScheduleSnapshotStore { beforeEnd }
+        val disk = PreferenceDataStoreFactory.create(scope = backgroundScope) {
+            temporaryFolder.root.resolve("widget-after-class.preferences_pb")
+        }
+        val store = GradeCacheStore(disk, {}, kotlinx.coroutines.flow.flowOf(true), snapshots)
+        val current = scheduleReport("230", ScheduleScope.CURRENT_WEEK,
+            weekStartDate = "2026-11-09", weekEndDate = "2026-11-15").copy(
+            items = listOf(ScheduleItem(1, 1, "國文"), ScheduleItem(5, 8, "英文")),
+        )
+        val next = current.copy(weekStartDate = "2026-11-16", weekEndDate = "2026-11-22",
+            items = listOf(ScheduleItem(1, 1, "數學"), ScheduleItem(5, 8, "物理")))
+        val following = next.copy(weekStartDate = "2026-11-23", weekEndDate = "2026-11-29",
+            items = listOf(ScheduleItem(1, 1, "化學")))
+        snapshots.save("student", current, false, { true })
+        snapshots.save("student", next, false, { true }, publishToWidget = false)
+        snapshots.save("student", following, false, { true }, publishToWidget = false)
+
+        fun courses(report: ScheduleReport, now: LocalDateTime, advance: Boolean) =
+            com.clhs.score.widget.resolveWidgetSchedule(report, now.atZone(SCHOOL_COURSE_ZONE).toInstant(), advance)
+                .selection.items.map { it.subjectName }
+
+        val before = requireNotNull(store.loadWidgetScheduleReports(beforeEnd))
+        assertEquals(listOf("英文"), courses(before.forPreference(true), beforeEnd, true))
+        val after = requireNotNull(store.loadWidgetScheduleReports(atEnd))
+        assertEquals(listOf("英文"), courses(after.forPreference(false), atEnd, false))
+        assertEquals(listOf("數學"), courses(after.forPreference(true), atEnd, true))
+        val midnight = requireNotNull(store.loadWidgetScheduleReports(atEnd.toLocalDate().plusDays(1).atStartOfDay()))
+        assertEquals(next.weekStartDate, midnight.forPreference(false).weekStartDate)
+
+        val nextBeforeEnd = beforeEnd.plusWeeks(1)
+        val nextAtEnd = atEnd.plusWeeks(1)
+        val nextBefore = requireNotNull(store.loadWidgetScheduleReports(nextBeforeEnd))
+        assertEquals(listOf("物理"), courses(nextBefore.forPreference(true), nextBeforeEnd, true))
+        val nextAfter = requireNotNull(store.loadWidgetScheduleReports(nextAtEnd))
+        assertEquals(listOf("物理"), courses(nextAfter.forPreference(false), nextAtEnd, false))
+        assertEquals(listOf("化學"), courses(nextAfter.forPreference(true), nextAtEnd, true))
+        val nextMidnight = nextAtEnd.toLocalDate().plusDays(1).atStartOfDay()
+        assertEquals(following.weekStartDate, store.loadWidgetScheduleReports(nextMidnight)?.default?.weekStartDate)
+        assertEquals(current.weekStartDate, snapshots.widget()?.second?.weekStartDate)
     }
 
     @Test

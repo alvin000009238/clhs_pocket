@@ -1,64 +1,177 @@
 package com.clhs.score.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.Immutable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
 import com.clhs.score.data.GradeReport
 import com.clhs.score.data.cleanSubjectName
-import com.clhs.score.data.getSubjectBaseName
+import com.clhs.score.data.hasValidClassAverage
 import com.clhs.score.data.shortenSubjectName
+import com.clhs.score.ui.theme.ScoreTheme
+import com.clhs.score.viewmodel.TrendMetric
+import com.clhs.score.viewmodel.buildSubjectTrendSeries
+import com.clhs.score.viewmodel.trendAverage
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.cos
+import kotlin.math.sin
 
-private data class SelectedPoint(val x: Float, val y: Float, val score: Double, val subject: String, val color: Color, val isPointClick: Boolean = true)
+private const val ExamLabelRotation = -36f
+private val examLabelAngle = Math.toRadians(ExamLabelRotation.toDouble())
 
-private data class ChartData(
-    val exams: List<Pair<String, String>>,
-    val subjectPoints: Map<String, List<Double?>>,
-    val minScore: Double,
-    val maxScore: Double,
-    val yLabels: List<Int>,
-    val groupedSubjects: Map<String, List<String>>,
-    val allPointsMap: Map<String, List<Triple<Int, Double, String>>>,
-    val pointGroupsByIndex: Map<String, List<List<Triple<Int, Double, String>>>>,
-    val dashedLines: Map<String, List<Triple<Triple<Int, Double, String>, Triple<Int, Double, String>, Color>>>
+private fun examLabelTopLeft(pivot: Offset, width: Int, index: Int): Offset =
+    Offset(pivot.x - width * (if (index == 0) 0.55f else 0.85f), pivot.y)
+
+internal fun examLabelContains(tap: Offset, pivot: Offset, width: Int, height: Int, index: Int): Boolean {
+    val delta = tap - pivot
+    val cosAngle = cos(examLabelAngle).toFloat()
+    val sinAngle = sin(examLabelAngle).toFloat()
+    val x = pivot.x + delta.x * cosAngle + delta.y * sinAngle
+    val y = delta.y * cosAngle - delta.x * sinAngle
+    val left = examLabelTopLeft(pivot, width, index).x
+    return x in left..(left + width) && y in 0f..height.toFloat()
+}
+
+internal fun examLabelBandIndex(tap: Offset, plotBottom: Float, firstTick: Float, step: Float, examCount: Int): Int? {
+    if (tap.y < plotBottom || examCount == 0) return null
+    return if (examCount == 1) 0 else ((tap.x - firstTick) / step).roundToInt().coerceIn(0, examCount - 1)
+}
+
+data class TrendPointDetail(
+    val examTerm: String,
+    val examName: String,
+    val seriesLabel: String,
+    val value: Double,
+    val deltaFromPrevious: Double?,
+    val classAverage: Double?,
+    val classRankLabel: String?,
+    val color: Color,
 )
+
+@Immutable
+internal data class TrendPointSelection(val seriesId: String, val examIndex: Int)
+
+@Immutable
+internal data class SeriesPoint(
+    val examIndex: Int,
+    val value: Double,
+    val rawKey: String,
+    val classAverage: Double?,
+    val classRankLabel: String?,
+)
+
+@Immutable
+internal data class ChartSeries(
+    val id: String,
+    val label: String,
+    val color: Color,
+    val points: List<SeriesPoint>,
+)
+
+@Immutable
+internal data class MultiMetricChartData(
+    val exams: List<Pair<String, String>>,
+    val series: List<ChartSeries>,
+    val classAverageOverlay: List<Pair<Int, Double>>,
+    val minValue: Double,
+    val maxValue: Double,
+    val yTicks: List<Double>,
+    val invertY: Boolean,
+    val referenceLineValue: Double?,
+    val referenceLineLabel: String?,
+)
+
+internal fun MultiMetricChartData.pointDetail(selection: TrendPointSelection): TrendPointDetail? {
+    val exam = exams.getOrNull(selection.examIndex) ?: return null
+    val series = series.firstOrNull { it.id == selection.seriesId } ?: return null
+    val index = series.points.indexOfFirst { it.examIndex == selection.examIndex }
+    val point = series.points.getOrNull(index) ?: return null
+    return TrendPointDetail(
+        examTerm = exam.first,
+        examName = exam.second,
+        seriesLabel = series.label,
+        value = point.value,
+        deltaFromPrevious = series.points.getOrNull(index - 1)?.let { point.value - it.value },
+        classAverage = point.classAverage,
+        classRankLabel = point.classRankLabel,
+        color = series.color,
+    )
+}
 
 internal fun buildSubjectTrendChartDescription(
     exams: List<Pair<String, String>>,
     subjectPoints: Map<String, List<Double?>>,
+    metric: TrendMetric = TrendMetric.RAW_SCORE,
 ): String {
     val points = exams.flatMapIndexed { index, exam ->
         subjectPoints.mapNotNull { (subject, scores) ->
             scores.getOrNull(index)?.let { score ->
-                "${exam.second}，${shortenSubjectName(subject)} ${"%.0f".format(score)} 分"
+                val value = formatMetricValue(score, metric)
+                val unit = when (metric) {
+                    TrendMetric.RAW_SCORE, TrendMetric.OVERALL_SUMMARY, TrendMetric.CLASS_AVG_DIFF -> " 分"
+                    else -> ""
+                }
+                "${exam.second}，${shortenSubjectName(subject)} $value$unit"
             }
         }
     }
@@ -69,451 +182,651 @@ internal fun buildSubjectTrendChartDescription(
 }
 
 @Composable
-fun SubjectTrendLineChart(
-    reports: List<GradeReport>,
-    selectedSubjectKeys: Set<String>,
-    subjectColors: Map<String, Color>,
+internal fun SubjectTrendLineChart(
+    chartData: MultiMetricChartData,
+    metric: TrendMetric,
+    selectedBaseName: String?,
+    selectedPoint: TrendPointSelection?,
+    onPointSelected: (TrendPointSelection?) -> Unit,
     modifier: Modifier = Modifier,
-    selectedBaseName: String? = null,
-    onBaseNameSelected: (String?) -> Unit = {}
 ) {
-    if (reports.isEmpty() || selectedSubjectKeys.isEmpty()) {
-        return
-    }
+    if (chartData.exams.isEmpty()) return
 
-    var selectedPoint by remember { mutableStateOf<SelectedPoint?>(null) }
-    
-    androidx.compose.runtime.LaunchedEffect(selectedBaseName) {
-        if (selectedBaseName != selectedPoint?.subject?.let { getSubjectBaseName(it) }) {
-            selectedPoint = null
-        }
-    }
     val textMeasurer = rememberTextMeasurer()
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
     val surfaceVariant = MaterialTheme.colorScheme.surfaceVariant
     val gridColor = MaterialTheme.colorScheme.outlineVariant
+    val surfaceColor = MaterialTheme.colorScheme.surfaceContainer
 
-    // Pre-calculate data points and mapping structures to avoid recomposition/drawing overhead
-    val chartData = remember(reports, selectedSubjectKeys, subjectColors) {
-        val exams = reports.map { 
-            val year = it.examSummary?.year?.toString().orEmpty()
-            val term = it.examSummary?.termText.orEmpty()
-            Pair("$year-$term", it.examSummary?.examName.orEmpty()) 
+    val termStarts = remember(chartData.exams) {
+        chartData.exams.indices.filter { index ->
+            index == 0 || chartData.exams[index].first != chartData.exams[index - 1].first
         }
-        
-        var minScore = 100.0
-        var maxScore = 0.0
-        val subjectPoints = mutableMapOf<String, List<Double?>>()
-        
-        selectedSubjectKeys.forEach { subjectKey ->
-            val points = reports.map { report ->
-                val subject = report.subjects.find { cleanSubjectName(it.subjectName).substringBefore("-") == subjectKey }
-                val score = subject?.scoreValue
-                if (score != null && score > 0) {
-                    if (score < minScore) minScore = score
-                    if (score > maxScore) maxScore = score
-                    score
-                } else null
-            }
-            subjectPoints[subjectKey] = points
-        }
-
-        if (minScore > maxScore) {
-            minScore = 0.0
-            maxScore = 100.0
-        } else {
-            minScore = max(0.0, minScore - 10.0)
-            maxScore = min(100.0, maxScore + 10.0)
-        }
-
-        val yLabels = listOf(maxScore.toInt(), ((maxScore + minScore) / 2).toInt(), minScore.toInt())
-
-        val groupedSubjects = subjectPoints.keys.groupBy { getSubjectBaseName(it) }
-        val allPointsMap = mutableMapOf<String, List<Triple<Int, Double, String>>>()
-        val pointGroupsByIndex = mutableMapOf<String, List<List<Triple<Int, Double, String>>>>()
-        val dashedLines = mutableMapOf<String, List<Triple<Triple<Int, Double, String>, Triple<Int, Double, String>, Color>>>()
-
-        groupedSubjects.forEach { (baseName, keys) ->
-            val allPoints = mutableListOf<Triple<Int, Double, String>>()
-            keys.forEach { key ->
-                subjectPoints[key]?.forEachIndexed { index, score ->
-                    if (score != null) {
-                        allPoints.add(Triple(index, score, key))
-                    }
-                }
-            }
-            allPointsMap[baseName] = allPoints
-
-            if (allPoints.isNotEmpty()) {
-                val firstKey = allPoints.minByOrNull { it.first }?.third ?: keys.first()
-                val groupColor = subjectColors[firstKey] ?: Color.Black
-                
-                val pointsByIndex = allPoints.groupBy { it.first }.toSortedMap()
-                val orderedPointGroups = pointsByIndex.values.toList()
-                pointGroupsByIndex[baseName] = orderedPointGroups
-                val dashed = mutableListOf<Triple<Triple<Int, Double, String>, Triple<Int, Double, String>, Color>>()
-                
-                for (i in 0 until orderedPointGroups.size - 1) {
-                    val currentPoints = orderedPointGroups[i]
-                    val nextPoints = orderedPointGroups[i + 1]
-                    val currentSubjectKeys = currentPoints.map { it.third }.toSet()
-                    val nextSubjectKeys = nextPoints.map { it.third }.toSet()
-                    
-                    currentPoints.forEach { p1 ->
-                        nextPoints.forEach { p2 ->
-                            val p1HasSuccessor = p1.third in nextSubjectKeys
-                            val p2HasPredecessor = p2.third in currentSubjectKeys
-                            
-                            val isDifferentSubjectConnection = (!p1HasSuccessor || !p2HasPredecessor) && p1.third != p2.third
-                            val isSameSubjectGap = p1.third == p2.third && (p2.first - p1.first > 1)
-                            
-                            if (isDifferentSubjectConnection || isSameSubjectGap) {
-                                dashed.add(Triple(p1, p2, groupColor))
-                            }
-                        }
-                    }
-                }
-                dashedLines[baseName] = dashed
-            }
-        }
-        
-        ChartData(exams, subjectPoints, minScore, maxScore, yLabels, groupedSubjects, allPointsMap, pointGroupsByIndex, dashedLines)
     }
 
-    val minSpacing = 80.dp
+    val chartSummary = remember(chartData, metric) {
+        val map = chartData.series.associate { s ->
+            s.label to List(chartData.exams.size) { idx ->
+                s.points.firstOrNull { it.examIndex == idx }?.value
+            }
+        }
+        buildSubjectTrendChartDescription(chartData.exams, map, metric)
+    }
+
+    val pointOrder = remember(chartData) {
+        chartData.series.flatMap { series -> series.points.indices.map { series to it } }
+            .sortedBy { (series, index) -> series.points[index].examIndex }
+    }
+    fun selectPoint(series: ChartSeries, index: Int) {
+        onPointSelected(TrendPointSelection(series.id, series.points[index].examIndex))
+    }
+
+    fun selectExam(examIndex: Int): Boolean {
+        val examPoints = pointOrder.filter { (series, index) ->
+            series.points[index].examIndex == examIndex
+        }
+        val (series, index) = examPoints.firstOrNull { (series, _) -> series.id == selectedBaseName }
+            ?: examPoints.firstOrNull()
+            ?: return false
+        selectPoint(series, index)
+        return true
+    }
+
     val scrollState = rememberScrollState()
-    val chartSummary = remember(chartData) {
-        buildSubjectTrendChartDescription(chartData.exams, chartData.subjectPoints)
+    LaunchedEffect(chartData.exams.size, metric) {
+        scrollState.scrollTo(scrollState.maxValue)
     }
 
-    BoxWithConstraints(modifier = modifier) {
-        val requiredWidth = max(
-            maxWidth,
-            minSpacing * max(1, chartData.exams.size - 1) + 80.dp
-        )
+    val density = LocalDensity.current
+    val yTickStyle = remember(onSurfaceVariant) { TextStyle(color = onSurfaceVariant, fontSize = 10.sp) }
+    val yTickLayouts = remember(chartData.yTicks, metric, yTickStyle, textMeasurer) {
+        chartData.yTicks.map { tick ->
+            textMeasurer.measure(text = formatYTick(tick, metric), style = yTickStyle)
+        }
+    }
+    val yAxisWidth = remember(yTickLayouts, density) {
+        val maxTickWidthPx = yTickLayouts.maxOfOrNull { it.size.width } ?: 0
+        with(density) { (maxTickWidthPx.toDp() + 8.dp).coerceIn(24.dp, 44.dp) }
+    }
+    val examLabelStyle = remember(onSurfaceVariant) { TextStyle(color = onSurfaceVariant, fontSize = 10.sp) }
+    val examLabels = remember(chartData.exams, examLabelStyle, textMeasurer) {
+        chartData.exams.map { textMeasurer.measure(it.second, style = examLabelStyle) }
+    }
+    val termLabelStyle = remember(onSurfaceVariant) {
+        TextStyle(color = onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+    }
+    val termHeaderLayouts = remember(chartData.exams, termStarts, termLabelStyle, textMeasurer) {
+        termStarts.associateWith { idx ->
+            textMeasurer.measure(text = chartData.exams[idx].first, style = termLabelStyle)
+        }
+    }
+    val refDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f) }
+    val avgDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
+    val seriesDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f) }
+    val avgPath = remember { Path() }
+    val paddingTop = 22.dp
+    val paddingBottom = 48.dp
+    val plotStart = 26.dp
+    val plotEnd = 24.dp
+    val activeExamIndex = selectedPoint?.examIndex?.takeUnless { metric == TrendMetric.OVERALL_SUMMARY }
 
-        Box(
-            modifier = Modifier.horizontalScroll(scrollState)
+    Row(modifier = modifier) {
+        // Fixed Y-axis canvas (never scrolls horizontally)
+        Canvas(
+            modifier = Modifier
+                .width(yAxisWidth)
+                .fillMaxHeight(),
         ) {
-            Canvas(modifier = Modifier
-                .width(requiredWidth)
-                .fillMaxHeight()
-                .semantics { contentDescription = chartSummary }
-                .pointerInput(chartData) {
-                detectTapGestures { offset ->
-                    val paddingLeft = 64.dp.toPx()
-                    val paddingBottom = 60.dp.toPx()
-                    val paddingTop = 20.dp.toPx()
-                    val paddingRight = 32.dp.toPx()
+            val topPx = paddingTop.toPx()
+            val bottomPx = paddingBottom.toPx()
+            val chartHeight = (size.height - topPx - bottomPx).coerceAtLeast(1f)
+            val range = (chartData.maxValue - chartData.minValue).coerceAtLeast(0.001)
 
-                    val chartWidth = size.width - paddingLeft - paddingRight
-                    val chartHeight = size.height - paddingTop - paddingBottom
-                    val stepX = chartWidth / max(1, chartData.exams.size - 1).toFloat()
-
-                    var closestPoint: SelectedPoint? = null
-                    var minPointDistance = Float.MAX_VALUE
-                    var closestLine: SelectedPoint? = null
-                    var minLineDistance = Float.MAX_VALUE
-
-                    val currentSelectedBaseName = selectedBaseName ?: selectedPoint?.subject?.let { getSubjectBaseName(it) }
-                    val orderedGroups = chartData.groupedSubjects.entries.sortedBy { if (it.key == currentSelectedBaseName) 1 else 0 }
-
-                    orderedGroups.forEach { (baseName, keys) ->
-                        val allPoints = chartData.allPointsMap[baseName] ?: return@forEach
-                        if (allPoints.isEmpty()) return@forEach
-                        val firstKey = allPoints.minByOrNull { it.first }?.third ?: keys.first()
-                        val groupColor = subjectColors[firstKey] ?: Color.Black
-                        
-                        // Pass 1: Find closest point
-                        allPoints.forEach { (index, score, key) ->
-                            val px = paddingLeft + stepX * index
-                            val py = paddingTop + chartHeight * (1f - ((score - chartData.minScore) / (chartData.maxScore - chartData.minScore)).toFloat())
-                            
-                            val dx = offset.x - px
-                            val dy = offset.y - py
-                            val distance = dx * dx + dy * dy
-                            
-                            // Use <= to ensure that elements rendered later (on top) win in case of an overlap
-                            if (distance <= minPointDistance) {
-                                minPointDistance = distance
-                                closestPoint = SelectedPoint(px, py, score, key, groupColor, true)
-                            }
-                        }
-                        
-                        // Pass 2: Find closest line segment
-                        val pointGroups = chartData.pointGroupsByIndex[baseName] ?: return@forEach
-                        for (i in 0 until pointGroups.size - 1) {
-                            val currentPoints = pointGroups[i]
-                            val nextPoints = pointGroups[i + 1]
-                            
-                            currentPoints.forEach { p1 ->
-                                nextPoints.forEach { p2 ->
-                                    val px1 = paddingLeft + stepX * p1.first
-                                    val py1 = paddingTop + chartHeight * (1f - (p1.second - chartData.minScore).toFloat() / (chartData.maxScore - chartData.minScore).toFloat())
-                                    val px2 = paddingLeft + stepX * p2.first
-                                    val py2 = paddingTop + chartHeight * (1f - (p2.second - chartData.minScore).toFloat() / (chartData.maxScore - chartData.minScore).toFloat())
-                                    
-                                    val l2 = (px1 - px2) * (px1 - px2) + (py1 - py2) * (py1 - py2)
-                                    val distance = if (l2 == 0f) {
-                                        (offset.x - px1) * (offset.x - px1) + (offset.y - py1) * (offset.y - py1)
-                                    } else {
-                                        val t = ((offset.x - px1) * (px2 - px1) + (offset.y - py1) * (py2 - py1)) / l2
-                                        val clampedT = t.coerceIn(0f, 1f)
-                                        val projX = px1 + clampedT * (px2 - px1)
-                                        val projY = py1 + clampedT * (py2 - py1)
-                                        (offset.x - projX) * (offset.x - projX) + (offset.y - projY) * (offset.y - projY)
-                                    }
-                                    
-                                    // Use <= to ensure that elements rendered later (on top) win in case of an overlap
-                                    if (distance <= minLineDistance) {
-                                        minLineDistance = distance
-                                        val distToP1 = (offset.x - px1) * (offset.x - px1) + (offset.y - py1) * (offset.y - py1)
-                                        val distToP2 = (offset.x - px2) * (offset.x - px2) + (offset.y - py2) * (offset.y - py2)
-                                        closestLine = if (distToP1 < distToP2) {
-                                            SelectedPoint(px1, py1, p1.second, p1.third, groupColor, false)
-                                        } else {
-                                            SelectedPoint(px2, py2, p2.second, p2.third, groupColor, false)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    
-                    val pointTolerance = 20.dp.toPx()
-                    val lineTolerance = 28.dp.toPx()
-                    
-                    selectedPoint = if (minPointDistance < pointTolerance * pointTolerance) {
-                        closestPoint
-                    } else if (minLineDistance < lineTolerance * lineTolerance) {
-                        closestLine
-                    } else {
-                        null
-                    }
-                    onBaseNameSelected(selectedPoint?.subject?.let { getSubjectBaseName(it) })
+            chartData.yTicks.forEachIndexed { tickIdx, tick ->
+                val rawFraction = ((tick - chartData.minValue) / range).toFloat().coerceIn(0f, 1f)
+                val y = if (chartData.invertY) {
+                    topPx + chartHeight * rawFraction
+                } else {
+                    topPx + chartHeight * (1f - rawFraction)
                 }
-            }
-        ) {
-            val paddingLeft = 64.dp.toPx()
-            val paddingBottom = 60.dp.toPx()
-            val paddingTop = 20.dp.toPx()
-            val paddingRight = 32.dp.toPx()
-
-            val chartWidth = size.width - paddingLeft - paddingRight
-            val chartHeight = size.height - paddingTop - paddingBottom
-            val stepX = chartWidth / max(1, chartData.exams.size - 1)
-
-            // Draw semester backgrounds
-            if (chartData.exams.isNotEmpty()) {
-                var currentSemesterStartIdx = 0
-                var semesterColorIndex = 0
-                val bgColors = listOf(
-                    surfaceVariant.copy(alpha = 0.5f),
-                    Color.Transparent
-                )
-                
-                for (i in 0..chartData.exams.size) {
-                    val isLast = i == chartData.exams.size
-                    val isNewSemester = !isLast && i > 0 && chartData.exams[i].first != chartData.exams[i - 1].first
-                    
-                    if (isNewSemester || isLast) {
-                        val startX = paddingLeft + stepX * (currentSemesterStartIdx - 0.5f)
-                        val endX = if (isLast) {
-                            paddingLeft + stepX * (i - 1 + 0.5f)
-                        } else {
-                            paddingLeft + stepX * (i - 0.5f)
-                        }
-                        
-                        val rectWidth = (endX - startX).coerceAtLeast(0f)
-                        if (rectWidth > 0) {
-                            drawRect(
-                                color = bgColors[semesterColorIndex % bgColors.size],
-                                topLeft = Offset(startX, paddingTop),
-                                size = androidx.compose.ui.geometry.Size(rectWidth, chartHeight)
-                            )
-                        }
-                        
-                        currentSemesterStartIdx = i
-                        semesterColorIndex++
-                    }
-                }
-            }
-
-            // Draw Y-axis labels and grid lines
-            chartData.yLabels.forEachIndexed { index, value ->
-                val y = paddingTop + chartHeight * index / (chartData.yLabels.size - 1)
-                val gridStartX = if (chartData.exams.size > 1) paddingLeft - stepX * 0.5f else paddingLeft
-                val gridEndX = if (chartData.exams.size > 1) (size.width - paddingRight) + stepX * 0.5f else size.width - paddingRight
-                drawLine(
-                    color = gridColor,
-                    start = Offset(gridStartX, y),
-                    end = Offset(gridEndX, y),
-                    strokeWidth = 1.dp.toPx()
-                )
+                val measured = yTickLayouts[tickIdx]
                 drawText(
-                    textMeasurer = textMeasurer,
-                    text = value.toString(),
-                    style = TextStyle(color = onSurfaceVariant, fontSize = 10.sp),
-                    topLeft = Offset(0f, y - 10.sp.toPx() / 2)
+                    textLayoutResult = measured,
+                    color = onSurfaceVariant,
+                    topLeft = Offset(
+                        x = (size.width - measured.size.width - 5.dp.toPx()).coerceAtLeast(0f),
+                        y = y - measured.size.height / 2f,
+                    ),
                 )
             }
+        }
 
-            // Draw X-axis labels
-            if (chartData.exams.isNotEmpty()) {
-                chartData.exams.forEachIndexed { index, examNode ->
-                    val examName = examNode.second
-                    val x = paddingLeft + stepX * index
-                    
-                    // Draw semester vertical divider
-                    if (index > 0 && examNode.first != chartData.exams[index - 1].first) {
-                        val dividerX = paddingLeft + stepX * (index - 0.5f)
-                        drawLine(
-                            color = gridColor.copy(alpha = 0.5f),
-                            start = Offset(dividerX, paddingTop),
-                            end = Offset(dividerX, size.height - paddingBottom),
-                            strokeWidth = 1.dp.toPx()
-                        )
-                    }
-                    
-                    // Draw semester label at the top
-                    if (index == 0 || examNode.first != chartData.exams[index - 1].first) {
-                        drawText(
-                            textMeasurer = textMeasurer,
-                            text = examNode.first,
-                            style = TextStyle(color = onSurfaceVariant, fontSize = 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
-                            topLeft = Offset(x, 0f)
-                        )
-                    }
+        // Horizontally scrollable plot area
+        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            val minSpacing = 74.dp
+            val viewportWidth = maxWidth
+            val viewportHeight = maxHeight
+            val requiredWidth = max(
+                viewportWidth,
+                minSpacing * max(1, chartData.exams.size - 1) + 60.dp,
+            )
 
-                    val labelPivot = Offset(x, size.height - paddingBottom + 8.dp.toPx())
-                    val textLayoutResult = textMeasurer.measure(
-                        text = examName,
-                        style = TextStyle(color = onSurfaceVariant, fontSize = 10.sp)
-                    )
-                    
-                    withTransform({
-                        rotate(-45f, pivot = labelPivot)
-                    }) {
-                        drawText(
-                            textLayoutResult = textLayoutResult,
-                            color = onSurfaceVariant,
-                            topLeft = Offset(labelPivot.x - textLayoutResult.size.width, labelPivot.y)
-                        )
-                    }
-                }
-            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .horizontalScroll(scrollState)
+                    .width(requiredWidth)
+                    .pointerInput(chartData, selectedBaseName, selectedPoint, examLabels) {
+                        detectTapGestures { offset ->
+                            val padLeft = plotStart.toPx()
+                            val padRight = plotEnd.toPx()
+                            val topPx = paddingTop.toPx()
+                            val bottomPx = paddingBottom.toPx()
+                            val chartWidth = (size.width - padLeft - padRight).coerceAtLeast(1f)
+                            val chartHeight = (size.height - topPx - bottomPx).coerceAtLeast(1f)
+                            val stepX = if (chartData.exams.size > 1) chartWidth / (chartData.exams.size - 1) else 0f
+                            val range = (chartData.maxValue - chartData.minValue).coerceAtLeast(0.001)
 
-            // Group subjects for Z-index sorting and drawing
-            val currentSelectedBaseName = selectedBaseName ?: selectedPoint?.subject?.let { getSubjectBaseName(it) }
-            val orderedGroups = chartData.groupedSubjects.entries.sortedBy { if (it.key == currentSelectedBaseName) 1 else 0 }
+                            var bestSeries: ChartSeries? = null
+                            var bestPointIdx = -1
+                            var minDistSq = Float.MAX_VALUE
 
-            orderedGroups.forEach { (baseName, keys) ->
-                val allPoints = chartData.allPointsMap[baseName] ?: return@forEach
-                if (allPoints.isEmpty()) return@forEach
-                val firstKey = allPoints.minByOrNull { it.first }?.third ?: keys.first()
-                val groupColor = subjectColors[firstKey] ?: Color.Black
-                
-                val isSelected = baseName == currentSelectedBaseName
-                val strokeWidth = if (isSelected) 4.dp.toPx() else 2.dp.toPx()
-                val dotRadius = if (isSelected) 6.dp.toPx() else 4.dp.toPx()
-                
-                // Draw solid lines
-                keys.forEach { subjectKey ->
-                    val path = Path()
-                    var isFirstPoint = true
-                    val points = chartData.subjectPoints[subjectKey] ?: emptyList()
-                    
-                    points.forEachIndexed { index, score ->
-                        if (score != null) {
-                            val x = paddingLeft + stepX * index
-                            val y = paddingTop + chartHeight * (1f - (score - chartData.minScore).toFloat() / (chartData.maxScore - chartData.minScore).toFloat())
-                            
-                            if (isFirstPoint) {
-                                path.moveTo(x, y)
-                                isFirstPoint = false
-                            } else {
-                                if (index > 0 && points[index - 1] == null) {
-                                    path.moveTo(x, y)
-                                } else {
-                                    path.lineTo(x, y)
+                            val orderedSeries = chartData.series.sortedBy { if (it.id == selectedBaseName) 1 else 0 }
+                            orderedSeries.forEach { s ->
+                                s.points.forEachIndexed { ptIdx, pt ->
+                                    val px = if (chartData.exams.size > 1) padLeft + stepX * pt.examIndex else padLeft + chartWidth / 2f
+                                    val rawFrac = ((pt.value - chartData.minValue) / range).toFloat().coerceIn(0f, 1f)
+                                    val py = if (chartData.invertY) topPx + chartHeight * rawFrac else topPx + chartHeight * (1f - rawFrac)
+                                    val dx = offset.x - px
+                                    val dy = offset.y - py
+                                    val distSq = dx * dx + dy * dy
+                                    if (distSq <= minDistSq) {
+                                        minDistSq = distSq
+                                        bestSeries = s
+                                        bestPointIdx = ptIdx
+                                    }
                                 }
                             }
+
+                            val matchedSeries = bestSeries
+                            if (matchedSeries != null) {
+                                val isSelectedSeries = matchedSeries.id == selectedBaseName
+                                val dotRadius = if (isSelectedSeries) 5.5.dp else 4.2.dp
+                                val point = matchedSeries.points[bestPointIdx]
+                                val activeExtra = if (selectedPoint == TrendPointSelection(matchedSeries.id, point.examIndex)) 2.dp else 0.dp
+                                val hitRadius = (dotRadius + activeExtra).toPx()
+                                if (minDistSq <= hitRadius * hitRadius) {
+                                    selectPoint(matchedSeries, bestPointIdx)
+                                    return@detectTapGestures
+                                }
+                            }
+
+                            val labelIndex = examLabels.indices.lastOrNull { index ->
+                                val x = if (stepX > 0f) padLeft + stepX * index else padLeft + chartWidth / 2f
+                                val pivot = Offset(x, size.height - bottomPx + 8.dp.toPx())
+                                val labelSize = examLabels[index].size
+                                examLabelContains(offset, pivot, labelSize.width, labelSize.height, index)
+                            }
+                            if (labelIndex != null && selectExam(labelIndex)) return@detectTapGestures
+
+                            val tolerance = 32.dp.toPx()
+                            if (matchedSeries != null && minDistSq <= tolerance * tolerance) {
+                                selectPoint(matchedSeries, bestPointIdx)
+                                return@detectTapGestures
+                            }
+
+                            val bandIndex = examLabelBandIndex(offset, size.height - bottomPx, padLeft, stepX, examLabels.size)
+                            if (bandIndex != null && selectExam(bandIndex)) return@detectTapGestures
+
+                            onPointSelected(null)
+                        }
+                    },
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .width(requiredWidth)
+                        .fillMaxHeight()
+                        .semantics {
+                            contentDescription = chartSummary
+                            val activeIndex = pointOrder.indexOfFirst { (series, index) ->
+                                selectedPoint == TrendPointSelection(series.id, series.points[index].examIndex)
+                            }
+                            pointOrder.getOrNull(activeIndex)?.let { (series, index) ->
+                                val point = series.points[index]
+                                val exam = chartData.exams[point.examIndex]
+                                stateDescription = "${exam.first} ${exam.second} ${series.label} ${formatMetricValue(point.value, metric)}"
+                            }
+                            customActions = buildList {
+                                pointOrder.getOrNull(activeIndex + 1)?.let { (series, index) ->
+                                    add(CustomAccessibilityAction(if (activeIndex < 0) "查看第一筆資料" else "查看下一筆資料") {
+                                        selectPoint(series, index)
+                                        true
+                                    })
+                                }
+                                pointOrder.getOrNull(activeIndex - 1)?.let { (series, index) ->
+                                    add(CustomAccessibilityAction("查看上一筆資料") {
+                                        selectPoint(series, index)
+                                        true
+                                    })
+                                }
+                            }
+                        },
+                ) {
+                    val padLeft = plotStart.toPx()
+                    val padRight = plotEnd.toPx()
+                    val topPx = paddingTop.toPx()
+                    val bottomPx = paddingBottom.toPx()
+                    val chartWidth = (size.width - padLeft - padRight).coerceAtLeast(1f)
+                    val chartHeight = (size.height - topPx - bottomPx).coerceAtLeast(1f)
+                    val stepX = if (chartData.exams.size > 1) chartWidth / (chartData.exams.size - 1) else 0f
+                    val range = (chartData.maxValue - chartData.minValue).coerceAtLeast(0.001)
+
+                    fun xFor(examIndex: Int): Float =
+                        if (chartData.exams.size > 1) padLeft + stepX * examIndex else padLeft + chartWidth / 2f
+
+                    fun termBoundaryX(index: Int): Float = when (index) {
+                        0 -> 0f
+                        chartData.exams.size -> size.width
+                        else -> (xFor(index - 1) + xFor(index)) / 2f
+                    }
+
+                    fun yFor(value: Double): Float {
+                        val rawFrac = ((value - chartData.minValue) / range).toFloat().coerceIn(0f, 1f)
+                        return if (chartData.invertY) topPx + chartHeight * rawFrac else topPx + chartHeight * (1f - rawFrac)
+                    }
+
+                    // The tint and divider share the midpoint between exams from adjacent terms.
+                    for (bandIndex in termStarts.indices step 2) {
+                        val left = termBoundaryX(termStarts[bandIndex])
+                        val right = termBoundaryX(termStarts.getOrElse(bandIndex + 1) { chartData.exams.size })
+                        drawRect(
+                            color = surfaceVariant.copy(alpha = 0.36f),
+                            topLeft = Offset(left, topPx),
+                            size = Size(right - left, chartHeight),
+                        )
+                    }
+
+                    // Horizontal grid lines aligned with fixed Y ticks
+                    chartData.yTicks.forEach { tick ->
+                        val y = yFor(tick)
+                        drawLine(
+                            color = gridColor.copy(alpha = 0.55f),
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                    }
+
+                    // Reference line (e.g., 60 passing line or 0 baseline)
+                    chartData.referenceLineValue?.let { refVal ->
+                        if (refVal in chartData.minValue..chartData.maxValue) {
+                            val refY = yFor(refVal)
+                            drawLine(
+                                color = onSurfaceVariant.copy(alpha = 0.7f),
+                                start = Offset(0f, refY),
+                                end = Offset(size.width, refY),
+                                strokeWidth = 1.4.dp.toPx(),
+                                pathEffect = refDashEffect,
+                            )
                         }
                     }
-                    
-                    drawPath(
-                        path = path,
-                        color = groupColor,
-                        style = Stroke(width = strokeWidth)
-                    )
-                }
-                
-                // Draw dashed lines
-                chartData.dashedLines[baseName]?.forEach { (p1, p2, color) ->
-                    val x1 = paddingLeft + stepX * p1.first
-                    val y1 = paddingTop + chartHeight * (1f - (p1.second - chartData.minScore).toFloat() / (chartData.maxScore - chartData.minScore).toFloat())
-                    
-                    val x2 = paddingLeft + stepX * p2.first
-                    val y2 = paddingTop + chartHeight * (1f - (p2.second - chartData.minScore).toFloat() / (chartData.maxScore - chartData.minScore).toFloat())
-                    
-                    drawLine(
-                        color = color.copy(alpha = 0.5f),
-                        start = Offset(x1, y1),
-                        end = Offset(x2, y2),
-                        strokeWidth = strokeWidth,
-                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
-                    )
-                }
-                
-                // Draw dots
-                keys.forEach { subjectKey ->
-                    val points = chartData.subjectPoints[subjectKey] ?: emptyList()
-                    
-                    points.forEachIndexed { index, score ->
-                        if (score != null) {
-                            val x = paddingLeft + stepX * index
-                            val y = paddingTop + chartHeight * (1f - (score - chartData.minScore).toFloat() / (chartData.maxScore - chartData.minScore).toFloat())
-                            
+
+                    // Semester dividers, term headers & X labels
+                    chartData.exams.forEachIndexed { idx, exam ->
+                        val x = xFor(idx)
+                        if (idx > 0 && exam.first != chartData.exams[idx - 1].first) {
+                            val divX = termBoundaryX(idx)
+                            drawLine(
+                                color = gridColor.copy(alpha = 0.7f),
+                                start = Offset(divX, topPx),
+                                end = Offset(divX, size.height - bottomPx),
+                                strokeWidth = 1.dp.toPx(),
+                            )
+                        }
+                        val termMeasured = termHeaderLayouts[idx]
+                        if (termMeasured != null) {
+                            drawText(
+                                textLayoutResult = termMeasured,
+                                color = onSurfaceVariant,
+                                topLeft = Offset((x - 10.dp.toPx()).coerceIn(4f, (size.width - termMeasured.size.width - 4f).coerceAtLeast(4f)), 4.dp.toPx()),
+                            )
+                        }
+
+                        val pivot = Offset(x, size.height - bottomPx + 8.dp.toPx())
+                        val measured = examLabels[idx]
+                        withTransform({ rotate(ExamLabelRotation, pivot = pivot) }) {
+                            drawText(
+                                textLayoutResult = measured,
+                                color = onSurfaceVariant,
+                                topLeft = examLabelTopLeft(pivot, measured.size.width, idx),
+                            )
+                        }
+                    }
+
+                    // Optional class average overlay line (dashed) for single subject in RAW_SCORE mode
+                    if (chartData.classAverageOverlay.size >= 2) {
+                        avgPath.rewind()
+                        chartData.classAverageOverlay.forEachIndexed { i, (examIdx, avgVal) ->
+                            val px = xFor(examIdx)
+                            val py = yFor(avgVal)
+                            if (i == 0) avgPath.moveTo(px, py) else avgPath.lineTo(px, py)
+                        }
+                        drawPath(
+                            path = avgPath,
+                            color = onSurfaceVariant.copy(alpha = 0.65f),
+                            style = Stroke(
+                                width = 2.dp.toPx(),
+                                pathEffect = avgDashEffect,
+                            ),
+                        )
+                    }
+
+                    activeExamIndex?.let { index ->
+                        val x = xFor(index)
+                        drawLine(
+                            color = onSurfaceVariant.copy(alpha = 0.65f),
+                            start = Offset(x, topPx),
+                            end = Offset(x, size.height - bottomPx),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                    }
+
+                    // Draw series lines & dots
+                    val orderedSeries = chartData.series.sortedBy { if (it.id == selectedBaseName) 1 else 0 }
+                    val hasHighlight = selectedBaseName != null && metric != TrendMetric.OVERALL_SUMMARY
+                    orderedSeries.forEach { s ->
+                        val isHighlighted = !hasHighlight || s.id == selectedBaseName
+                        val lineAlpha = if (isHighlighted) 1f else 0.28f
+                        val strokeW = if (s.id == selectedBaseName) 3.5.dp.toPx() else 2.5.dp.toPx()
+                        val dotR = if (s.id == selectedBaseName) 5.5.dp.toPx() else 4.2.dp.toPx()
+
+                        for (i in 0 until s.points.lastIndex) {
+                            val p1 = s.points[i]
+                            val p2 = s.points[i + 1]
+                            val isDashed = (p2.examIndex - p1.examIndex > 1) || (p1.rawKey != p2.rawKey)
+                            drawLine(
+                                color = s.color.copy(alpha = if (isDashed) lineAlpha * 0.65f else lineAlpha),
+                                start = Offset(xFor(p1.examIndex), yFor(p1.value)),
+                                end = Offset(xFor(p2.examIndex), yFor(p2.value)),
+                                strokeWidth = strokeW,
+                                cap = StrokeCap.Round,
+                                pathEffect = if (isDashed) seriesDashEffect else null,
+                            )
+                        }
+
+                        s.points.forEach { pt ->
+                            val cx = xFor(pt.examIndex)
+                            val cy = yFor(pt.value)
+                            val isActive = selectedPoint?.seriesId == s.id && selectedPoint.examIndex == pt.examIndex
+                            val r = if (isActive) dotR + 2.dp.toPx() else dotR
                             drawCircle(
-                                color = groupColor,
-                                radius = dotRadius,
-                                center = Offset(x, y)
+                                color = s.color.copy(alpha = if (pt.examIndex == activeExamIndex) 1f else lineAlpha),
+                                radius = r,
+                                center = Offset(cx, cy),
+                            )
+                            drawCircle(
+                                color = surfaceColor,
+                                radius = r * 0.45f,
+                                center = Offset(cx, cy),
                             )
                         }
                     }
                 }
+                activeExamIndex?.let { examIndex ->
+                    val plotWidth = requiredWidth - plotStart - plotEnd
+                    val examOffset = if (chartData.exams.size > 1) {
+                        plotWidth * examIndex / (chartData.exams.size - 1)
+                    } else {
+                        plotWidth / 2
+                    }
+                    val cardVisible by remember(plotStart, examOffset, viewportWidth, density) {
+                        derivedStateOf {
+                            val scrollOffset = with(density) { scrollState.value.toDp() }
+                            val anchor = plotStart + examOffset - scrollOffset
+                            anchor in 0.dp..viewportWidth
+                        }
+                    }
+                    if (cardVisible) {
+                        val gap = 8.dp
+                        val cardWidth = minOf(144.dp, viewportWidth)
+                        val (term, exam) = chartData.exams[examIndex]
+                        val values = remember(chartData, examIndex, metric) {
+                            chartData.series.mapNotNull { series ->
+                                series.points.firstOrNull { it.examIndex == examIndex }?.let { point ->
+                                    ExamChartValue(shortenSubjectName(point.rawKey), point.value, series.color)
+                                }
+                            }.sortedBy { if (chartData.invertY) it.value else -it.value }
+                        }
+                        ExamChartValuesCard(
+                            examLabel = "$term $exam".trim(),
+                            values = values,
+                            metric = metric,
+                            maxHeight = (viewportHeight - paddingTop - paddingBottom - gap * 2).coerceAtLeast(1.dp),
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .offset {
+                                    val scrollPx = scrollState.value.toFloat()
+                                    val anchorPx = (plotStart + examOffset).toPx() - scrollPx
+                                    val viewportPx = viewportWidth.toPx()
+                                    val gapPx = gap.toPx()
+                                    val cardWidthPx = cardWidth.toPx()
+                                    val leftPx = if (viewportPx - anchorPx >= anchorPx) {
+                                        anchorPx + gapPx
+                                    } else {
+                                        anchorPx - gapPx - cardWidthPx
+                                    }
+                                    IntOffset(
+                                        x = (scrollPx + leftPx.coerceIn(0f, (viewportPx - cardWidthPx).coerceAtLeast(0f))).roundToInt(),
+                                        y = ((paddingTop - paddingBottom) / 2).roundToPx(),
+                                    )
+                                }
+                                .width(cardWidth),
+                        )
+                    }
+                }
             }
-            
-            // Draw tooltip
-            selectedPoint?.let { point ->
-                if (point.isPointClick) {
-                    val textLayoutResult = textMeasurer.measure(
-                        text = "${shortenSubjectName(point.subject)}: ${point.score}",
-                        style = TextStyle(color = Color.White, fontSize = 12.sp)
-                    )
-                    
-                    val tooltipPadding = 8.dp.toPx()
-                    val tooltipWidth = textLayoutResult.size.width + tooltipPadding * 2
-                    val tooltipHeight = textLayoutResult.size.height + tooltipPadding * 2
-                    
-                    val tooltipX = (point.x - tooltipWidth / 2).coerceIn(0f, size.width - tooltipWidth)
-                    val tooltipY = (point.y - tooltipHeight - 12.dp.toPx()).coerceAtLeast(0f)
-                    
-                    drawRoundRect(
-                        color = point.color,
-                        topLeft = Offset(tooltipX, tooltipY),
-                        size = androidx.compose.ui.geometry.Size(tooltipWidth, tooltipHeight),
-                        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-                    )
-                    
-                    drawText(
-                        textLayoutResult = textLayoutResult,
-                        color = Color.White,
-                        topLeft = Offset(tooltipX + tooltipPadding, tooltipY + tooltipPadding)
+        }
+    }
+}
+
+private data class ExamChartValue(val label: String, val value: Double, val color: Color)
+
+private object ExamCardScrollBoundary : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+        Offset(0f, available.y)
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        Velocity(0f, available.y)
+}
+
+@Composable
+private fun ExamChartValuesCard(
+    examLabel: String,
+    values: List<ExamChartValue>,
+    metric: TrendMetric,
+    maxHeight: Dp,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.90f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shadowElevation = 3.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .heightIn(max = maxHeight)
+                .nestedScroll(ExamCardScrollBoundary)
+                .verticalScroll(rememberScrollState())
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(examLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            values.forEach { value ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(6.dp).background(value.color, CircleShape))
+                    Text(value.label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        formatMetricValue(value.value, metric),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold,
+                        softWrap = false,
                     )
                 }
             }
         }
+    }
+}
+
+@Preview(widthDp = 160, heightDp = 160)
+@Preview(widthDp = 160, heightDp = 160, fontScale = 1.6f)
+@Composable
+private fun ExamChartValuesPreview() {
+    ScoreTheme {
+        Box(Modifier.padding(8.dp)) {
+            ExamChartValuesCard(
+                examLabel = "114-上 第一次段考",
+                values = listOf(
+                    ExamChartValue("選修數學甲", 78.0, Color(0xFFE65100)),
+                    ExamChartValue("國文", 72.0, Color(0xFF36618E)),
+                    ExamChartValue("英文", 70.0, Color(0xFF008577)),
+                ),
+                metric = TrendMetric.RAW_SCORE,
+                maxHeight = 144.dp,
+                modifier = Modifier.width(144.dp),
+            )
         }
+    }
+}
+
+internal fun buildMultiMetricChartData(
+    reports: List<GradeReport>,
+    selectedSubjectKeys: Set<String>,
+    subjectColors: Map<String, Color>,
+    metric: TrendMetric,
+    showClassAverageOverlay: Boolean,
+    primaryColor: Color,
+): MultiMetricChartData {
+    val exams = reports.map { report ->
+        val year = report.examSummary?.year?.toString().orEmpty()
+        val term = report.examSummary?.termText.orEmpty()
+            .replace("第 ", "").replace(" 學期", "").replace("1", "上").replace("2", "下")
+        val termLabel = if (year.isNotBlank() && term.isNotBlank()) "$year-$term" else "$year$term"
+        termLabel to report.examSummary?.examName.orEmpty().ifBlank { "段考" }
+    }
+
+    val seriesList = mutableListOf<ChartSeries>()
+    var overlay = emptyList<Pair<Int, Double>>()
+
+    if (metric == TrendMetric.OVERALL_SUMMARY) {
+        val avgPoints = reports.mapIndexedNotNull { idx, report ->
+            val avg = report.trendAverage() ?: return@mapIndexedNotNull null
+            val rankLabel = report.examSummary?.let { summary ->
+                summary.classRank?.let { r ->
+                    formatRank(r, summary.classCount, report.studentInfo.showClassRankCount)
+                }
+            }
+            SeriesPoint(idx, avg, "加權平均", classAverage = null, classRankLabel = rankLabel)
+        }
+        if (avgPoints.isNotEmpty()) {
+            seriesList += ChartSeries("overall_avg", "加權平均", primaryColor, avgPoints)
+        }
+    } else {
+        buildSubjectTrendSeries(reports, metric, selectedSubjectKeys).forEach { (baseName, series) ->
+            val points = series.map { (examIndex, subject, value) ->
+                val rankLabel = subject.classRank?.let { r -> formatRank(r.toDouble(), subject.classRankCount, true) }
+                SeriesPoint(
+                    examIndex = examIndex,
+                    value = value,
+                    rawKey = cleanSubjectName(subject.subjectName).substringBefore("-").trim(),
+                    classAverage = subject.takeIf { it.hasValidClassAverage() }?.classAverageValue,
+                    classRankLabel = rankLabel,
+                )
+            }
+            if (points.isNotEmpty()) {
+                val color = subjectColors[points.first().rawKey] ?: primaryColor
+                seriesList += ChartSeries(baseName, baseName, color, points)
+            }
+        }
+        if (metric == TrendMetric.RAW_SCORE && showClassAverageOverlay && seriesList.size == 1) {
+            overlay = seriesList.first().points.mapNotNull { pt ->
+                pt.classAverage?.let { pt.examIndex to it }
+            }
+        }
+    }
+
+    val allValues = seriesList.flatMap { it.points.map { p -> p.value } } + overlay.map { it.second }
+    val invertY = metric == TrendMetric.CLASS_PERCENTILE || metric == TrendMetric.YEAR_PERCENTILE
+
+    val (minVal, maxVal, ticks, refVal, refLabel) = when (metric) {
+        TrendMetric.OVERALL_SUMMARY, TrendMetric.RAW_SCORE -> {
+            val lo = ((floor(((allValues.minOrNull() ?: 60.0) - 8.0) / 10.0) * 10.0).coerceIn(0.0, 80.0))
+            val hi = ((ceil(((allValues.maxOrNull() ?: 90.0) + 6.0) / 10.0) * 10.0).coerceIn(lo + 20.0, 100.0))
+            val step = if (hi - lo > 50.0) 20.0 else 10.0
+            val yTicks = buildTicks(lo, hi, step)
+            AxisSpec(lo, hi, yTicks, 60.0.takeIf { it in lo..hi }, "及格 60")
+        }
+        TrendMetric.CLASS_AVG_DIFF -> {
+            val maxAbs = max(allValues.maxOfOrNull { kotlin.math.abs(it) } ?: 10.0, 10.0)
+            val bound = (ceil((maxAbs + 3.0) / 5.0) * 5.0).coerceAtLeast(10.0)
+            val step = if (bound >= 25.0) 10.0 else 5.0
+            val yTicks = buildTicks(-bound, bound, step)
+            AxisSpec(-bound, bound, yTicks, 0.0, "班均 0")
+        }
+        TrendMetric.Z_SCORE -> {
+            val maxAbs = max(allValues.maxOfOrNull { kotlin.math.abs(it) } ?: 1.5, 1.5)
+            val step = ceil(maxAbs / 4.0).coerceAtLeast(1.0)
+            val bound = ceil((maxAbs + 0.3) / step) * step
+            val yTicks = buildTicks(-bound, bound, step)
+            AxisSpec(-bound, bound, yTicks, 0.0, "班均 0")
+        }
+        TrendMetric.CLASS_PERCENTILE, TrendMetric.YEAR_PERCENTILE -> {
+            AxisSpec(0.0, 100.0, listOf(0.0, 25.0, 50.0, 75.0, 100.0), 50.0, "前 50%")
+        }
+    }
+
+    return MultiMetricChartData(
+        exams = exams,
+        series = seriesList,
+        classAverageOverlay = overlay,
+        minValue = minVal,
+        maxValue = maxVal,
+        yTicks = ticks,
+        invertY = invertY,
+        referenceLineValue = refVal,
+        referenceLineLabel = refLabel,
+    )
+}
+
+private data class AxisSpec(
+    val min: Double,
+    val max: Double,
+    val ticks: List<Double>,
+    val refValue: Double?,
+    val refLabel: String?,
+)
+
+private fun buildTicks(minVal: Double, maxVal: Double, step: Double): List<Double> {
+    val result = mutableListOf<Double>()
+    var cur = minVal
+    var safety = 0
+    while (cur <= maxVal + 0.001 && safety++ < 20) {
+        result += cur
+        cur += step
+    }
+    return result
+}
+
+internal fun formatYTick(value: Double, metric: TrendMetric): String = when (metric) {
+    TrendMetric.OVERALL_SUMMARY, TrendMetric.RAW_SCORE -> "%.0f".format(value)
+    TrendMetric.CLASS_AVG_DIFF -> if (value > 0.05) "+%.0f".format(value) else "%.0f".format(value)
+    TrendMetric.Z_SCORE -> if (value > 0.05) "+%.0f".format(value) else "%.0f".format(value)
+    TrendMetric.CLASS_PERCENTILE, TrendMetric.YEAR_PERCENTILE -> {
+        val pct = value.toInt().coerceIn(0, 100)
+        "$pct%"
     }
 }

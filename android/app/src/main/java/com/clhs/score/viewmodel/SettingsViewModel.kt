@@ -1,6 +1,7 @@
 package com.clhs.score.viewmodel
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -47,10 +48,14 @@ private const val UPDATE_CHECK_INTERVAL_MILLIS = 12 * 60 * 60 * 1_000L
 internal fun isAutomaticUpdateCheckDue(lastCheckTime: Long, now: Long): Boolean =
     lastCheckTime !in 1L..now || now - lastCheckTime >= UPDATE_CHECK_INTERVAL_MILLIS
 
+@Immutable
 sealed interface UpdateDownloadState {
     data object Idle : UpdateDownloadState
+    @Immutable
     data class Downloading(val progress: Float?) : UpdateDownloadState
+    @Immutable
     data class Ready(val apk: File) : UpdateDownloadState
+    @Immutable
     data class Error(val reason: UpdateDownloadError) : UpdateDownloadState
 }
 
@@ -60,14 +65,18 @@ enum class UpdateDownloadError {
     DOWNLOAD_FAILED,
 }
 
+@Immutable
 sealed interface UpdateState {
     data object Idle : UpdateState
     data object Checking : UpdateState
     data object UpToDate : UpdateState
+    @Immutable
     data class UpdateAvailable(val release: UpdateResult.NewVersion) : UpdateState
+    @Immutable
     data class Error(val message: String) : UpdateState
 }
 
+@Immutable
 data class SettingsUiState(
     val updateState: UpdateState = UpdateState.Idle,
     val updateResult: UpdateResult? = null,
@@ -93,6 +102,7 @@ class SettingsViewModel internal constructor(
     private val cwaApiKeyStore: CwaApiKeyStore? = null,
     private val weatherRepository: WeatherRepository? = null,
     private val appContext: Context? = null,
+    private val initialReady: Boolean = false,
 ) : ViewModel() {
     private var lastNotificationsEnabled: Boolean? = null
     private var updateDownloadJob: Job? = null
@@ -109,7 +119,7 @@ class SettingsViewModel internal constructor(
     }
 
     // MainActivity already loaded initialSettings before creating this ViewModel.
-    private val _isReady = MutableStateFlow(false)
+    private val _isReady = MutableStateFlow(initialReady)
     val isReady: StateFlow<Boolean> = _isReady.asStateFlow()
     private val _settingsLoadFailed = MutableStateFlow(false)
     val settingsLoadFailed: StateFlow<Boolean> = _settingsLoadFailed.asStateFlow()
@@ -124,7 +134,9 @@ class SettingsViewModel internal constructor(
 
     fun retrySettings() {
         settingsJob?.cancel()
-        _isReady.value = false
+        if (!initialReady || _settingsLoadFailed.value) {
+            _isReady.value = false
+        }
         _settingsLoadFailed.value = false
         settingsJob = viewModelScope.launch {
             repository.settings.catch { error ->
@@ -517,6 +529,7 @@ class SettingsViewModel internal constructor(
                         keyStore,
                         WeatherRepository(appContext.cacheDir, keyStore),
                         appContext,
+                        initialReady = true,
                     ) as T
                 }
             }

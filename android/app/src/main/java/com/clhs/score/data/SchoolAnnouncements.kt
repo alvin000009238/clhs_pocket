@@ -1,10 +1,10 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -18,8 +18,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okio.Buffer
 import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
-import org.jsoup.safety.Safelist
+import org.jsoup.nodes.Element
+import org.jsoup.nodes.Node
+import org.jsoup.nodes.TextNode
 import java.io.File
 import java.io.IOException
 import java.net.URLDecoder
@@ -29,6 +30,7 @@ import java.time.Instant
 const val SCHOOL_ANNOUNCEMENTS_WEB_URL = "https://www.clhs.tyc.edu.tw/ischool/publish_page/0/"
 const val SCHOOL_ANNOUNCEMENT_SEARCH_MAX_LENGTH = 100
 
+@Immutable
 data class SchoolAnnouncement(
     val id: String,
     val title: String,
@@ -41,18 +43,22 @@ data class SchoolAnnouncement(
     val externalUrl: String? = null,
 )
 
+@Immutable
 data class AnnouncementUnit(
     val id: String,
     val name: String,
 )
 
+@Immutable
 data class AnnouncementCategory(val id: String, val name: String)
 
+@Immutable
 data class AnnouncementFilterOptions(
     val units: List<AnnouncementUnit> = defaultAnnouncementUnits(),
     val categories: List<AnnouncementCategory> = listOf(AnnouncementCategory(ALL_UNITS_ID, "全部")),
 )
 
+@Immutable
 data class SchoolAnnouncementPage(
     val announcements: List<SchoolAnnouncement>,
     val pageIndex: Int,
@@ -60,18 +66,21 @@ data class SchoolAnnouncementPage(
     val fetchedAt: Instant,
 )
 
+@Immutable
 data class SchoolAnnouncementImage(
     val url: String,
     val description: String,
     val canPreview: Boolean,
 )
 
+@Immutable
 data class SchoolAnnouncementAttachment(
     val name: String,
     val sizeBytes: Long?,
     val url: String,
 )
 
+@Immutable
 data class SchoolAnnouncementDetail(
     val id: String,
     val title: String,
@@ -83,32 +92,62 @@ data class SchoolAnnouncementDetail(
     val images: List<SchoolAnnouncementImage>,
     val attachments: List<SchoolAnnouncementAttachment>,
     val officialUrl: String,
-)
+    val isExternal: Boolean = false,
+    val externalUrl: String? = null,
+    val containsTables: Boolean = false,
+    val isSummaryOnly: Boolean = false,
+) {
+    internal val marksReadOnDisplay: Boolean get() = !isExternal && !isSummaryOnly
+}
+
+interface SchoolAnnouncementsRepository {
+    suspend fun loadCached(): SchoolAnnouncementPage?
+    suspend fun loadPage(
+        pageIndex: Int,
+        keyword: String = "",
+        unitId: String = ALL_UNITS_ID,
+        categoryId: String = ALL_UNITS_ID,
+    ): SchoolAnnouncementPage
+    suspend fun loadCachedFilterOptions(): AnnouncementFilterOptions
+    suspend fun loadFilterOptions(): AnnouncementFilterOptions
+    suspend fun loadDetail(id: String, categoryHint: String = ""): SchoolAnnouncementDetail
+}
+
+internal fun schoolAnnouncementsRepository(
+    cacheDirectory: File,
+    useFakeData: Boolean,
+    readRepository: AnnouncementReadRepository? = null,
+    loadBookmark: suspend (String) -> AnnouncementBookmark? = { null },
+): SchoolAnnouncementsRepository = if (useFakeData) {
+    FakeSchoolAnnouncementsRepository(readRepository, loadBookmark)
+} else {
+    NetworkSchoolAnnouncementsRepository(cacheDirectory, readRepository = readRepository)
+}
 
 class NetworkSchoolAnnouncementsRepository(
     cacheDirectory: File,
-    private val client: OkHttpClient = OkHttpClient.Builder()
+    private val client: OkHttpClient = PublicNetworkClients.httpClient.newBuilder()
         .cookieJar(CookieJar.NO_COOKIES)
         .followRedirects(false)
         .build(),
     private val baseUrl: HttpUrl = SCHOOL_BASE_URL,
     private val nowProvider: () -> Instant = Instant::now,
     private val readRepository: AnnouncementReadRepository? = null,
-) {
+) : SchoolAnnouncementsRepository {
     private val cache = LatestCacheFile(cacheDirectory, CACHE_FILE_NAME)
     private val cacheFile = cache.file
     private val unitsCache = LatestCacheFile(cacheDirectory, UNITS_CACHE_FILE_NAME)
     private val unitsCacheFile = unitsCache.file
 
-    suspend fun loadCached(): SchoolAnnouncementPage? = withContext(Dispatchers.IO) {
+    override suspend fun loadCached(): SchoolAnnouncementPage? = withContext(Dispatchers.IO) {
         readCache()?.also { readRepository?.discoverForDisplay(it.announcements) }
     }
 
-    suspend fun loadPage(
+    override suspend fun loadPage(
         pageIndex: Int,
-        keyword: String = "",
-        unitId: String = ALL_UNITS_ID,
-        categoryId: String = ALL_UNITS_ID,
+        keyword: String,
+        unitId: String,
+        categoryId: String,
     ): SchoolAnnouncementPage {
         require(pageIndex >= 0) { "pageIndex must not be negative" }
         val normalizedKeyword = keyword.trim()
@@ -167,11 +206,11 @@ class NetworkSchoolAnnouncementsRepository(
 
     suspend fun loadUnits(): List<AnnouncementUnit> = loadFilterOptions().units
 
-    suspend fun loadCachedFilterOptions(): AnnouncementFilterOptions = withContext(Dispatchers.IO) {
+    override suspend fun loadCachedFilterOptions(): AnnouncementFilterOptions = withContext(Dispatchers.IO) {
         readFilterCache()
     }
 
-    suspend fun loadFilterOptions(): AnnouncementFilterOptions {
+    override suspend fun loadFilterOptions(): AnnouncementFilterOptions {
         val generation = unitsCache.beginWrite()
         val requestContext = currentCoroutineContext()
         return withContext(Dispatchers.IO) {
@@ -188,7 +227,7 @@ class NetworkSchoolAnnouncementsRepository(
         }
     }
 
-    suspend fun loadDetail(id: String, categoryHint: String = ""): SchoolAnnouncementDetail =
+    override suspend fun loadDetail(id: String, categoryHint: String): SchoolAnnouncementDetail =
         withContext(Dispatchers.IO) {
             require(id.isNotBlank()) { "Announcement id is required" }
             val officialUrl = announcementUrl(id, baseUrl)
@@ -270,14 +309,15 @@ class NetworkSchoolAnnouncementsRepository(
 }
 
 internal object SchoolAnnouncementParser {
-    private val json = Json { ignoreUnknownKeys = true }
-    private val articleSafelist = Safelist.none()
-        .addTags(
-            "p", "div", "br", "b", "strong", "i", "em", "u", "h1", "h2", "h3", "h4",
-            "h5", "h6", "ul", "ol", "li", "a", "span", "blockquote", "hr", "sub", "sup",
-        )
-        .addAttributes("a", "href", "title")
-        .addProtocols("a", "href", "http", "https")
+    private val json get() = IgnoreUnknownJson
+    private val REMOVED_TAGS = setOf("script", "style", "iframe", "form", "object", "embed")
+    private val HEADING_TAGS = setOf("h1", "h2", "h3", "h4", "h5", "h6")
+    private val ALLOWED_ARTICLE_TAGS = setOf(
+        "p", "div", "br", "b", "strong", "i", "em", "u", "h1", "h2", "h3", "h4",
+        "h5", "h6", "ul", "ol", "li", "a", "span", "blockquote", "hr", "sub", "sup",
+    )
+    private val VOID_TAGS = setOf("br", "hr")
+    private val BASE_URI = SCHOOL_BASE_URL.toString()
 
     fun parsePage(source: String, fetchedAt: Instant): SchoolAnnouncementPage {
         val array = parseArray(source, "Invalid announcement list")
@@ -313,32 +353,47 @@ internal object SchoolAnnouncementParser {
         )
     }
 
-    fun parseUnits(source: String): List<AnnouncementUnit> {
-        val units = Jsoup.parse(source, SCHOOL_BASE_URL.toString())
-            .select("select.select-unit-x option[value]")
-            .mapNotNull { option ->
-                val id = option.attr("value").trim()
-                val name = option.text().trim()
-                if (!ANNOUNCEMENT_UNIT_ID_REGEX.matches(id) || name.isBlank()) null else AnnouncementUnit(id, name)
-            }
-            .distinctBy(AnnouncementUnit::id)
-        if (units.isEmpty()) throw IOException("Invalid announcement units")
-        return (defaultAnnouncementUnits() + units)
-            .distinctBy(AnnouncementUnit::id)
-            .distinctBy(AnnouncementUnit::name)
-    }
+    fun parseUnits(source: String): List<AnnouncementUnit> =
+        parseFilterOptions(source).units
 
     fun parseFilterOptions(source: String): AnnouncementFilterOptions {
-        val categories = Jsoup.parse(source).select("select.select-attr-x option[value]")
-            .mapNotNull { option ->
+        val document = Jsoup.parse(source, BASE_URI)
+        val units = LinkedHashMap<String, AnnouncementUnit>()
+        val seenUnitNames = HashSet<String>()
+        for (defaultUnit in defaultAnnouncementUnits()) {
+            units[defaultUnit.id] = defaultUnit
+            seenUnitNames.add(defaultUnit.name)
+        }
+        val categories = LinkedHashMap<String, AnnouncementCategory>()
+        for (defaultCategory in AnnouncementFilterOptions().categories) {
+            categories[defaultCategory.id] = defaultCategory
+        }
+        var foundUnit = false
+
+        for (select in document.getElementsByTag("select")) {
+            val isUnitSelect = select.hasClass("select-unit-x")
+            val isAttrSelect = select.hasClass("select-attr-x")
+            if (!isUnitSelect && !isAttrSelect) continue
+            for (option in select.getElementsByTag("option")) {
+                if (!option.hasAttr("value")) continue
                 val id = option.attr("value").trim()
                 val name = option.text().trim()
-                if (!ANNOUNCEMENT_UNIT_ID_REGEX.matches(id) || name.isBlank()) null
-                else AnnouncementCategory(id, name)
+                if (!ANNOUNCEMENT_UNIT_ID_REGEX.matches(id) || name.isBlank()) continue
+                if (isUnitSelect) {
+                    foundUnit = true
+                    if (id !in units && seenUnitNames.add(name)) {
+                        units[id] = AnnouncementUnit(id, name)
+                    }
+                }
+                if (isAttrSelect && id !in categories) {
+                    categories[id] = AnnouncementCategory(id, name)
+                }
             }
+        }
+        if (!foundUnit) throw IOException("Invalid announcement units")
         return AnnouncementFilterOptions(
-            units = parseUnits(source),
-            categories = (AnnouncementFilterOptions().categories + categories).distinctBy(AnnouncementCategory::id),
+            units = units.values.toList(),
+            categories = categories.values.toList(),
         )
     }
 
@@ -346,12 +401,19 @@ internal object SchoolAnnouncementParser {
         val item = parseArray(source, "Invalid announcement detail").firstOrNull() as? JsonObject
             ?: throw IOException("Invalid announcement detail")
         if (item.int("rcode")?.let { it != 200 } == true) throw IOException("Announcement detail is unavailable")
-        val id = item.string("newsId")?.takeIf(String::isNotBlank) ?: requestedId
-        val decodedHtml = decodePercentEncoded(item.string("content").orEmpty())
+        val responseId = item.string("newsId")?.takeIf(String::isNotBlank)
+        val title = item.string("title")?.takeIf(String::isNotBlank)
+        if ((responseId != null && responseId != requestedId) || (responseId == null && title == null)) {
+            throw IOException("Invalid announcement detail")
+        }
+        val id = requestedId
+        val isExternal = item.string("content_type").equals("url", ignoreCase = true)
+        val content = item.string("content").orEmpty()
+        val decodedHtml = if (isExternal) "" else decodePercentEncoded(content)
         val article = parseArticle(decodedHtml)
         return SchoolAnnouncementDetail(
             id = id,
-            title = item.string("title").orEmpty().ifBlank { "未命名消息" },
+            title = title ?: "未命名消息",
             date = item.string("time").orEmpty(),
             category = categoryHint,
             unit = item.string("unit").orEmpty(),
@@ -360,52 +422,161 @@ internal object SchoolAnnouncementParser {
             images = article.images,
             attachments = parseAttachments(item.string("attachedfile"), id),
             officialUrl = announcementUrl(id),
+            isExternal = isExternal,
+            externalUrl = if (isExternal) safeAnnouncementWebUrl(content) else null,
+            containsTables = article.containsTables,
         )
     }
 
     internal fun decodeLegacyFileName(source: String): String {
-        val unicodeDecoded = LEGACY_UNICODE_REGEX.replace(source) { match ->
-            match.groupValues[1].toInt(16).toChar().toString()
+        val unicodeDecoded = if ("%u" in source || "%U" in source) {
+            LEGACY_UNICODE_REGEX.replace(source) { match ->
+                match.groupValues[1].toInt(16).toChar().toString()
+            }
+        } else {
+            source
         }
+        val escapedPlus = if ('+' in unicodeDecoded) unicodeDecoded.replace("+", "%2B") else unicodeDecoded
         return runCatching {
-            URLDecoder.decode(unicodeDecoded.replace("+", "%2B"), "UTF-8")
+            URLDecoder.decode(escapedPlus, "UTF-8")
         }.getOrDefault(unicodeDecoded)
     }
 
     private fun parseArticle(source: String): ParsedArticle {
-        val document = Jsoup.parseBodyFragment(source, SCHOOL_BASE_URL.toString())
-        document.select("script,style,iframe,form,object,embed").remove()
-        document.select("h1,h2,h3,h4,h5,h6").forEach { heading ->
-            heading.select("span").forEach { it.unwrap() }
-            heading.tagName("p")
-            if (heading.children().singleOrNull()?.tagName() != "strong") {
-                heading.html("<strong>${heading.html()}</strong>")
+        if (source.isBlank()) return ParsedArticle("", emptyList(), false)
+        val document = Jsoup.parseBodyFragment(source, BASE_URI)
+        val body = document.body()
+        val images = ArrayList<SchoolAnnouncementImage>()
+        val seenImageUrls = HashSet<String>()
+        var containsTables = false
+        val out = StringBuilder(source.length)
+
+        fun hasSingleStrongAfterUnwrappingSpan(el: Element): Boolean {
+            var strongCount = 0
+            for (child in el.childNodes()) {
+                when (child) {
+                    is Element -> {
+                        val tag = child.normalName()
+                        if (tag == "span") {
+                            if (!hasSingleStrongAfterUnwrappingSpan(child)) return false
+                            strongCount++
+                        } else if (tag == "strong") {
+                            strongCount++
+                        } else {
+                            return false
+                        }
+                        if (strongCount > 1) return false
+                    }
+                    is TextNode -> if (!child.isBlank) return false
+                }
+            }
+            return strongCount == 1
+        }
+
+        fun visit(node: Node, insideHeading: Boolean, insideTable: Boolean = false) {
+            when (node) {
+                is TextNode -> if (!insideTable) appendEscapedHtml(out, node.wholeText, inAttribute = false)
+                is Element -> {
+                    val tag = node.normalName()
+                    when {
+                        tag in REMOVED_TAGS -> return
+                        tag == "table" -> {
+                            containsTables = true
+                            node.childNodes().forEach { visit(it, insideHeading = false, insideTable = true) }
+                            return
+                        }
+                        tag == "img" -> {
+                            if (node.hasAttr("src")) {
+                                val url = safeAnnouncementWebUrl(node.attr("src"))
+                                if (url != null && seenImageUrls.add(url)) {
+                                    images.add(
+                                        SchoolAnnouncementImage(
+                                            url = url,
+                                            description = node.attr("alt").trim().ifBlank { "消息圖片" },
+                                            canPreview = isOfficialPreviewImage(url),
+                                        ),
+                                    )
+                                }
+                            }
+                            return
+                        }
+                        insideTable -> {
+                            node.childNodes().forEach { visit(it, insideHeading = false, insideTable = true) }
+                        }
+                        tag in HEADING_TAGS -> {
+                            val wrapStrong = !hasSingleStrongAfterUnwrappingSpan(node)
+                            out.append("<p>")
+                            if (wrapStrong) out.append("<strong>")
+                            for (child in node.childNodes()) {
+                                visit(child, insideHeading = true)
+                            }
+                            if (wrapStrong) out.append("</strong>")
+                            out.append("</p>")
+                        }
+                        insideHeading && tag == "span" -> {
+                            for (child in node.childNodes()) {
+                                visit(child, insideHeading = true)
+                            }
+                        }
+                        tag in ALLOWED_ARTICLE_TAGS -> {
+                            out.append('<').append(tag)
+                            if (tag == "a") {
+                                val safeHref = if (node.hasAttr("href")) safeAnnouncementWebUrl(node.attr("href")) else null
+                                if (safeHref != null) {
+                                    out.append(" href=\"")
+                                    appendEscapedHtml(out, safeHref, inAttribute = true)
+                                    out.append('"')
+                                }
+                                if (node.hasAttr("title")) {
+                                    out.append(" title=\"")
+                                    appendEscapedHtml(out, node.attr("title"), inAttribute = true)
+                                    out.append('"')
+                                }
+                            }
+                            out.append('>')
+                            if (tag !in VOID_TAGS) {
+                                for (child in node.childNodes()) {
+                                    visit(child, insideHeading = insideHeading)
+                                }
+                                out.append("</").append(tag).append('>')
+                            }
+                        }
+                        else -> {
+                            for (child in node.childNodes()) {
+                                visit(child, insideHeading = insideHeading)
+                            }
+                        }
+                    }
+                }
             }
         }
-        val images = document.select("img[src]").mapNotNull { image ->
-            val url = safeAnnouncementWebUrl(image.absUrl("src").ifBlank { image.attr("src") })
-                ?: return@mapNotNull null
-            SchoolAnnouncementImage(
-                url = url,
-                description = image.attr("alt").trim().ifBlank { "消息圖片" },
-                canPreview = isOfficialPreviewImage(url),
-            )
-        }.distinctBy(SchoolAnnouncementImage::url)
-        document.select("table").let { tables ->
-            tables.firstOrNull()?.before(
-                "<p><strong>⚠️ 此內容包含表格</strong></p><p>請點擊下方「<strong>查看原文</strong>」來查看完整表格內容。</p>",
-            )
-            tables.remove()
+
+        for (child in body.childNodes()) {
+            visit(child, insideHeading = false)
         }
-        document.select("img").remove()
-        val outputSettings = Document.OutputSettings().prettyPrint(false)
-        val html = Jsoup.clean(
-            document.body().html(),
-            SCHOOL_BASE_URL.toString(),
-            articleSafelist,
-            outputSettings,
-        ).trim()
-        return ParsedArticle(html, images)
+        return ParsedArticle(out.toString().trim(), images, containsTables)
+    }
+
+    private fun appendEscapedHtml(sb: StringBuilder, text: String, inAttribute: Boolean) {
+        var lastCopied = 0
+        for (i in 0 until text.length) {
+            val replacement = when (text[i]) {
+                '&' -> "&amp;"
+                '<' -> "&lt;"
+                '>' -> "&gt;"
+                '"' -> if (inAttribute) "&quot;" else null
+                '\u00A0' -> "&nbsp;"
+                else -> null
+            }
+            if (replacement != null) {
+                if (i > lastCopied) sb.append(text, lastCopied, i)
+                sb.append(replacement)
+                lastCopied = i + 1
+            }
+        }
+        if (lastCopied < text.length) {
+            sb.append(text, lastCopied, text.length)
+        }
     }
 
     private fun parseAttachments(source: String?, newsId: String): List<SchoolAnnouncementAttachment> {
@@ -429,12 +600,14 @@ internal object SchoolAnnouncementParser {
             .getOrNull() ?: throw IOException(errorMessage)
 
     private fun decodePercentEncoded(source: String): String = runCatching {
-        URLDecoder.decode(source.replace("+", "%2B"), "UTF-8")
+        val escapedPlus = if ('+' in source) source.replace("+", "%2B") else source
+        URLDecoder.decode(escapedPlus, "UTF-8")
     }.getOrElse { throw IOException("Invalid announcement content", it) }
 
     private data class ParsedArticle(
         val html: String,
         val images: List<SchoolAnnouncementImage>,
+        val containsTables: Boolean,
     )
 
     private val LEGACY_UNICODE_REGEX = Regex("%u([0-9a-fA-F]{4})")
@@ -442,13 +615,36 @@ internal object SchoolAnnouncementParser {
 
 internal fun safeAnnouncementWebUrl(value: String?): String? {
     val raw = value?.trim()?.takeIf(String::isNotEmpty) ?: return null
-    val explicitScheme = runCatching { URI(raw).scheme?.lowercase() }.getOrNull()
-    if (explicitScheme != null && explicitScheme !in setOf("http", "https")) return null
-    val url = raw.toHttpUrlOrNull() ?: SCHOOL_BASE_URL.resolve(raw) ?: return null
-    if (url.scheme !in setOf("http", "https")) return null
+    val url = when {
+        raw.startsWith("http:", ignoreCase = true) || raw.startsWith("https:", ignoreCase = true) ->
+            SCHOOL_BASE_URL.resolve(raw)
+        hasExplicitScheme(raw) -> return null
+        else -> SCHOOL_BASE_URL.resolve(raw)
+    } ?: return null
+    if (url.scheme !in ALLOWED_WEB_SCHEMES) return null
     if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
     return url.toString()
 }
+
+private fun hasExplicitScheme(raw: String): Boolean {
+    for (i in 0 until raw.length) {
+        val c = raw[i]
+        when {
+            c == ':' -> return i > 0
+            c == '/' || c == '?' || c == '#' -> return false
+            i == 0 && !(c in 'a'..'z' || c in 'A'..'Z') -> return false
+            i > 0 && !(c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '+' || c == '-' || c == '.') -> {
+                // Control chars or spaces before ':' (e.g. "java\tscript:") still count as scheme attempt if ':' follows,
+                // fallback to URI check to preserve exact rejection behavior.
+                val explicit = runCatching { URI(raw).scheme?.lowercase() }.getOrNull()
+                return explicit != null && explicit !in ALLOWED_WEB_SCHEMES
+            }
+        }
+    }
+    return false
+}
+
+private val ALLOWED_WEB_SCHEMES = setOf("http", "https")
 
 private fun isOfficialPreviewImage(value: String): Boolean =
     value.toHttpUrlOrNull()?.let { url ->

@@ -5,11 +5,10 @@ import com.clhs.score.ui.theme.pocketMeshBackground
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,6 +20,7 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -116,6 +116,7 @@ internal fun OverviewWidgetContent(
     onRetryWeather: () -> Unit = onRetry,
     bookmarksUiState: AnnouncementBookmarksUiState = AnnouncementBookmarksUiState(isLoading = false),
     onRetryBookmarks: () -> Unit = {},
+    onRetryPersonalCalendar: () -> Unit = {},
 ) {
     val config = remember(widget.configuration, widget.configVersion, widget.type) { widget.config() }
     val visibleItems = remember(state.items, isLoggedIn) {
@@ -182,8 +183,8 @@ internal fun OverviewWidgetContent(
             }
             Surface(onClick = hapticClick(onClick), enabled = !editing, modifier = modifier.fillMaxSize(), shape = PocketVisual.metricShape,
                 color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Box(Modifier.fillMaxSize().pocketMeshBackground()) {
-                    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = if (widget.size.rows == 1) 10.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(Modifier.fillMaxSize().pocketMeshBackground(), propagateMinConstraints = true) {
+                    Column(Modifier.fillMaxSize().padding(horizontal = OverviewSpacing.content, vertical = if (widget.size.rows == 1) 10.dp else OverviewSpacing.content), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (weatherConfig.location.countryCode != "TW") {
                             Text("請重新選擇台灣地點", style = MaterialTheme.typography.bodyMedium)
                         } else {
@@ -192,21 +193,27 @@ internal fun OverviewWidgetContent(
                                 expanded = widget.size.rows > 1,
                                 showForecast = widget.size.columns == 4 && widget.size.rows == 2,
                                 modifier = Modifier.fillMaxSize(),
-                            ) else WeatherStrip(weather, state.now, compact = widget.size.columns == 2 && widget.size.rows == 1,
-                                expanded = widget.size.rows > 1, editing = editing, wide = widget.size.columns == 4,
-                                refreshing = weatherConfig.resourceKey() in state.manuallyRefreshingWeatherKeys,
-                                modifier = if (widget.size.columns == 4 && widget.size.rows == 2) Modifier.weight(1f) else Modifier.fillMaxSize())
-                            val available = weather as? OverviewWeatherState.Available
-                            if (widget.size.columns == 4 && widget.size.rows == 2 && available != null) {
-                                val periods = available.snapshot.forecast.filter { it.endsAtExclusive.isAfter(state.now.atZone(SCHOOL_ZONE).toInstant()) }
-                                if (periods.isNotEmpty()) {
-                                    Spacer(Modifier.height(8.dp))
+                            ) else {
+                                val wideTall = widget.size.columns == 4 && widget.size.rows == 2
+                                val available = weather as? OverviewWeatherState.Available
+                                val periods = if (!wideTall || available == null) emptyList() else
+                                    available.snapshot.forecast.filter { it.endsAtExclusive.isAfter(state.now.atZone(SCHOOL_ZONE).toInstant()) }
+                                // With a forecast below, the current weather keeps its natural height so the grid can grow the row.
+                                WeatherStrip(weather, state.now, compact = widget.size.columns == 2 && widget.size.rows == 1,
+                                    expanded = widget.size.rows > 1, editing = editing, wide = widget.size.columns == 4,
+                                    refreshing = weatherConfig.resourceKey() in state.manuallyRefreshingWeatherKeys,
+                                    fillHeight = periods.isEmpty(),
+                                    modifier = when { periods.isNotEmpty() -> Modifier; wideTall -> Modifier.weight(1f); else -> Modifier.fillMaxSize() })
+                                if (available != null && periods.isNotEmpty()) {
+                                    Spacer(Modifier.weight(1f))
+                                    HorizontalDivider(Modifier.padding(vertical = 8.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                                     ForecastRow(periods, available.snapshot.timezoneId, editing)
                                 }
                             }
                         }
                     }
-                    if (!editing && weatherConfig.resourceKey() in state.manuallyRefreshingWeatherKeys) {
+                    if (!editing && weatherConfig.resourceKey() in state.manuallyRefreshingWeatherKeys) Box(Modifier.matchParentSize()) {
                         LoadingIndicator(Modifier.align(Alignment.TopEnd).padding(12.dp).size(24.dp)
                             .semantics { contentDescription = "正在更新天氣" })
                     }
@@ -222,31 +229,49 @@ internal fun OverviewWidgetContent(
         }
         "countdown" -> {
             val item = widget.countdownItem(state)
-            if (item != null) CountdownCards(listOf(item), open, modifier = modifier, singleInstance = true,
+            if (config is OverviewWidgetConfig.PersonalEvent && state.personalCalendarFailed) {
+                Column(modifier.fillMaxWidth()) {
+                    Text("個人行程暫時無法讀取", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!editing) TextButton(onClick = onRetryPersonalCalendar) { Text("重試") }
+                }
+            } else if (item != null) CountdownCards(listOf(item), open, modifier = modifier, singleInstance = true,
                 showDate = widget.size.rows > 1)
-            else if (config is OverviewWidgetConfig.SchoolEvent && state.calendarLoading && !state.calendarFailed)
+            else if ((config is OverviewWidgetConfig.SchoolEvent && state.calendarLoading && !state.calendarFailed) ||
+                (config is OverviewWidgetConfig.PersonalEvent && state.personalCalendarLoading))
                 CountdownLoadingSkeleton(modifier, showDate = widget.size.rows > 1)
             else Box(modifier.fillMaxWidth()) {
-                Text("事件暫時無法取得，可在自訂首頁重新選擇。", style = MaterialTheme.typography.bodySmall,
+                val message = when {
+                    config is OverviewWidgetConfig.PersonalEvent -> "找不到個人行程，請在編輯首頁重新選擇。"
+                    else -> "事件暫時無法取得，可在自訂首頁重新選擇。"
+                }
+                Text(message, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         "calendar" -> {
             val listConfig = config as OverviewWidgetConfig.ListItems
             val limit = listConfig.limit
-            val items = remember(state.items, state.calendarEvents, listConfig) {
+            val items = remember(state.items, state.calendarEvents, state.personalCalendarEvents, listConfig) {
                 state.recentEvents(listConfig)
             }
-            OverviewSection("近期行程", modifier.fillMaxWidth(), onViewAll = if (editing) null else { { open(OverviewDestination.Calendar) } }) {
-                EventGroup(items, state.calendarEvents, state.now.toLocalDate(), state.calendarLoading, state.calendarFailed, open,
+            OverviewSection(
+                "近期行程",
+                modifier.fillMaxWidth(),
+                onViewAll = if (editing) null else { { open(OverviewDestination.Calendar) } },
+                action = if (editing) null else { { IconButton(onClick = hapticClick { open(OverviewDestination.NewPersonalCalendarEvent) }) {
+                    OutlinedRoundedSymbol("add", contentDescription = "新增個人行程")
+                } } },
+            ) {
+                EventGroup(items, state, open,
                     skeletonRows = limit.coerceAtMost(3))
             }
         }
         "announcements" -> {
             val listConfig = config as OverviewWidgetConfig.ListItems
             val limit = listConfig.limit
-            val items = remember(state.announcements, listConfig, unreadAnnouncementIds, isReadingAvailable, bookmarksUiState.bookmarks) {
-                state.importantAnnouncements(listConfig, unreadAnnouncementIds.takeIf { isReadingAvailable }.orEmpty(), bookmarksUiState.bookmarks)
+            val items = remember(state.announcements, listConfig, unreadAnnouncementIds, bookmarksUiState.bookmarks) {
+                state.importantAnnouncements(listConfig, unreadAnnouncementIds, bookmarksUiState.bookmarks)
             }
             OverviewSection("重要公告", modifier.fillMaxWidth(), onViewAll = if (editing) null else { { open(OverviewDestination.Announcements) } }) {
                 if (!isReadingAvailable) Text("公告閱讀狀態暫時無法取得", style = MaterialTheme.typography.bodySmall,
@@ -256,14 +281,6 @@ internal fun OverviewWidgetContent(
                     state.announcementsLoading || bookmarksUiState.isLoading, state.announcementsFailed, skeletonRows = limit.coerceAtMost(3))
             }
         }
-        "alerts" -> Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val scheduleChanges = remember(visibleItems) { visibleItems.filter { it.kind == OverviewItemKind.ScheduleChange } }
-            val grades = remember(visibleItems) { visibleItems.filter { it.kind == OverviewItemKind.GradeUpdate } }
-            if (scheduleChanges.isNotEmpty()) AlertGroup(scheduleChanges, open)
-            if (grades.isNotEmpty()) AlertGroup(grades, open)
-            if (editing && scheduleChanges.isEmpty() && grades.isEmpty()) Text("目前沒有課程或成績異動",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
     }
 }
 
@@ -271,7 +288,7 @@ internal fun OverviewWidgetContent(
 private fun ForecastRow(periods: List<WeatherForecastPeriod>, timezoneId: String, editing: Boolean) {
     val zone = remember(timezoneId) { runCatching { ZoneId.of(timezoneId) }.getOrDefault(SCHOOL_ZONE) }
     val formatter = remember { DateTimeFormatter.ofPattern("HH:mm") }
-    val periodWidth = 64.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val periodWidth = 72.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), userScrollEnabled = !editing) {
         items(periods) { period ->
             val nativeHours = Duration.between(period.startsAt, period.endsAtExclusive).toHours()
@@ -281,10 +298,11 @@ private fun ForecastRow(periods: List<WeatherForecastPeriod>, timezoneId: String
                 contentDescription = listOf(label, period.temperatureCelsius?.let { "攝氏 $it 度" }, period.condition,
                     period.precipitationProbability?.let { "降雨機率 $it%" }).filterNotNull().joinToString("，")
             }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     period.condition?.let { OutlinedRoundedSymbol(widgetWeatherSymbol(it), contentDescription = null, size = 14.dp) }
-                    Text(period.temperatureCelsius?.let { "$it°" } ?: "—", style = MaterialTheme.typography.labelLarge)
+                    Text(period.temperatureCelsius?.let { "$it°" } ?: "—", style = MaterialTheme.typography.titleMedium)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (period.precipitationProbability != null) OutlinedRoundedSymbol("water_drop", size = 14.dp,

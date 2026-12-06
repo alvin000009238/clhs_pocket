@@ -1,6 +1,8 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -12,10 +14,27 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.temporal.TemporalAdjusters
 
+@Immutable
 @Serializable
 data class PeriodTime(val start: String, val end: String) {
-    val singleLine: String get() = "$start-$end"
-    val multiLine: String get() = "$start\n$end"
+    @Transient
+    val startTime: LocalTime? = runCatching { LocalTime.parse(start) }.getOrNull()
+
+    @Transient
+    val endTime: LocalTime? = runCatching { LocalTime.parse(end) }.getOrNull()
+
+    @Transient
+    val interval: Pair<LocalTime, LocalTime>? =
+        if (startTime != null && endTime != null && startTime < endTime) startTime to endTime else null
+
+    @Transient
+    val endMinutes: Int? = endTime?.let { it.hour * 60 + it.minute }
+
+    @Transient
+    val singleLine: String = "$start-$end"
+
+    @Transient
+    val multiLine: String = "$start\n$end"
 }
 
 val PERIOD_TIMES = listOf(
@@ -29,12 +48,14 @@ val PERIOD_TIMES = listOf(
     PeriodTime("16:05", "16:55"),
 )
 
+@Immutable
 @Serializable
 data class ScheduleYearTermOption(
     val text: String,
     val value: String,
 )
 
+@Immutable
 @Serializable
 data class ScheduleClassOption(
     val text: String,
@@ -47,6 +68,7 @@ enum class ScheduleScope {
     CURRENT_WEEK,
 }
 
+@Immutable
 data class ScheduleWeekOption(
     val text: String,
     val value: String,
@@ -54,6 +76,7 @@ data class ScheduleWeekOption(
     val endDate: String,
 )
 
+@Immutable
 @Serializable
 data class ScheduleItem(
     val dayOfWeek: Int, // 1 for Monday, 7 for Sunday
@@ -65,6 +88,7 @@ data class ScheduleItem(
 
 const val SCHEDULE_SUBJECT_OVERRIDE_MAX_LENGTH = 80
 
+@Immutable
 @Serializable
 data class ScheduleSubjectOverride(
     val originalSubjectName: String,
@@ -125,6 +149,7 @@ enum class ScheduleChangeType {
     MODIFIED,
 }
 
+@Immutable
 @Serializable
 data class ScheduleChange(
     val type: ScheduleChangeType,
@@ -134,6 +159,7 @@ data class ScheduleChange(
     val weekItem: ScheduleItem? = null,
 )
 
+@Immutable
 @Serializable
 data class ScheduleReport(
     val yearTermValue: String,
@@ -222,24 +248,12 @@ internal fun ScheduleReport.refreshAt(): LocalDateTime? {
     val startDate = weekStartDate
         ?.let { value -> runCatching { LocalDate.parse(value) }.getOrNull() }
         ?: return LocalDateTime.MIN
-    val datedItems = items.map { item ->
+    val lastClassDate = items.maxOfOrNull { item ->
         val dayOfWeek = runCatching { DayOfWeek.of(item.dayOfWeek) }.getOrNull()
             ?: return LocalDateTime.MIN
-        startDate.with(TemporalAdjusters.nextOrSame(dayOfWeek)) to item
+        startDate.with(TemporalAdjusters.nextOrSame(dayOfWeek))
     }
-    val lastClassDate = datedItems.maxOfOrNull { it.first }
-        ?: return startDate.plusWeeks(1).atStartOfDay()
-    val endTimes = datedItems.filter { it.first == lastClassDate }.map { (_, item) ->
-        PERIOD_TIMES.getOrNull(item.period - 1)
-            ?.end
-            ?.let { value -> runCatching { LocalTime.parse(value) }.getOrNull() }
-    }
-    val refreshTime = if (endTimes.any { it == null }) {
-        LocalTime.parse(PERIOD_TIMES.last().end)
-    } else {
-        endTimes.filterNotNull().maxOrNull() ?: return LocalDateTime.MIN
-    }
-    return lastClassDate.atTime(refreshTime)
+    return (lastClassDate?.plusDays(1) ?: startDate.plusWeeks(1)).atStartOfDay()
 }
 
 internal fun ScheduleReport.shouldRefreshAt(now: LocalDateTime): Boolean =

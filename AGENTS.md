@@ -15,14 +15,16 @@ Paths below are relative to the repository root.
 | Feature screens and state | `android/app/src/main/java/com/clhs/score/ui/`, `android/app/src/main/java/com/clhs/score/viewmodel/` |
 | Settings JSON transfer | `android/app/src/main/java/com/clhs/score/data/SettingsTransfer.kt`, `android/app/src/main/java/com/clhs/score/viewmodel/SettingsTransferViewModel.kt` |
 | HTTP, cache, session, models | `android/app/src/main/java/com/clhs/score/data/` |
-| Versioned schedule storage, legacy import and retention | `android/app/src/main/java/com/clhs/score/data/ScheduleSnapshotStore.kt`, `GradeCacheStore.kt`; [storage contract](docs/architecture/schedule-storage-proposal.md) |
+| Versioned schedule storage, legacy import and retention | `android/app/src/main/java/com/clhs/score/data/ScheduleSnapshotStore.kt`, `GradeCacheStore.kt`; [storage contract](docs/architecture/maintenance-contracts.md#課表科目偏好與-widget) |
 | Schedule capture, MediaStore publication and bitmap ownership | `android/app/src/main/java/com/clhs/score/ui/schedule/ScheduleImageExport.kt` |
 | Overview aggregation | `android/app/src/main/java/com/clhs/score/domain/overview/` |
+| Campus calendar and local personal events | `android/app/src/main/java/com/clhs/score/ui/calendar/`, `data/SchoolCalendar.kt`, `data/PersonalCalendarRepository.kt` in the app package |
 | Attendance and merit records | `android/app/src/main/java/com/clhs/score/data/StudentRecords.kt`, `android/app/src/main/java/com/clhs/score/viewmodel/StudentRecordsStateOwner.kt`, `android/app/src/main/java/com/clhs/score/ui/StudentRecordsScreen.kt` |
 | Background work and Widget | `android/app/src/main/java/com/clhs/score/reminders/`, `android/app/src/main/java/com/clhs/score/widget/` |
 | Unit / framework tests | `android/app/src/test/`, `android/app/src/androidTest/` |
 | Preview data | `android/app/src/main/java/com/clhs/score/data/FakeData.kt`, `android/app/src/main/java/com/clhs/score/ui/ScorePreviews.kt` |
 | Build / release automation | `android/`, `.github/workflows/` |
+| Performance benchmarks, Compose stability & font subsetting | `android/scripts/`, `android/app/compose-stability.conf`, `android/app/src/test/java/com/clhs/score/microbench/HotPathMicrobenchmarkTest.kt` |
 
 ## Read only the relevant guide
 
@@ -34,8 +36,9 @@ Paths below are relative to the repository root.
 - UI work: [DESIGN.md](DESIGN.md), then the referenced theme and component source.
 - Guest UI: `ui/AuthGate.kt` receives feature-specific copy and optional subpage back navigation; compact Overview and personal prompts reuse `ui/GuestLoginContent.kt`. Keep authentication decisions in `AuthGate`.
 - Settings and destination rows: reuse `ui/PocketOptionIcon.kt` and the shared rows in `ui/GeneralSettingsScreen.kt`; preserve controls and selection semantics when applying the option style.
-- Title-free personal, general settings, records, announcement and calendar pages use `ui/FloatingSubpageLayout.kt`; keep top clearance inside scroll content so it can draw behind the status bar. Floating controls reuse `ui/PocketFloatingShadow.kt`.
-- Page back buttons use `PocketBackButton` from `ui/PocketCircleIconButton.kt`; the personal settings action uses the same circular button style.
+- The combined personal and settings page, records, announcements and calendar use `ui/FloatingSubpageLayout.kt`. Keep top clearance inside scroll content so it can draw behind the status bar. Floating controls reuse `ui/PocketFloatingShadow.kt`; when fading a `dropShadow` control, wrap it with `PocketFloatingShadowAnimatedVisibility` (or keep shadow bleed padding inside the `graphicsLayer`) so offscreen alpha layers do not clip the shadow into a rectangle.
+- Three-dot action menus use `ui/PocketOverflowMenu.kt` to open on pointer down and support anchor-owned dragging across Popup windows. Releasing over the anchor keeps the menu open for a subsequent tap; consume the pointer stream to prevent duplicate IconButton clicks. Keep ordinary selection dropdowns separate; Overview editing must exclude the menu handle from reorder gestures.
+- Page back buttons use `PocketBackButton` from `ui/PocketCircleIconButton.kt`.
 - Use the `android-cli` skill for Android development and verification. After every UI change, run `android preview render` for the affected Compose previews and visually inspect the generated PNGs. Add or update relevant fake-data previews when needed. Report render failures explicitly; a build alone does not satisfy this visual check.
 - Prefer Android CLI for work previously done with ADB whenever it provides the required operation. See [Android CLI workflow](docs/development/android-cli.md) for verified references, capabilities and fallbacks. Host-required Device tools take precedence for device interaction; use explicit serials for CLI installs and unsupported-operation ADB fallbacks.
 - Adding Overview dashboard widgets: use [clhs-overview-widget](.agents/skills/clhs-overview-widget/SKILL.md) for integration points and reusable UI/test templates. This is separate from the Android home-screen Glance Widget.
@@ -49,7 +52,7 @@ do not reintroduce an old implementation just to match a document.
 ## Boundaries to preserve
 
 - Keep one Guest-first App shell and Navigation 3 state. `ScoreViewModel.authState` is the auth authority; use `AuthGate` for protected content.
-- UI renders state. Overview consumes `OverviewState`; repositories and persistence stay outside Composables. Subject trends remain owned by `SubjectTrendStateOwner`.
+- UI renders state. Overview consumes `OverviewState`; repositories and persistence stay outside Composables. Subject trends remain owned by `SubjectTrendStateOwner`, and two-exam comparisons by `ExamComparisonStateOwner`.
 - School requests use `prepareSession(session)` and the synchronized cookie jar; preserve the shared dispatcher limit of four. Public clients never borrow school credentials.
 - Widget reads its dedicated snapshot and authority metadata, never credentials or school APIs. WebView receives only the unlocked in-memory session.
 - Preserve revocation, cleanup retry and account-generation guards. Privacy deletion failures must propagate; never turn them into successful cleanup.
@@ -83,7 +86,12 @@ Run commands from `android/` in PowerShell (`./gradlew` on Unix).
 
 # R8, runtime dependency or packaging changes
 .\gradlew.bat :app:assembleProductionRelease --warning-mode all
+
+# Performance regression checks (isolated from normal unit tests by default)
+.\gradlew.bat :app:testDemoDebugUnitTest -PenableMicrobenchmarks=true --tests 'com.clhs.score.microbench.HotPathMicrobenchmarkTest'
 ```
+
+- Run `android/scripts/{bench_build,inspect_apk_size,summarize_compose_metrics}.py` (with `-PenableComposeCompilerMetrics=true`) for reproducible build, APK/DEX size, and Compose stability tracking; re-run `python android/scripts/subset_huninn.py --download` or pass the complete font with `--source-font` if new UI copy introduces rare Traditional Chinese characters outside Big5 Level 1.
 
 - Run relevant owner tests while iterating; before delivery inspect Kotlin/compiler and Lint reports together, fix warnings in changed code, then rerun affected checks.
 - For subject trends include `SubjectTrendStateOwnerTest` and `ScoreViewModelTest`.
@@ -92,9 +100,11 @@ Run commands from `android/` in PowerShell (`./gradlew` on Unix).
 - Before `connected*AndroidTest`, pin the emulator with `ANDROID_SERIAL` and verify the reported target. Runner arguments such as `android.testInstrumentationRunnerArguments.serial` do not select a device. Gradle device tests can uninstall the app and reset its data; do not run them on a user's phone for visual review. Use an in-place APK update for visual review.
 - When device work is explicitly requested, use available device/emulator tooling for interaction and evidence collection. Follow `docs/development/testing.md`; keep ADB/device selection explicit and use fake data unless the user authorizes real account data.
 - The Android/Kotlin toolchain requires JDK 25. If Java is missing, locate a real JDK 25 installation and verify `lib/jvm.cfg`; do not hardcode a machine-specific installation suffix. Use workspace-local `GRADLE_USER_HOME` / `ANDROID_USER_HOME` when required by the environment.
+- Toolchain diagnostics may print values only for explicitly named, non-sensitive variables such as `JAVA_HOME`, `ANDROID_HOME` and `ANDROID_SDK_ROOT`. For credentials, check presence without reading the value. When enumerating environment variables, output names only.
 
 ## Release and documentation
 
+- Attach PR review screenshots with GitHub CLI's `--attach` option. Keep screenshots out of the branch unless they are intentional product or documentation assets.
 - Update CHANGELOG.md only when publishing a new formal Android version, and obtain the user's review/confirmation before publishing that release. Compare with the previous release using Features, Bug Fixes and Performance Improvements. Ordinary feature/fix commits and pull requests do not require a changelog update or changelog approval. Internal productionRelease distribution is manually triggered from dev; merging dev does not publish a build.
 - `android-release.yml` owns dev Firebase distribution and main stable-tag GitHub Releases. Preserve its exact shared `GITHUB_RUN_NUMBER`, one non-cancelling queue, both complete history checks and CI-before-signing order. Follow [release](docs/development/release.md) for Firebase credentials, branch protection and same-package upgrade limits.
 - Release builds consume committed Baseline and Startup Profiles in `android/app/src/productionRelease/generated/baselineProfiles/`. Keep automatic generation disabled and validate both sources before decoding signing material. The separate manual `android-baseline-profiles.yml` generates the pair for human review and commit; it does not publish or merge.

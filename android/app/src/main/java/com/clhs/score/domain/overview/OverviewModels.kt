@@ -1,5 +1,6 @@
 package com.clhs.score.domain.overview
 
+import androidx.compose.runtime.Immutable
 import com.clhs.score.data.OverviewPreferences
 import com.clhs.score.data.SchoolCalendarEvent
 import com.clhs.score.data.SchoolAnnouncement
@@ -32,23 +33,34 @@ enum class OverviewItemKind {
     ScheduleChange,
     CalendarEvent,
     GradeUpdate,
+    AppUpdate,
     Announcement,
 }
 
 internal fun OverviewItemKind.isPrivate(): Boolean = when (this) {
-    OverviewItemKind.CalendarEvent, OverviewItemKind.Announcement -> false
+    OverviewItemKind.CalendarEvent, OverviewItemKind.Announcement, OverviewItemKind.AppUpdate -> false
     else -> true
 }
 
+@Immutable
 sealed interface OverviewDestination {
+    data object AppUpdate : OverviewDestination
     data object Schedule : OverviewDestination
     data object Calendar : OverviewDestination
-    data class CalendarEvent(val id: String) : OverviewDestination
+    data class CalendarEvent(val id: String, val fromCountdown: Boolean = false) : OverviewDestination
+    data class PersonalCalendarEvent(val id: String, val fromCountdown: Boolean = false) : OverviewDestination
+    data object NewPersonalCalendarEvent : OverviewDestination
     data object Announcements : OverviewDestination
     data class GradeExam(val yearValue: String, val examValue: String) : OverviewDestination
-    data class Announcement(val id: String, val category: String, val externalUrl: String? = null) : OverviewDestination
+    data class Announcement(
+        val id: String,
+        val category: String,
+        val externalUrl: String? = null,
+        val isExternal: Boolean = externalUrl != null,
+    ) : OverviewDestination
 }
 
+@Immutable
 data class OverviewItem(
     val id: String,
     val priority: OverviewPriority,
@@ -61,8 +73,16 @@ data class OverviewItem(
     val eventTime: LocalDateTime? = null,
     internal val order: Int = 0,
     val displayDate: LocalDate? = null,
+    val courseChange: OverviewCourseChange? = null,
 )
 
+@Immutable
+data class OverviewCourseKey(val date: LocalDate, val period: Int)
+
+@Immutable
+data class OverviewCourseChange(val key: OverviewCourseKey, val type: com.clhs.score.data.ScheduleChangeType)
+
+@Immutable
 data class OverviewState(
     val widgets: List<OverviewWidgetInstance>? = null,
     val weatherLocations: Map<String, OverviewWeatherState> = emptyMap(),
@@ -70,6 +90,9 @@ data class OverviewState(
     val youBikeStations: Map<String, YouBikeState> = emptyMap(),
     val preferences: OverviewPreferences = OverviewPreferences(),
     val calendarEvents: List<SchoolCalendarEvent> = emptyList(),
+    val personalCalendarEvents: List<SchoolCalendarEvent> = emptyList(),
+    val personalCalendarFailed: Boolean = false,
+    val personalCalendarLoading: Boolean = false,
     val announcements: List<SchoolAnnouncement> = emptyList(),
     val now: LocalDateTime = LocalDateTime.now(SCHOOL_ZONE),
     val countdowns: List<OverviewItem> = emptyList(),
@@ -91,22 +114,42 @@ data class OverviewState(
     val calendarFailed: Boolean = false,
     val announcementsLoading: Boolean = false,
     val announcementsFailed: Boolean = false,
-)
+) {
+    private val guestFilteredState: OverviewState by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (hero == null &&
+            context == OverviewContext.NonSchoolDay &&
+            !isScheduleRefreshing &&
+            !scheduleFailed &&
+            !scheduleUnpublished &&
+            scheduleScope == null &&
+            authGeneration == null &&
+            !hasSchedule &&
+            items.none { it.kind.isPrivate() }
+        ) {
+            this
+        } else {
+            copy(
+                hero = null,
+                items = items.filterNot { it.kind.isPrivate() },
+                context = OverviewContext.NonSchoolDay,
+                isScheduleRefreshing = false,
+                scheduleFailed = false,
+                scheduleUnpublished = false,
+                scheduleScope = null,
+                authGeneration = null,
+                hasSchedule = false,
+            )
+        }
+    }
+
+    internal fun guestFiltered(): OverviewState = guestFilteredState
+}
 
 /** Also used at the render boundary before asynchronous auth collectors can run. */
 internal fun OverviewState.forGeneration(generation: Long?): OverviewState =
-    if (generation != null && authGeneration == generation) this else copy(
-        hero = null,
-        items = items.filterNot { it.kind.isPrivate() },
-        context = OverviewContext.NonSchoolDay,
-        isScheduleRefreshing = false,
-        scheduleFailed = false,
-        scheduleUnpublished = false,
-        scheduleScope = null,
-        authGeneration = null,
-        hasSchedule = false,
-    )
+    if (generation != null && authGeneration == generation) this else guestFiltered()
 
+@Immutable
 data class OverviewHero(
     val date: LocalDateTime,
     val headline: String,
@@ -116,14 +159,39 @@ data class OverviewHero(
     val courseProgress: Float? = null,
     val startsAt: LocalDateTime? = null,
     val endsAt: LocalDateTime? = null,
+    val teacherName: String = "",
+    val classroom: String = "",
+    val nextCourse: OverviewCourse? = null,
+    val scheduleChanges: List<OverviewItem> = emptyList(),
+    val courseKey: OverviewCourseKey? = null,
 )
 
+@Immutable
+data class OverviewCourse(
+    val courseLabel: String,
+    val courseName: String,
+    val teacherName: String,
+    val classroom: String,
+    val startsAt: LocalDateTime?,
+    val endsAt: LocalDateTime?,
+    val key: OverviewCourseKey? = null,
+)
+
+/** Removed lessons remain standalone; absent keys must never consume an unrelated change. */
+internal fun OverviewHero.changesFor(key: OverviewCourseKey?): List<OverviewItem> =
+    if (key == null) emptyList() else scheduleChanges.filter {
+        it.courseChange?.key == key && it.courseChange.type != com.clhs.score.data.ScheduleChangeType.REMOVED
+    }
+
+@Immutable
 sealed interface OverviewWeatherState {
     data object Loading : OverviewWeatherState
+    @Immutable
     data class Available(val snapshot: WeatherSnapshot, val isRefreshing: Boolean = false, val failed: Boolean = false) : OverviewWeatherState
     data class Unavailable(val needsCwaApiKey: Boolean = false) : OverviewWeatherState
 }
 
+@Immutable
 data class WeatherSnapshot(
     val source: WeatherSource,
     val locationLabel: String,
@@ -170,7 +238,7 @@ internal fun OverviewState.withPreferences(value: OverviewPreferences): Overview
                     (if (displayTarget.year != now.year) "yyyy/M/d" else "M/d") + if (it.isAllDay) "" else " HH:mm",
                 )) + if (ongoing || ended) " 結束" else " 開始",
                 label = label, icon = "calendar_today",
-                destination = OverviewDestination.CalendarEvent(it.id), eventTime = it.start,
+                destination = OverviewDestination.CalendarEvent(it.id, fromCountdown = true), eventTime = it.start,
                 displayDate = displayTarget.toLocalDate(),
             )
         }

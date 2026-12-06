@@ -25,6 +25,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val headerTimeFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.TAIWAN)
 private val headerDateFormat = DateTimeFormatter.ofPattern("M/d", Locale.TAIWAN)
@@ -48,11 +49,50 @@ private fun FloatingClockPreview() {
     }
 }
 
+private fun overviewDateStacked(expandedWidth: Dp, timeWidth: Dp, fontScale: Float): Boolean =
+    expandedWidth - timeWidth < 152.dp * fontScale
+
+/** Expanded card height; the taller card leaves room when the date stacks under the clock. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun overviewDateHeaderHeight(now: LocalDateTime, expandedWidth: Dp): Dp {
+    val density = LocalDensity.current
+    val timeWidth = with(density) {
+        rememberTextMeasurer().measure(now.format(headerTimeFormat), MaterialTheme.typography.displaySmallEmphasized
+            .copy(fontFeatureSettings = "tnum"), maxLines = 1, softWrap = false).size.width.toDp()
+    }
+    return (if (overviewDateStacked(expandedWidth, timeWidth, density.fontScale)) 96.dp else 80.dp) * density.fontScale
+}
+
 /** One surface morphs from the first content card into a floating clock; it never owns the viewport. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun OverviewDateTimeHeader(
     now: LocalDateTime, scrollOffset: Float, expandedWidth: Dp, expandedLeft: Dp,
+    expandedTop: Dp, expandedHeight: Dp, dockTop: Dp, dockWidth: Dp,
+    modifier: Modifier = Modifier,
+    forceCompact: Boolean = false,
+) {
+    val currentScroll by rememberUpdatedState(scrollOffset)
+    OverviewDateTimeHeader(
+        now = now,
+        scrollOffset = { currentScroll },
+        expandedWidth = expandedWidth,
+        expandedLeft = expandedLeft,
+        expandedTop = expandedTop,
+        expandedHeight = expandedHeight,
+        dockTop = dockTop,
+        dockWidth = dockWidth,
+        modifier = modifier,
+        forceCompact = forceCompact,
+    )
+}
+
+/** One surface morphs from the first content card into a floating clock; it never owns the viewport. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun OverviewDateTimeHeader(
+    now: LocalDateTime, scrollOffset: () -> Float, expandedWidth: Dp, expandedLeft: Dp,
     expandedTop: Dp, expandedHeight: Dp, dockTop: Dp, dockWidth: Dp,
     modifier: Modifier = Modifier,
     forceCompact: Boolean = false,
@@ -63,27 +103,37 @@ internal fun OverviewDateTimeHeader(
     val compactHeight = (compactLineHeight + 16.dp).coerceAtLeast(48.dp)
     // Dock when the two bottom edges meet, so shrinking does not reveal an empty card-sized slot.
     val travel = (expandedTop + expandedHeight - dockTop - compactHeight).coerceAtLeast(0.dp)
-    var docked by remember { mutableStateOf(with(density) { scrollOffset > 0f && scrollOffset >= travel.toPx() }) }
-    LaunchedEffect(scrollOffset, density, travel) {
-        with(density) {
-            if (scrollOffset > 0f && scrollOffset >= travel.toPx()) docked = true
-            else if (scrollOffset <= (travel - 16.dp).coerceAtLeast(0.dp).toPx()) docked = false
+    var docked by remember {
+        mutableStateOf(
+            with(density) {
+                val initial = scrollOffset()
+                initial > 0f && initial >= travel.toPx()
+            },
+        )
+    }
+    val currentScrollOffset by rememberUpdatedState(scrollOffset)
+    LaunchedEffect(density, travel) {
+        snapshotFlow { currentScrollOffset() }.collect { current ->
+            with(density) {
+                if (current > 0f && current >= travel.toPx()) docked = true
+                else if (current <= (travel - 16.dp).coerceAtLeast(0.dp).toPx()) docked = false
+            }
         }
     }
     // A bouncy spring crosses the clamped endpoint, then widens the pill again on its return swing.
     val animated by animateFloatAsState(if (docked || forceCompact) 1f else 0f,
         spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
         label = "date-card-morph")
-    val fraction = if (forceCompact) 1f else animated.coerceIn(0f, 1f)
-    val headerScroll = with(density) { scrollOffset.toDp() }.coerceIn(0.dp, travel)
+    val fraction = animated.coerceIn(0f, 1f)
     val height = lerp(expandedHeight, compactHeight, fraction)
     val width = lerp(expandedWidth, dockWidth, fraction)
-    val time = now.format(headerTimeFormat)
-    val date = "${now.monthValue} 月 ${now.dayOfMonth} 日"
-    val weekday = now.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.TAIWAN)
+    val time = remember(now) { now.format(headerTimeFormat) }
+    val date = remember(now) { "${now.monthValue} 月 ${now.dayOfMonth} 日" }
+    val weekday = remember(now) { now.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.TAIWAN) }
     val textMeasurer = rememberTextMeasurer()
-    val compactPrefix = "${now.format(headerDateFormat)}  "
-    val compactText = compactPrefix + time
+    val expandedTypography = MaterialTheme.typography.displaySmallEmphasized
+    val compactPrefix = remember(now) { "${now.format(headerDateFormat)}  " }
+    val compactText = remember(compactPrefix, time) { compactPrefix + time }
     val (fittedStyle, compactLayout) = remember(textMeasurer, compactText, compactStyle, dockWidth, density) {
         var style = compactStyle.copy(fontFeatureSettings = "tnum")
         var layout = textMeasurer.measure(compactText, style, maxLines = 1, softWrap = false)
@@ -94,18 +144,28 @@ internal fun OverviewDateTimeHeader(
         }
         style to layout
     }
-    val timeStyle = lerp(MaterialTheme.typography.displaySmallEmphasized, fittedStyle, fraction)
+    val expandedTime = remember(textMeasurer, time, expandedTypography, density) {
+        textMeasurer.measure(time, expandedTypography.copy(fontFeatureSettings = "tnum"), maxLines = 1, softWrap = false)
+    }
+    val timeStyle = lerp(expandedTypography, fittedStyle, fraction)
         .copy(fontFeatureSettings = "tnum")
     val timeLayout = textMeasurer.measure(time, timeStyle, maxLines = 1, softWrap = false)
-    val expandedTime = textMeasurer.measure(time, MaterialTheme.typography.displaySmallEmphasized
-        .copy(fontFeatureSettings = "tnum"), maxLines = 1, softWrap = false)
     val compactLeft = with(density) { (dockWidth.toPx() - compactLayout.size.width).toDp() / 2 }
     val prefixWidth = with(density) { compactLayout.getHorizontalPosition(compactPrefix.length, true).toDp() }
     val timeWidth = with(density) { expandedTime.size.width.toDp() }
+    val stacked = overviewDateStacked(expandedWidth, timeWidth, density.fontScale)
     val headerShape = RoundedCornerShape(lerp(28.dp, height / 2, fraction))
     Surface(
-        modifier = Modifier.offset(lerp(expandedLeft, 16.dp, fraction),
-            lerp(expandedTop - headerScroll, dockTop, fraction))
+        modifier = Modifier.offset {
+            val travelPx = travel.toPx()
+            val headerScroll = currentScrollOffset().coerceIn(0f, travelPx)
+            val expandedY = expandedTop.toPx() - headerScroll
+            val dockY = dockTop.toPx()
+            IntOffset(
+                x = lerp(expandedLeft, 16.dp, fraction).roundToPx(),
+                y = (expandedY + (dockY - expandedY) * fraction).roundToInt(),
+            )
+        }
             .size(width, height).then(modifier).pocketFloatingShadow(headerShape, fraction)
             .clearAndSetSemantics { contentDescription = "$date，$weekday，$time" },
         shape = headerShape,
@@ -115,13 +175,14 @@ internal fun OverviewDateTimeHeader(
             // Keep one clock throughout the morph; swapping faded text changes its position mid-flight.
             Text(time,
                 modifier = Modifier.offset(lerp(20.dp, compactLeft + prefixWidth, fraction),
-                    (height - with(density) { timeLayout.size.height.toDp() }) / 2)
+                    lerp(if (stacked) 0.dp else (expandedHeight - with(density) { expandedTime.size.height.toDp() }) / 2,
+                        (compactHeight - with(density) { compactLayout.size.height.toDp() }) / 2, fraction))
                     .requiredSize(with(density) { timeLayout.size.width.toDp() },
                         with(density) { timeLayout.size.height.toDp() }),
                 style = timeStyle, color = MaterialTheme.colorScheme.primary, maxLines = 1)
-            Column(Modifier.offset { IntOffset((timeWidth + 40.dp).roundToPx(),
-                ((expandedHeight - 46.dp * density.fontScale) / 2).roundToPx()) }
-                .width((expandedWidth - timeWidth - 60.dp).coerceAtLeast(1.dp)).alpha((1f - fraction * 2).coerceAtLeast(0f)),
+            Column(Modifier.offset { IntOffset((if (stacked) 20.dp else timeWidth + 40.dp).roundToPx(),
+                (if (stacked) expandedHeight - 48.dp * density.fontScale else (expandedHeight - 46.dp * density.fontScale) / 2).roundToPx()) }
+                .width((expandedWidth - if (stacked) 40.dp else timeWidth + 60.dp).coerceAtLeast(1.dp)).alpha((1f - fraction * 2).coerceAtLeast(0f)),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(date, style = MaterialTheme.typography.titleMedium, maxLines = 2)
                 Text(weekday, style = MaterialTheme.typography.bodyMedium,

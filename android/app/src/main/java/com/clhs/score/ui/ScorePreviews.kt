@@ -1,13 +1,20 @@
 package com.clhs.score.ui
 
+import com.clhs.score.data.AnnouncementBookmark
+import com.clhs.score.viewmodel.AnnouncementBookmarksUiState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
+import coil3.ColorImage
+import coil3.annotation.ExperimentalCoilApi
+import coil3.compose.AsyncImagePreviewHandler
+import coil3.compose.LocalAsyncImagePreviewHandler
 import com.clhs.score.data.AppSettings
 import com.clhs.score.data.FakeData
 import com.clhs.score.data.MockGradeSystem
@@ -42,14 +49,20 @@ private fun OverviewPreview() {
             now.plusDays(26).toLocalDate().atStartOfDay(), now.plusDays(27).toLocalDate().atStartOfDay(), true),
     )
     val report = com.clhs.score.data.FakeScheduleData.report("114_2", "230", today = now.toLocalDate())
+    val personal = listOf(
+        com.clhs.score.data.SchoolCalendarEvent("preview-personal", "和同學做專題",
+            now.plusDays(1).withHour(14), now.plusDays(1).withHour(16), false, "圖書館"),
+    )
     val announcements = FakeData.announcementPage
     val state = com.clhs.score.domain.overview.OverviewState(
         now = now, isInitialLoading = false, hasSchedule = true,
         hero = com.clhs.score.domain.overview.scheduleOverviewHero(report, now),
         calendarEvents = events,
+        personalCalendarEvents = personal,
         items = com.clhs.score.domain.overview.calendarOverviewItems(
             com.clhs.score.data.SchoolCalendarSnapshot(com.clhs.score.data.SchoolCalendarFeed(events), instant), now,
-        ) + com.clhs.score.domain.overview.announcementOverviewItems(announcements),
+        ) + com.clhs.score.domain.overview.calendarOverviewItems(personal, now, personal = true) +
+            com.clhs.score.domain.overview.announcementOverviewItems(announcements),
         weather = com.clhs.score.domain.overview.OverviewWeatherState.Available(
             com.clhs.score.domain.overview.WeatherSnapshot(com.clhs.score.data.WeatherSource.OPEN_METEO,
                 "中壢區", 24, 27, "晴時多雲", 58, now, now.plusHours(1), instant,
@@ -143,12 +156,22 @@ private fun SchoolAnnouncementsPreview(
     ScoreTheme {
         com.clhs.score.ui.announcements.SchoolAnnouncementsScreen(
             uiState = state,
+            unreadIds = state.announcements.take(1).map { it.id }.toSet(),
+            bookmarksUiState = AnnouncementBookmarksUiState(
+                bookmarks = listOf(
+                    AnnouncementBookmark.from(FakeData.announcementPage.announcements.first()).copy(
+                        id = "preview-archived",
+                        title = "校慶活動照片與回顧",
+                    ),
+                ),
+            ),
             onBack = {},
             onRefresh = {},
             onLoadMore = {},
             onSearch = {},
             onClearSearch = {},
             onOpenAnnouncement = {},
+            onOpenSavedAnnouncement = {},
             onOpenOfficialWebsite = {},
             onOpenAnnouncementReminder = {},
             onNoticeShown = {},
@@ -157,18 +180,94 @@ private fun SchoolAnnouncementsPreview(
 }
 
 @Preview(name = "School Announcement Detail", showBackground = true, widthDp = 390, heightDp = 844)
+@Preview(name = "School Announcement Detail · Dark", widthDp = 390, heightDp = 844, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun SchoolAnnouncementDetailPreview() {
+    SchoolAnnouncementBookmarkPreview(isPinnedToCampus = false)
+}
+
+@Preview(name = "公告詳情 · 已釘選", widthDp = 320, heightDp = 780, fontScale = 1.5f)
+@Composable
+private fun SchoolAnnouncementPinnedDetailPreview() {
+    SchoolAnnouncementBookmarkPreview(isPinnedToCampus = true)
+}
+
+@Composable
+private fun SchoolAnnouncementBookmarkPreview(isPinnedToCampus: Boolean) {
+    val detail = FakeData.examAnnouncementDetail
     ScoreTheme {
         com.clhs.score.ui.announcements.SchoolAnnouncementDetailScreen(
             uiState = SchoolAnnouncementDetailUiState(
                 isLoading = false,
-                detail = FakeData.announcementDetail,
+                detail = detail,
             ),
             onBack = {},
             onRetry = {},
             onOpenUrl = {},
-            officialUrl = FakeData.announcementDetail.officialUrl,
+            officialUrl = detail.officialUrl,
+            isBookmarked = true,
+            isPinnedToCampus = isPinnedToCampus,
+            onToggleCampusPin = {},
+        )
+    }
+}
+
+@Preview(name = "Announcement with Table", widthDp = 390, heightDp = 844)
+@Preview(name = "Announcement with Table · Dark", widthDp = 390, heightDp = 844, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun SchoolAnnouncementTablePreview() {
+    val detail = FakeData.announcementDetail.copy(containsTables = true)
+    ScoreTheme {
+        com.clhs.score.ui.announcements.SchoolAnnouncementDetailScreen(
+            uiState = SchoolAnnouncementDetailUiState(isLoading = false, detail = detail),
+            onBack = {},
+            onRetry = {},
+            onOpenUrl = {},
+            officialUrl = detail.officialUrl,
+        )
+    }
+}
+
+@OptIn(ExperimentalCoilApi::class)
+@Preview(name = "Announcement image below viewport", widthDp = 390, heightDp = 180)
+@Preview(name = "Announcement image in viewport", widthDp = 390, heightDp = 650)
+@Composable
+private fun SchoolAnnouncementImagePreview() {
+    val detail = FakeData.announcementDetailWithImage
+    CompositionLocalProvider(
+        LocalAsyncImagePreviewHandler provides AsyncImagePreviewHandler {
+            ColorImage(color = 0xFF46799C.toInt(), width = 640, height = 360)
+        },
+    ) {
+        ScoreTheme {
+            com.clhs.score.ui.announcements.SchoolAnnouncementDetailScreen(
+                uiState = SchoolAnnouncementDetailUiState(isLoading = false, detail = detail),
+                onBack = {},
+                onRetry = {},
+                onOpenUrl = {},
+                officialUrl = detail.officialUrl,
+            )
+        }
+    }
+}
+
+@Preview(name = "School Announcement External Link", showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+private fun SchoolAnnouncementExternalLinkPreview() {
+    val detail = FakeData.announcementDetail.copy(
+        isExternal = true,
+        externalUrl = "https://example.org/announcement",
+        htmlContent = "",
+        images = emptyList(),
+        attachments = emptyList(),
+    )
+    ScoreTheme {
+        com.clhs.score.ui.announcements.SchoolAnnouncementDetailScreen(
+            uiState = SchoolAnnouncementDetailUiState(isLoading = false, detail = detail),
+            onBack = {},
+            onRetry = {},
+            onOpenUrl = {},
+            officialUrl = detail.officialUrl,
         )
     }
 }
@@ -236,6 +335,7 @@ private fun ScoreAppFakePreview(
 
 @Preview(name = "Grades Screen - Fake Data", showBackground = true, widthDp = 390, heightDp = 844)
 @Preview(name = "Grades Screen - Large Text", showBackground = true, widthDp = 320, heightDp = 900, fontScale = 2f)
+@Preview(name = "Grades Screen - Short Window and Large Text", showBackground = true, widthDp = 320, heightDp = 220, fontScale = 2f)
 @Preview(name = "Grades Screen - Medium Window", showBackground = true, widthDp = 700, heightDp = 600)
 @Preview(name = "Grades Screen - Expanded Window", showBackground = true, widthDp = 1200, heightDp = 800)
 @Composable
@@ -341,18 +441,16 @@ private fun fakeGradesState(
         selectedExamValue = FakeData.CURRENT_EXAM_VALUE,
         report = report,
         comparisonReport = previous,
-        comparisonExamName = previous.examSummary?.examName,
         trendReports = FakeData.trendReports().map { it.second },
         trendHistoryLabel = "近 3 次段考",
         trend = trend,
-        simulatorHistoryReports = FakeData.simulatorHistoryReports(),
-        simulatorHistoryLabel = "近 3 次段考",
         analysis = analysis,
         expandedSubjectKeys = expandedSubjectKeys,
     )
 }
 
 @Preview(name = "Announcement loading clearance", widthDp = 390, heightDp = 844)
+@Preview(name = "Announcement loading clearance · Dark", widthDp = 390, heightDp = 844, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun AnnouncementLoadingClearancePreview() {
     ScoreTheme {
@@ -360,5 +458,45 @@ private fun AnnouncementLoadingClearancePreview() {
             uiState = SchoolAnnouncementDetailUiState(isLoading = true),
             onBack = {}, onRetry = {}, onOpenUrl = {}, officialUrl = "https://example.invalid/",
         )
+    }
+}
+
+@Preview(name = "Onboarding · 歡迎", widthDp = 390, heightDp = 844)
+@Preview(name = "Onboarding · 歡迎 · Dark", widthDp = 390, heightDp = 844, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun OnboardingWelcomePreview() {
+    ScoreTheme {
+        OnboardingScreen(step = 0)
+    }
+}
+
+@Preview(name = "Onboarding · 外觀", widthDp = 390, heightDp = 844)
+@Preview(name = "Onboarding · 外觀 · Dark", widthDp = 390, heightDp = 844, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Onboarding · 外觀 · 1.5x", widthDp = 360, heightDp = 844, fontScale = 1.5f)
+@Composable
+private fun OnboardingAppearancePreview() {
+    ScoreTheme {
+        OnboardingScreen(
+            step = 1,
+            settings = AppSettings(themeMode = com.clhs.score.data.ThemeMode.SYSTEM, dynamicColor = false),
+        )
+    }
+}
+
+@Preview(name = "Onboarding · 通知", widthDp = 390, heightDp = 844)
+@Preview(name = "Onboarding · 通知 · Dark", widthDp = 390, heightDp = 844, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun OnboardingNotificationsPreview() {
+    ScoreTheme {
+        OnboardingScreen(step = 2, initialNotificationsAllowed = false)
+    }
+}
+
+@Preview(name = "Onboarding · 帳號", widthDp = 390, heightDp = 844)
+@Preview(name = "Onboarding · 帳號 · Dark", widthDp = 390, heightDp = 844, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun OnboardingAccountPreview() {
+    ScoreTheme {
+        OnboardingScreen(step = 3)
     }
 }

@@ -15,10 +15,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@Immutable
 data class SimulatorCreditUiState(
     val identity: String = "",
     val inputs: Map<String, String> = emptyMap(),
@@ -53,7 +55,28 @@ internal fun SimulatorCreditUiState.summaryDisplay(
 ): GradeSummaryDisplay {
     report ?: return GradeSummaryDisplay()
     val compatible = year != null && exam != null && identity == simulatorCreditIdentity(studentNo, year, exam, report)
-    return gradeSummaryDisplay(report, if (compatible) appliedCredits else emptyMap(), compatible && isAppliedStateReliable)
+    val display = gradeSummaryDisplay(report, if (compatible) appliedCredits else emptyMap(), compatible && isAppliedStateReliable)
+    return if (compatible && !isLoading) display else display.copy(needsCreditAttention = false)
+}
+
+private fun mergeStoredCredits(
+    report: GradeReport,
+    savedSubjectNames: List<String>,
+    savedCredits: Map<String, Int>,
+): Map<String, Int>? {
+    if (report.subjects.none { it.mergedSubjectNames.isNotEmpty() }) return null
+    val originalNamesBySubject = report.subjects.map { subject ->
+        val name = cleanSubjectName(subject.subjectName)
+        name to subject.mergedSubjectNames.ifEmpty { listOf(name) }.map(::cleanSubjectName)
+    }
+    val originalNames = originalNamesBySubject.flatMap { it.second }
+    if (originalNames.sorted() != savedSubjectNames || originalNames.size != savedCredits.size ||
+        originalNames.toSet() != savedCredits.keys || originalNamesBySubject.map { it.first }.distinct().size != report.subjects.size
+    ) return null
+    val totals = originalNamesBySubject.associate { (name, originals) ->
+        name to originals.sumOf { savedCredits.getValue(it) }
+    }
+    return totals.takeIf { it.values.all { total -> total in 1..SimulatorCredits.MAX_CREDITS } }
 }
 
 internal class SimulatorCreditStateOwner(
@@ -96,17 +119,21 @@ internal class SimulatorCreditStateOwner(
             try {
                 val saved = repository.loadSimulatorCredits(session, year, exam)
                 if (!current(request)) return@launch
-                val compatible = saved?.takeIf { it.subjectNames == names && it.credits.keys == names.toSet() }
+                val compatibleCredits = saved?.let {
+                    if (it.subjectNames == names && it.credits.keys == names.toSet()) it.credits
+                    else mergeStoredCredits(report, it.subjectNames, it.credits)
+                }
+                val appliedCredits = compatibleCredits ?: defaults
                 val loaded = initial.copy(
-                    inputs = (compatible?.credits ?: defaults).mapValues { it.value.toString() },
-                    appliedCredits = compatible?.credits?.toMap() ?: defaults,
-                    source = compatible?.source ?: "default",
-                    confirmed = compatible != null,
+                    inputs = appliedCredits.mapValues { it.value.toString() },
+                    appliedCredits = appliedCredits.toMap(),
+                    source = saved?.source?.takeIf { compatibleCredits != null } ?: "default",
+                    confirmed = compatibleCredits != null,
                     isLoaded = true,
                     isAppliedStateReliable = true,
                     isLoading = false,
                     isEditing = mutableState.value.isEditing,
-                    notice = if (saved != null && compatible == null) "科目配置已變更，請確認學分" else null,
+                    notice = if (saved != null && compatibleCredits == null) "科目配置已變更，請確認學分" else null,
                 )
                 committedState = loaded.copy(isEditing = false)
                 mutableState.value = loaded
