@@ -46,11 +46,10 @@ struct CampusView: View {
             VStack(spacing: PocketMetrics.cardSpacing) {
                 if wideCampus {
                     let width = min(1200, pageWidth - 2 * PocketMetrics.screenPadding)
-                    let heroWidth = min(340, width * 0.36)
+                    let heroWidth = min(340, width * 0.29)
                     HStack(alignment: .top, spacing: PocketMetrics.cardSpacing) {
                         hero.frame(width: heroWidth)
-                        let columns = width >= 1060 ? 4 : 2
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: PocketMetrics.cardSpacing), count: columns),
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: PocketMetrics.cardSpacing), count: 4),
                                   spacing: PocketMetrics.cardSpacing) {
                             shortcuts(unread: unread, unreadText: unreadText)
                         }
@@ -226,17 +225,25 @@ private struct PinnedAnnouncementCard: View {
         NavigationLink(value: announcement.map { PocketRoute.announcement($0.id, source: .pinned) } ?? PocketRoute.announcements) {
             VStack(alignment: .leading, spacing: 12) {
                 if let announcement {
-                    HStack(spacing: 12) {
-                        Text(isManualPin ? "釘選公告" : "置頂公告")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(PocketColor.tertiaryContainer)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 4)
-                            .background(PocketColor.tertiary, in: .capsule)
-                        Spacer(minLength: 8)
-                        Text(announcement.dateText)
-                            .font(.subheadline.weight(.medium))
-                            .monospacedDigit()
+                    let badge = Text(isManualPin ? "釘選公告" : "置頂公告")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(PocketColor.tertiaryContainer)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+                        .background(PocketColor.tertiary, in: .capsule)
+                    let date = Text(announcement.dateText)
+                        .font(.subheadline.weight(.medium))
+                        .monospacedDigit()
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            badge.fixedSize()
+                            Spacer(minLength: 0)
+                            date.fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            badge
+                            date
+                        }
                     }
                 }
                 Text(announcement?.title ?? (isLoading ? "正在取得置頂公告" : isFailed ? "公告暫時無法更新" : "目前沒有置頂公告"))

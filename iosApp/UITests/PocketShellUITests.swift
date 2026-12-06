@@ -856,6 +856,15 @@ final class PocketShellUITests: XCTestCase {
         tab("校園").tap()
         let hub = app.buttons["campus-公告"]
         XCTAssertTrue(hub.waitForExistence(timeout: 10))
+        let isAccessibilityText = ProcessInfo.processInfo.environment["CONTENT_SIZE"]?.contains("Accessibility") == true
+        if UIDevice.current.userInterfaceIdiom == .pad && !isAccessibilityText {
+            let pinned = app.buttons["campus-pinned"]
+            let merits = app.buttons["campus-獎懲"]
+            XCTAssertTrue(pinned.exists)
+            XCTAssertTrue(merits.exists)
+            XCTAssertLessThan(pinned.frame.maxX, hub.frame.minX)
+            XCTAssertEqual(hub.frame.minY, merits.frame.minY, accuracy: 1)
+        }
         capture("campus-hub")
         captureLandscapeOnPad("campus-hub-landscape")
         let portal = app.buttons["campus-school-system"]
