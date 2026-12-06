@@ -3,6 +3,7 @@ import WidgetKit
 
 struct ScheduleWidgetView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.scheduleWidgetOptions) private var options
     let glance: ScheduleGlance
 
     var body: some View {
@@ -37,7 +38,8 @@ struct ScheduleWidgetView: View {
         case .systemLarge: Array(glance.agenda.prefix(8))
         default: []
         }
-        return ([glance.summary] + listed.map { "第 \($0.period) 節 \($0.subject) \($0.startText)" })
+        let showsTime = options.showsTime
+        return ([glance.summary(showsTime: showsTime)] + listed.map { "第 \($0.period) 節 \($0.subject)" + (showsTime ? " \($0.startText)" : "") })
             .joined(separator: "，")
     }
 }
@@ -499,6 +501,7 @@ private struct RectangularAccessoryView: View {
 }
 
 private struct CircularAccessoryView: View {
+    @Environment(\.scheduleWidgetOptions) private var options
     let glance: ScheduleGlance
 
     var body: some View {
@@ -516,7 +519,7 @@ private struct CircularAccessoryView: View {
                     if let lesson = glance.next {
                         VStack(spacing: 0) {
                             Image(systemName: "book.closed.fill").font(.caption2)
-                            Text(lesson.startText)
+                            Text(options.showsTime ? lesson.startText : "第\(lesson.period)節")
                                 .font(.caption.weight(.semibold))
                                 .monospacedDigit()
                                 .minimumScaleFactor(0.7)
@@ -535,10 +538,11 @@ private struct CircularAccessoryView: View {
 }
 
 private struct InlineAccessoryView: View {
+    @Environment(\.scheduleWidgetOptions) private var options
     let glance: ScheduleGlance
 
     var body: some View {
-        Label(glance.summary, systemImage: "book.closed.fill")
+        Label(glance.summary(showsTime: options.showsTime), systemImage: "book.closed.fill")
             .privacySensitive()
             .containerBackground(for: .widget) { Color.clear }
     }

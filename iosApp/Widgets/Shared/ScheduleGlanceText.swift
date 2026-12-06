@@ -29,19 +29,22 @@ extension ScheduleGlance {
     }
 
     /// One line for VoiceOver and the inline Lock Screen widget.
-    var summary: String {
+    var summary: String { summary(showsTime: true) }
+
+    /// `summary` without lesson times when the widget's 上課時間 option is off.
+    func summary(showsTime: Bool) -> String {
         switch state {
         case .empty, .expired: return "\(headline)，\(restText)"
         case .inClass:
             guard let current else { return headline }
-            return "\(current.subject) · \(current.endText) 下課"
+            return showsTime ? "\(current.subject) · \(current.endText) 下課" : "\(current.subject) · 上課中"
         case .startingSoon, .beforeClass:
             guard let next else { return headline }
-            if previewsNextDay { return "\(nextDayLabel) \(next.startText) \(next.subject)" }
-            return "第 \(next.period) 節 \(next.subject) · \(next.startText)"
+            if previewsNextDay { return [nextDayLabel, showsTime ? next.startText : nil, next.subject].compactMap { $0 }.joined(separator: " ") }
+            return showsTime ? "第 \(next.period) 節 \(next.subject) · \(next.startText)" : "第 \(next.period) 節 \(next.subject)"
         case .dayDone, .freeDay:
             guard let next else { return restText }
-            return "\(nextDayLabel) \(next.startText) \(next.subject)"
+            return [nextDayLabel, showsTime ? next.startText : nil, next.subject].compactMap { $0 }.joined(separator: " ")
         }
     }
 }
