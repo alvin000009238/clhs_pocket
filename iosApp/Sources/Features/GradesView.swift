@@ -83,10 +83,10 @@ struct GradesView: View {
             tab = 0
         }
         .sensoryFeedback(.selection, trigger: tab)
-        .task(id: "\(report.examValue)#\(creditsRevision)") {
+        // Both reads also re-run once the account and exam list arrive: a cold-launch link asks before either exists.
+        .task(id: "\(report.examValue)#\(creditsRevision)#\(model.account != nil)#\(source.gradeTerms().count)") {
             creditsJson = await model.account?.simulatorCredits(examValue: report.examValue)
         }
-        // Also re-run once the account and exam list arrive: a cold-launch link asks before either exists.
         .task(id: "\(report.examValue)\(report.isLoaded ? "" : "?")#\(model.account != nil)#\(source.gradeTerms().count)") {
             guard !report.isLoaded, !report.examValue.isEmpty, let live = model.account else { return }
             loadingExam = true
