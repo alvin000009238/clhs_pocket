@@ -44,6 +44,23 @@ final class ScheduleWidgetOptionsTests: XCTestCase {
         XCTAssertTrue(staying.agenda.allSatisfy { $0.epochDay == staying.entryDay })
         XCTAssertEqual(staying.restText, "今日課程已結束")
         XCTAssertEqual(staying.dayToggle?.label, "明天", "the finished day can still look ahead")
+        XCTAssertTrue(staying.keepsFinishedDay)
+        XCTAssertEqual(staying.listed, staying.agenda, "the medium widget keeps listing today's lessons")
+        XCTAssertFalse(moving.keepsFinishedDay)
+    }
+
+    func testTimeOffLeavesTimesOutOfTheSummary() throws {
+        let snapshot = try snapshot(at: lessonTime)
+        let glance = snapshot.glance(at: lessonTime, options: ScheduleWidgetOptions())
+        let current = try XCTUnwrap(glance.current)
+        XCTAssertTrue(glance.summary.contains(current.endText))
+        XCTAssertFalse(glance.summary(showsTime: false).contains(current.endText))
+        XCTAssertTrue(glance.summary(showsTime: false).contains(current.subject))
+
+        let after = try self.snapshot(at: afterSchool).glance(at: afterSchool, options: ScheduleWidgetOptions())
+        let next = try XCTUnwrap(after.next)
+        XCTAssertTrue(after.summary.contains(next.startText))
+        XCTAssertFalse(after.summary(showsTime: false).contains(next.startText))
     }
 
     func testTomorrowButtonShowsTheNextSchoolDayAndResetsTheNextDay() throws {
