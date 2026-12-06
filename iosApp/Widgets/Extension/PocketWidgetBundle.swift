@@ -70,7 +70,7 @@ struct ScheduleTimelineProvider: AppIntentTimelineProvider {
         // The gallery preview shows made-up lessons, never the student's.
         let glance = context.isPreview
             ? ScheduleSnapshot.sample(now: now).glance(at: now, options: options)
-            : store.loadAuthorized()?.glance(at: now, options: options, nextDayShownOn: ScheduleWidgetDay.shownOn())
+            : store.loadAuthorized()?.glance(at: now, options: options, nextDayShownOn: Self.nextDayShownOn(in: context))
                 ?? ScheduleGlance(state: .empty, date: now)
         return ScheduleEntry(date: now, glance: glance, options: options)
     }
@@ -82,10 +82,15 @@ struct ScheduleTimelineProvider: AppIntentTimelineProvider {
             // The app reloads timelines whenever it publishes or clears the snapshot.
             return Timeline(entries: [ScheduleEntry(date: now, glance: ScheduleGlance(state: .empty, date: now), options: options)], policy: .never)
         }
-        let shownOn = ScheduleWidgetDay.shownOn()
+        let shownOn = Self.nextDayShownOn(in: context)
         let entries = snapshot.timelineDates(from: now).map {
             ScheduleEntry(date: $0, glance: snapshot.glance(at: $0, options: options, nextDayShownOn: shownOn), options: options)
         }
         return Timeline(entries: entries, policy: snapshot.timelineContinues(from: now) ? .atEnd : .never)
+    }
+
+    /// Only the sizes that show the 今天／明天 button follow it; the others always show today.
+    private static func nextDayShownOn(in context: Context) -> Int64? {
+        context.family == .systemMedium || context.family == .systemLarge ? ScheduleWidgetDay.shownOn() : nil
     }
 }
