@@ -668,6 +668,10 @@ struct ScheduleView: View {
             arrowLongPressed = true
             showsWeekPicker = true
         })
+        // Some iOS versions never deliver the button action after a long press; the next tap must still step.
+        .onChange(of: showsWeekPicker) { _, showing in
+            if !showing { arrowLongPressed = false }
+        }
         .accessibilityHint("長按可選擇週次")
         .accessibilityActions {
             Button("選擇週次") { showsWeekPicker = true }
