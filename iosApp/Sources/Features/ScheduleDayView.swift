@@ -181,7 +181,7 @@ private struct ScheduleDayRow: View {
     let lastPeriod: PocketPeriod
     let cell: PocketScheduleCell?
     let onSelect: (PocketScheduleCell) -> Void
-    @ScaledMetric(relativeTo: .body) private var timeWidth: CGFloat = 52
+    @ScaledMetric(relativeTo: .body) private var timeWidth: CGFloat = 36
 
     private var periodText: String {
         lastPeriod.number == period.number ? "第 \(period.number) 節" : "第 \(period.number)–\(lastPeriod.number) 節"
@@ -215,9 +215,12 @@ private struct ScheduleDayRow: View {
             Text(lastPeriod.number == period.number ? "\(period.number)" : "\(period.number)–\(lastPeriod.number)")
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(PocketColor.onSurface)
-            Text(period.start)
-                .font(.caption)
-                .foregroundStyle(PocketColor.onSurfaceVariant)
+            // The row's trailing edge has the full time; at accessibility sizes it moves here.
+            if typeSize.isAccessibilitySize {
+                Text(timeText)
+                    .font(.caption)
+                    .foregroundStyle(PocketColor.onSurfaceVariant)
+            }
         }
         .monospacedDigit()
         .frame(width: typeSize.isAccessibilitySize ? nil : timeWidth, alignment: .leading)
@@ -292,6 +295,9 @@ private struct ScheduleDayRow: View {
                 .font(.subheadline)
                 .foregroundStyle(PocketColor.onSurfaceVariant)
             Spacer(minLength: 0)
+            if !typeSize.isAccessibilitySize {
+                Text(timeText).font(.caption).monospacedDigit().foregroundStyle(PocketColor.onSurfaceVariant)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

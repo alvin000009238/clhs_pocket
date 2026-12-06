@@ -50,6 +50,8 @@ struct ScheduleSnapshot: Codable, Equatable, Sendable {
         let endText: String
         let colorLight: Int64
         let colorDark: Int64
+        /// Shown only when the widget's 任課教師 option is on; older snapshots have none.
+        var teacher: String? = nil
 
         var start: Date { Date(timeIntervalSince1970: Double(startMillis) / 1000) }
         var end: Date { Date(timeIntervalSince1970: Double(endMillis) / 1000) }
@@ -128,6 +130,19 @@ struct ScheduleGlance: Equatable, Sendable {
     }
 
     var entryDay: Int64?
+
+    /// The widget's 明天 button is showing the next school day instead of today.
+    var previewsNextDay = false
+    /// The widget's 今天／明天 button, when both days have lessons to show.
+    var dayToggle: DayToggle?
+
+    struct DayToggle: Equatable, Hashable, Sendable {
+        /// The school day the button was shown on; the choice resets after it.
+        let day: Int64
+        let label: String
+        /// True for 明天 (move ahead), false for 今天 (go back).
+        let forward: Bool
+    }
 }
 
 extension ScheduleSnapshot {

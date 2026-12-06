@@ -21,6 +21,13 @@ struct ScheduleWidgetView: View {
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
+        // Outside the summary element so VoiceOver can still reach the button.
+        .overlay(alignment: .topTrailing) {
+            if let toggle = glance.dayToggle, family == .systemMedium || family == .systemLarge {
+                DayToggleButton(toggle: toggle)
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            }
+        }
     }
 
     /// The summary, plus the lessons the medium and large layouts list after it.
@@ -102,6 +109,7 @@ private struct Countdown: View {
 
 /// Self-updating countdown; WidgetKit animates it without extra entries.
 private struct LessonClock: View {
+    @Environment(\.scheduleWidgetOptions) private var options
     let glance: ScheduleGlance
     let lesson: ScheduleSnapshot.Lesson
     let ink: Ink
@@ -111,8 +119,8 @@ private struct LessonClock: View {
             if glance.state == .inClass, glance.date < lesson.end {
                 Countdown(from: glance.date, until: lesson.end)
                 Spacer(minLength: 0)
-                Text(lesson.endText).monospacedDigit()
-            } else {
+                if options.showsTime { Text(lesson.endText).monospacedDigit() }
+            } else if options.showsTime {
                 Text(lesson.timeText).monospacedDigit()
             }
         }
@@ -137,9 +145,12 @@ private struct LessonProgress: View {
 
 /// The lesson the widget leads with: status, name, room and time.
 private struct FocusBlock: View {
+    @Environment(\.scheduleWidgetOptions) private var options
     let glance: ScheduleGlance
     let ink: Ink
     var titleSize: CGFloat = 30
+    /// The small widget has no room for the teacher, as on Android.
+    var showsTeacher = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -152,13 +163,22 @@ private struct FocusBlock: View {
                     .minimumScaleFactor(0.6)
                     .padding(.top, 3)
                     .privacySensitive()
-                if !lesson.classroom.isEmpty {
+                if options.showsClassroom, !lesson.classroom.isEmpty {
                     Label(lesson.classroom, systemImage: "mappin.and.ellipse")
                         .labelStyle(TightLabelStyle())
                         .font(.footnote)
                         .foregroundStyle(ink.soft)
                         .lineLimit(1)
                         .padding(.top, 2)
+                        .privacySensitive()
+                }
+                if showsTeacher, options.showsTeacher, let teacher = lesson.teacher, !teacher.isEmpty {
+                    Label(teacher, systemImage: "person")
+                        .labelStyle(TightLabelStyle())
+                        .font(.footnote)
+                        .foregroundStyle(ink.soft)
+                        .lineLimit(1)
+                        .padding(.top, 1)
                         .privacySensitive()
                 }
                 Spacer(minLength: 6)
@@ -201,16 +221,19 @@ private struct TightLabelStyle: LabelStyle {
 }
 
 private struct AgendaRow: View {
+    @Environment(\.scheduleWidgetOptions) private var options
     let lesson: ScheduleSnapshot.Lesson
     let ink: Ink
     var showsRoom = false
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(lesson.startText)
-                .font(.caption.weight(.medium))
-                .monospacedDigit()
-                .foregroundStyle(ink.soft)
+            if options.showsTime {
+                Text(lesson.startText)
+                    .font(.caption.weight(.medium))
+                    .monospacedDigit()
+                    .foregroundStyle(ink.soft)
+            }
             Capsule()
                 .fill(ink.subject(lesson))
                 .frame(width: 4, height: 18)
@@ -222,7 +245,7 @@ private struct AgendaRow: View {
                 .minimumScaleFactor(0.8)
                 .privacySensitive()
             Spacer(minLength: 0)
-            if showsRoom, !lesson.classroom.isEmpty {
+            if showsRoom, options.showsClassroom, !lesson.classroom.isEmpty {
                 Text(lesson.classroom)
                     .font(.caption)
                     .foregroundStyle(ink.soft)
@@ -236,6 +259,32 @@ private struct AgendaRow: View {
 private extension View {
     func pocketWidgetBackground(_ color: Color) -> some View {
         containerBackground(color, for: .widget)
+    }
+}
+
+/// 今天／明天: flips which school day the medium and large widgets list.
+private struct DayToggleButton: View {
+    let toggle: ScheduleGlance.DayToggle
+
+    var body: some View {
+        InkReader { ink in
+            Button(intent: ToggleScheduleWidgetDayIntent(day: toggle.day)) {
+                HStack(spacing: 2) {
+                    if !toggle.forward { Image(systemName: "chevron.left").imageScale(.small) }
+                    Text(toggle.label)
+                    if toggle.forward { Image(systemName: "chevron.right").imageScale(.small) }
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(ink.fullColor ? PocketColor.onSecondaryContainer : .primary)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 26)
+                .background(ink.fullColor ? PocketColor.secondaryContainer : Color.primary.opacity(0.14), in: .capsule)
+                .contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+            .widgetAccentable()
+            .accessibilityLabel(toggle.forward ? "顯示\(toggle.label)的課" : "回到今天的課")
+        }
     }
 }
 
@@ -258,12 +307,14 @@ private struct MediumScheduleView: View {
     var body: some View {
         InkReader { ink in
             HStack(spacing: 14) {
-                FocusBlock(glance: glance, ink: ink)
+                FocusBlock(glance: glance, ink: ink, showsTeacher: true)
                 if glance.focus != nil {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("接下來")
+                        Text(glance.previewsNextDay ? "\(glance.nextDayLabel)接著" : "接下來")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(ink.soft)
+                            // Leaves the corner to the 今天／明天 button.
+                            .frame(minHeight: glance.dayToggle == nil ? nil : 22, alignment: .center)
                         let rows = Array(glance.following.prefix(3))
                         if rows.isEmpty {
                             Spacer(minLength: 0)
@@ -306,13 +357,19 @@ private struct LargeScheduleView: View {
                     Text(title)
                         .font(PocketFont.display(22, relativeTo: .title2))
                         .foregroundStyle(ink.body)
+                    if glance.dayToggle != nil, !glance.weekLabel.isEmpty {
+                        Text(glance.weekLabel)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(ink.bodySoft)
+                    }
                     Spacer(minLength: 8)
-                    if !glance.weekLabel.isEmpty {
+                    if glance.dayToggle == nil, !glance.weekLabel.isEmpty {
                         Text(glance.weekLabel)
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(ink.bodySoft)
                     }
                 }
+                .frame(minHeight: glance.dayToggle == nil ? nil : 28)
                 if glance.agenda.isEmpty {
                     FocusBlock(glance: glance, ink: ink)
                 } else {
@@ -335,6 +392,7 @@ private struct LargeScheduleView: View {
 }
 
 private struct LargeRow: View {
+    @Environment(\.scheduleWidgetOptions) private var options
     let lesson: ScheduleSnapshot.Lesson
     let glance: ScheduleGlance
     let ink: Ink
@@ -343,13 +401,21 @@ private struct LargeRow: View {
     private var isNext: Bool { glance.current == nil && glance.next?.id == lesson.id }
     private var isOver: Bool { lesson.end <= glance.date }
 
+    private var detail: String {
+        [options.showsTeacher ? lesson.teacher ?? "" : "", options.showsClassroom ? lesson.classroom : ""]
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+
     var body: some View {
         HStack(spacing: 10) {
-            Text(lesson.startText)
-                .font(.caption.weight(.medium))
-                .monospacedDigit()
-                .foregroundStyle(isCurrent ? ink.strong : ink.bodySoft)
-                .frame(width: 40, alignment: .leading)
+            if options.showsTime {
+                Text(lesson.startText)
+                    .font(.caption.weight(.medium))
+                    .monospacedDigit()
+                    .foregroundStyle(isCurrent ? ink.strong : ink.bodySoft)
+                    .frame(width: 40, alignment: .leading)
+            }
             Capsule()
                 .fill(ink.subject(lesson))
                 .frame(width: 4)
@@ -366,8 +432,8 @@ private struct LargeRow: View {
                 Countdown(from: glance.date, until: lesson.end)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(ink.strong)
-            } else if !lesson.classroom.isEmpty {
-                Text(lesson.classroom)
+            } else if !detail.isEmpty {
+                Text(detail)
                     .font(.caption)
                     .foregroundStyle(ink.bodySoft)
                     .lineLimit(1)
@@ -392,11 +458,17 @@ private struct LargeRow: View {
 // MARK: - Lock Screen
 
 private struct RectangularAccessoryView: View {
+    @Environment(\.scheduleWidgetOptions) private var options
     let glance: ScheduleGlance
 
     private func detail(for lesson: ScheduleSnapshot.Lesson) -> String {
-        let time = glance.state == .inClass ? "\(lesson.endText) 下課" : lesson.timeText
-        return [time, lesson.classroom].filter { !$0.isEmpty }.joined(separator: " · ")
+        let time = !options.showsTime ? "" : glance.state == .inClass ? "\(lesson.endText) 下課" : lesson.timeText
+        let teacher = options.showsTeacher ? lesson.teacher ?? "" : ""
+        let place = options.showsClassroom ? lesson.classroom : ""
+        // Three facts do not fit one Lock Screen line; the teacher yields to the time.
+        return [time, place, time.isEmpty || place.isEmpty ? teacher : ""]
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
     }
 
     var body: some View {
@@ -409,10 +481,13 @@ private struct RectangularAccessoryView: View {
                     .font(.headline)
                     .privacySensitive()
                 // Vibrant rendering flattens a progress bar's fill and track, so the third line is text.
-                Text(detail(for: lesson))
-                    .font(.caption)
-                    .monospacedDigit()
-                    .privacySensitive()
+                let detail = detail(for: lesson)
+                if !detail.isEmpty {
+                    Text(detail)
+                        .font(.caption)
+                        .monospacedDigit()
+                        .privacySensitive()
+                }
             } else {
                 Text(glance.restText).font(.caption)
             }

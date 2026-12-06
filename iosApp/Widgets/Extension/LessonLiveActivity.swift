@@ -48,6 +48,7 @@ struct LessonLiveActivity: Widget {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        LessonActivityActions(foreground: .white, fill: .white.opacity(0.14))
                     }
                     .padding(.horizontal, 6)
                     .padding(.top, 4)
@@ -135,6 +136,35 @@ private struct PeriodBadge: View {
     }
 }
 
+/// 暫停一日 (today's reminders off and this activity ended, through the app) and 開啟課表.
+private struct LessonActivityActions: View {
+    let foreground: Color
+    let fill: Color
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(intent: SetCoursePauseIntent(value: true)) {
+                chip("暫停一日", systemImage: "bell.slash")
+            }
+            .accessibilityHint("今天不再提醒上課，並結束這則即時動態")
+            Link(destination: PocketPlatformID.scheduleLink) {
+                chip("開啟課表", systemImage: "calendar")
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func chip(_ title: String, systemImage: String) -> some View {
+        Label(title, systemImage: systemImage)
+            .font(.footnote.weight(.semibold))
+            .lineLimit(1)
+            .foregroundStyle(foreground)
+            .frame(maxWidth: .infinity, minHeight: 34)
+            .background(fill, in: .capsule)
+            .contentShape(.capsule)
+    }
+}
+
 private struct LessonLockScreenView: View {
     let state: LessonActivityAttributes.ContentState
     let phase: LessonActivityPhase
@@ -183,9 +213,14 @@ private struct LessonLockScreenView: View {
             .foregroundStyle(PocketColor.onPrimaryContainer.opacity(0.85))
             .lineLimit(1)
             .padding(.top, 8)
+            LessonActivityActions(
+                foreground: PocketColor.onPrimaryContainer,
+                fill: PocketColor.onPrimaryContainer.opacity(0.1)
+            )
+            .padding(.top, 10)
         }
         .padding(.horizontal, 18)
-        .padding(.vertical, 14)
+        .padding(.vertical, 12)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 }

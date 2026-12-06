@@ -11,6 +11,8 @@ struct PocketWidgetBundle: WidgetBundle {
     var body: some Widget {
         ScheduleWidget()
         LessonLiveActivity()
+        OpenScheduleControl()
+        CoursePauseControl()
     }
 }
 
@@ -27,8 +29,14 @@ enum WidgetFonts {
 
 struct ScheduleWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: PocketPlatformID.scheduleWidgetKind, provider: ScheduleTimelineProvider()) { entry in
+        // Same kind as the former static widget, so placed widgets carry over with the defaults.
+        AppIntentConfiguration(
+            kind: PocketPlatformID.scheduleWidgetKind,
+            intent: ScheduleWidgetConfigurationIntent.self,
+            provider: ScheduleTimelineProvider()
+        ) { entry in
             ScheduleWidgetView(glance: entry.glance)
+                .environment(\.scheduleWidgetOptions, entry.options)
                 .widgetURL(PocketPlatformID.scheduleLink)
         }
         .configurationDisplayName("課表")
@@ -43,33 +51,41 @@ struct ScheduleWidget: Widget {
 struct ScheduleEntry: TimelineEntry {
     let date: Date
     let glance: ScheduleGlance
+    var options = ScheduleWidgetOptions()
 }
 
-/// Reads the App Group snapshot and its authority metadata and nothing else: no network, Keychain
-/// or shared defaults. Without a current authority it shows the signed-out empty state.
+/// Reads the App Group snapshot, its authority metadata and the 今天／明天 flag and nothing else:
+/// no network or Keychain. Without a current authority it shows the signed-out empty state.
 /// Entries fall on the boundaries the shared resolver chose.
-struct ScheduleTimelineProvider: TimelineProvider {
+struct ScheduleTimelineProvider: AppIntentTimelineProvider {
     var store = ScheduleSnapshotStore.shared
 
     func placeholder(in context: Context) -> ScheduleEntry {
         ScheduleEntry(date: .now, glance: store.authorizedGlance(at: .now))
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (ScheduleEntry) -> Void) {
+    func snapshot(for configuration: ScheduleWidgetConfigurationIntent, in context: Context) async -> ScheduleEntry {
         let now = Date()
+        let options = configuration.options
         // The gallery preview shows made-up lessons, never the student's.
-        let glance = context.isPreview ? ScheduleSnapshot.sample(now: now).glance(at: now) : store.authorizedGlance(at: now)
-        completion(ScheduleEntry(date: now, glance: glance))
+        let glance = context.isPreview
+            ? ScheduleSnapshot.sample(now: now).glance(at: now, options: options)
+            : store.loadAuthorized()?.glance(at: now, options: options, nextDayShownOn: ScheduleWidgetDay.shownOn())
+                ?? ScheduleGlance(state: .empty, date: now)
+        return ScheduleEntry(date: now, glance: glance, options: options)
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<ScheduleEntry>) -> Void) {
+    func timeline(for configuration: ScheduleWidgetConfigurationIntent, in context: Context) async -> Timeline<ScheduleEntry> {
         let now = Date()
+        let options = configuration.options
         guard let snapshot = store.loadAuthorized() else {
             // The app reloads timelines whenever it publishes or clears the snapshot.
-            completion(Timeline(entries: [ScheduleEntry(date: now, glance: ScheduleGlance(state: .empty, date: now))], policy: .never))
-            return
+            return Timeline(entries: [ScheduleEntry(date: now, glance: ScheduleGlance(state: .empty, date: now), options: options)], policy: .never)
         }
-        let entries = snapshot.timelineDates(from: now).map { ScheduleEntry(date: $0, glance: snapshot.glance(at: $0)) }
-        completion(Timeline(entries: entries, policy: snapshot.timelineContinues(from: now) ? .atEnd : .never))
+        let shownOn = ScheduleWidgetDay.shownOn()
+        let entries = snapshot.timelineDates(from: now).map {
+            ScheduleEntry(date: $0, glance: snapshot.glance(at: $0, options: options, nextDayShownOn: shownOn), options: options)
+        }
+        return Timeline(entries: entries, policy: snapshot.timelineContinues(from: now) ? .atEnd : .never)
     }
 }

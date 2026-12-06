@@ -13,7 +13,7 @@ final class PocketPlatformCoordinator: NSObject {
 
     var data: PlatformDataProviding = UnavailablePlatformData()
     let settings = PlatformSettings.shared
-    let notifications = PocketNotificationCenter()
+    let notifications = PocketNotificationCenter(pauseMirror: CoursePause.defaults)
     var store = ScheduleSnapshotStore.shared
     private let defaults = UserDefaults.standard
 
@@ -89,6 +89,7 @@ final class PocketPlatformCoordinator: NSObject {
     /// Must run before the app finishes launching (BGTaskScheduler requirement).
     func didFinishLaunching() {
         UNUserNotificationCenter.current().delegate = self
+        CoursePauseHandler.apply = { paused in await PocketPlatformCoordinator.shared.setCoursePause(paused) }
         SystemNotificationScheduler.registerCategories()
         // The handler is main-actor code, so it is delivered on the main queue: iOS would otherwise
         // call it on a background queue, where Swift 6 aborts a main-actor closure. The expiration
@@ -374,6 +375,21 @@ final class PocketPlatformCoordinator: NSObject {
         guard isSignedIn, let capability, notifications.capabilities.isValid(capability, now: now) else { return }
         await notifications.pauseCourseRemindersForToday(now: now)
         await LessonActivityController.endAll()
+    }
+
+    /// The Live Activity's 暫停一日 and the Control Center toggle. The intent already required an
+    /// unlocked device; signed out there is nothing to pause. Turning it off lets the next
+    /// refresh schedule today's reminders again (it keeps the app lock's rules).
+    func setCoursePause(_ paused: Bool, now: Date = Date()) async {
+        guard isSignedIn else { return }
+        if paused {
+            await notifications.pauseCourseRemindersForToday(now: now)
+            await LessonActivityController.endAll()
+        } else {
+            guard notifications.isCoursePaused(at: now) else { return }
+            notifications.coursePausedUntilMillis = 0
+            await refresh(deviceNow: now)
+        }
     }
 }
 

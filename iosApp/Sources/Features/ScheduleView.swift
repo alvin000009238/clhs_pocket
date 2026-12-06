@@ -77,13 +77,20 @@ struct ScheduleView: View {
         let schedule = currentSchedule
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Picker("課表範圍", selection: $showsSemester) {
-                    Text("本週").tag(false)
-                    Text("學期").tag(true)
+                HStack(spacing: 10) {
+                    Picker("課表範圍", selection: $showsSemester) {
+                        Text("本週").tag(false)
+                        Text("學期").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 360)
+                    .accessibilityIdentifier("schedule-scope")
+                    Spacer(minLength: 0)
+                    displayModeButton
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
                 }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 360)
-                .accessibilityIdentifier("schedule-scope")
 
                 header(schedule)
 
@@ -630,7 +637,6 @@ struct ScheduleView: View {
                             .disabled(!canStepWeek(1))
                             .accessibilityIdentifier("schedule-next-week")
                     }
-                    displayModeButton
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.bordered)

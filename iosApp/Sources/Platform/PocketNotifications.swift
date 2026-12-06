@@ -1,6 +1,7 @@
 import Foundation
 import PocketShared
 @preconcurrency import UserNotifications
+import WidgetKit
 
 /// A local notification in platform-neutral form, so scheduling can be tested
 /// without the system notification centre.
@@ -171,15 +172,19 @@ final class PocketNotificationCenter {
     let scheduler: NotificationScheduling
     let capabilities: NotificationCapabilityStore
     private let defaults: UserDefaults
+    /// App Group copy of the pause for the Control Center toggle; nil in tests.
+    private let pauseMirror: UserDefaults?
 
     init(
         scheduler: NotificationScheduling = SystemNotificationScheduler(),
         capabilities: NotificationCapabilityStore = NotificationCapabilityStore(),
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        pauseMirror: UserDefaults? = nil
     ) {
         self.scheduler = scheduler
         self.capabilities = capabilities
         self.defaults = defaults
+        self.pauseMirror = pauseMirror
     }
 
     private func request(for planned: PlannedNotification) -> PocketNotificationRequest? {
@@ -205,7 +210,16 @@ final class PocketNotificationCenter {
     /// End of the "暫停一日" pause, or 0 when course reminders are not paused.
     var coursePausedUntilMillis: Int64 {
         get { Int64(defaults.double(forKey: Self.coursePausedUntilKey)) }
-        set { defaults.set(Double(newValue), forKey: Self.coursePausedUntilKey) }
+        set {
+            defaults.set(Double(newValue), forKey: Self.coursePausedUntilKey)
+            mirrorPause(newValue)
+        }
+    }
+
+    private func mirrorPause(_ until: Int64?) {
+        guard let pauseMirror else { return }
+        if let until { pauseMirror.set(Double(until), forKey: CoursePause.key) } else { pauseMirror.removeObject(forKey: CoursePause.key) }
+        ControlCenter.shared.reloadControls(ofKind: CoursePause.controlKind)
     }
 
     func isCoursePaused(at date: Date) -> Bool { date.epochMillis < coursePausedUntilMillis }
@@ -300,6 +314,7 @@ final class PocketNotificationCenter {
         await scheduler.removeAll()
         capabilities.revokeAll()
         defaults.removeObject(forKey: Self.coursePausedUntilKey)
+        mirrorPause(nil)
     }
 
     /// Delete-all: unlike a sign-out, no announcement baseline may remain either.
