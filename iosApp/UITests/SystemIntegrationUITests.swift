@@ -99,17 +99,22 @@ final class SystemIntegrationUITests: XCTestCase {
 
         // 繼續編輯 keeps the draft and drops the link.
         XCUIDevice.shared.system.open(URL(string: "clhspocket://grades")!)
-        let keep = app.buttons["editor-keep"].firstMatch
-        XCTAssertTrue(keep.waitForExistence(timeout: 10), "a link closed an editor with unsaved changes without asking")
+        let discard = app.buttons["editor-discard"].firstMatch
+        XCTAssertTrue(discard.waitForExistence(timeout: 10), "a link closed an editor with unsaved changes without asking")
         capture("link-discard-prompt")
-        keep.tap()
-        XCTAssertTrue(waitUntil { !keep.exists })
+        // A compact confirmation drops its cancel button; tapping outside it is 繼續編輯.
+        let keep = app.buttons["editor-keep"].firstMatch
+        if keep.exists, keep.isHittable {
+            keep.tap()
+        } else {
+            app.navigationBars["新增行程"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(waitUntil { !discard.exists })
         XCTAssertEqual(field.value as? String, "草稿")
         XCTAssertFalse(app.descendants(matching: .any)["exam-picker"].exists)
 
         // 捨棄變更 closes the editor, then follows the link.
         XCUIDevice.shared.system.open(URL(string: "clhspocket://grades")!)
-        let discard = app.buttons["editor-discard"].firstMatch
         XCTAssertTrue(discard.waitForExistence(timeout: 10))
         discard.tap()
         XCTAssertTrue(waitUntil { !field.exists })
@@ -120,7 +125,8 @@ final class SystemIntegrationUITests: XCTestCase {
         launch()
         XCUIDevice.shared.press(.home)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let icon = springboard.icons["壢中 Pocket"].firstMatch
+        // A placed widget carries the app's name too; long-pressing it opens the widget menu instead.
+        let icon = springboard.icons.matching(NSPredicate(format: "identifier == %@ AND NOT (value == %@)", "壢中 Pocket", "Widget")).firstMatch
         guard icon.waitForExistence(timeout: 5) else { throw XCTSkip("the app icon is not on the first Home Screen page") }
         icon.press(forDuration: 1.2)
         let action = springboard.buttons["新增個人行程"].firstMatch
