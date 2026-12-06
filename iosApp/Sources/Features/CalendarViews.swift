@@ -8,6 +8,10 @@ import SwiftUI
 struct CalendarListView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var monthRotor
+    @Namespace private var agendaRotor
     @State private var pageWidth: CGFloat = 0
     @Environment(\.openURL) private var openURL
     @State private var mode = 0
@@ -25,16 +29,23 @@ struct CalendarListView: View {
     private var today: Date { SchoolCalendar.startOfDay(model.now) }
     private var selectedDay: Date { selected ?? today }
     private var month: Date { shownMonth ?? monthStart(selectedDay) }
+    private var usesDayPane: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad && sizeClass == .regular
+            && pageWidth >= 740 && !dynamicType.isAccessibilitySize
+    }
+    private var usesDuoColumns: Bool {
+        UIDevice.current.userInterfaceIdiom == .phone && (sizeClass == .regular || pageWidth >= 700) && mode == 0
+    }
 
     private func monthStart(_ date: Date) -> Date {
         let parts = SchoolCalendar.components(date)
         return SchoolCalendar.date(year: parts.year, month: parts.month, day: 1)
     }
 
-    private func select(_ day: Date) {
+    private func select(_ day: Date, scrollAgenda: Bool = true) {
         selected = SchoolCalendar.startOfDay(day)
         shownMonth = monthStart(day)
-        agendaTarget = selected
+        if scrollAgenda { agendaTarget = selected }
     }
 
     /// Pages the month and keeps the selected day number inside it.
@@ -52,7 +63,7 @@ struct CalendarListView: View {
         Group {
             if !search.isEmpty {
                 ScrollView { searchResults(items, query: search).pocketPage() }
-            } else if (sizeClass == .regular || pageWidth >= 700) && mode == 0 {
+            } else if usesDayPane || usesDuoColumns {
                 sideBySide(items)
             } else if mode == 1 {
                 VStack(spacing: 0) {
@@ -77,14 +88,12 @@ struct CalendarListView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
         .background(PocketColor.background.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom) {
-            if search.isEmpty && !model.personalCalendar.readFailed { addButton }
-        }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜尋行事曆")
         .navigationTitle("行事曆")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if search.isEmpty && !model.personalCalendar.readFailed { addButton }
                 Menu("更多", systemImage: "ellipsis") {
                     Button("回到今天", systemImage: "calendar.badge.clock") { select(today) }
                     Button("Google 行事曆", systemImage: "safari") {
@@ -123,7 +132,7 @@ struct CalendarListView: View {
 
     private func setCollapsed(_ collapsed: Bool) {
         guard collapsed != monthCollapsed else { return }
-        withAnimation(.snappy) { monthCollapsed = collapsed }
+        withAnimation(reduceMotion ? nil : .snappy) { monthCollapsed = collapsed }
     }
 
     private var modePicker: some View {
@@ -148,20 +157,10 @@ struct CalendarListView: View {
 
     private var addButton: some View {
         let parts = SchoolCalendar.components(selectedDay)
-        return Button {
+        return Button("於 \(parts.month)月\(parts.day)日新增", systemImage: "plus") {
             editor = .init(event: nil, day: selectedDay)
-        } label: {
-            Label("於 \(parts.month)月\(parts.day)日新增", systemImage: "plus")
-                .font(.body.weight(.semibold))
-                .padding(.horizontal, 20)
-                .padding(.vertical, 14)
-                .foregroundStyle(PocketColor.onPrimaryContainer)
-                .background(PocketColor.primaryContainer, in: .capsule)
         }
-        .buttonStyle(.plain)
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.horizontal, 20)
-        .padding(.bottom, 8)
+        .labelStyle(.iconOnly)
         .accessibilityIdentifier("calendar-add")
     }
 
@@ -173,42 +172,12 @@ struct CalendarListView: View {
         let weeks = days.count / 7
         let selectedWeek = days.firstIndex(of: selectedDay).map { $0 / 7 }
         let shownWeeks = collapsible && monthCollapsed && selectedWeek != nil ? [selectedWeek!] : Array(0..<weeks)
+        let eventDays = shownWeeks.flatMap { days[$0 * 7..<$0 * 7 + 7] }.filter {
+            !CalendarAgenda.items(items, on: $0).isEmpty
+        }
         return PocketCard(padding: 12) {
             VStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    Button { jumping = true } label: {
-                        HStack(spacing: 4) {
-                            Text("\(String(parts.year)) 年 \(parts.month) 月")
-                                .font(PocketFont.cardTitle)
-                                .monospacedDigit()
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.6)
-                                .contentTransition(.numericText())
-                            Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).accessibilityHidden(true)
-                        }
-                        .foregroundStyle(PocketColor.onSurface)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(String(parts.year)) 年 \(parts.month) 月")
-                    .accessibilityHint("選擇日期")
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("calendar-title")
-                    Spacer(minLength: 4)
-                    if selectedDay != today {
-                        Button("回到今天") { select(today) }
-                            .font(.subheadline.weight(.medium))
-                            .accessibilityIdentifier("calendar-today")
-                    }
-                    Group {
-                        Button("上個月", systemImage: "chevron.left") { step(-1) }
-                            .accessibilityIdentifier("calendar-previous")
-                        Button("下個月", systemImage: "chevron.right") { step(1) }
-                            .accessibilityIdentifier("calendar-next")
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.circle)
-                }
+                monthHeader("\(String(parts.year)) 年 \(parts.month) 月")
                 HStack(spacing: 0) {
                     ForEach(CalendarAgenda.weekdayNames, id: \.self) { name in
                         Text(name)
@@ -223,14 +192,65 @@ struct CalendarListView: View {
                         weekRow(Array(days[week * 7..<week * 7 + 7]), month: parts.month, items: items)
                     }
                 }
+                .accessibilityRotor("有行程的日子") {
+                    ForEach(eventDays, id: \.self) { day in
+                        AccessibilityRotorEntry(Text(CalendarAgenda.header(day)), id: day, in: monthRotor)
+                    }
+                }
                 .contentShape(.rect)
                 .gesture(
                     DragGesture(minimumDistance: 30).onEnded { value in
                         guard abs(value.translation.width) > abs(value.translation.height) * 1.5,
                               abs(value.translation.width) > 50 else { return }
-                        withAnimation(.snappy) { step(value.translation.width < 0 ? 1 : -1) }
+                        withAnimation(reduceMotion ? nil : .snappy) { step(value.translation.width < 0 ? 1 : -1) }
                     }
                 )
+            }
+        }
+    }
+
+    private func monthHeader(_ title: String) -> some View {
+        let date = Button { jumping = true } label: {
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(PocketFont.cardTitle)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).accessibilityHidden(true)
+            }
+            .foregroundStyle(PocketColor.onSurface)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityHint("選擇日期")
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("calendar-title")
+
+        let controls = HStack(spacing: 8) {
+            if selectedDay != today {
+                Button("回到今天") { select(today) }
+                    .font(.subheadline.weight(.medium))
+                    .accessibilityIdentifier("calendar-today")
+            }
+            Group {
+                Button("上個月", systemImage: "chevron.left") { step(-1) }
+                    .accessibilityIdentifier("calendar-previous")
+                Button("下個月", systemImage: "chevron.right") { step(1) }
+                    .accessibilityIdentifier("calendar-next")
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.circle)
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                date.fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 4)
+                controls.fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                date
+                controls.frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
     }
@@ -290,6 +310,7 @@ struct CalendarListView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(CalendarAgenda.spokenLabel(day, isToday: isToday, items: items))
+        .accessibilityRotorEntry(id: day, in: monthRotor)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("day-\(SchoolCalendar.key(day))")
     }
@@ -330,79 +351,156 @@ struct CalendarListView: View {
         }
     }
 
-    /// Month and agenda side by side; on iOS 27.1 an ArrangementView keeps both off the fold.
     @ViewBuilder
     private func sideBySide(_ items: [CalendarItem]) -> some View {
-        let month = ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                modePicker
+        let leading = VStack(spacing: 0) {
+            modePicker.padding(.top, 12).padding(.bottom, 8)
+            if mode == 0 {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        readFailure
+                        monthCard(items)
+                        if !usesDayPane { dayList(items) }
+                    }
+                    .padding(.bottom, 24)
+                }
+                .refreshable { await refresh() }
+            } else {
                 readFailure
-                monthCard(items)
-                dayList(items)
+                agendaList(items, selectsDay: true)
+                    .refreshable { await refresh() }
             }
-            .padding(.vertical, 16)
         }
-        .refreshable { await refresh() }
+        let trailing = dayPane(items)
         #if canImport(SwiftUICore, _version: 8.0.85)
-        if #available(iOS 27.1, *) {
+        if #available(iOS 27.1, *), usesDuoColumns {
             ArrangementView {
-                month.padding(.horizontal, 20)
+                leading.padding(.horizontal, 20)
             } secondary: {
-                agendaList(items).refreshable { await refresh() }.padding(.horizontal, 20)
+                trailing.padding(.horizontal, 20)
             }
             .arrangementViewStyle(.split.axes(.horizontal))
         } else {
-            columns(month, items)
+            columns(leading, trailing)
         }
         #else
-        columns(month, items)
+        columns(leading, trailing)
         #endif
     }
 
-    private func columns(_ month: some View, _ items: [CalendarItem]) -> some View {
-        HStack(alignment: .top, spacing: 20) {
-            month.frame(maxWidth: 520)
-            agendaList(items).refreshable { await refresh() }.frame(maxWidth: .infinity)
+    private func columns(_ leading: some View, _ trailing: some View) -> some View {
+        PocketFoldRow(spacing: 20) {
+            leading.frame(maxWidth: min(500, pageWidth * 0.52))
+        } trailing: {
+            trailing.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .padding(.horizontal, 20)
     }
 
-    private func agendaList(_ items: [CalendarItem]) -> some View {
+    @ViewBuilder
+    private func dayPane(_ items: [CalendarItem]) -> some View {
+        if usesDayPane {
+            ScrollView {
+                dayList(items)
+                    .frame(maxWidth: 640, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 12)
+                    .padding(.bottom, 24)
+            }
+            .accessibilityIdentifier("calendar-day-pane")
+            .refreshable { await refresh() }
+        } else {
+            agendaList(items).refreshable { await refresh() }
+        }
+    }
+
+    private func agendaList(_ items: [CalendarItem], selectsDay: Bool = false) -> some View {
         let days = CalendarAgenda.agenda(items, including: today)
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12, pinnedViews: .sectionHeaders) {
                     ForEach(days, id: \.day) { entry in
-                        Section {
-                            CalendarItemRows(items: entry.items, day: entry.day) { detail = $0 }
-                        } header: {
-                            HStack(spacing: 8) {
-                                Text(CalendarAgenda.header(entry.day))
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(entry.day == today ? PocketColor.primary : PocketColor.onSurface)
-                                if entry.day == today {
-                                    Text("今天").font(.caption.weight(.semibold)).foregroundStyle(PocketColor.primary)
+                        Group {
+                            if selectsDay {
+                                agendaDayButton(entry.day, items: entry.items)
+                            } else {
+                                Section {
+                                    CalendarItemRows(items: entry.items, day: entry.day) { detail = $0 }
+                                } header: {
+                                    agendaHeader(entry.day)
+                                        .padding(.vertical, 6)
+                                        .padding(.horizontal, 4)
+                                        .background(PocketColor.background)
+                                        .accessibilityElement(children: .combine)
+                                        .accessibilityAddTraits(.isHeader)
+                                        .accessibilityRotorEntry(id: entry.day, in: agendaRotor)
                                 }
-                                Spacer()
                             }
-                            .padding(.vertical, 6)
-                            .padding(.horizontal, 4)
-                            .background(PocketColor.background)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityAddTraits(.isHeader)
                         }
                         .id(SchoolCalendar.key(entry.day))
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.top, 12)
+                .padding(.bottom, 24)
+            }
+            .accessibilityRotor("有行程的日子") {
+                ForEach(days.filter { !$0.items.isEmpty }, id: \.day) { entry in
+                    AccessibilityRotorEntry(Text(CalendarAgenda.header(entry.day)), id: entry.day, in: agendaRotor) {
+                        proxy.scrollTo(SchoolCalendar.key(entry.day), anchor: .top)
+                    }
+                }
             }
             .accessibilityIdentifier("calendar-agenda")
-            .onAppear { proxy.scrollTo(SchoolCalendar.key(agendaTarget ?? today), anchor: .top) }
+            .onAppear {
+                if let first = days.first(where: { $0.day >= selectedDay }) {
+                    proxy.scrollTo(SchoolCalendar.key(first.day), anchor: .top)
+                }
+            }
             .onChange(of: agendaTarget) { _, target in
                 guard let target else { return }
                 let key = days.first { $0.day >= target }.map { SchoolCalendar.key($0.day) }
-                if let key { withAnimation(.snappy) { proxy.scrollTo(key, anchor: .top) } }
+                if let key { withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo(key, anchor: .top) } }
+            }
+        }
+    }
+
+    private func agendaDayButton(_ day: Date, items: [CalendarItem]) -> some View {
+        let selected = day == selectedDay
+        let summary = items.isEmpty ? "沒有行程" : items.map(\.title).joined(separator: "、")
+        return Button { select(day, scrollAgenda: false) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                agendaHeader(day, selected: selected)
+                Text(summary)
+                    .font(.footnote)
+                    .foregroundStyle(PocketColor.onSurfaceVariant)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(.vertical, 10)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(selected ? PocketColor.primaryContainer : PocketColor.surfaceLow, in: .rect(cornerRadius: 14))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityRotorEntry(id: day, in: agendaRotor)
+        .accessibilityIdentifier("agenda-day-\(SchoolCalendar.key(day))")
+    }
+
+    private func agendaHeader(_ day: Date, selected: Bool = false) -> some View {
+        HStack(spacing: 8) {
+            Text(CalendarAgenda.header(day))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(day == today || selected ? PocketColor.primary : PocketColor.onSurface)
+            if day == today {
+                Text("今天").font(.caption.weight(.semibold)).foregroundStyle(PocketColor.primary)
+            }
+            Spacer()
+            if selected {
+                Image(systemName: "checkmark").foregroundStyle(PocketColor.primary).accessibilityHidden(true)
             }
         }
     }
