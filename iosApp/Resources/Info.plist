@@ -23,6 +23,45 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>com.clhs.pocket.ios.screen</string>
+	</array>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.clhs.pocket.ios.quick.schedule</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>課表</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>calendar</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.clhs.pocket.ios.quick.announcements</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>公告</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>megaphone</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.clhs.pocket.ios.quick.calendar</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>行事曆</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>calendar.badge.clock</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.clhs.pocket.ios.quick.new-event</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>新增個人行程</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>calendar.badge.plus</string>
+		</dict>
+	</array>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIBackgroundModes</key>

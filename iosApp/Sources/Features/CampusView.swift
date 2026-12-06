@@ -118,6 +118,7 @@ private struct SchoolSystemCard: View {
             .contentShape(.rect(cornerRadius: PocketMetrics.cardRadius, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pocketHover()
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("campus-school-system")
@@ -216,6 +217,7 @@ private struct PinnedAnnouncementCard: View {
             .contentShape(.rect(cornerRadius: 32, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pocketHover(radius: 32)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("campus-pinned")
     }
@@ -261,6 +263,7 @@ private struct CampusShortcut: View {
             .contentShape(.rect(cornerRadius: PocketMetrics.cardRadius, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pocketHover()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("campus-\(title)")
     }
@@ -312,6 +315,7 @@ struct AnnouncementRows: View {
                 .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                .pocketHover(radius: PocketMetrics.innerRadius)
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(item.isUnread ? "未讀" : "")
                 .accessibilityIdentifier("announcement-\(item.id)")

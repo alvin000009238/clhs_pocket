@@ -250,6 +250,7 @@ final class PocketPlatformCoordinator: NSObject {
         // Revoked first: the widget stops showing the lessons even if the file cannot be deleted.
         try? store.revoke()
         let snapshot = Result { try store.clear() }
+        PocketSpotlight.removeAll()
         WidgetCenter.shared.reloadAllTimelines()
         await notifications.removeEverything()
         await LessonActivityController.endAll()
@@ -319,9 +320,10 @@ final class PocketPlatformCoordinator: NSObject {
             planned = PocketPlatform.shared.demoGradeNotification(nowMillis: now.epochMillis, settings: shared)
         case .announcement:
             let latest = data.announcementHeadlines(at: PlatformClock.scheduleNow(deviceNow: now)) ?? []
+            let seen = Array(latest.dropFirst().map(\.id))
             planned = PocketPlatform.shared.announcementPlan(
-                seenIds: Array(latest.dropFirst().map(\.id)), latest: latest, nowMillis: now.epochMillis, settings: shared
-            ).notification
+                seenIds: seen, latest: latest, nowMillis: now.epochMillis, settings: shared
+            ).notification?.opening(.announcement(fresh: latest, seen: seen))
         }
         guard let planned else { return }
         await notifications.deliver(PlannedNotification(
@@ -338,6 +340,19 @@ final class PocketPlatformCoordinator: NSObject {
     func handle(url: URL) {
         guard let link = PocketDeepLink(url: url) else { return }
         route(link)
+    }
+
+    /// Siri's 新增個人行程 with what was said, taken by the editor 行事曆 opens.
+    private var personalEventPrefill: PersonalEventPrefill?
+
+    func openPersonalEvent(_ prefill: PersonalEventPrefill) {
+        personalEventPrefill = prefill
+        route(.newPersonalEvent)
+    }
+
+    func takePersonalEventPrefill() -> PersonalEventPrefill? {
+        defer { personalEventPrefill = nil }
+        return personalEventPrefill
     }
 
     private func route(_ link: PocketDeepLink) {
@@ -435,5 +450,15 @@ final class PocketAppDelegate: NSObject, UIApplicationDelegate {
     ) -> Bool {
         PocketPlatformCoordinator.shared.didFinishLaunching()
         return true
+    }
+
+    /// The SwiftUI scene keeps its own delegate; this one only adds Home Screen Quick Actions.
+    func application(
+        _ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+        if connectingSceneSession.role == .windowApplication { configuration.delegateClass = PocketSceneDelegate.self }
+        return configuration
     }
 }

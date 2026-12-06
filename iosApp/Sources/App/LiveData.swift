@@ -311,7 +311,7 @@ final class LiveDataController {
     /// student stays in memory, in the Keychain or in the cache.
     func login(studentNo: String, cookies: [String: String]) async throws(PocketError) {
         let switching = session != nil
-        if switching { endSessionInMemory() }
+        if switching { endSessionInMemory(); PocketSpotlight.removeAll() }
         accountEpoch += 1
         let epoch = accountEpoch
         let result: Result<AuthenticatedSession, PocketError> = await serialized { [backend] in
@@ -794,7 +794,7 @@ final class LiveDataController {
             return PocketPlatform.shared.gradeChangeNotification(
                 before: before, after: after, studentNo: session.studentNo, yearValue: year, examValue: code,
                 examName: after.examSummary?.examName ?? "", nowMillis: date.epochMillis, settings: settings
-            )
+            )?.opening(.grades(exam: key))
         } catch {
             // A failed background check is not worth an error on screen and the next one retries,
             // but a session the school no longer accepts ends here as it does everywhere else.

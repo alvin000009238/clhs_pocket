@@ -50,6 +50,7 @@ struct GradesView: View {
                                 TrendOverviewCard(examValue: report.examValue)
                             }
                             .buttonStyle(.plain)
+                            .pocketHover()
                             .accessibilityIdentifier("trend-overview")
                             tools(report: report)
                         }
@@ -74,8 +75,10 @@ struct GradesView: View {
         .refreshable { await reload(report) }
         .sensoryFeedback(.selection, trigger: examValue)
         .onChange(of: model.gradesFocus, initial: true) {
-            // A grade alert opens 成績 on the newest exam, also when this page is created after it.
-            if model.takeGradesFocus() { examValue = nil; tab = 0 }
+            // A grade alert or link opens 成績 on its exam (or the newest one), also when this page is created after it.
+            guard model.takeGradesFocus() else { return }
+            examValue = model.takeGradesFocusExam().flatMap(knownExam)
+            tab = 0
         }
         .sensoryFeedback(.selection, trigger: tab)
         .task(id: "\(report.examValue)#\(creditsRevision)") {
@@ -147,11 +150,13 @@ struct GradesView: View {
                 AnalysisToolRow(title: "成績模擬器", symbol: "plus.forwardslash.minus", index: 0)
             }
             .buttonStyle(.plain)
+            .pocketHover(radius: PocketMetrics.innerRadius)
             .accessibilityIdentifier("grades-simulator")
             NavigationLink(value: PocketRoute.comparison(exam: report.examValue)) {
                 AnalysisToolRow(title: "兩次段考對比", symbol: "arrow.left.arrow.right", index: 1)
             }
             .buttonStyle(.plain)
+            .pocketHover(radius: PocketMetrics.innerRadius)
             .accessibilityIdentifier("grades-comparison")
         }
     }
@@ -185,6 +190,12 @@ struct GradesView: View {
     }
 
     /// Android's merged semester and exam picker with 上一次／下一次段考 beside it.
+    /// The listed exam a link names, by its full key or, for a bare exam code, the newest term with it.
+    private func knownExam(_ key: String) -> String? {
+        let values = model.dataSource.gradeTerms().flatMap { $0.exams.map(\.value) }
+        return values.first { $0 == key } ?? values.first { $0.split(separator: "|").last.map(String.init) == key }
+    }
+
     private func examPicker(report: PocketGradeReport, terms: [PocketGradeTerm]) -> some View {
         let adjacent = PocketGradeInsights.shared.adjacent(examValue: report.examValue)
         let menu = Menu {
@@ -317,6 +328,7 @@ struct GradesView: View {
                                     SubjectGradeRow(subject: subject, context: sort.context(item))
                                 }
                                 .buttonStyle(.plain)
+                                .pocketHover(radius: PocketMetrics.innerRadius)
                                 .accessibilityIdentifier("subject-\(index)")
                             }
                         }

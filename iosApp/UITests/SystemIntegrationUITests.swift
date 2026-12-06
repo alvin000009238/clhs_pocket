@@ -1,0 +1,125 @@
+import XCTest
+
+/// Links with identifiers, Quick Actions and hardware keyboard shortcuts.
+@MainActor
+final class SystemIntegrationUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+    }
+
+    private func launch(lockAuth: String = "succeed", extra: [String] = []) {
+        app.launchArguments = [
+            "-resetLocalState", "YES", "-hasCompletedOnboarding", "YES", "-session", "demo",
+            "-appearance", ProcessInfo.processInfo.environment["APPEARANCE"] ?? "system",
+            "-demoClock", "2026-11-18T10:35", "-dataMode", "demo", "-lockAuth", lockAuth,
+            "-platform.liveActivity", "NO",
+        ] + extra
+        if let size = ProcessInfo.processInfo.environment["CONTENT_SIZE"], !size.isEmpty {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", size]
+        }
+        app.terminate()
+        app.launch()
+    }
+
+    private func element(containing text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    private func showsExam(_ title: String) -> Bool {
+        let picker = app.descendants(matching: .any)["exam-picker"]
+        return waitUntil { picker.exists && (picker.value as? String ?? "").contains(title) }
+    }
+
+    private func waitUntil(timeout: TimeInterval = 10, _ condition: @escaping () -> Bool) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
+        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
+    }
+
+    private func capture(_ name: String) {
+        _ = app.wait(for: .runningForeground, timeout: 5)
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        if let directory = ProcessInfo.processInfo.environment["SHOT_DIR"] {
+            let idiom = UIDevice.current.userInterfaceIdiom == .pad ? "pad" : "phone"
+            let suffix = ProcessInfo.processInfo.environment["APPEARANCE"] ?? "light"
+            try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(
+                to: URL(fileURLWithPath: directory).appendingPathComponent("b-\(name)-\(idiom)-\(suffix).png")
+            )
+        }
+    }
+
+    func testAnnouncementLinkOpensThatAnnouncement() {
+        launch()
+        XCUIDevice.shared.system.open(URL(string: "clhspocket://announcement/45072")!)
+        XCTAssertTrue(element(containing: "圖書館閉館時間異動").waitForExistence(timeout: 10))
+        capture("announcement-link")
+    }
+
+    func testExamLinkOpensThatExam() {
+        launch()
+        XCUIDevice.shared.system.open(URL(string: "clhspocket://grades/113_2_E1")!)
+        XCTAssertTrue(showsExam("第一次段考"))
+        capture("exam-link")
+    }
+
+    func testProtectedLinkWaitsForTheAppLock() {
+        launch(lockAuth: "manual", extra: ["-appLockEnabled", "YES"])
+        let unlock = app.buttons["lock-unlock"]
+        XCTAssertTrue(unlock.waitForExistence(timeout: 10))
+        XCUIDevice.shared.system.open(URL(string: "clhspocket://grades/113_2_E1")!)
+        XCTAssertTrue(unlock.waitForExistence(timeout: 5), "the link does not open behind the lock")
+        XCTAssertTrue(waitUntil(timeout: 20) {
+            if unlock.exists, unlock.isHittable { unlock.tap() }
+            return !unlock.exists
+        }, "the lock screen never unlocked")
+        XCTAssertTrue(showsExam("第一次段考"), "the link opens that exam after unlocking")
+    }
+
+    func testNewPersonalEventLinkOpensTheEditor() {
+        launch()
+        XCUIDevice.shared.system.open(URL(string: "clhspocket://calendar/new")!)
+        XCTAssertTrue(app.navigationBars["新增行程"].waitForExistence(timeout: 10))
+        capture("new-event-link")
+    }
+
+    func testQuickActionOpensTheNewEventEditor() throws {
+        launch()
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let icon = springboard.icons["壢中 Pocket"]
+        guard icon.waitForExistence(timeout: 5) else { throw XCTSkip("the app icon is not on the first Home Screen page") }
+        icon.press(forDuration: 1.2)
+        let action = springboard.buttons["新增個人行程"]
+        XCTAssertTrue(action.waitForExistence(timeout: 5))
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "quick-actions"
+        shot.lifetime = .keepAlways
+        add(shot)
+        if let directory = ProcessInfo.processInfo.environment["SHOT_DIR"] {
+            let idiom = UIDevice.current.userInterfaceIdiom == .pad ? "pad" : "phone"
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(
+                to: URL(fileURLWithPath: directory).appendingPathComponent("b-quick-actions-\(idiom)-\(ProcessInfo.processInfo.environment["APPEARANCE"] ?? "light").png")
+            )
+        }
+        action.tap()
+        XCTAssertTrue(app.navigationBars["新增行程"].waitForExistence(timeout: 10))
+    }
+
+    func testKeyboardShortcutsSwitchTabsAndWeeks() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "the menu-bar shortcuts are an iPad feature")
+        launch()
+        XCTAssertTrue(app.buttons["home-edit"].waitForExistence(timeout: 10))
+        app.typeKey("2", modifierFlags: .command)
+        XCTAssertTrue(app.descendants(matching: .any)["schedule-scope"].waitForExistence(timeout: 10))
+        app.typeKey(.rightArrow, modifierFlags: .command)
+        capture("keyboard-next-week")
+        app.typeKey("n", modifierFlags: .command)
+        XCTAssertTrue(app.navigationBars["新增行程"].waitForExistence(timeout: 10))
+    }
+}
