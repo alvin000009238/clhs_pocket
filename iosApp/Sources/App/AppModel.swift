@@ -570,6 +570,8 @@ final class AppModel {
             + personalCalendar.events.compactMap(CalendarItem.init(personal:))
     }
 
+    var isCalendarLoading: Bool { usesLiveData && live?.calendarPending == true }
+
     /// Android's countdown migration: each legacy custom countdown becomes a personal event, and the
     /// widget then counts down to it. A countdown whose event cannot be saved keeps its configuration.
     private func migrateLegacyCountdowns() {

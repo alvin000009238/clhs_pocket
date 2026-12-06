@@ -167,7 +167,7 @@ struct ExamComparisonView: View {
                 } else if baseValue == nil {
                     ContentUnavailableView("需要兩次考試", systemImage: "arrow.left.arrow.right", description: Text("至少要有兩次考試成績才能對比。"))
                 } else {
-                    PocketPendingView(isLoading: true, title: "正在載入成績", message: nil) {}
+                    GradeLoadingCards()
                 }
             }
             .pocketPage()

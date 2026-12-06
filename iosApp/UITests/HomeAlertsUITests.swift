@@ -12,6 +12,7 @@ final class HomeAlertsUITests: XCTestCase {
     private func launch(session: String = "demo") {
         let appearance = ProcessInfo.processInfo.environment["APPEARANCE"] ?? "light"
         app.launchArguments = [
+            "-disableTips",
             "-appearance", appearance,
             "-resetLocalState", "YES", "-hasCompletedOnboarding", "YES", "-session", session,
             "-dataMode", "demo", "-demoClock", "2026-11-18T10:35", "-lockAuth", "succeed",
@@ -38,8 +39,13 @@ final class HomeAlertsUITests: XCTestCase {
         launch()
         XCTAssertTrue(control.waitForExistence(timeout: 10), "a signed-in student sees the alert stack")
         XCTAssertTrue(control.label.hasPrefix("展開另外"), "alerts start stacked, as on Android")
+        let stackedFrame = control.frame
+        XCTAssertGreaterThanOrEqual(stackedFrame.width, 44)
+        XCTAssertGreaterThanOrEqual(stackedFrame.height, 44)
         control.tap()
         XCTAssertTrue(control.wait(for: \.label, toEqual: "顯示較少", timeout: 3))
+        XCTAssertGreaterThan(control.frame.width, stackedFrame.width)
+        XCTAssertEqual(control.frame.maxX, stackedFrame.maxX, accuracy: 1)
         let count = cards.count
         XCTAssertGreaterThan(count, 1)
         XCTAssertFalse(bell.exists)

@@ -1,4 +1,5 @@
 import Charts
+import Accessibility
 import PocketShared
 import SwiftUI
 
@@ -16,6 +17,7 @@ struct GradesView: View {
     @State private var filter = GradeSubjectFilter.all
     @State private var sort = GradeSubjectSort.school
     @State private var creditsJson: String?
+    @Namespace private var subjectRotor
 
     var body: some View {
         let source = model.dataSource
@@ -25,9 +27,11 @@ struct GradesView: View {
                 if !source.gradeTerms().isEmpty {
                     examPicker(report: report, terms: source.gradeTerms())
                 }
-                if !report.isLoaded {
+                if !report.isLoaded, model.live?.isLoadingPrivate == true || loadingExam {
+                    GradeLoadingCards()
+                } else if !report.isLoaded {
                     PocketPendingView(
-                        isLoading: model.live?.isLoadingPrivate ?? false || loadingExam,
+                        isLoading: false,
                         title: "成績尚未載入", message: model.live?.lastError
                     ) { Task { await reload(report) } }
                 } else {
@@ -131,6 +135,13 @@ struct GradesView: View {
 
     /// The shared refresh only reloads the newest exam, so an older selected exam is fetched again too.
     private func reload(_ report: PocketGradeReport) async {
+        let revision = model.live?.errorRevision
+        defer {
+            if !Task.isCancelled {
+                let error = model.live?.errorRevision != revision ? model.live?.lastError : nil
+                PocketVoiceOver.announce(error ?? "已更新")
+            }
+        }
         await model.refreshLiveData(force: true)
         guard !report.examValue.isEmpty, report.examValue != model.dataSource.defaultExamValue(),
               let live = model.account else { return }
@@ -318,6 +329,7 @@ struct GradesView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("subject-\(index)")
+                                .accessibilityRotorEntry(id: item.order, in: subjectRotor)
                             }
                         }
                     }
@@ -330,6 +342,30 @@ struct GradesView: View {
                 .foregroundStyle(PocketColor.onSurfaceVariant)
                 .padding(.horizontal, 4)
                 .padding(.top, 4)
+        }
+        .onChange(of: filter) {
+            PocketVoiceOver.results(visible.count, unit: "科")
+        }
+        .accessibilityRotor("低於班平均") {
+            ForEach(GradeSubjectRotor.belowAverage.items(in: visible), id: \.order) { item in
+                AccessibilityRotorEntry(Text(item.name), id: item.order, in: subjectRotor)
+            }
+        }
+        .accessibilityRotor("進步科目") {
+            ForEach(GradeSubjectRotor.improved.items(in: visible), id: \.order) { item in
+                AccessibilityRotorEntry(Text(item.name), id: item.order, in: subjectRotor)
+            }
+        }
+    }
+}
+
+enum GradeSubjectRotor {
+    case belowAverage, improved
+
+    func items(in subjects: [PocketGradeSubjectItem]) -> [PocketGradeSubjectItem] {
+        switch self {
+        case .belowAverage: subjects.filter(\.isBelowAverage)
+        case .improved: subjects.filter { $0.hasPreviousDelta && $0.previousDelta > 0 }
         }
     }
 }
@@ -387,6 +423,38 @@ enum GradeSubjectSort: String, CaseIterable, Identifiable {
         case .diffAscending, .diffDescending: item.diffText
         case .deltaDescending: item.previousDeltaText
         default: ""
+        }
+    }
+}
+
+struct GradeLoadingCards: View {
+    var body: some View {
+        PocketColumns {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("加權平均").font(.subheadline.weight(.semibold))
+                Text("88.8").font(PocketFont.display(56, relativeTo: .largeTitle))
+                Text("總分 666").font(.subheadline)
+                Text("班級排名 · 類組排名").font(.body.weight(.semibold)).padding(.top, 12)
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(PocketColor.onPrimaryContainer)
+            .background { GradeHeroBackground() }
+            .pocketPlaceholder("正在載入成績摘要")
+        } trailing: {
+            PocketCard {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("各科成績").font(PocketFont.cardTitle)
+                    ForEach(0..<3, id: \.self) { _ in
+                        HStack {
+                            Text("科目名稱")
+                            Spacer()
+                            Text("88.8").monospacedDigit()
+                        }
+                    }
+                }
+            }
+            .pocketPlaceholder("正在載入各科成績")
         }
     }
 }
@@ -506,8 +574,11 @@ private struct TrendOverviewCard: View {
             }
             // As Android: only the line needs two averages; every published exam lists its values.
             if !loaded, overview.isLoading {
-                RoundedRectangle(cornerRadius: 12).fill(PocketColor.onTertiaryContainer.opacity(0.08)).frame(height: 72)
-                Text("正在載入歷次趨勢…").font(.footnote)
+                VStack(alignment: .leading, spacing: 8) {
+                    RoundedRectangle(cornerRadius: 12).fill(PocketColor.onTertiaryContainer.opacity(0.08)).frame(height: 72)
+                    Text("第一次段考    第二次段考    期末考").font(.footnote)
+                }
+                .pocketPlaceholder("正在載入歷次趨勢")
             } else if !overview.points.isEmpty {
                 if points.count >= 2 {
                     line(points)
@@ -528,6 +599,7 @@ private struct TrendOverviewCard: View {
         ))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .accessibilityElement(children: .combine)
+        .accessibilityChartDescriptor(WeightedAverageChartDescriptor(points: points, summary: overview.description_))
         .accessibilityHint("開啟歷次走勢圖")
         .task(id: examValue) {
             loaded = false
@@ -574,6 +646,9 @@ private struct TrendOverviewCard: View {
                 } else {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(point.examName).font(.caption).lineLimit(1)
+                            .accessibilityShowsLargeContentViewer {
+                                Text(point.examName).font(.title2)
+                            }
                         Text(point.averageText).font(.subheadline.weight(latest ? .bold : .medium)).monospacedDigit()
                         if let rank { Text(rank).font(.caption2) }
                     }
@@ -581,6 +656,33 @@ private struct TrendOverviewCard: View {
                 }
             }
         }
+    }
+}
+
+struct WeightedAverageChartDescriptor: AXChartDescriptorRepresentable {
+    let points: [PocketTrendOverviewPoint]
+    let summary: String
+
+    func makeChartDescriptor() -> AXChartDescriptor {
+        let entries = points.compactMap { point -> (String, Double, String)? in
+            point.average.map { (point.examName, $0.doubleValue, point.averageText) }
+        }
+        let values = entries.map { $0.1 }
+        let x = AXCategoricalDataAxisDescriptor(title: "考試", categoryOrder: entries.map { $0.0 })
+        let y = AXNumericDataAxisDescriptor(title: "加權平均", range: ((values.min() ?? 0) - 2)...((values.max() ?? 100) + 2), gridlinePositions: []) {
+            "\($0.formatted(.number.precision(.fractionLength(0...2)))) 分"
+        }
+        let data = entries.map { AXDataPoint(x: $0.0, y: $0.1, label: $0.2) }
+        let series = AXDataSeriesDescriptor(name: "加權平均", isContinuous: true, dataPoints: data)
+        return AXChartDescriptor(title: "本學期加權平均", summary: summary, xAxis: x, yAxis: y, additionalAxes: [], series: [series])
+    }
+
+    func updateChartDescriptor(_ descriptor: AXChartDescriptor) {
+        let current = makeChartDescriptor()
+        descriptor.summary = current.summary
+        descriptor.xAxis = current.xAxis
+        descriptor.yAxis = current.yAxis
+        descriptor.series = current.series
     }
 }
 

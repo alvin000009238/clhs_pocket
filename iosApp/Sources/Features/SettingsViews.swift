@@ -2,6 +2,7 @@ import PocketShared
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+import UserNotifications
 
 enum SettingsFormat {
     static let weatherSources: [(id: String, title: String, detail: String)] = [
@@ -30,53 +31,91 @@ struct SettingsForm<Content: View>: View {
     }
 }
 
+enum PocketNotificationPermission {
+    static func isDenied(demo: Bool) async -> Bool {
+        #if DEBUG
+        if demo, PocketLaunch.usesDemoData,
+           UserDefaults.standard.bool(forKey: "demoNotificationDenied") { return true }
+        #endif
+        return await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
+    }
+}
+
+struct NotificationPermissionHelp: View {
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Text("系統通知權限已關閉。")
+            .font(.footnote)
+            .foregroundStyle(PocketColor.onSurfaceVariant)
+        Button("前往設定", systemImage: "arrow.up.forward.app") {
+            if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+        }
+        .accessibilityIdentifier("notifications-open-system-settings")
+    }
+}
+
 /// The one notifications page: permission, items, Live Activity and (in demo mode) test alerts.
 /// Every control writes `PlatformSettings` and asks the platform coordinator to re-plan.
 struct NotificationSettingsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
     @State private var settings = PlatformSettings.shared
     @State private var permissionDenied = false
+    @State private var requestingPermission = false
 
     private func binding(_ keyPath: ReferenceWritableKeyPath<PlatformSettings, Bool>) -> Binding<Bool> {
         Binding(
-            get: { settings[keyPath: keyPath] },
+            get: { itemsEnabled && settings[keyPath: keyPath] },
             set: {
+                guard itemsEnabled else { return }
                 settings[keyPath: keyPath] = $0
                 model.platformSettingsChanged()
             }
         )
     }
 
+    private var itemsEnabled: Bool { settings.notificationsEnabled && !permissionDenied }
+
+    private func checkSystemPermission() async {
+        let denied = await PocketNotificationPermission.isDenied(demo: model.dataSource.isDemo)
+        guard !Task.isCancelled else { return }
+        permissionDenied = denied
+    }
+
     var body: some View {
         SettingsForm(title: "通知") {
             Section {
                 Toggle("允許通知", isOn: Binding(
-                    get: { settings.notificationsEnabled },
+                    get: { itemsEnabled },
                     set: { wanted in
+                        guard !permissionDenied, !requestingPermission else { return }
                         guard wanted else {
                             settings.notificationsEnabled = false
-                            permissionDenied = false
                             model.platformSettingsChanged()
                             return
                         }
-                        Task { permissionDenied = !(await model.enableNotifications()) }
+                        requestingPermission = true
+                        Task {
+                            _ = await model.enableNotifications()
+                            await checkSystemPermission()
+                            requestingPermission = false
+                        }
                     }
                 ))
                 .accessibilityIdentifier("notifications-master")
+                .disabled(permissionDenied || requestingPermission)
                 if permissionDenied {
-                    Button {
-                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                    } label: {
-                        Label("通知權限已關閉，前往「設定」開啟", systemImage: "exclamationmark.triangle")
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(PocketColor.warning)
-                    }
+                    NotificationPermissionHelp()
                 }
             }
             Section("通知項目") {
                 Toggle(isOn: binding(\.courseReminders)) { row("上課前提醒", "上課前 5 分鐘") }
+                    .accessibilityIdentifier("notifications-course")
                 Toggle(isOn: binding(\.gradeUpdates)) { row("成績更新", "不顯示分數與排名") }
+                    .accessibilityIdentifier("notifications-grades")
                 Toggle(isOn: binding(\.announcements)) { row("學校公告", nil) }
+                    .accessibilityIdentifier("notifications-announcements")
                 NavigationLink {
                     AnnouncementReminderView()
                 } label: {
@@ -84,9 +123,15 @@ struct NotificationSettingsView: View {
                 }
                 .accessibilityIdentifier("settings-announcement-reminders")
             }
-            .disabled(!settings.notificationsEnabled)
+            .disabled(!itemsEnabled)
             Section {
-                Toggle(isOn: binding(\.liveActivity)) { row("即時動態", "在鎖定畫面與動態島顯示目前課程") }
+                Toggle(isOn: Binding(
+                    get: { settings.liveActivity },
+                    set: {
+                        settings.liveActivity = $0
+                        model.platformSettingsChanged()
+                    }
+                )) { row("即時動態", "在鎖定畫面與動態島顯示目前課程") }
                     .accessibilityIdentifier("live-activity-toggle")
                 NavigationLink {
                     BackgroundPauseView()
@@ -99,7 +144,7 @@ struct NotificationSettingsView: View {
             } header: {
                 Text("動態與時段")
             }
-            if model.dataSource.isDemo, settings.notificationsEnabled {
+            if model.dataSource.isDemo, itemsEnabled {
                 Section("示範") {
                     Menu {
                         ForEach(PocketPlatformCoordinator.DemoAlert.allCases) { alert in
@@ -113,6 +158,10 @@ struct NotificationSettingsView: View {
             }
         }
         .tint(PocketColor.primary)
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await checkSystemPermission()
+        }
     }
 
     private func row(_ title: String, _ detail: String?) -> some View {
