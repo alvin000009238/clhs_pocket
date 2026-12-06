@@ -211,11 +211,17 @@ private fun TrendOverviewCard(
                     val lineColor = colors.onTertiaryContainer
                     val dotInner = colors.tertiaryContainer
                     val gridColor = colors.onTertiaryContainer.copy(alpha = 0.22f)
-                    val summaryDescription = points.joinToString("，") {
-                        "${it.examName} 平均 ${"%.1f".format(it.weightedAverage)}"
+                    val summaryDescription = remember(points) {
+                        points.joinToString("，") {
+                            "${it.examName} 平均 ${"%.1f".format(it.weightedAverage)}"
+                        }
                     }
 
                     val density = LocalDensity.current
+                    val dashEffect = remember(density) {
+                        val dashPx = with(density) { 4.dp.toPx() }
+                        PathEffect.dashPathEffect(floatArrayOf(dashPx, dashPx))
+                    }
                     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                         val stackPoints = maxWidth < 280.dp * density.fontScale ||
                             maxWidth < (exams.size * 94).dp * density.fontScale
@@ -226,9 +232,15 @@ private fun TrendOverviewCard(
                                     .height(76.dp)
                                     .semantics { contentDescription = "本學期加權平均折線圖：$summaryDescription" },
                             ) {
-                                val values = points.mapNotNull { it.weightedAverage }
-                                val minVal = (values.min() - 4.0).coerceAtLeast(0.0)
-                                val maxVal = (values.max() + 4.0).coerceAtMost(100.0)
+                                var minValue = Double.POSITIVE_INFINITY
+                                var maxValue = Double.NEGATIVE_INFINITY
+                                for (pt in points) {
+                                    val v = pt.weightedAverage ?: continue
+                                    if (v < minValue) minValue = v
+                                    if (v > maxValue) maxValue = v
+                                }
+                                val minVal = (minValue - 4.0).coerceAtLeast(0.0)
+                                val maxVal = (maxValue + 4.0).coerceAtMost(100.0)
                                 val range = (maxVal - minVal).coerceAtLeast(1.0)
                                 val padX = if (stackPoints) 16.dp.toPx() else size.width / (2 * exams.size)
                                 val padY = 12.dp.toPx()
@@ -244,30 +256,38 @@ private fun TrendOverviewCard(
                                     strokeWidth = 1.dp.toPx(),
                                 )
 
-                                val coords = exams.mapIndexedNotNull { idx, exam ->
-                                    val value = exam.weightedAverage ?: return@mapIndexedNotNull null
+                                var prevIndex = -1
+                                var prevPos = Offset.Zero
+                                var lastPosIndex = -1
+                                for (idx in exams.indices) {
+                                    if (exams[idx].weightedAverage != null) lastPosIndex = idx
+                                }
+                                for (idx in exams.indices) {
+                                    val value = exams[idx].weightedAverage ?: continue
                                     val x = padX + stepX * idx
                                     val frac = ((value - minVal) / range).toFloat().coerceIn(0f, 1f)
                                     val y = padY + plotH * (1f - frac)
-                                    idx to Offset(x, y)
+                                    val pos = Offset(x, y)
+                                    if (prevIndex >= 0) {
+                                        drawLine(
+                                            color = lineColor,
+                                            start = prevPos,
+                                            end = pos,
+                                            strokeWidth = 3.dp.toPx(),
+                                            cap = StrokeCap.Round,
+                                            pathEffect = if (idx - prevIndex > 1) dashEffect else null,
+                                        )
+                                    }
+                                    prevIndex = idx
+                                    prevPos = pos
                                 }
-
-                                coords.zipWithNext { (startIndex, start), (endIndex, end) ->
-                                    drawLine(
-                                        color = lineColor,
-                                        start = start,
-                                        end = end,
-                                        strokeWidth = 3.dp.toPx(),
-                                        cap = StrokeCap.Round,
-                                        pathEffect = if (endIndex - startIndex > 1) {
-                                            PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
-                                        } else {
-                                            null
-                                        },
-                                    )
-                                }
-                                coords.forEachIndexed { idx, (_, pos) ->
-                                    val isLatest = idx == coords.lastIndex
+                                for (idx in exams.indices) {
+                                    val value = exams[idx].weightedAverage ?: continue
+                                    val x = padX + stepX * idx
+                                    val frac = ((value - minVal) / range).toFloat().coerceIn(0f, 1f)
+                                    val y = padY + plotH * (1f - frac)
+                                    val pos = Offset(x, y)
+                                    val isLatest = idx == lastPosIndex
                                     drawCircle(
                                         color = lineColor,
                                         radius = if (isLatest) 5.5.dp.toPx() else 4.dp.toPx(),
