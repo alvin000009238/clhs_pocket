@@ -33,7 +33,10 @@ struct SettingsForm<Content: View>: View {
 
 enum PocketNotificationPermission {
     static func isDenied(demo: Bool) async -> Bool {
-        if demo { return UserDefaults.standard.bool(forKey: "demoNotificationDenied") }
+        #if DEBUG
+        if demo, PocketLaunch.usesDemoData,
+           UserDefaults.standard.bool(forKey: "demoNotificationDenied") { return true }
+        #endif
         return await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
     }
 }
