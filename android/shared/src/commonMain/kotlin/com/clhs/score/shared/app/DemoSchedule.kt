@@ -13,11 +13,13 @@ import com.clhs.score.data.CourseOccurrence
 import com.clhs.score.data.displayItems
 import com.clhs.score.data.occurrenceOn
 import com.clhs.score.data.resolveCourses
+import com.clhs.score.shared.time.LocalDate
 import com.clhs.score.shared.time.compareTo
 import com.clhs.score.shared.time.datePart
 import com.clhs.score.shared.time.daysUntil
 import com.clhs.score.shared.time.epochMillis
 import com.clhs.score.shared.time.isoNumber
+import com.clhs.score.shared.time.parseLocalDateOrNull
 import com.clhs.score.shared.time.schoolDateTimeAt
 import com.clhs.score.shared.time.shiftDays
 import com.clhs.score.shared.time.weekday
@@ -67,7 +69,16 @@ internal object DemoSchedule {
 
     /** Null while the live schedule has not been loaded, or is not valid for the requested week. */
     private fun report(scope: ScheduleScope, clock: PocketClock, view: View = View()): ScheduleReport? =
-        PocketData.current.schedule(scope, clock.date().shiftDays(7L * view.weekOffset), view.classValue, view.yearValue)
+        PocketData.current.schedule(scope, weekAnchor(clock, view).shiftDays(7L * view.weekOffset), view.classValue, view.yearValue)
+
+    /**
+     * The date the automatic week is planned from (Android #288): after the week's last class day it
+     * is next week's start, at Taipei 00:00, as long as that week is published; otherwise today.
+     */
+    internal fun weekAnchor(clock: PocketClock, view: View = View()): LocalDate {
+        val today = clock.date()
+        return PocketSchedules.rolloverTarget(today, clock.dateTime(), view.classValue, view.yearValue) ?: today
+    }
 
     private fun slots(scope: PocketScheduleScope, clock: PocketClock, view: View): List<Slot> {
         val isWeek = scope == PocketScheduleScope.CURRENT_WEEK
@@ -99,8 +110,11 @@ internal object DemoSchedule {
     }
 
     fun schedule(scope: PocketScheduleScope, clock: PocketClock, view: View = View()): PocketSchedule {
-        val monday = clock.date().shiftDays(7L * view.weekOffset - (clock.dayOfWeek - 1))
         val isWeek = scope == PocketScheduleScope.CURRENT_WEEK
+        val anchor = if (isWeek) weekAnchor(clock, view) else clock.date()
+        val rolled = anchor != clock.date()
+        val anchorDay = if (rolled) 1 else clock.dayOfWeek
+        val monday = anchor.shiftDays(7L * view.weekOffset - (anchorDay - 1))
         val source = report(if (isWeek) ScheduleScope.CURRENT_WEEK else ScheduleScope.SEMESTER, clock, view)
         val days = (1..SCHOOL_DAYS).map { day ->
             PocketScheduleDay(
@@ -108,10 +122,10 @@ internal object DemoSchedule {
                 label = WEEKDAY_LABELS[day - 1],
                 dateText = monday.shiftDays(day - 1L).shortText(),
                 // The semester timetable is not a calendar week; only this week has a "today".
-                isToday = isWeek && view.weekOffset == 0 && day == clock.dayOfWeek,
+                isToday = isWeek && !rolled && view.weekOffset == 0 && day == clock.dayOfWeek,
             )
         }
-        val cells = mergedCells(slots(scope, clock, view), clock, trackStatus = isWeek && view.weekOffset == 0)
+        val cells = mergedCells(slots(scope, clock, view), clock, trackStatus = isWeek && !rolled && view.weekOffset == 0)
         val (year, term) = source?.yearTermValue.orEmpty().split("_").let { it[0] to it.getOrElse(1) { "1" } }
         return PocketSchedule(
             scope = scope,
@@ -187,14 +201,17 @@ internal object DemoSchedule {
         return result
     }
 
-    /** Lessons of the coming week: this week's dated report first, the semester pattern afterwards. */
-    private fun occurrences(clock: PocketClock): List<CourseOccurrence> {
+    /**
+     * Lessons of the coming days, as Android's home reads them after #288: each day comes from the
+     * dated week that covers it (this week's, then next week's), so a cancelled day stays empty; the
+     * semester pattern only fills days no loaded week covers.
+     */
+    internal fun occurrences(clock: PocketClock): List<CourseOccurrence> {
         val today = clock.date()
-        val week = report(ScheduleScope.CURRENT_WEEK, clock)
         val semester = report(ScheduleScope.SEMESTER, clock)
-        val sunday = today.shiftDays(7L - clock.dayOfWeek)
         return (0L..7L).map(today::shiftDays).flatMap { date ->
-            val source = if (date <= sunday) week else semester
+            val source = PocketData.current.schedule(ScheduleScope.CURRENT_WEEK, date, "", "")
+                ?.takeIf { it.isValidOn(date) } ?: semester
             source?.displayItems().orEmpty().filter { it.dayOfWeek == date.weekday().isoNumber }.mapNotNull { it.occurrenceOn(date) }
         }.sortedBy { it.start }
     }

@@ -8,6 +8,10 @@ import kotlin.test.assertFalse
 import com.clhs.score.data.YearTermOption
 import com.clhs.score.data.ExamOption
 import com.clhs.score.data.FakeData
+import com.clhs.score.shared.time.LocalDate
+import com.clhs.score.shared.time.epochMillis
+import com.clhs.score.shared.time.schoolDateTimeAt
+import com.clhs.score.shared.time.datePart
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -255,5 +259,91 @@ class DemoPocketDataSourceTest {
             "<p>請<b>注意</b></p><a href=\"https://www.clhs.tyc.edu.tw/a\">連結</a><a>壞</a>",
             html,
         )
+    }
+
+    @Test
+    fun weekRollsOverAtMidnightAfterTheLastClassDay() {
+        val fridayNight = source.schedule(PocketScheduleScope.CURRENT_WEEK, PocketClock(2026, 11, 20, 5, 23 * 60 + 59))
+        assertEquals("11/16 – 11/20", fridayNight.rangeText)
+        assertTrue(fridayNight.days.any { it.isToday })
+
+        val saturday = source.schedule(PocketScheduleScope.CURRENT_WEEK, PocketClock(2026, 11, 21, 6, 0))
+        assertEquals("11/23 – 11/27", saturday.rangeText)
+        assertTrue(saturday.days.none { it.isToday })
+        val nextWeek = DemoSchedule.schedule(PocketScheduleScope.CURRENT_WEEK, PocketClock(2026, 11, 21, 6, 0), DemoSchedule.View(weekOffset = 1))
+        assertEquals("11/30 – 12/4", nextWeek.rangeText)
+    }
+
+    @Test
+    fun nextWeekIsRequestedFromTheRolledOverWeek() {
+        PocketData.useDemo()
+        val wednesday = wednesday(10, 0)
+        val saturday = PocketClock(2026, 11, 21, 6, 10 * 60)
+        assertEquals(1, PocketSchedules.requestWeekOffset(wednesday, 1, "", ""))
+        assertEquals(DemoSchedule.weekAnchor(wednesday), wednesday.date(), "mid-week stays on this week")
+        val anchor = DemoSchedule.weekAnchor(saturday)
+        assertTrue(anchor > saturday.date(), "after Friday's last class the automatic week is next week")
+        val requested = PocketSchedules.requestWeekOffset(saturday, 1, "", "")
+        assertEquals(2, requested)
+        // The school is asked for the same week the picker shows as 下週.
+        val shown = assertNotNull(PocketData.current.schedule(ScheduleScope.CURRENT_WEEK, anchor.shiftDays(7), "", ""))
+        val fetched = assertNotNull(
+            PocketData.current.schedule(ScheduleScope.CURRENT_WEEK, saturday.date().shiftDays(7L * requested), "", "")
+        )
+        assertEquals(shown.weekStartDate, fetched.weekStartDate)
+    }
+
+    @Test
+    fun homeLessonsAfterTheRolloverComeFromNextWeeksDatedReport() {
+        PocketData.useDemo()
+        val sunday = PocketClock(2026, 11, 22, 7, 10 * 60)
+        val monday = DemoSchedule.weekAnchor(sunday)
+        assertTrue(monday > sunday.date(), "the week has rolled over")
+        fun on(date: LocalDate) = DemoSchedule.occurrences(sunday)
+            .filter { schoolDateTimeAt(it.start.epochMillis()).datePart() == date }
+            .associate { it.item.period to it.item.subjectName }
+        assertEquals(null, on(monday)[4], "next week's report drops Monday period 4, the semester pattern has it")
+        assertEquals("數學", on(monday.shiftDays(1))[3], "next week's change on Tuesday period 3")
+    }
+
+    @Test
+    fun nextWeekIsAwaitedOnlyAfterTheLastClassDayUntilItLoads() {
+        val wednesday = PocketClock(2026, 11, 18, 3, 635)
+        val saturday = PocketClock(2026, 11, 21, 6, 0)
+        PocketData.useLive()
+        try {
+            PocketLive.clearAll()
+            val week = FakeScheduleData.report("115_1", "230", ScheduleScope.CURRENT_WEEK, wednesday.date())
+            PocketLive.putSchedule("", week)
+            assertNull(PocketSchedules.weekAwaitingNext(wednesday), "mid-week nothing is fetched")
+            assertEquals(week.weekStartDate, PocketSchedules.weekAwaitingNext(saturday), "at 00:00 after Friday next week is due")
+            PocketLive.putSchedule("", FakeScheduleData.report("115_1", "230", ScheduleScope.CURRENT_WEEK, wednesday.date().shiftDays(7)))
+            assertNull(PocketSchedules.weekAwaitingNext(saturday), "a loaded next week is not fetched again")
+        } finally {
+            PocketLive.clearAll()
+            PocketData.useDemo()
+        }
+    }
+
+    @Test
+    fun aCancelledDayOfThisWeekStaysEmptyAfterAnEarlyRollover() {
+        val friday = PocketClock(2026, 11, 20, 5, 7 * 60)
+        PocketData.useLive()
+        try {
+            PocketLive.clearAll()
+            val thisWeek = FakeScheduleData.report("115_1", "230", ScheduleScope.CURRENT_WEEK, friday.date())
+            PocketLive.putSchedule("", thisWeek.copy(items = thisWeek.items.filterNot { it.dayOfWeek == 5 }))
+            PocketLive.putSchedule("", FakeScheduleData.report("115_1", "230", ScheduleScope.CURRENT_WEEK, friday.date().shiftDays(7)))
+            PocketLive.putSchedule("", FakeScheduleData.report("115_1", "230", ScheduleScope.SEMESTER, friday.date()))
+            val byDate = DemoSchedule.occurrences(friday)
+                .groupBy({ schoolDateTimeAt(it.start.epochMillis()).datePart() }, { it.item.period })
+            assertNull(byDate[friday.date()], "Friday is cancelled in this week's report, not taken from the semester")
+            val monday = friday.date().shiftDays(3)
+            assertTrue(byDate[monday].orEmpty().isNotEmpty())
+            assertFalse(4 in byDate[monday].orEmpty(), "Monday comes from next week's report, which drops period 4")
+        } finally {
+            PocketLive.clearAll()
+            PocketData.useDemo()
+        }
     }
 }

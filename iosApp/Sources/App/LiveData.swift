@@ -533,10 +533,22 @@ final class LiveDataController {
 
     /// The simulator credits stored for this exam and account, for `PocketSimulator.restoreCredits`.
     func simulatorCredits(examValue: String) async -> String? {
+        try? await storedSimulatorCredits(examValue: examValue)
+    }
+
+    /// nil when nothing is stored; throws when the stored credits could not be read, so an editor
+    /// does not offer defaults that would overwrite them.
+    func storedSimulatorCredits(examValue: String) async throws(PocketError) -> String? {
         guard let session, let year = PocketLive.shared.yearValueOf(examValue: examValue),
-              let code = PocketLive.shared.examCodeOf(examValue: examValue) else { return nil }
-        return try? await backend.call {
-            try await $0.simulatorCredits(session: session, yearValue: year, examValue: code, token: $1)
+              let code = PocketLive.shared.examCodeOf(examValue: examValue) else {
+            throw PocketError(kind: .storage, message: "尚未登入，無法讀取學分")
+        }
+        do {
+            return try await backend.call {
+                try await $0.simulatorCredits(session: session, yearValue: year, examValue: code, token: $1)
+            }
+        } catch {
+            throw PocketError(error)
         }
     }
 
@@ -679,6 +691,28 @@ final class LiveDataController {
                     if isChosen(classValue: classValue, yearValue: chosenYear) {
                         if !classValue.isEmpty { live.putSchedule(classValue: "", report: report) }
                         scheduleRevision += 1
+                    }
+                }
+                // Android #288: once this week's last class day is over, next week is planned too; an
+                // unpublished next week leaves the current one in place.
+                if scope == .currentWeek, let report, PocketSchedules.shared.needsNextWeek(report: report),
+                   let next = try? await backend.call({
+                       try await $0.fetchScheduleWeek(
+                           session: session, yearValue: chosenYear, year: parts[0], term: parts[1], classNo: classNo, weekOffset: 1, token: $1
+                       )
+                   }),
+                   self.session?.authorizationId == session.authorizationId {
+                    let nextReport: ScheduleReport? = switch next {
+                    case let value as ScheduleFetchResultAvailable: value.report
+                    case let value as ScheduleFetchResultEmpty: value.report
+                    default: nil
+                    }
+                    if let nextReport {
+                        live.putSchedule(classValue: classValue, report: nextReport)
+                        if isChosen(classValue: classValue, yearValue: chosenYear) {
+                            if !classValue.isEmpty { live.putSchedule(classValue: "", report: nextReport) }
+                            scheduleRevision += 1
+                        }
                     }
                 }
                 publish()
