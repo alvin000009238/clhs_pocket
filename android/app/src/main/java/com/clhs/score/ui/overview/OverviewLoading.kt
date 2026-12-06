@@ -7,12 +7,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -120,10 +123,23 @@ internal fun OverviewListSkeleton(rowCount: Int, label: String) {
 private fun ShimmerBlock(progress: State<Float>, modifier: Modifier) {
     val base = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     val highlight = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)
-    Spacer(modifier.clip(MaterialTheme.shapes.small).background(base).drawBehind {
-        val band = size.width * 0.55f
-        val start = (size.width + band) * progress.value - band
-        drawRect(Brush.linearGradient(listOf(highlight.copy(alpha = 0f), highlight, highlight.copy(alpha = 0f)),
-            start = Offset(start, 0f), end = Offset(start + band, size.height)))
-    })
+    val colors = remember(highlight) {
+        listOf(highlight.copy(alpha = 0f), highlight, highlight.copy(alpha = 0f))
+    }
+    Spacer(
+        modifier.clip(MaterialTheme.shapes.small).background(base).drawWithCache {
+            val band = size.width * 0.55f
+            val brush = Brush.linearGradient(
+                colors = colors,
+                start = Offset.Zero,
+                end = Offset(band, size.height),
+            )
+            onDrawBehind {
+                val start = (size.width + band) * progress.value - band
+                translate(left = start, top = 0f) {
+                    drawRect(brush = brush, size = Size(band, size.height))
+                }
+            }
+        },
+    )
 }

@@ -49,6 +49,8 @@ import java.time.ZoneId
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -570,17 +572,25 @@ internal fun OverviewItemKind.isOverviewAlert(): Boolean =
 @Composable
 internal fun OverviewAlertCard(
     item: OverviewItem,
-    destinationArrowAlpha: Float = 1f,
+    destinationArrowAlpha: () -> Float = { 1f },
     enabled: Boolean = true,
-    containerAlpha: Float = 0.9f,
+    containerAlpha: () -> Float = { 0.9f },
     onClick: () -> Unit,
 ) {
+    val containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val cardShape = MaterialTheme.shapes.large
     Surface(
         onClick = hapticClick(onClick),
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = containerAlpha),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(cardShape)
+            .drawBehind {
+                drawRect(containerColor.copy(alpha = containerAlpha()))
+            },
+        shape = cardShape,
+        color = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
     ) {
@@ -606,7 +616,7 @@ internal fun OverviewAlertCard(
             }
             OutlinedRoundedSymbol(
                 "keyboard_arrow_right",
-                modifier = Modifier.graphicsLayer { alpha = destinationArrowAlpha },
+                modifier = Modifier.graphicsLayer { alpha = destinationArrowAlpha() },
                 size = 18.dp,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -9,10 +9,12 @@ import com.clhs.score.notifications.CurrentCourseNotifications
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@Immutable
 internal data class CourseNotificationUiState(
     val preference: CourseNotificationPreference = CourseNotificationPreference(),
     val ready: Boolean = false,

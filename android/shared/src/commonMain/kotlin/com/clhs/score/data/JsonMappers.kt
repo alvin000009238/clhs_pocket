@@ -18,6 +18,15 @@ val SchoolJson get() = Json {
     isLenient = true
 }
 
+val IgnoreUnknownJson = Json {
+    ignoreUnknownKeys = true
+}
+
+val IgnoreUnknownDefaultsJson = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+}
+
 fun JsonElement?.asObjectOrNull(): JsonObject? = this as? JsonObject
 
 fun JsonElement?.asArrayOrNull(): JsonArray? = this as? JsonArray

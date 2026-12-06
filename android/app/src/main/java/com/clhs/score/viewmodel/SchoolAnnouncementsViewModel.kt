@@ -17,6 +17,7 @@ import com.clhs.score.data.schoolAnnouncementsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
 
+@Immutable
 data class SchoolAnnouncementsUiState(
     val isInitialLoading: Boolean = true,
     val isRefreshing: Boolean = false,
@@ -300,6 +302,7 @@ class SchoolAnnouncementsViewModel(
     }
 }
 
+@Immutable
 data class SchoolAnnouncementDetailUiState(
     val isLoading: Boolean = true,
     val detail: SchoolAnnouncementDetail? = null,

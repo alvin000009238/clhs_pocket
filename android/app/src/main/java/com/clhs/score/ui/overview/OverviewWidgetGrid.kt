@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.layout.LazyLayoutMeasurePolicy
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -196,41 +197,72 @@ internal fun OverviewWidgetGrid(
                 if (scrollOffset != old) updateDrag?.invoke()
             }
         }
-        val provider = object : LazyLayoutItemProvider {
-            override val itemCount: Int get() = visible.size * 2 + 1
-            override fun getKey(index: Int): Any = when {
-                index < visible.size -> "card:${visible[index].id}"
-                index == visible.size -> "overview-header"
-                else -> "fit:${visible[index - visible.size - 1].id}"
+        val latestVisible by rememberUpdatedState(visible)
+        val latestPlacements by rememberUpdatedState(placements)
+        val latestWidgets by rememberUpdatedState(widgets)
+        val latestEditing by rememberUpdatedState(editing)
+        val latestEnabled by rememberUpdatedState(enabled)
+        val latestHeader by rememberUpdatedState(header)
+        val latestContent by rememberUpdatedState(content)
+        val latestDraggedId by rememberUpdatedState(draggedId)
+        val latestResizingId by rememberUpdatedState(resizingId)
+        val latestWidthPitch by rememberUpdatedState(widthPitch)
+        val latestHeaderHeight by rememberUpdatedState(headerHeight)
+        val latestRowTops by rememberUpdatedState(rowTops)
+        val latestHeightPitch by rememberUpdatedState(heightPitch)
+        val provider = remember {
+            object : LazyLayoutItemProvider {
+                override val itemCount: Int get() = latestVisible.size * 2 + 1
+                override fun getKey(index: Int): Any {
+                    val currentVisible = latestVisible
+                    return when {
+                        index < currentVisible.size -> "card:${currentVisible[index].id}"
+                        index == currentVisible.size -> "overview-header"
+                        else -> "fit:${currentVisible[index - currentVisible.size - 1].id}"
+                    }
+                }
+                @Composable override fun Item(index: Int, key: Any) {
+                    val currentVisible = latestVisible
+                    if (index == currentVisible.size) {
+                        Box { latestHeader() }
+                        return
+                    }
+                    if (index > currentVisible.size) {
+                        Box(Modifier.fillMaxWidth().clearAndSetSemantics {
+                            hideFromAccessibility()
+                            testTag = OverviewFitProbeTag
+                        }) { latestContent(currentVisible[index - currentVisible.size - 1]) }
+                        return
+                    }
+                    val widget = currentVisible[index]
+                    val currentEditing = latestEditing
+                    val animated = if (currentEditing) {
+                        val placement = latestPlacements[index]
+                        val rowTop = latestRowTops.getOrElse(placement.row) { placement.row * latestHeightPitch }
+                        val target = IntOffset(
+                            (placement.column * latestWidthPitch).roundToInt(),
+                            (rowTop - latestHeaderHeight).roundToInt(),
+                        )
+                        val offset = animateIntOffsetAsState(target, PocketMotion.selection(), label = "元件位置").value
+                        IntOffset(offset.x - target.x, offset.y - target.y)
+                    } else {
+                        IntOffset.Zero
+                    }
+                    val canMove = latestEnabled
+                    Box(Modifier.fillMaxSize().graphicsLayer {
+                        alpha = if (widget.id == latestDraggedId || widget.id == latestResizingId) 0f else 1f
+                        translationX = animated.x.toFloat()
+                        translationY = animated.y.toFloat()
+                    }, propagateMinConstraints = true) {
+                        OverviewWidgetHost(widget, currentEditing, canMove, latestWidgets,
+                            onMoveLatest, onChangeLatest, onConfigure, onRemove, onDuplicate,
+                            latestContent)
+                    }
+                }
             }
-            @Composable override fun Item(index: Int, key: Any) {
-                if (index == visible.size) {
-                    Box { header() }
-                    return
-                }
-                if (index > visible.size) {
-                    Box(Modifier.fillMaxWidth().clearAndSetSemantics {
-                        hideFromAccessibility()
-                        testTag = OverviewFitProbeTag
-                    }) { content(visible[index - visible.size - 1]) }
-                    return
-                }
-                val widget = visible[index]
-                val placement = placements[index]
-                val target = IntOffset((placement.column * widthPitch).roundToInt(), (topOf(placement) - headerHeight).roundToInt())
-                // Initial measurement is layout, not a reorder animation.
-                val animated = if (editing) animateIntOffsetAsState(target, PocketMotion.selection(), label = "元件位置").value else target
-                val canMove = enabled
-                Box(Modifier.fillMaxSize().graphicsLayer {
-                    alpha = if (widget.id == draggedId || widget.id == resizingId) 0f else 1f
-                    translationX = (animated.x - target.x).toFloat()
-                    translationY = (animated.y - target.y).toFloat()
-                }, propagateMinConstraints = true) {
-                    OverviewWidgetHost(widget, editing, canMove, activeWidgets,
-                        onMove, onChange, onConfigure, onRemove, onDuplicate,
-                        content)
-                }
-            }
+        }
+        val scrollBucketState = remember(heightPitch) {
+            derivedStateOf { (scrollOffset / heightPitch.coerceAtLeast(1f)).toInt() }
         }
         LazyLayout(itemProvider = { provider }, modifier = Modifier.fillMaxSize()
             // A gesture belongs to the viewport, not a lazy cell that can be recreated
@@ -389,64 +421,92 @@ internal fun OverviewWidgetGrid(
                 scrollBy { _, y -> scope.launch { scroll.scrollBy(-y) }; true }
                 collectionInfo = CollectionInfo(placements.maxOfOrNull { it.row + it.rows } ?: 0, columns)
             }, measurePolicy = LazyLayoutMeasurePolicy { constraints ->
-                viewportHeight = constraints.maxHeight.toFloat()
+                val nextViewportHeight = constraints.maxHeight.toFloat()
+                if (viewportHeight != nextViewportHeight) viewportHeight = nextViewportHeight
                 val headerCells = compose(visible.size).map {
                     it.measure(Constraints(minWidth = constraints.maxWidth, maxWidth = constraints.maxWidth))
                 }
-                headerHeight = headerCells.maxOfOrNull { it.height } ?: 0
+                val nextHeaderHeight = headerCells.maxOfOrNull { it.height } ?: 0
+                if (headerHeight != nextHeaderHeight) headerHeight = nextHeaderHeight
                 // Original singleton sections keep their natural content height. There are
                 // bounded in number, so measuring them outside the viewport stays bounded.
-                val natural = placements.mapIndexedNotNull { index, p ->
-                    if (OverviewWidgetDefinitions[visible[index].type]?.multiple != false) null else {
-                        val width = (p.columns * widthPitch - gap).roundToInt().coerceAtLeast(1)
-                        p.id to compose(index).map { it.measure(Constraints(minWidth = width, maxWidth = width)) }
-                    }
-                }.toMap()
-                val singletonHeights = natural.mapValues { (_, cells) -> cells.maxOfOrNull { it.height } ?: 0 }
-                // Probe natural height separately so the placed card can use the final row height.
-                val fit = placements.mapIndexedNotNull { index, p ->
-                    if (p.id in natural) null else {
-                        val width = (p.columns * widthPitch - gap).roundToInt().coerceAtLeast(1)
+                val natural = HashMap<String, List<androidx.compose.ui.layout.Placeable>>(placements.size)
+                val singletonHeights = HashMap<String, Int>(placements.size)
+                val fit = HashMap<String, Int>(placements.size)
+                placements.forEachIndexed { index, p ->
+                    val width = (p.columns * widthPitch - gap).roundToInt().coerceAtLeast(1)
+                    if (OverviewWidgetDefinitions[visible[index].type]?.multiple == false) {
+                        val cells = compose(index).map { it.measure(Constraints(minWidth = width, maxWidth = width)) }
+                        natural[p.id] = cells
+                        singletonHeights[p.id] = cells.maxOfOrNull { it.height } ?: 0
+                    } else {
                         val cells = compose(visible.size + 1 + index)
-                        p.id to (cells.maxOfOrNull { it.measure(Constraints(width, width)).height } ?: 0)
+                        fit[p.id] = cells.maxOfOrNull { it.measure(Constraints(width, width)).height } ?: 0
                     }
-                }.toMap()
+                }
                 val (measuredTops, measuredRows) = rowGeometry(singletonHeights, fit)
-                rowTops = measuredTops
-                val heights = placements.associate { p ->
-                    p.id to (singletonHeights[p.id] ?: spanHeight(p, measuredRows).roundToInt().coerceAtLeast(1))
+                if (rowTops != measuredTops) rowTops = measuredTops
+                val heights = HashMap<String, Int>(placements.size)
+                for (p in placements) {
+                    heights[p.id] = singletonHeights[p.id] ?: spanHeight(p, measuredRows).roundToInt().coerceAtLeast(1)
                 }
                 if (naturalHeights != heights) naturalHeights = heights
                 val extent = (measuredTops.lastOrNull() ?: 0f) - gap
-                maxScroll = (extent + gap + clearance - constraints.maxHeight).coerceAtLeast(0f)
-                var offset = scrollOffset.coerceIn(0f, maxScroll)
+                val nextMaxScroll = (extent + gap + clearance - constraints.maxHeight).coerceAtLeast(0f)
+                if (maxScroll != nextMaxScroll) maxScroll = nextMaxScroll
+                val bucketSize = heightPitch.coerceAtLeast(1f)
+                var currentBucket = scrollBucketState.value
+                val columnsChanged = scrollAnchor.columns != 0 && scrollAnchor.columns != columns
+                val currentOffset = Snapshot.withoutReadObservation { scrollOffset }
+                var clampedOffset = currentOffset.coerceIn(0f, nextMaxScroll)
                 // A column change repacks rows; keep the widget being read at the same viewport position.
-                if (scrollAnchor.columns != 0 && scrollAnchor.columns != columns) {
+                if (columnsChanged) {
                     placements.firstOrNull { it.id == scrollAnchor.id }?.let {
-                        offset = (measuredTops[it.row] + scrollAnchor.delta).coerceIn(0f, maxScroll)
+                        clampedOffset = (measuredTops[it.row] + scrollAnchor.delta).coerceIn(0f, nextMaxScroll)
                     }
+                    currentBucket = (clampedOffset / bucketSize).toInt()
                 }
-                scrollAnchor.columns = columns
-                val anchor = placements.filter { measuredTops[it.row + it.rows] - gap > offset }
-                    .minWithOrNull(compareBy({ it.row }, { it.column }))?.takeIf { offset > measuredTops[0] }
-                scrollAnchor.id = anchor?.id
-                scrollAnchor.delta = anchor?.let { offset - measuredTops[it.row] } ?: 0f
-                if (scrollOffset != offset) scrollOffset = offset
-                val measured = placements.mapIndexedNotNull { index, p ->
-                    val top = measuredTops[p.row] - offset
+                if (currentOffset != clampedOffset) scrollOffset = clampedOffset
+                val bucketStart = currentBucket * bucketSize
+                val bucketEnd = (currentBucket + 1) * bucketSize
+                val measured = ArrayList<MeasuredWidget>(placements.size)
+                placements.forEachIndexed { index, p ->
+                    val worldTop = measuredTops[p.row]
                     val height = heights.getValue(p.id)
                     // Retain the active gesture owner after reordering moves its cell.
-                    if (p.id != draggedId && p.id != resizingId && (top + height < -heightPitch || top > constraints.maxHeight + heightPitch)) null else {
+                    val visibleInBucket = p.id == draggedId || p.id == resizingId ||
+                        (worldTop + height >= bucketStart - heightPitch && worldTop <= bucketEnd + constraints.maxHeight + heightPitch)
+                    if (visibleInBucket) {
                         val cells = natural[p.id] ?: run {
                             val width = (p.columns * widthPitch - gap).roundToInt().coerceAtLeast(1)
                             compose(index).map { it.measure(Constraints.fixed(width, height)) }
                         }
-                        Triple(p, cells, top.roundToInt())
+                        measured += MeasuredWidget(p, cells, worldTop)
                     }
                 }
                 layout(constraints.maxWidth, constraints.maxHeight) {
-                    headerCells.forEach { it.placeRelative(0, -offset.roundToInt()) }
-                    measured.forEach { (p, cells, top) -> cells.forEach { it.placeRelative((p.column * widthPitch).roundToInt(), top) } }
+                    val offset = scrollOffset.coerceIn(0f, nextMaxScroll)
+                    scrollAnchor.columns = columns
+                    var anchor: OverviewPlacement? = null
+                    if (offset > measuredTops[0]) {
+                        for (p in placements) {
+                            if (measuredTops[p.row + p.rows] - gap > offset) {
+                                val current = anchor
+                                if (current == null || p.row < current.row || (p.row == current.row && p.column < current.column)) {
+                                    anchor = p
+                                }
+                            }
+                        }
+                    }
+                    scrollAnchor.id = anchor?.id
+                    scrollAnchor.delta = anchor?.let { offset - measuredTops[it.row] } ?: 0f
+                    val roundedOffset = offset.roundToInt()
+                    headerCells.forEach { it.placeRelative(0, -roundedOffset) }
+                    measured.forEach { entry ->
+                        val x = (entry.placement.column * widthPitch).roundToInt()
+                        val y = (entry.worldTop - offset).roundToInt()
+                        entry.cells.forEach { it.placeRelative(x, y) }
+                    }
                 }
             })
         if (overlay != null) {
@@ -577,6 +637,12 @@ private val EditorResizeHandle = 48.dp
 internal const val OverviewFitProbeTag = "overview-fit-probe"
 
 private data class DragSlot(val index: Int, val ownRow: Boolean, val center: Offset)
+
+private class MeasuredWidget(
+    val placement: OverviewPlacement,
+    val cells: List<androidx.compose.ui.layout.Placeable>,
+    val worldTop: Float,
+)
 
 /** First widget at the top of the viewport and its scroll distance into it; plain fields, written during measure. */
 private class OverviewScrollAnchor(var columns: Int = 0, var id: String? = null, var delta: Float = 0f)
