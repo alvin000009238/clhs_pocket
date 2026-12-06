@@ -207,12 +207,18 @@ extension View {
 /// iPhone Duo the gap between the columns widens to cover the fold.
 struct PocketColumns<Leading: View, Trailing: View>: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
     var spacing: CGFloat = PocketMetrics.sectionSpacing
     @ViewBuilder var leading: Leading
     @ViewBuilder var trailing: Trailing
 
+    /// An unfolded phone is too narrow for two columns of accessibility-size text.
+    private var usesColumns: Bool {
+        sizeClass == .regular && !(typeSize.isAccessibilitySize && UIDevice.current.userInterfaceIdiom == .phone)
+    }
+
     var body: some View {
-        if sizeClass == .regular {
+        if usesColumns {
             PocketFoldRow(spacing: 20) {
                 VStack(alignment: .leading, spacing: spacing) { leading }
             } trailing: {
