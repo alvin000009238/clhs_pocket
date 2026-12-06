@@ -38,6 +38,7 @@ struct CalendarListView: View {
     }
     private var usesDuoColumns: Bool {
         UIDevice.current.userInterfaceIdiom == .phone && (sizeClass == .regular || pageWidth >= 700) && mode == 0
+            && !dynamicType.isAccessibilitySize
     }
 
     private func monthStart(_ date: Date) -> Date {
