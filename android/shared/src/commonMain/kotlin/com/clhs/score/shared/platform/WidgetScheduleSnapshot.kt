@@ -32,8 +32,9 @@ const val COURSE_ADVANCE_MINUTES = 5
 /**
  * The only payload the iOS WidgetKit extension and Live Activity may read.
  *
- * It deliberately carries no student identity, credentials, cookies, grades or
- * teacher names: only what a lock-screen glance needs. Every instant in
+ * It deliberately carries no student identity, credentials, cookies or grades:
+ * only what a lock-screen glance needs, plus each lesson's teacher for the
+ * widget's 任課教師 option (Android's widget shows it too). Every instant in
  * [entries] is a reload boundary produced by [resolveCourses], so the
  * extension renders without re-deriving schedule rules in Swift.
  */
@@ -63,6 +64,7 @@ data class WidgetLesson(
     val endText: String,
     val colorLight: Long,
     val colorDark: Long,
+    val teacher: String = "",
 )
 
 @Serializable
@@ -193,6 +195,7 @@ internal fun buildWidgetScheduleSnapshot(
             endText = times.end,
             colorLight = colorsLight[item.subjectName] ?: 0xFF4A6FA5,
             colorDark = colorsDark[item.subjectName] ?: 0xFF9DB8E0,
+            teacher = item.teacherName,
         )
     }
 

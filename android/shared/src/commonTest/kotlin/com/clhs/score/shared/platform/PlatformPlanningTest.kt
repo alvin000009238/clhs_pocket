@@ -120,12 +120,14 @@ class PlatformPlanningTest {
     }
 
     @Test
-    fun encodedSnapshotCarriesNoIdentityOrTeacherAndRoundTrips() {
+    fun encodedSnapshotCarriesNoIdentityAndRoundTrips() {
         val snapshot = assertNotNull(buildWidgetScheduleSnapshot(report, at(9, 0)))
         val json = snapshot.encode()
-        listOf("教師", "230", "115_1", "token", "cookie", "studentNo").forEach {
+        listOf("230", "115_1", "token", "cookie", "studentNo").forEach {
             assertFalse(json.contains(it), "snapshot leaked $it")
         }
+        // Teachers are timetable facts for the widget's 任課教師 option, as on the Android widget.
+        assertEquals("教師甲", snapshot.lessons.first { it.subject == "數學" }.teacher)
         assertEquals(snapshot, decodeWidgetScheduleSnapshot(json))
         assertNull(decodeWidgetScheduleSnapshot(json.replace("\"schemaVersion\":1", "\"schemaVersion\":99")))
         assertNull(decodeWidgetScheduleSnapshot("not json"))

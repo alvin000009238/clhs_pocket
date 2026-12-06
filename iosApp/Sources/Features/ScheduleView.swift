@@ -29,6 +29,14 @@ struct ScheduleView: View {
     @State private var weeksError: String?
     /// Bumped by 查詢課表 and 重試 so the same choice is fetched again.
     @State private var reloadToken = 0
+    @State private var selectedDay: Int32?
+    /// Set by a long press on a week arrow, so the release does not also step the week.
+    @State private var arrowLongPressed = false
+
+    /// The student's 單日／整週 choice; at accessibility sizes the day list is the default.
+    private var displayMode: ScheduleDisplayChoice {
+        model.scheduleDisplayMode ?? (typeSize.isAccessibilitySize ? .day : .week)
+    }
 
     /// Empty for the student's own timetable; kept by `AppModel` across launches.
     private var classValue: String { model.scheduleClass }
@@ -69,18 +77,29 @@ struct ScheduleView: View {
         let schedule = currentSchedule
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Picker("課表範圍", selection: $showsSemester) {
-                    Text("本週").tag(false)
-                    Text("學期").tag(true)
+                HStack(spacing: 10) {
+                    Picker("課表範圍", selection: $showsSemester) {
+                        Text("本週").tag(false)
+                        Text("學期").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 360)
+                    .accessibilityIdentifier("schedule-scope")
+                    Spacer(minLength: 0)
+                    displayModeButton
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
                 }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 360)
-                .accessibilityIdentifier("schedule-scope")
 
                 header(schedule)
 
                 if schedule.isAvailable {
-                    grid(schedule).schedulePanel()
+                    if displayMode == .day {
+                        ScheduleDayView(schedule: schedule, selectedDay: $selectedDay) { selectedCell = $0 }
+                    } else {
+                        grid(schedule).schedulePanel()
+                    }
                 } else {
                     PocketPendingView(
                         isLoading: model.live?.isLoadingPrivate ?? false || loadingClass,
@@ -126,6 +145,11 @@ struct ScheduleView: View {
             weekOffset = offset
         }
         .sensoryFeedback(.selection, trigger: showsSemester)
+        .sensoryFeedback(.selection, trigger: displayMode)
+        .onChange(of: model.scheduleWeekStep, initial: true) {
+            guard let step = model.takeScheduleWeekStep(), !showsSemester else { return }
+            if step.delta == 0 { weekOffset = 0 } else { stepWeek(step.delta) }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -595,25 +619,28 @@ struct ScheduleView: View {
                     .accessibilityIdentifier("schedule-range")
                     // Tapping the week returns to the current one, as Android's date range does.
                     .onTapGesture { if !showsSemester, weekOffset != 0 { weekOffset = 0 } }
+                    // A long press on the week opens the week list, as on Android.
+                    .onLongPressGesture { if !showsSemester { showsWeekPicker = true } }
                     .accessibilityActions {
                         if !showsSemester {
                             Button("回到本週") { weekOffset = 0 }
+                            Button("選擇週次") { showsWeekPicker = true }
                         }
                     }
                 Spacer(minLength: 8)
-                if !showsSemester {
-                    HStack(spacing: 6) {
-                        Button("上一週", systemImage: "chevron.left") { weekOffset -= 1 }
-                            .disabled(weekOffsets.min().map { weekOffset <= $0 } ?? false)
+                HStack(spacing: 6) {
+                    if !showsSemester {
+                        weekArrow("上一週", systemImage: "chevron.left", delta: -1)
+                            .disabled(!canStepWeek(-1))
                             .accessibilityIdentifier("schedule-previous-week")
-                        Button("下一週", systemImage: "chevron.right") { weekOffset += 1 }
-                            .disabled(weekOffsets.max().map { weekOffset >= $0 } ?? false)
+                        weekArrow("下一週", systemImage: "chevron.right", delta: 1)
+                            .disabled(!canStepWeek(1))
                             .accessibilityIdentifier("schedule-next-week")
                     }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
                 }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { subtitle(schedule) }
@@ -624,6 +651,40 @@ struct ScheduleView: View {
             }
         }
         .padding(.horizontal, 4)
+    }
+
+    private func canStepWeek(_ delta: Int) -> Bool {
+        delta < 0 ? !(weekOffsets.min().map { weekOffset <= $0 } ?? false) : !(weekOffsets.max().map { weekOffset >= $0 } ?? false)
+    }
+
+    private func stepWeek(_ delta: Int) {
+        guard canStepWeek(delta) else { return }
+        weekOffset += delta
+    }
+
+    /// Tap steps a week; a long press opens 選擇週次 instead.
+    private func weekArrow(_ title: String, systemImage: String, delta: Int) -> some View {
+        Button(title, systemImage: systemImage) {
+            if arrowLongPressed { arrowLongPressed = false } else { weekOffset += delta }
+        }
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
+            arrowLongPressed = true
+            showsWeekPicker = true
+        })
+        .accessibilityHint("長按可選擇週次")
+        .accessibilityActions {
+            Button("選擇週次") { showsWeekPicker = true }
+        }
+    }
+
+    /// Android's 單日／整週 switch; the icon shows the layout it switches to.
+    private var displayModeButton: some View {
+        let day = displayMode == .day
+        return Button(day ? "整週顯示" : "單日顯示", systemImage: day ? "square.grid.3x2" : "list.bullet.rectangle") {
+            model.scheduleDisplayMode = day ? .week : .day
+        }
+        .accessibilityLabel(day ? "目前單日顯示，切換為整週顯示" : "目前整週顯示，切換為單日顯示")
+        .accessibilityIdentifier("schedule-display-mode")
     }
 
     @ViewBuilder
@@ -650,7 +711,7 @@ struct ScheduleView: View {
 
 /// One corner system for the timetable: the panel's continuous corner, and tiles inset by the
 /// panel padding whose radius is the panel radius minus that inset, so every corner is concentric.
-private enum ScheduleShape {
+enum ScheduleShape {
     static let panelRadius: CGFloat = 22
     static let inset: CGFloat = 6
     static let tileRadius = panelRadius - inset
@@ -660,7 +721,7 @@ private enum ScheduleShape {
     static let lessonFill = PocketColor.dynamic(0xFDFDFF, 0x24272C)
 }
 
-private extension View {
+extension View {
     /// Flat panel behind the grid, as Android's surfaceContainerLow card; no shadow.
     func schedulePanel() -> some View {
         padding(ScheduleShape.inset)

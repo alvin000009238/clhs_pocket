@@ -91,6 +91,7 @@ final class AppModel {
         static let pauseEnd = "backgroundPauseEnd"
         static let weatherSource = "weatherSource"
         static let startOnSchedule = "startOnSchedule"
+        static let scheduleDisplayMode = "scheduleDisplayMode"
         static let developer = "developerEnabled"
     }
 
@@ -138,6 +139,25 @@ final class AppModel {
     /// Android's「啟動時開啟課表」: a cold launch opens the schedule instead of 首頁.
     var startOnSchedule: Bool {
         didSet { defaults.set(startOnSchedule, forKey: Key.startOnSchedule) }
+    }
+
+    /// Android's 單日／整週 choice for 課表; nil until the student picks one, so the screen can
+    /// fall back to the day list at accessibility text sizes.
+    var scheduleDisplayMode: ScheduleDisplayChoice? {
+        didSet { defaults.set(scheduleDisplayMode?.rawValue, forKey: Key.scheduleDisplayMode) }
+    }
+
+    /// One-shot week step for 課表 (keyboard shortcuts, intents); the screen consumes it.
+    private(set) var scheduleWeekStep: ScheduleWeekStep?
+
+    /// Moves 課表 one week back (-1) or forward (+1), or back to this week (0).
+    func stepScheduleWeek(_ delta: Int) {
+        scheduleWeekStep = ScheduleWeekStep(delta: delta)
+    }
+
+    func takeScheduleWeekStep() -> ScheduleWeekStep? {
+        defer { scheduleWeekStep = nil }
+        return scheduleWeekStep
     }
 
     /// Unlocked by tapping the version ten times on the About page, as on Android.
@@ -406,6 +426,7 @@ final class AppModel {
         campusPinnedAnnouncementId = defaults.string(forKey: Key.campusPin).flatMap { CampusPinRule.kept($0, bookmarks: bookmarks) }
         let opensSchedule = defaults.bool(forKey: Key.startOnSchedule)
         startOnSchedule = opensSchedule
+        scheduleDisplayMode = defaults.string(forKey: Key.scheduleDisplayMode).flatMap(ScheduleDisplayChoice.init)
         developerEnabled = defaults.bool(forKey: Key.developer)
         selectedTab = PocketLaunch.initialTab.flatMap(PocketTab.init) ?? (opensSchedule ? .schedule : .home)
         // `-demoClock 2026-11-18T10:35` pins time for previews, tests and screenshots (Debug only).
@@ -839,7 +860,7 @@ final class AppModel {
             themeMode: theme, dynamicColor: stored.dynamicColor, amoledBlack: pureBlack,
             notificationsEnabled: notificationsEnabled, preferExactCourseAlarms: stored.preferExactCourseAlarms,
             developerEnabled: developerEnabled, appLockEnabled: appLockEnabled, weatherSource: sharedWeatherSource,
-            startOnSchedule: startOnSchedule, scheduleDisplayMode: stored.scheduleDisplayMode,
+            startOnSchedule: startOnSchedule, scheduleDisplayMode: scheduleDisplayMode?.shared ?? stored.scheduleDisplayMode,
             profileAvatarShapeIndex: stored.profileAvatarShapeIndex, hasCompletedOnboarding: hasCompletedOnboarding,
             backgroundPauseEnabled: pauseEnabled, backgroundPauseStartMinute: Int32(pauseStart),
             backgroundPauseEndMinute: Int32(pauseEnd), overview: PocketDashboard.shared.instances(layout: dashboardLayout),
@@ -892,6 +913,9 @@ final class AppModel {
         pauseEnd = Int(restored.backgroundPauseEndMinute)
         pauseEnabled = restored.backgroundPauseEnabled
         startOnSchedule = restored.startOnSchedule
+        // A backup made before choosing holds the default 整週; keep the AX-size day default then.
+        let restoredMode = ScheduleDisplayChoice(restored.scheduleDisplayMode)
+        if restoredMode == .day || scheduleDisplayMode != nil { scheduleDisplayMode = restoredMode }
         developerEnabled = restored.developerEnabled
         notifyAnnouncements = restored.announcementReminderEnabled
         platform.announcementUnitIds = restored.announcementUnitIds.sorted()
@@ -945,6 +969,7 @@ final class AppModel {
         campusPinnedAnnouncementId = nil
         weatherSource = "open-meteo"
         startOnSchedule = false
+        scheduleDisplayMode = nil
         developerEnabled = false
         usage.clear()
         renewAlertScope(persist: false)
@@ -1021,4 +1046,20 @@ enum CampusPinRule {
     static func kept(_ pin: String?, bookmarks: Set<String>) -> String? { pin.flatMap { bookmarks.contains($0) ? $0 : nil } }
     /// Unpinning [id] only clears the pin when it is the pinned one; the bookmark stays.
     static func unpinned(_ pin: String?, id: String) -> String? { pin == id ? nil : pin }
+}
+
+/// 課表's 單日／整週 display, stored by name and mapped to the shared settings enum.
+enum ScheduleDisplayChoice: String, Sendable {
+    case day, week
+
+    init(_ shared: ScheduleDisplayMode) {
+        self = shared == .day ? .day : .week
+    }
+
+    var shared: ScheduleDisplayMode { self == .day ? .day : .week }
+}
+
+struct ScheduleWeekStep: Equatable, Sendable {
+    let id = UUID()
+    let delta: Int
 }

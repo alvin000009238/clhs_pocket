@@ -9,7 +9,8 @@ extension ScheduleGlance {
         case .expired: "課表已過期"
         case .inClass: current.map { "上課中 · 第 \($0.period) 節" } ?? "上課中"
         case .startingSoon: next.map { "即將上課 · 第 \($0.period) 節" } ?? "即將上課"
-        case .beforeClass: next.map { "下一堂 · 第 \($0.period) 節" } ?? "下一堂"
+        case .beforeClass:
+            next.map { previewsNextDay ? "\(nextDayLabel) · 第 \($0.period) 節" : "下一堂 · 第 \($0.period) 節" } ?? "下一堂"
         // With no further lesson the body already says why (`restText`); the same sentence as a
         // headline above it would show twice.
         case .dayDone, .freeDay: next.map { "\(nextDayLabel) · 第 \($0.period) 節" } ?? "今日課表"
@@ -28,18 +29,22 @@ extension ScheduleGlance {
     }
 
     /// One line for VoiceOver and the inline Lock Screen widget.
-    var summary: String {
+    var summary: String { summary(showsTime: true) }
+
+    /// `summary` without lesson times when the widget's 上課時間 option is off.
+    func summary(showsTime: Bool) -> String {
         switch state {
         case .empty, .expired: return "\(headline)，\(restText)"
         case .inClass:
             guard let current else { return headline }
-            return "\(current.subject) · \(current.endText) 下課"
+            return showsTime ? "\(current.subject) · \(current.endText) 下課" : "\(current.subject) · 上課中"
         case .startingSoon, .beforeClass:
             guard let next else { return headline }
-            return "第 \(next.period) 節 \(next.subject) · \(next.startText)"
+            if previewsNextDay { return [nextDayLabel, showsTime ? next.startText : nil, next.subject].compactMap { $0 }.joined(separator: " ") }
+            return showsTime ? "第 \(next.period) 節 \(next.subject) · \(next.startText)" : "第 \(next.period) 節 \(next.subject)"
         case .dayDone, .freeDay:
             guard let next else { return restText }
-            return "\(nextDayLabel) \(next.startText) \(next.subject)"
+            return [nextDayLabel, showsTime ? next.startText : nil, next.subject].compactMap { $0 }.joined(separator: " ")
         }
     }
 }
@@ -47,6 +52,7 @@ extension ScheduleGlance {
 extension ScheduleSnapshot {
     /// Synthetic lessons for the widget gallery and placeholders only.
     static func sample(now: Date = Date()) -> ScheduleSnapshot {
+        let teachers = ["陳老師", "林老師", "王老師", "張老師", "李老師", "黃老師"]
         let rows: [(String, String, String, String, Int64, Int64)] = [
             ("國語文", "高二30", "08:10", "09:00", 0xFFF4A261, 0xFFFFB877),
             ("數學", "高二30", "09:10", "10:00", 0xFF4F8FD9, 0xFF8FC0FF),
@@ -63,7 +69,7 @@ extension ScheduleSnapshot {
             return Lesson(
                 id: index, epochDay: 0, dayOfWeek: 3, period: index + 1, subject: row.0, classroom: row.1,
                 startMillis: start, endMillis: start + 50 * 60_000, startText: row.2, endText: row.3,
-                colorLight: row.4, colorDark: row.5
+                colorLight: row.4, colorDark: row.5, teacher: teachers[index]
             )
         }
         return ScheduleSnapshot(
