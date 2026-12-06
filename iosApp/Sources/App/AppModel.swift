@@ -911,7 +911,9 @@ final class AppModel {
         pauseEnd = Int(restored.backgroundPauseEndMinute)
         pauseEnabled = restored.backgroundPauseEnabled
         startOnSchedule = restored.startOnSchedule
-        scheduleDisplayMode = ScheduleDisplayChoice(restored.scheduleDisplayMode)
+        // A backup made before choosing holds the default 整週; keep the AX-size day default then.
+        let restoredMode = ScheduleDisplayChoice(restored.scheduleDisplayMode)
+        if restoredMode == .day || scheduleDisplayMode != nil { scheduleDisplayMode = restoredMode }
         developerEnabled = restored.developerEnabled
         notifyAnnouncements = restored.announcementReminderEnabled
         platform.announcementUnitIds = restored.announcementUnitIds.sorted()
