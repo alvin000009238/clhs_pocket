@@ -1,4 +1,5 @@
 import XCTest
+import Accessibility
 @preconcurrency import PocketShared
 @testable import CLHSPocket
 
@@ -21,6 +22,44 @@ final class TrendChartHitTests: XCTestCase {
         XCTAssertNil(TrendLineChart.activeHighlight("國文", in: shown))
         XCTAssertEqual(TrendLineChart.activeHighlight("英文", in: shown), "英文")
         XCTAssertEqual(TrendLineChart.point(inExam: 1, chart: shown, highlighted: "國文")?.series, "數學")
+    }
+
+    @MainActor func testAudioGraphReplacesSeriesWhenSelectionChanges() {
+        let descriptor = TrendChartDescriptor(chart: chart([("數學", [0, 2])])).makeChartDescriptor()
+        XCTAssertEqual(descriptor.series.map(\.name), ["數學"])
+        XCTAssertEqual(descriptor.series.first?.dataPoints.map(\.label), ["80", "80"])
+        TrendChartDescriptor(chart: chart([("英文", [1])])).updateChartDescriptor(descriptor)
+        XCTAssertEqual(descriptor.series.map(\.name), ["英文"])
+        XCTAssertEqual(descriptor.series.first?.dataPoints.count, 1)
+    }
+
+    @MainActor func testWeightedAverageAudioGraphOmitsUnpublishedPoints() {
+        let descriptor = WeightedAverageChartDescriptor(points: [
+            PocketTrendOverviewPoint(examName: "第一次段考", averageText: "85.5", average: KotlinDouble(value: 85.5), classRank: nil),
+            PocketTrendOverviewPoint(examName: "期末考", averageText: "—", average: nil, classRank: nil)
+        ], summary: "已公布一次段考").makeChartDescriptor()
+        XCTAssertEqual(descriptor.series.first?.dataPoints.count, 1)
+        XCTAssertEqual(descriptor.series.first?.dataPoints.first?.label, "85.5")
+        XCTAssertEqual(descriptor.summary, "已公布一次段考")
+    }
+
+    func testGradeRotorsIncludeOnlyTheMatchingVisibleSubjects() {
+        func subject(_ name: String, order: Int32, belowAverage: Bool, delta: Double?) -> PocketGradeSubjectItem {
+            PocketGradeSubjectItem(
+                order: order, name: name, scoreText: "", hasScore: true, score: 75,
+                isFailing: false, isBelowAverage: belowAverage, hasClassAverage: true,
+                classAverageText: "", diff: belowAverage ? -5 : 5, diffText: "",
+                hasPreviousDelta: delta != nil, previousDelta: delta ?? 0, previousDeltaText: "", statusText: ""
+            )
+        }
+        let visible = [
+            subject("數學", order: 1, belowAverage: true, delta: 4),
+            subject("英文", order: 2, belowAverage: false, delta: 0),
+            subject("國文", order: 3, belowAverage: true, delta: nil),
+            subject("地理", order: 4, belowAverage: false, delta: -2)
+        ]
+        XCTAssertEqual(GradeSubjectRotor.belowAverage.items(in: visible).map(\.name), ["數學", "國文"])
+        XCTAssertEqual(GradeSubjectRotor.improved.items(in: visible).map(\.name), ["數學"])
     }
 
     func testExamLabelTapPicksWithinItsColumn() {

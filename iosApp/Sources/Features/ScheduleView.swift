@@ -619,6 +619,9 @@ struct ScheduleView: View {
                 HStack(spacing: 8) { subtitle(schedule) }
                 VStack(alignment: .leading, spacing: 6) { subtitle(schedule) }
             }
+            if !showsSemester {
+                PocketTipView(tip: .scheduleWeek)
+            }
         }
         .padding(.horizontal, 4)
     }

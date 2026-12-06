@@ -13,6 +13,7 @@ final class PocketShellUITests: XCTestCase {
 
     private func launch(onboarded: Bool, session: String, dataMode: String = "demo", lockAuth: String = "succeed", extra: [String] = []) {
         app.launchArguments = [
+            "-disableTips",
             "-resetLocalState", "YES",
             "-hasCompletedOnboarding", onboarded ? "YES" : "NO",
             "-session", session,
@@ -162,6 +163,43 @@ final class PocketShellUITests: XCTestCase {
         confirm.tap()
         XCTAssertTrue(app.staticTexts["訪客模式"].waitForExistence(timeout: 5))
         capture("19-personal-guest")
+    }
+
+    func testHomeEditingInPlaceRemovesWidget() {
+        launch(onboarded: true, session: "demo")
+        let greeting = app.descendants(matching: .any)["home-greeting"].firstMatch
+        XCTAssertTrue(greeting.waitForExistence(timeout: 10))
+        reveal(greeting)
+        capture("area-d-home")
+        greeting.press(forDuration: 0.9)
+        let done = app.buttons["home-edit-done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        let remove = app.buttons["home-remove-widget-schedule"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        reveal(remove)
+        capture("area-d-home-edit")
+        remove.tap()
+        XCTAssertFalse(remove.exists)
+        done.tap()
+        XCTAssertFalse(app.descendants(matching: .any)["widget-schedule"].exists)
+        XCTAssertTrue(app.buttons["home-edit"].exists, "進階編輯仍可使用")
+    }
+
+    func testNotificationsDeniedShowOffAndDisabledItems() {
+        launch(onboarded: true, session: "demo", extra: [
+            "-demoNotificationDenied", "YES", "-platform.notificationsEnabled", "YES"
+        ])
+        app.buttons["personal-button"].firstMatch.tap()
+        open("settings-通知")
+        XCTAssertTrue(app.buttons["notifications-open-system-settings"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["系統通知權限已關閉。"].exists)
+        for id in ["notifications-master", "notifications-course", "notifications-grades", "notifications-announcements"] {
+            let toggle = app.switches[id]
+            reveal(toggle)
+            XCTAssertFalse(toggle.isEnabled)
+            XCTAssertEqual(toggle.value as? String, "0", id)
+        }
+        capture("area-d-notifications-denied")
     }
 
     func testHomeDashboardCanBeEdited() {

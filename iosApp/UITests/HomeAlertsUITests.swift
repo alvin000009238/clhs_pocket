@@ -12,6 +12,7 @@ final class HomeAlertsUITests: XCTestCase {
     private func launch(session: String = "demo") {
         let appearance = ProcessInfo.processInfo.environment["APPEARANCE"] ?? "light"
         app.launchArguments = [
+            "-disableTips",
             "-appearance", appearance,
             "-resetLocalState", "YES", "-hasCompletedOnboarding", "YES", "-session", session,
             "-dataMode", "demo", "-demoClock", "2026-11-18T10:35", "-lockAuth", "succeed",

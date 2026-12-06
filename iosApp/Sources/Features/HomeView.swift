@@ -10,6 +10,7 @@ struct HomeView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var width: CGFloat = 0
     @State private var editing: PocketWidget?
+    @State private var isEditingInPlace = false
     @State private var dropTarget: String?
     @State private var refreshes = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -34,9 +35,19 @@ struct HomeView: View {
                         )
                 }
                 HomeGreeting(clock: model.clock, greeting: greetingLine, isRefreshing: isRefreshing)
+                    .onLongPressGesture { beginInPlaceEdit() }
+                    .accessibilityAction(named: Text("編輯首頁")) { beginInPlaceEdit() }
+                    .accessibilityIdentifier("home-greeting")
+                if !isEditingInPlace, !widgets.isEmpty {
+                    PocketTipView(tip: .homeEdit)
+                }
+                if isEditingInPlace, widgets.isEmpty {
+                    Button("新增小工具", systemImage: "plus") { openAdvancedEditor() }
+                        .buttonStyle(.bordered)
+                }
                 DashboardGrid(columns: columns) {
                     ForEach(widgets) { widget in
-                        WidgetView(widget: widget, columns: columns)
+                        dashboardCard(widget, widgets: widgets)
                             .overlay {
                                 if dropTarget == widget.id {
                                     RoundedRectangle(cornerRadius: HomeShape.radius, style: .continuous)
@@ -45,10 +56,6 @@ struct HomeView: View {
                             }
                             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: HomeShape.radius, style: .continuous))
                             .dashboardPlacement(widget)
-                            .contextMenu { menu(for: widget) }
-                            // Press and drag a widget onto another to take its place; the editor
-                            // offers the same reordering with buttons for VoiceOver and Switch Control.
-                            .draggable(widget.id)
                             .dropDestination(for: String.self) { ids, _ in
                                 // The drop ends the drag even if no exit callback follows it.
                                 dropTarget = nil
@@ -72,15 +79,24 @@ struct HomeView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
         .onChange(of: model.alertScope) { alertStorage = "" }
+        .onChange(of: model.selectedTab) { isEditingInPlace = false }
         .refreshable {
+            guard !isEditingInPlace else { return }
+            let revision = model.live?.errorRevision
             await model.refreshLiveData(force: true)
-            refreshes += 1
+            guard !Task.isCancelled else { return }
+            if model.live?.errorRevision != revision, let error = model.live?.lastError {
+                PocketVoiceOver.announce(error)
+            } else {
+                refreshes += 1
+                PocketVoiceOver.announce("已更新")
+            }
         }
         .sensoryFeedback(.success, trigger: refreshes)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             brandItem
-            if hiddenAlertCount > 0 && !model.showingDashboardEditor {
+            if hiddenAlertCount > 0 && !model.showingDashboardEditor && !isEditingInPlace {
                 ToolbarItem(placement: .topBarTrailing) {
                     HomeAlertBell(hiddenCount: hiddenAlertCount, stacked: alertState.stacked) { restoreAlerts() }
                 }
@@ -88,20 +104,95 @@ struct HomeView: View {
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) { PersonalButton() }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    model.showingDashboardEditor = true
-                } label: {
-                    Image(systemName: "square.grid.2x2")
+            if isEditingInPlace {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("進階編輯", systemImage: "slider.horizontal.3") { openAdvancedEditor() }
+                        .labelStyle(.iconOnly)
                 }
-                .accessibilityLabel("編輯首頁")
-                .accessibilityIdentifier("home-edit")
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { isEditingInPlace = false }
+                        .fontWeight(.semibold)
+                        .accessibilityIdentifier("home-edit-done")
+                }
+            } else {
+                ToolbarItem(placement: .topBarTrailing) { PersonalButton() }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("編輯首頁", systemImage: "square.grid.2x2") { openAdvancedEditor() }
+                        .labelStyle(.iconOnly)
+                        .accessibilityIdentifier("home-edit")
+                }
             }
         }
         .sheet(item: $editing) { widget in
             NavigationStack { WidgetSettingsView(widgetID: widget.id, showsDone: true) }
         }
+    }
+
+    @ViewBuilder
+    private func dashboardCard(_ widget: PocketWidget, widgets: [PocketWidget]) -> some View {
+        if isEditingInPlace {
+            ZStack(alignment: .topLeading) {
+                WidgetView(widget: widget, columns: columns)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .modifier(HomeCardJiggle(enabled: !reduceMotion))
+                    .overlay {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(widget.title)
+                            .accessibilityIdentifier("home-edit-widget-\(widget.type)")
+                            .accessibilityActions {
+                                if let index = widgets.firstIndex(where: { $0.id == widget.id }) {
+                                    if index > 0 {
+                                        Button("移到前面") { move(widget, to: index - 1) }
+                                    }
+                                    if index < widgets.count - 1 {
+                                        Button("移到後面") { move(widget, to: index + 1) }
+                                    }
+                                }
+                            }
+                            .draggable(widget.id)
+                    }
+                Button {
+                    withAnimation(reduceMotion ? nil : .snappy) {
+                        model.editDashboard { $0.remove(layout: $1, id: widget.id) }
+                    }
+                } label: {
+                    Image(systemName: "minus.circle.fill")
+                        .font(.title3)
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(PocketColor.onSurface, PocketColor.surfaceHigh)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("移除\(widget.title)")
+                .accessibilityIdentifier("home-remove-widget-\(widget.type)")
+                .offset(x: -8, y: -16)
+            }
+        } else {
+            WidgetView(widget: widget, columns: columns)
+                .contextMenu { menu(for: widget) }
+                .draggable(widget.id)
+        }
+    }
+
+    private func move(_ widget: PocketWidget, to index: Int) {
+        withAnimation(reduceMotion ? nil : .snappy) {
+            model.editDashboard { $0.move(layout: $1, id: widget.id, index: Int32(index)) }
+        }
+    }
+
+    private func beginInPlaceEdit() {
+        guard !isEditingInPlace else { return }
+        isEditingInPlace = true
+        PocketTip.homeEdit.performed()
+    }
+
+    private func openAdvancedEditor() {
+        isEditingInPlace = false
+        model.showingDashboardEditor = true
     }
 
     // MARK: Alerts
@@ -192,7 +283,7 @@ struct HomeView: View {
         if widget.settings != .none {
             Button("小工具設定", systemImage: "slider.horizontal.3") { editing = widget }
         }
-        Button("編輯首頁", systemImage: "square.grid.2x2") { model.showingDashboardEditor = true }
+        Button("編輯首頁", systemImage: "square.grid.2x2") { beginInPlaceEdit() }
         Button("移除", systemImage: "minus.circle", role: .destructive) {
             model.editDashboard { $0.remove(layout: $1, id: widget.id) }
         }
@@ -222,6 +313,22 @@ struct HomeView: View {
         }
         let studentName = model.isSignedIn ? model.profile.studentName : ""
         return studentName.isEmpty ? salutation : "\(salutation)，\(studentName)"
+    }
+}
+
+private struct HomeCardJiggle: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.phaseAnimator([-0.7, 0.7]) { card, degrees in
+                card.rotationEffect(.degrees(degrees))
+            } animation: { _ in
+                .easeInOut(duration: 0.16)
+            }
+        } else {
+            content
+        }
     }
 }
 
@@ -329,11 +436,20 @@ private struct NoLessonCard: View {
     var body: some View {
         HomeSurface(shape: HomeShape.hero, fill: PocketColor.primaryContainer, padding: compact ? 16 : 24) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(model.live?.isLoadingPrivate == true ? "正在載入課表…" : "近期沒有課程")
-                    .font(PocketFont.display(compact ? 20 : 24, relativeTo: .title2))
-                    .foregroundStyle(PocketColor.onPrimaryContainer)
+                if model.live?.isLoadingPrivate == true {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("下一堂課").font(.subheadline.weight(.semibold))
+                        Text("課程名稱").font(PocketFont.display(compact ? 20 : 24, relativeTo: .title2))
+                        Text("10:10 – 11:00").font(.footnote.monospacedDigit())
+                    }
+                    .pocketPlaceholder("正在載入課表")
+                } else {
+                    Text("近期沒有課程")
+                        .font(PocketFont.display(compact ? 20 : 24, relativeTo: .title2))
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(PocketColor.onPrimaryContainer)
         }
         .accessibilityElement(children: .combine)
     }
@@ -478,6 +594,8 @@ private struct WidgetView: View {
                 HomeSection(title: widget.title) {
                     if widget.needsSignIn {
                         EmptyLine(text: "登入後顯示調課與成績更新")
+                    } else if widget.alerts.isEmpty, model.live?.isLoadingPrivate == true {
+                        HomeListSkeleton(label: "正在載入異動")
                     } else if widget.alerts.isEmpty {
                         EmptyLine(text: "目前沒有異動")
                     } else {
@@ -490,7 +608,9 @@ private struct WidgetView: View {
             case "calendar":
                 let events = HomeCalendarRows.rows(widget: widget, model: model)
                 HomeSection(title: widget.title) {
-                    if events.isEmpty {
+                    if events.isEmpty, model.live?.calendarPending == true {
+                        HomeListSkeleton(label: "正在載入行程")
+                    } else if events.isEmpty {
                         EmptyLine(text: "近期沒有行程")
                     } else {
                         ForEach(Array(events.enumerated()), id: \.element.id) { index, event in
@@ -506,7 +626,9 @@ private struct WidgetView: View {
                 }
             case "announcements":
                 HomeSection(title: widget.title) {
-                    if widget.announcements.isEmpty {
+                    if widget.announcements.isEmpty, model.live?.isLoadingPublic == true {
+                        HomeListSkeleton(label: "正在載入公告")
+                    } else if widget.announcements.isEmpty {
                         EmptyLine(text: "沒有未讀、置頂或收藏的公告")
                     } else {
                         ForEach(Array(widget.announcements.enumerated()), id: \.element.id) { index, item in
@@ -583,9 +705,9 @@ private struct HomeGreeting: View {
             .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             if isRefreshing {
-                ProgressView()
-                    .controlSize(.small)
-                    .accessibilityLabel("更新中")
+                Text("更新中")
+                    .font(.footnote)
+                    .foregroundStyle(PocketColor.onSurfaceVariant)
             }
         }
         .padding(.horizontal, 4)
@@ -849,16 +971,15 @@ private struct MetricPlaceholder: View {
         HomeSurface(shape: HomeShape.metric, fill: PocketColor.surfaceLow, padding: short ? 16 : PocketMetrics.cardPadding) {
             if model.live?.isLoadingPublic == true {
                 VStack(alignment: .leading, spacing: 10) {
-                    SkeletonBar(width: 88, height: 14)
-                    SkeletonBar(width: 120, height: short ? 20 : 40)
+                    Text(title).font(.subheadline.weight(.semibold))
+                    Text("23").font(PocketFont.display(short ? 24 : 40, relativeTo: .title))
                     if !short {
                         Spacer(minLength: 0)
-                        SkeletonBar(width: 150, height: 12)
+                        Text("正在更新資料").font(.footnote)
                     }
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
-                .accessibilityElement()
-                .accessibilityLabel("\(title)載入中")
+                .pocketPlaceholder("\(title)載入中")
             } else {
                 let layout = short
                     ? AnyLayout(HStackLayout(alignment: .center, spacing: 8))
@@ -891,14 +1012,18 @@ private struct MetricPlaceholder: View {
     }
 }
 
-private struct SkeletonBar: View {
-    let width: CGFloat
-    let height: CGFloat
+private struct HomeListSkeleton: View {
+    let label: String
 
     var body: some View {
-        RoundedRectangle(cornerRadius: min(height / 2, 10), style: .continuous)
-            .fill(PocketColor.onSurface.opacity(0.08))
-            .frame(width: width, height: height)
+        VStack(alignment: .leading, spacing: 4) {
+            Text("標題與摘要資訊").font(.body.weight(.medium))
+            Text("更新日期").font(.footnote)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PocketColor.surfaceLow, in: .rect(cornerRadius: 16))
+        .pocketPlaceholder(label)
     }
 }
 

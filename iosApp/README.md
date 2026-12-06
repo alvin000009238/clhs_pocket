@@ -69,6 +69,7 @@ xcodebuild -project CLHSPocket.xcodeproj -scheme CLHSPocket \
 | `-appLockEnabled YES` | 啟動時開啟 App 鎖定 |
 | `-platform.liveActivity NO` | 不啟動即時動態 |
 | `-appearance system` / `light` / `dark` | 外觀 |
+| `-disableTips` | 關閉操作提示，供 UI 測試與截圖使用 |
 | `-resetLocalState YES` | 啟動時清除本機偏好（UI 測試每次都從乾淨狀態開始） |
 | `-UIPreferredContentSizeCategoryName <類別>` | 系統參數，指定動態字級，例如 `UICTContentSizeCategoryAccessibilityXL` |
 
