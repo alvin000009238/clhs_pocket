@@ -814,6 +814,7 @@ struct PersonalEventEditor: View {
     @State private var initial = Draft()
     @State private var loaded = false
     @State private var confirmingDiscard = false
+    @State private var linkAfterClose: PocketDeepLink?
     @State private var failure: String?
 
     private var isDirty: Bool { loaded && draft != initial }
@@ -873,9 +874,36 @@ struct PersonalEventEditor: View {
             .interactiveDismissDisabled(isDirty)
             // Anchored to the form: an iPad sheet's toolbar item never presents the popover.
             .confirmationDialog("捨棄這些變更？", isPresented: $confirmingDiscard, titleVisibility: .visible) {
-                Button("捨棄變更", role: .destructive) { dismiss() }
-                    .accessibilityIdentifier("editor-discard")
-                Button("繼續編輯", role: .cancel) {}
+                Button("捨棄變更", role: .destructive) {
+                    linkAfterClose = model.heldLink
+                    model.heldLink = nil
+                    model.unsavedEditor = nil
+                    dismiss()
+                }
+                .accessibilityIdentifier("editor-discard")
+                Button("繼續編輯", role: .cancel) { model.heldLink = nil }
+                    .accessibilityIdentifier("editor-keep")
+            }
+            .onChange(of: isDirty, initial: true) { _, dirty in
+                if dirty {
+                    model.unsavedEditor = request.id
+                } else if model.unsavedEditor == request.id {
+                    model.unsavedEditor = nil
+                }
+            }
+            .onChange(of: model.heldLink) { _, link in
+                if link != nil, model.unsavedEditor == request.id { confirmingDiscard = true }
+            }
+            .onChange(of: confirmingDiscard) { _, shown in
+                if !shown { model.heldLink = nil }
+            }
+            .onDisappear {
+                if model.unsavedEditor == request.id { model.unsavedEditor = nil }
+                // After the sheet has gone, so the link's own navigation is not undone by this dismissal.
+                if let link = linkAfterClose {
+                    linkAfterClose = nil
+                    model.open(link)
+                }
             }
             .alert("無法儲存", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
                 if failure != "這筆行程已移除或目前未收錄。" { Button("重試") { save() } }

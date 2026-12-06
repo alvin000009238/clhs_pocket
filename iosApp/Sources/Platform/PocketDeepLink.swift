@@ -110,6 +110,11 @@ extension AppModel {
     /// Onboarding is never skipped by an external link.
     func open(_ link: PocketDeepLink) {
         guard hasCompletedOnboarding else { return }
+        // Closing the editor would lose its draft, so it asks first and opens the link only on 捨棄變更.
+        if unsavedEditor != nil {
+            heldLink = link
+            return
+        }
         Self.dismissPresentedSheets()
         showingPersonal = false
         showingDashboardEditor = false

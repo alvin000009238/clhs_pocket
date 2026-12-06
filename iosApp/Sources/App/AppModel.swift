@@ -698,6 +698,11 @@ final class AppModel {
         defer { personalEventRequest = nil }
         return personalEventRequest
     }
+
+    /// The personal-event editor whose draft has unsaved changes, if one is open.
+    var unsavedEditor: UUID?
+    /// A link that arrived while that editor was open, held until 捨棄這些變更 is answered.
+    var heldLink: PocketDeepLink?
     /// Random, renewed on sign-out and 刪除所有資料: hidden home alerts kept for state restoration
     /// are keyed by it, so they never outlive the account and never store who the student is.
     private(set) var alertScope = ""

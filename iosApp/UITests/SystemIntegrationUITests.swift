@@ -88,6 +88,34 @@ final class SystemIntegrationUITests: XCTestCase {
         capture("new-event-link")
     }
 
+    func testLinkAsksBeforeDiscardingAnUnsavedEvent() {
+        launch()
+        XCUIDevice.shared.system.open(URL(string: "clhspocket://calendar/new")!)
+        let field = app.textFields["editor-title"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("草稿")
+        XCTAssertTrue(waitUntil { field.value as? String == "草稿" })
+
+        // 繼續編輯 keeps the draft and drops the link.
+        XCUIDevice.shared.system.open(URL(string: "clhspocket://grades")!)
+        let keep = app.buttons["editor-keep"].firstMatch
+        XCTAssertTrue(keep.waitForExistence(timeout: 10), "a link closed an editor with unsaved changes without asking")
+        capture("link-discard-prompt")
+        keep.tap()
+        XCTAssertTrue(waitUntil { !keep.exists })
+        XCTAssertEqual(field.value as? String, "草稿")
+        XCTAssertFalse(app.descendants(matching: .any)["exam-picker"].exists)
+
+        // 捨棄變更 closes the editor, then follows the link.
+        XCUIDevice.shared.system.open(URL(string: "clhspocket://grades")!)
+        let discard = app.buttons["editor-discard"].firstMatch
+        XCTAssertTrue(discard.waitForExistence(timeout: 10))
+        discard.tap()
+        XCTAssertTrue(waitUntil { !field.exists })
+        XCTAssertTrue(app.descendants(matching: .any)["exam-picker"].waitForExistence(timeout: 10))
+    }
+
     func testQuickActionOpensTheNewEventEditor() throws {
         launch()
         XCUIDevice.shared.press(.home)
