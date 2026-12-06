@@ -36,7 +36,7 @@ struct LessonLiveActivity: Widget {
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 8) {
+                    VStack(spacing: 6) {
                         ProgressView(timerInterval: state.start...state.end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
                             .progressViewStyle(.linear)
                             .tint(tint)
@@ -48,10 +48,10 @@ struct LessonLiveActivity: Widget {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        LessonActivityActions(foreground: .white, fill: .white.opacity(0.14))
+                        // The expanded island has a fixed height, so its buttons are shorter.
+                        LessonActivityActions(foreground: .white, fill: .white.opacity(0.14), height: 28)
                     }
                     .padding(.horizontal, 6)
-                    .padding(.top, 4)
                 }
             } compactLeading: {
                 PeriodBadge(period: state.period, tint: tint, compact: true)
@@ -140,6 +140,7 @@ private struct PeriodBadge: View {
 private struct LessonActivityActions: View {
     let foreground: Color
     let fill: Color
+    var height: CGFloat = 34
 
     var body: some View {
         HStack(spacing: 8) {
@@ -159,7 +160,7 @@ private struct LessonActivityActions: View {
             .font(.footnote.weight(.semibold))
             .lineLimit(1)
             .foregroundStyle(foreground)
-            .frame(maxWidth: .infinity, minHeight: 34)
+            .frame(maxWidth: .infinity, minHeight: height)
             .background(fill, in: .capsule)
             .contentShape(.capsule)
     }
