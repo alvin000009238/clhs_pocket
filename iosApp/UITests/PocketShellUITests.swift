@@ -585,6 +585,12 @@ final class PocketShellUITests: XCTestCase {
                 XCTAssertLessThan(simulator.frame.maxY, strengths.frame.minY)
             }
         }
+        let strengthsTitle = app.staticTexts["各科相對表現"]
+        if strengthsTitle.waitForExistence(timeout: 5) {
+            reveal(strengthsTitle)
+            capture("33a-analysis-strengths")
+            for _ in 0..<4 where !card.isHittable { app.swipeDown() }
+        }
         reveal(card)
         card.tap()
 
