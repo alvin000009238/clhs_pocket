@@ -677,11 +677,13 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["schedule-range"].waitForExistence(timeout: 10))
         let range = app.staticTexts["schedule-range"].label
 
-        // 單日: weekday chips with today chosen, one page per weekday.
+        // 單日: weekday chips with today chosen, one page per weekday. Accessibility text sizes start
+        // in 單日 until the user picks a mode.
         let mode = app.buttons["schedule-display-mode"]
-        XCTAssertEqual(mode.label, "目前整週顯示，切換為單日顯示")
-        mode.tap()
-        XCTAssertEqual(mode.label, "目前單日顯示，切換為整週顯示")
+        let weekMode = "目前整週顯示，切換為單日顯示", dayMode = "目前單日顯示，切換為整週顯示"
+        XCTAssertTrue([weekMode, dayMode].contains(mode.label))
+        if mode.label == weekMode { mode.tap() }
+        XCTAssertEqual(mode.label, dayMode)
         let wednesday = app.buttons["schedule-day-3"]
         XCTAssertTrue(wednesday.waitForExistence(timeout: 5))
         XCTAssertTrue(wednesday.isSelected, "today is shown first")
