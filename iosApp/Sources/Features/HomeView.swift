@@ -608,7 +608,7 @@ private struct WidgetView: View {
             case "calendar":
                 let events = HomeCalendarRows.rows(widget: widget, model: model)
                 HomeSection(title: widget.title) {
-                    if events.isEmpty, model.live?.calendarPending == true {
+                    if events.isEmpty, model.isCalendarLoading {
                         HomeListSkeleton(label: "正在載入行程")
                     } else if events.isEmpty {
                         EmptyLine(text: "近期沒有行程")

@@ -23,7 +23,7 @@ struct CalendarListView: View {
     @State private var refreshing = false
     @AccessibilityFocusState(for: .voiceOver) private var focusedResult: String?
 
-    private var isLoadingEvents: Bool { model.live?.calendarPending == true }
+    private var isLoadingEvents: Bool { model.isCalendarLoading }
 
     private var today: Date { SchoolCalendar.startOfDay(model.now) }
     private var selectedDay: Date { selected ?? today }

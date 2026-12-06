@@ -981,6 +981,18 @@ final class PocketShellUITests: XCTestCase {
         capture("81-calendar-search")
     }
 
+    func testDemoCalendarShowsNoSearchMatchesWithLiveBackendAvailable() {
+        launch(onboarded: true, session: "demo", dataMode: "live")
+        tab("校園").tap()
+        open("campus-行事曆")
+        let query = "no-matching-calendar-event"
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText(query)
+        XCTAssertTrue(app.staticTexts["找不到符合「\(query)」的行程"].waitForExistence(timeout: 5))
+    }
+
     func testPersonalCalendarEventsAndCampusPin() {
         launch(onboarded: true, session: "demo", extra: ["-demoPersonalEvents", "YES"])
         func starting(_ text: String) -> XCUIElement {
