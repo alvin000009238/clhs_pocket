@@ -14,12 +14,14 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.time.Instant
 import java.time.LocalDateTime
@@ -77,6 +79,90 @@ class SchoolCalendarTest {
         } finally {
             TimeZone.setDefault(originalTimeZone)
         }
+    }
+
+    @Test
+    fun parserHandlesTzidDurationNestedValarmEscapesAndInvalidInputs() {
+        val ics = "\uFEFF" + (
+            "BEGIN:VCALENDAR\r\n" +
+                "VERSION:2.0\r\n" +
+                "BEGIN:VTIMEZONE\r\n" +
+                "TZID:America/New_York\r\n" +
+                "BEGIN:DAYLIGHT\r\n" +
+                "TZOFFSETFROM:-0500\r\n" +
+                "TZOFFSETTO:-0400\r\n" +
+                "END:DAYLIGHT\r\n" +
+                "END:VTIMEZONE\r\n" +
+                "BEGIN:VEVENT\r\n" +
+                "UID:tz-duration\r\n" +
+                "DTSTART;TZID=\"America/New_York\":20260810T090000\r\n" +
+                "DURATION:PT1H30M\r\n" +
+                "SUMMARY:跨區\\\\會議\\n第二\r\n" +
+                "\t行\r\n" +
+                "BEGIN:VALARM\r\n" +
+                "ACTION:DISPLAY\r\n" +
+                "DURATION:PT15M\r\n" +
+                "SUMMARY:不應覆蓋標題\r\n" +
+                "END:VALARM\r\n" +
+                "END:VEVENT\r\n" +
+                "BEGIN:VEVENT\r\n" +
+                "DTSTART;VALUE=DATE:20260811\r\n" +
+                "SUMMARY:\r\n" +
+                "END:VEVENT\r\n" +
+                "BEGIN:VEVENT\r\n" +
+                "UID:rdate-evt\r\n" +
+                "DTSTART;VALUE=DATE:20260812\r\n" +
+                "RDATE;VALUE=DATE:20260819\r\n" +
+                "SUMMARY:RDATE\r\n" +
+                "END:VEVENT\r\n" +
+                "BEGIN:VEVENT\r\n" +
+                "UID:no-start\r\n" +
+                "SUMMARY:缺起始時間\r\n" +
+                "END:VEVENT\r\n" +
+                "END:VCALENDAR\r\n"
+            )
+        val feed = SchoolCalendarIcsParser.parse(ics)
+        assertEquals(1, feed.skippedRecurringEvents)
+        assertEquals(2, feed.events.size)
+
+        val timed = feed.events[0]
+        assertEquals("tz-duration", timed.id)
+        assertEquals(LocalDateTime.of(2026, 8, 10, 21, 0), timed.start)
+        assertEquals(LocalDateTime.of(2026, 8, 10, 22, 30), timed.endExclusive)
+        assertEquals("跨區\\會議\n第二行", timed.title)
+
+        val fallback = feed.events[1]
+        assertEquals("未命名活動", fallback.title)
+        assertEquals("2026-08-11T00:00-未命名活動", fallback.id)
+        assertEquals(LocalDateTime.of(2026, 8, 12, 0, 0), fallback.endExclusive)
+
+        assertThrows(IOException::class.java) { SchoolCalendarIcsParser.parse("") }
+        assertThrows(IOException::class.java) { SchoolCalendarIcsParser.parse("<html>error</html>") }
+        assertThrows(IOException::class.java) { SchoolCalendarIcsParser.parse("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nEND:VCALENDAR") }
+    }
+
+    @Test
+    fun durationUsesEventZoneAcrossDaylightSavingAndUnknownZonesAreSkipped() {
+        val feed = SchoolCalendarIcsParser.parse(
+            """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            UID:daylight
+            DTSTART;TZID=America/New_York:20260307T120000
+            DURATION:P1DT1H
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:unknown
+            DTSTART;TZID=Custom/Unsupported:20260307T120000
+            END:VEVENT
+            END:VCALENDAR
+            """.trimIndent(),
+        )
+        val event = feed.events.single()
+        assertEquals("daylight", event.id)
+        assertEquals(LocalDateTime.of(2026, 3, 8, 1, 0), event.start)
+        assertEquals(LocalDateTime.of(2026, 3, 9, 1, 0), event.endExclusive)
     }
 
     @Test

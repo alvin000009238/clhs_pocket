@@ -10,7 +10,10 @@ import androidx.work.await
 import java.util.concurrent.TimeUnit
 
 class GradeReminderScheduler(context: Context) {
-    private val workManager = WorkManager.getInstance(context.applicationContext)
+    private val appContext = context.applicationContext
+    private val workManager by lazy(LazyThreadSafetyMode.NONE) {
+        WorkManager.getInstance(appContext)
+    }
 
     fun schedule() {
         val request = PeriodicWorkRequestBuilder<GradeReminderWorker>(

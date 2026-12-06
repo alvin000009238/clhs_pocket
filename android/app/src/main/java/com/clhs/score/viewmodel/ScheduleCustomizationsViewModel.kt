@@ -17,11 +17,13 @@ import com.clhs.score.data.normalizedSubjectOverrides
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@Immutable
 data class ScheduleCustomizationsUiState(
     val isLoading: Boolean = true,
     val isSaving: Boolean = false,

@@ -23,43 +23,43 @@ class SettingsRepository internal constructor(
 ) {
     constructor(context: Context) : this(context.applicationContext.settingsDataStore)
 
-    val settings: Flow<AppSettings> = dataStore.data.map { prefs ->
-        AppSettings(
-            backgroundPause = BackgroundPause(
-                enabled = prefs[KEY_PAUSE_ENABLED] ?: false,
-                startMinute = prefs[KEY_PAUSE_START] ?: 23 * 60,
-                endMinute = prefs[KEY_PAUSE_END] ?: 7 * 60,
-            ),
-            overview = OverviewPreferences(
-                hiddenSections = prefs[KEY_OVERVIEW_HIDDEN].orEmpty(),
-                calendarLimit = (prefs[KEY_OVERVIEW_CALENDAR_LIMIT] ?: 3).coerceIn(1, 20),
-                announcementLimit = (prefs[KEY_OVERVIEW_ANNOUNCEMENT_LIMIT] ?: 2).coerceIn(1, 20),
-                countdownEventIds = prefs[KEY_OVERVIEW_COUNTDOWNS]
-                    ?: setOfNotNull(prefs[KEY_OVERVIEW_COUNTDOWN]),
-                sectionOrder = prefs[KEY_OVERVIEW_ORDER]?.split(',') ?: OverviewPreferences.DEFAULT_SECTION_ORDER,
-            ),
-            themeMode = prefs[KEY_THEME_MODE]?.let { name ->
-                runCatching { ThemeMode.valueOf(name) }.getOrNull()
-            } ?: ThemeMode.SYSTEM,
-            dynamicColor = prefs[KEY_DYNAMIC_COLOR] ?: false,
-            amoledBlack = prefs[KEY_AMOLED_BLACK] ?: false,
-            notificationsEnabled = prefs[KEY_NOTIFICATIONS_ENABLED] ?: false,
-            preferExactCourseAlarms = prefs[KEY_PREFER_EXACT_COURSE_ALARMS] ?: false,
-            developerEnabled = prefs[KEY_DEVELOPER_ENABLED] ?: false,
-            biometricEnabled = prefs[KEY_BIOMETRIC_ENABLED] ?: false,
-            weatherSource = prefs[KEY_WEATHER_SOURCE]?.let { name ->
-                runCatching { WeatherSource.valueOf(name) }.getOrNull()
-            } ?: WeatherSource.OPEN_METEO,
-            weatherCredentialRevision = prefs[KEY_WEATHER_CREDENTIAL_REVISION] ?: 0L,
-            startOnSchedule = prefs[KEY_START_ON_SCHEDULE] ?: false,
-            scheduleDisplayMode = prefs[KEY_SCHEDULE_DISPLAY_MODE]?.let { name ->
-                runCatching { ScheduleDisplayMode.valueOf(name) }.getOrNull()
-            } ?: ScheduleDisplayMode.WEEK,
-            profileAvatarShapeIndex = (prefs[KEY_PROFILE_AVATAR_SHAPE] ?: 0).coerceIn(0, 3),
-            hasCompletedOnboarding = prefs[KEY_HAS_COMPLETED_ONBOARDING] ?: false,
-            hasSeenYouBikeWidget = prefs[KEY_HAS_SEEN_YOUBIKE_WIDGET] ?: false,
-        )
-    }
+    val settings: Flow<AppSettings> = dataStore.data.map { prefs -> prefs.toAppSettings() }
+
+    private fun Preferences.toAppSettings(): AppSettings = AppSettings(
+        backgroundPause = BackgroundPause(
+            enabled = this[KEY_PAUSE_ENABLED] ?: false,
+            startMinute = this[KEY_PAUSE_START] ?: 23 * 60,
+            endMinute = this[KEY_PAUSE_END] ?: 7 * 60,
+        ),
+        overview = OverviewPreferences(
+            hiddenSections = this[KEY_OVERVIEW_HIDDEN].orEmpty(),
+            calendarLimit = (this[KEY_OVERVIEW_CALENDAR_LIMIT] ?: 3).coerceIn(1, 20),
+            announcementLimit = (this[KEY_OVERVIEW_ANNOUNCEMENT_LIMIT] ?: 2).coerceIn(1, 20),
+            countdownEventIds = this[KEY_OVERVIEW_COUNTDOWNS]
+                ?: setOfNotNull(this[KEY_OVERVIEW_COUNTDOWN]),
+            sectionOrder = this[KEY_OVERVIEW_ORDER]?.split(',') ?: OverviewPreferences.DEFAULT_SECTION_ORDER,
+        ),
+        themeMode = this[KEY_THEME_MODE]?.let { name ->
+            runCatching { ThemeMode.valueOf(name) }.getOrNull()
+        } ?: ThemeMode.SYSTEM,
+        dynamicColor = this[KEY_DYNAMIC_COLOR] ?: false,
+        amoledBlack = this[KEY_AMOLED_BLACK] ?: false,
+        notificationsEnabled = this[KEY_NOTIFICATIONS_ENABLED] ?: false,
+        preferExactCourseAlarms = this[KEY_PREFER_EXACT_COURSE_ALARMS] ?: false,
+        developerEnabled = this[KEY_DEVELOPER_ENABLED] ?: false,
+        biometricEnabled = this[KEY_BIOMETRIC_ENABLED] ?: false,
+        weatherSource = this[KEY_WEATHER_SOURCE]?.let { name ->
+            runCatching { WeatherSource.valueOf(name) }.getOrNull()
+        } ?: WeatherSource.OPEN_METEO,
+        weatherCredentialRevision = this[KEY_WEATHER_CREDENTIAL_REVISION] ?: 0L,
+        startOnSchedule = this[KEY_START_ON_SCHEDULE] ?: false,
+        scheduleDisplayMode = this[KEY_SCHEDULE_DISPLAY_MODE]?.let { name ->
+            runCatching { ScheduleDisplayMode.valueOf(name) }.getOrNull()
+        } ?: ScheduleDisplayMode.WEEK,
+        profileAvatarShapeIndex = (this[KEY_PROFILE_AVATAR_SHAPE] ?: 0).coerceIn(0, 3),
+        hasCompletedOnboarding = this[KEY_HAS_COMPLETED_ONBOARDING] ?: false,
+        hasSeenYouBikeWidget = this[KEY_HAS_SEEN_YOUBIKE_WIDGET] ?: false,
+    )
 
     val weatherConfiguration: Flow<WeatherConfiguration> = settings.map {
         WeatherConfiguration(it.weatherSource, it.weatherCredentialRevision)
@@ -165,14 +165,15 @@ class SettingsRepository internal constructor(
     suspend fun loadForStartup(): AppSettings {
         val preferences = dataStore.data.first()
         if (preferences[KEY_HAS_COMPLETED_ONBOARDING] == null) {
-            dataStore.edit { current ->
+            val updated = dataStore.edit { current ->
                 if (current[KEY_HAS_COMPLETED_ONBOARDING] == null) {
                     current.clear()
                     current[KEY_HAS_COMPLETED_ONBOARDING] = false
                 }
             }
+            return updated.toAppSettings()
         }
-        return settings.first()
+        return preferences.toAppSettings()
     }
 
     suspend fun setWeatherSource(source: WeatherSource) {

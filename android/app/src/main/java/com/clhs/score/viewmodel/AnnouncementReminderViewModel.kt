@@ -27,12 +27,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.IOException
 import kotlin.time.Duration.Companion.milliseconds
 
+@Immutable
 data class AnnouncementReminderUiState(
     val isStateAvailable: Boolean = false,
     val stateLoadFailed: Boolean = false,
@@ -51,6 +53,7 @@ data class AnnouncementReminderUiState(
     val markedReadSnapshot: Set<String>? = null,
 )
 
+@Immutable
 data class AnnouncementReminderCheckResult(
     val newAnnouncementCount: Int?,
     val completedAtMillis: Long,
