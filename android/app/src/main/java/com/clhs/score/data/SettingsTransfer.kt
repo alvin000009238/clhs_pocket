@@ -1,5 +1,6 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import com.clhs.score.domain.overview.OverviewWidgetDefinitions
 import com.clhs.score.domain.overview.OverviewWidgetInstance
 import kotlinx.serialization.Serializable
@@ -9,6 +10,7 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 
+@Immutable
 @Serializable
 internal data class PortableSettings(
     val themeMode: ThemeMode,
@@ -56,6 +58,7 @@ internal data class PortableAnnouncementPreferences(
     }
 }
 
+@Immutable
 @Serializable
 internal data class SettingsTransferDocument(
     val app: String,

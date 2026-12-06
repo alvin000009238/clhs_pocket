@@ -116,21 +116,40 @@ data class OverviewState(
     val calendarFailed: Boolean = false,
     val announcementsLoading: Boolean = false,
     val announcementsFailed: Boolean = false,
-)
+) {
+    private val guestFilteredState: OverviewState by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (hero == null &&
+            context == OverviewContext.NonSchoolDay &&
+            !isScheduleRefreshing &&
+            !scheduleFailed &&
+            !scheduleUnpublished &&
+            scheduleScope == null &&
+            authGeneration == null &&
+            !hasSchedule &&
+            items.none { it.kind.isPrivate() }
+        ) {
+            this
+        } else {
+            copy(
+                hero = null,
+                items = items.filterNot { it.kind.isPrivate() },
+                context = OverviewContext.NonSchoolDay,
+                isScheduleRefreshing = false,
+                scheduleFailed = false,
+                scheduleUnpublished = false,
+                scheduleScope = null,
+                authGeneration = null,
+                hasSchedule = false,
+            )
+        }
+    }
+
+    fun guestFiltered(): OverviewState = guestFilteredState
+}
 
 /** Also used at the render boundary before asynchronous auth collectors can run. */
 fun OverviewState.forGeneration(generation: Long?): OverviewState =
-    if (generation != null && authGeneration == generation) this else copy(
-        hero = null,
-        items = items.filterNot { it.kind.isPrivate() },
-        context = OverviewContext.NonSchoolDay,
-        isScheduleRefreshing = false,
-        scheduleFailed = false,
-        scheduleUnpublished = false,
-        scheduleScope = null,
-        authGeneration = null,
-        hasSchedule = false,
-    )
+    if (generation != null && authGeneration == generation) this else guestFiltered()
 
 data class OverviewHero(
     val date: LocalDateTime,

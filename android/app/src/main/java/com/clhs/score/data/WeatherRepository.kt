@@ -1,5 +1,6 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import com.clhs.score.domain.overview.WeatherSnapshot
 import com.clhs.score.domain.overview.WeatherForecastPeriod
 import kotlinx.coroutines.CancellationException
@@ -19,18 +20,19 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okio.Buffer
 import java.io.File
+import java.io.IOException
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.math.roundToInt
 
+@Immutable
 data class WeatherRepositoryState(
     val snapshot: WeatherSnapshot?,
     val isRefreshing: Boolean,
@@ -49,11 +51,7 @@ internal enum class CwaKeyValidationResult {
 class WeatherRepository internal constructor(
     cacheDirectory: File,
     keyStore: CwaApiKeyStore? = null,
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .cookieJar(CookieJar.NO_COOKIES)
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .build(),
+    private val client: OkHttpClient = PublicNetworkClients.httpClient,
     private val now: () -> Instant = Instant::now,
     private val cwaKeyProvider: suspend () -> String? = { keyStore?.load() },
     private val openMeteoEndpoint: HttpUrl = OPEN_METEO_ENDPOINT,
@@ -94,8 +92,10 @@ class WeatherRepository internal constructor(
         try {
             val raw = fetch(source, key, location)
             val fetchedAt = now()
-            val snapshot = parse(source, raw, fetchedAt, location)
-            cache.commit(raw.encodeToByteArray(), fetchedAt.toEpochMilli(), generation, currentCoroutineContext())
+            val snapshot = withContext(Dispatchers.Default) { parse(source, raw, fetchedAt, location) }
+            withContext(Dispatchers.IO) {
+                cache.commit(raw.encodeToByteArray(), fetchedAt.toEpochMilli(), generation, currentCoroutineContext())
+            }
             emit(WeatherRepositoryState(snapshot, isRefreshing = false))
         } catch (error: Exception) {
             if (error is CancellationException) throw error
@@ -107,7 +107,8 @@ class WeatherRepository internal constructor(
         val key = runCatching { validateCwaApiKey(rawKey) }
             .getOrElse { return CwaKeyValidationResult.INVALID_FORMAT }
         return try {
-            val root = SchoolJson.parseToJsonElement(fetch(WeatherSource.CWA, key))
+            val raw = fetch(WeatherSource.CWA, key)
+            val root = withContext(Dispatchers.Default) { SchoolJson.parseToJsonElement(raw) }
             val success = root.findPrimitive("success")?.booleanOrNull
                 ?: root.findPrimitive("success")?.contentOrNull?.equals("true", ignoreCase = true)
             when (success) {
@@ -152,10 +153,22 @@ class WeatherRepository internal constructor(
         }
     }
 
-    private fun readCache(cache: LatestCacheFile, source: WeatherSource, location: WeatherLocation): WeatherSnapshot? {
-        if (!cache.file.isFile || cache.file.length() !in 1..MAX_RESPONSE_BYTES.toLong()) return null
-        val fetchedAt = Instant.ofEpochMilli(cache.file.lastModified())
-        return runCatching { parse(source, cache.file.readText(), fetchedAt, location) }.getOrNull()
+    private suspend fun readCache(
+        cache: LatestCacheFile,
+        source: WeatherSource,
+        location: WeatherLocation,
+    ): WeatherSnapshot? {
+        val (raw, fetchedAt) = withContext(Dispatchers.IO) {
+            if (!cache.file.isFile || cache.file.length() !in 1..MAX_RESPONSE_BYTES.toLong()) return@withContext null
+            try {
+                cache.file.readText() to Instant.ofEpochMilli(cache.file.lastModified())
+            } catch (_: IOException) {
+                null
+            }
+        } ?: return null
+        return withContext(Dispatchers.Default) {
+            runCatching { parse(source, raw, fetchedAt, location) }.getOrNull()
+        }
     }
 
     private fun parse(source: WeatherSource, raw: String, fetchedAt: Instant, location: WeatherLocation): WeatherSnapshot = when (source) {
@@ -182,12 +195,15 @@ class WeatherRepository internal constructor(
         }
         val precipitationStart = nextIndex?.let { LocalDateTime.parse(times[it].jsonPrimitive.content) }
         val daily = root["daily"] as? JsonObject
-        val today = fetchedAt.atZone(ZoneId.of(location.timezoneId)).toLocalDate().toString()
+        val zoneId = ZoneId.of(location.timezoneId)
+        val today = fetchedAt.atZone(zoneId).toLocalDate().toString()
         val dayIndex = (daily?.get("time") as? JsonArray)?.indexOfFirst { (it as? JsonPrimitive)?.contentOrNull == today }
             ?.takeIf { it >= 0 }
         fun dailyTemperature(name: String): Int? = dayIndex?.let { index ->
             ((daily.get(name) as? JsonArray)?.getOrNull(index) as? JsonPrimitive)?.doubleOrNull?.validTemperature()
         }
+        val hourlyTemperatures = hourly["temperature_2m"] as? JsonArray
+        val hourlyWeatherCodes = hourly["weather_code"] as? JsonArray
         return WeatherSnapshot(
             source = WeatherSource.OPEN_METEO,
             locationLabel = location.name,
@@ -203,10 +219,10 @@ class WeatherRepository internal constructor(
             minimumTemperatureCelsius = dailyTemperature("temperature_2m_min"),
             forecast = times.indices.mapNotNull { index ->
                 val local = runCatching { LocalDateTime.parse(times[index].jsonPrimitive.content) }.getOrNull() ?: return@mapNotNull null
-                val start = local.atZone(ZoneId.of(location.timezoneId)).toInstant()
+                val start = local.atZone(zoneId).toInstant()
                 WeatherForecastPeriod(start, start.plusSeconds(3600),
-                    (hourly["temperature_2m"] as? JsonArray)?.getOrNull(index)?.jsonPrimitive?.doubleOrNull?.validTemperature(),
-                    (hourly["weather_code"] as? JsonArray)?.getOrNull(index)?.jsonPrimitive?.intOrNull?.let(::weatherCodeLabel),
+                    hourlyTemperatures?.getOrNull(index)?.jsonPrimitive?.doubleOrNull?.validTemperature(),
+                    hourlyWeatherCodes?.getOrNull(index)?.jsonPrimitive?.intOrNull?.let(::weatherCodeLabel),
                     probabilities[index].jsonPrimitive.intOrNull?.takeIf { it in 0..100 })
             },
         )
@@ -222,23 +238,43 @@ class WeatherRepository internal constructor(
             ?: error("中央氣象署資料缺少選定地點")
         val elements = (location["WeatherElement"] ?: location["weatherElement"])?.jsonArray
             ?: error("中央氣象署資料格式不符")
+        val index = CwaElementIndex(elements)
         val reference = LocalDateTime.ofInstant(fetchedAt, TAIPEI_ZONE)
-        val temperature = elements.valueForPoint(listOf("溫度", "T"), reference)?.roundTemperature()
-            ?: error("中央氣象署資料缺少溫度")
-        val apparent = elements.valueForPoint(listOf("體感溫度", "AT"), reference)?.toDoubleOrNull()?.validTemperature()
-        val condition = elements.valueForPoint(listOf("天氣現象", "Wx"), reference)
-            ?.take(24)?.ifBlank { null } ?: "天氣狀況未提供"
+        val temperatureNames = listOf("溫度", "T")
+        val weatherNames = listOf("天氣現象", "Wx")
         val probabilityNames = listOf("3小時降雨機率", "PoP6h", "PoP12h", "PoP")
-        val probability = elements.valueForPeriod(probabilityNames, reference)
+
+        val temperature = index.valueForPoint(temperatureNames, reference)?.roundTemperature()
+            ?: error("中央氣象署資料缺少溫度")
+        val apparent = index.valueForPoint(listOf("體感溫度", "AT"), reference)?.toDoubleOrNull()?.validTemperature()
+        val condition = index.valueForPoint(weatherNames, reference)
+            ?.take(24)?.ifBlank { null } ?: "天氣狀況未提供"
+        val probability = index.valueForPeriod(probabilityNames, reference)
             ?.toDoubleOrNull()?.toInt()?.also { require(it in 0..100) }
-        val period = elements.firstPeriodFor(probabilityNames, reference)
+        val period = index.firstPeriodFor(probabilityNames, reference)
         // The three-day product has temperature points, not official daily extrema.
-        val temperatures = elements.elementNamed(listOf("溫度", "T"))?.timeArray().orEmpty().mapNotNull { value ->
-            val time = value as? JsonObject ?: return@mapNotNull null
-            val point = time.cwaTime("DataTime", "dataTime") ?: return@mapNotNull null
-            if (point.isBefore(reference) || !point.isBefore(reference.plusHours(24))) return@mapNotNull null
-            (time.findPrimitive("Temperature") ?: time.findPrimitive("value"))?.doubleOrNull?.validTemperature()
+        val tempElement = index.elementNamed(temperatureNames)
+        val windowEnd = reference.plusHours(24)
+        var maxTemperature: Int? = null
+        var minTemperature: Int? = null
+        val forecastTimes = ArrayList<LocalDateTime>()
+        if (tempElement != null) {
+            for (entry in tempElement.times) {
+                val point = entry.dataTime
+                if (point != null && !point.isBefore(reference) && point.isBefore(windowEnd)) {
+                    val temp = entry.temperatureValue
+                    if (temp != null) {
+                        maxTemperature = if (maxTemperature == null || temp > maxTemperature) temp else maxTemperature
+                        minTemperature = if (minTemperature == null || temp < minTemperature) temp else minTemperature
+                    }
+                }
+                val forecastPoint = entry.dataTime ?: entry.startTime
+                if (forecastPoint != null) {
+                    forecastTimes += forecastPoint
+                }
+            }
         }
+        val distinctSortedTimes = if (forecastTimes.isEmpty()) emptyList() else forecastTimes.distinct().sorted()
         return WeatherSnapshot(
             source = WeatherSource.CWA,
             locationLabel = requestedLocation.name,
@@ -250,16 +286,17 @@ class WeatherRepository internal constructor(
             precipitationEndExclusive = period?.second,
             fetchedAt = fetchedAt,
             timezoneId = requestedLocation.timezoneId,
-            maximumTemperatureCelsius = temperatures.maxOrNull(),
-            minimumTemperatureCelsius = temperatures.minOrNull(),
-            forecast = elements.elementNamed(listOf("溫度", "T"))?.timeArray().orEmpty()
-                .mapNotNull { (it as? JsonObject)?.cwaTime("DataTime", "dataTime", "StartTime", "startTime") }
-                .distinct().sorted().zipWithNext().map { (start, end) ->
-                    WeatherForecastPeriod(start.atZone(TAIPEI_ZONE).toInstant(), end.atZone(TAIPEI_ZONE).toInstant(),
-                        elements.valueForPoint(listOf("溫度", "T"), start)?.toDoubleOrNull()?.validTemperature(),
-                        elements.valueForPoint(listOf("天氣現象", "Wx"), start)?.take(24),
-                        elements.valueForPeriod(probabilityNames, start)?.toIntOrNull()?.takeIf { it in 0..100 })
-                },
+            maximumTemperatureCelsius = maxTemperature,
+            minimumTemperatureCelsius = minTemperature,
+            forecast = distinctSortedTimes.zipWithNext().map { (start, end) ->
+                WeatherForecastPeriod(
+                    start.atZone(TAIPEI_ZONE).toInstant(),
+                    end.atZone(TAIPEI_ZONE).toInstant(),
+                    index.valueForPoint(temperatureNames, start)?.toDoubleOrNull()?.validTemperature(),
+                    index.valueForPoint(weatherNames, start)?.take(24),
+                    index.valueForPeriod(probabilityNames, start)?.toIntOrNull()?.takeIf { it in 0..100 },
+                )
+            },
         )
     }
 
@@ -330,72 +367,130 @@ private fun JsonElement.findObject(predicate: (JsonObject) -> Boolean): JsonObje
     else -> null
 }
 
-private fun JsonArray.valueForPoint(elementNames: List<String>, reference: LocalDateTime): String? =
-    valueFor(elementNames) { it.pointTimeAt(reference) }
+private val CWA_VALUE_KEYS = listOf("Temperature", "ApparentTemperature", "Weather", "ProbabilityOfPrecipitation", "value")
 
-private fun JsonArray.valueForPeriod(elementNames: List<String>, reference: LocalDateTime): String? =
-    valueFor(elementNames) { it.periodValueTimeAt(reference) }
+private class ParsedCwaTime(
+    val dataTime: LocalDateTime?,
+    val startTime: LocalDateTime?,
+    val endTime: LocalDateTime?,
+    val displayValue: String?,
+    val temperatureValue: Int?,
+)
 
-private fun JsonArray.valueFor(
-    elementNames: List<String>,
-    timeSelector: (JsonArray) -> JsonObject?,
-): String? = elementNamed(elementNames)?.let { element ->
-    element.timeArray()?.let(timeSelector)?.let { time ->
-        listOf("Temperature", "ApparentTemperature", "Weather", "ProbabilityOfPrecipitation", "value")
-            .firstNotNullOfOrNull { time.findPrimitive(it)?.contentOrNull }
+private class ParsedCwaElement(
+    val timeCount: Int,
+    val times: List<ParsedCwaTime>,
+) {
+    fun dataPointTimeAt(reference: LocalDateTime): ParsedCwaTime? {
+        require(timeCount <= 128)
+        var bestFuture: ParsedCwaTime? = null
+        var bestFutureDt: LocalDateTime? = null
+        var bestSameDay: ParsedCwaTime? = null
+        var bestSameDayDt: LocalDateTime? = null
+        val referenceDate = reference.toLocalDate()
+        for (entry in times) {
+            val dt = entry.dataTime ?: continue
+            if (!dt.isBefore(reference)) {
+                if (bestFutureDt == null || dt.isBefore(bestFutureDt)) {
+                    bestFuture = entry
+                    bestFutureDt = dt
+                }
+            } else if (bestFuture == null && dt.toLocalDate() == referenceDate) {
+                if (bestSameDayDt == null || dt.isAfter(bestSameDayDt)) {
+                    bestSameDay = entry
+                    bestSameDayDt = dt
+                }
+            }
+        }
+        return bestFuture ?: bestSameDay
     }
+
+    fun periodTimeAt(reference: LocalDateTime): ParsedCwaTime? {
+        require(timeCount <= 128)
+        var bestFuture: ParsedCwaTime? = null
+        var bestFutureStart: LocalDateTime? = null
+        for (entry in times) {
+            val start = entry.startTime ?: continue
+            val end = entry.endTime ?: continue
+            if (!end.isAfter(start)) continue
+            if (!reference.isBefore(start) && reference.isBefore(end)) {
+                return entry
+            }
+            if (!start.isBefore(reference) && (bestFutureStart == null || start.isBefore(bestFutureStart))) {
+                bestFuture = entry
+                bestFutureStart = start
+            }
+        }
+        return bestFuture
+    }
+
+    fun pointTimeAt(reference: LocalDateTime): ParsedCwaTime? =
+        dataPointTimeAt(reference) ?: periodTimeAt(reference)
+
+    fun periodValueTimeAt(reference: LocalDateTime): ParsedCwaTime? =
+        periodTimeAt(reference) ?: dataPointTimeAt(reference)
 }
 
-private fun JsonArray.firstPeriodFor(names: List<String>, reference: LocalDateTime): Pair<LocalDateTime, LocalDateTime>? {
-    val time = elementNamed(names)?.timeArray()?.periodTimeAt(reference) ?: return null
-    val start = time.cwaTime("StartTime", "startTime") ?: return null
-    val end = time.cwaTime("EndTime", "endTime") ?: return null
-    return start to end
-}
+private class CwaElementIndex(private val elements: JsonArray) {
+    private val elementNames = arrayOfNulls<String>(elements.size)
+    private val parsed = arrayOfNulls<ParsedCwaElement>(elements.size)
+    private val initialized = BooleanArray(elements.size)
 
-private fun JsonArray.elementNamed(names: List<String>): JsonObject? = firstNotNullOfOrNull { value ->
-    val objectValue = value as? JsonObject ?: return@firstNotNullOfOrNull null
-    val name = (objectValue["ElementName"] ?: objectValue["elementName"])?.jsonPrimitive?.contentOrNull
-    objectValue.takeIf { name in names }
+    init {
+        for (i in 0 until elements.size) {
+            val obj = elements[i] as? JsonObject ?: continue
+            elementNames[i] = (obj["ElementName"] ?: obj["elementName"])?.jsonPrimitive?.contentOrNull
+        }
+    }
+
+    fun elementNamed(names: List<String>): ParsedCwaElement? {
+        for (i in 0 until elements.size) {
+            val name = elementNames[i]
+            if (name != null && name in names) {
+                if (!initialized[i]) {
+                    initialized[i] = true
+                    val obj = elements[i] as? JsonObject
+                    val array = obj?.timeArray()
+                    if (array != null) {
+                        val parsedTimes = ArrayList<ParsedCwaTime>(array.size)
+                        for (item in array) {
+                            val timeObj = item as? JsonObject ?: continue
+                            parsedTimes += ParsedCwaTime(
+                                dataTime = timeObj.cwaTime("DataTime", "dataTime"),
+                                startTime = timeObj.cwaTime("StartTime", "startTime"),
+                                endTime = timeObj.cwaTime("EndTime", "endTime"),
+                                displayValue = CWA_VALUE_KEYS.firstNotNullOfOrNull { timeObj.findPrimitive(it)?.contentOrNull },
+                                temperatureValue = (timeObj.findPrimitive("Temperature") ?: timeObj.findPrimitive("value"))
+                                    ?.doubleOrNull?.validTemperature(),
+                            )
+                        }
+                        parsed[i] = ParsedCwaElement(array.size, parsedTimes)
+                    }
+                }
+                return parsed[i]
+            }
+        }
+        return null
+    }
+
+    fun valueForPoint(elementNames: List<String>, reference: LocalDateTime): String? =
+        elementNamed(elementNames)?.pointTimeAt(reference)?.displayValue
+
+    fun valueForPeriod(elementNames: List<String>, reference: LocalDateTime): String? =
+        elementNamed(elementNames)?.periodValueTimeAt(reference)?.displayValue
+
+    fun firstPeriodFor(names: List<String>, reference: LocalDateTime): Pair<LocalDateTime, LocalDateTime>? {
+        val time = elementNamed(names)?.periodTimeAt(reference) ?: return null
+        val start = time.startTime ?: return null
+        val end = time.endTime ?: return null
+        return start to end
+    }
 }
 
 private fun JsonObject.timeArray(): JsonArray? = (this["Time"] ?: this["time"]) as? JsonArray
 
-private fun JsonArray.pointTimeAt(reference: LocalDateTime): JsonObject? =
-    dataPointTimeAt(reference) ?: periodTimeAt(reference)
-
-private fun JsonArray.periodValueTimeAt(reference: LocalDateTime): JsonObject? =
-    periodTimeAt(reference) ?: dataPointTimeAt(reference)
-
-private fun JsonArray.dataPointTimeAt(reference: LocalDateTime): JsonObject? {
-    require(size <= 128)
-    val points = mapNotNull { value ->
-        val time = value as? JsonObject ?: return@mapNotNull null
-        time.cwaTime("DataTime", "dataTime")?.let { it to time }
-    }.ifEmpty { return null }
-    val future = points.filter { !it.first.isBefore(reference) }
-    val candidates = future.ifEmpty {
-        points.filter { it.first.toLocalDate() == reference.toLocalDate() }
-    }
-    return candidates.minByOrNull { Duration.between(reference, it.first).abs() }?.second
-}
-
-private fun JsonArray.periodTimeAt(reference: LocalDateTime): JsonObject? {
-    require(size <= 128)
-    val periods = mapNotNull { value ->
-        val time = value as? JsonObject ?: return@mapNotNull null
-        val start = time.cwaTime("StartTime", "startTime") ?: return@mapNotNull null
-        val end = time.cwaTime("EndTime", "endTime") ?: return@mapNotNull null
-        if (!end.isAfter(start)) return@mapNotNull null
-        Triple(start, end, time)
-    }
-    return periods.firstOrNull { !reference.isBefore(it.first) && reference.isBefore(it.second) }?.third
-        ?: periods.filter { !it.first.isBefore(reference) }.minByOrNull { it.first }
-            ?.third
-}
-
 private fun JsonObject.cwaTime(vararg names: String): LocalDateTime? = names.firstNotNullOfOrNull { name ->
-    this[name]?.jsonPrimitive?.contentOrNull?.let { value ->
+    (this[name] as? JsonPrimitive)?.contentOrNull?.let { value ->
         runCatching { java.time.OffsetDateTime.parse(value).toLocalDateTime() }
             .getOrElse { runCatching { LocalDateTime.parse(value) }.getOrNull() }
     }
