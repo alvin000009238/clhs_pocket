@@ -31,10 +31,10 @@ struct PocketCommands: Commands {
         }
         CommandMenu("課表") {
             let step = model.selectedTab == .schedule && canNavigate ? weekStep : nil
-            Button("上一週") { step?.move(-1) }
+            Button("上一週") { model.stepScheduleWeek(-1) }
                 .keyboardShortcut(.leftArrow, modifiers: .command)
                 .disabled(step?.canMove(-1) != true)
-            Button("下一週") { step?.move(1) }
+            Button("下一週") { model.stepScheduleWeek(1) }
                 .keyboardShortcut(.rightArrow, modifiers: .command)
                 .disabled(step?.canMove(1) != true)
         }
