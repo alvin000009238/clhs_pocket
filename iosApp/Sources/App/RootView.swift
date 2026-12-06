@@ -49,6 +49,12 @@ struct RootView: View {
 /// Four top-level destinations, each owning an independent navigation stack.
 struct PocketShell: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Namespace private var announcementZoom
+
+    private var usesAnnouncementSplit: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad && sizeClass == .regular
+    }
 
     var body: some View {
         @Bindable var model = model
@@ -75,6 +81,7 @@ struct PocketShell: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .environment(\.announcementZoom, announcementZoom)
         .modifier(TabBarMinimizeOnScroll())
         .sheet(isPresented: $model.showingPersonal) {
             PersonalView()
@@ -98,9 +105,22 @@ struct PocketShell: View {
     @ViewBuilder
     private func destination(for route: PocketRoute) -> some View {
         switch route {
-        case .announcements: AnnouncementListView()
+        case .announcements:
+            if usesAnnouncementSplit {
+                AnnouncementSplitView()
+                    .toolbar(.hidden, for: .navigationBar)
+            } else {
+                AnnouncementListView()
+            }
         case .calendar: CalendarListView()
-        case .announcement(let id): AnnouncementDetailView(id: id)
+        case .announcement(let id, let source):
+            if usesAnnouncementSplit {
+                AnnouncementSplitView(initialSelection: id)
+                    .toolbar(.hidden, for: .navigationBar)
+            } else {
+                AnnouncementDetailView(id: id)
+                    .modifier(AnnouncementZoom(destination: id, source: source))
+            }
         case .attendance: StudentRecordsView(kind: .attendance)
         case .merits: StudentRecordsView(kind: .merits)
         case .subject(let exam, let name): SubjectDetailView(examValue: exam, name: name)

@@ -3,23 +3,21 @@ import SwiftUI
 
 struct CampusView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicType
     @State private var showingSchoolSystem = false
-
-    /// Android shows 欣河智慧校園平台 only with real data; here also only once a school session is in memory.
-    /// `-demoSchoolSystemCard YES` shows it with demo data in Debug builds, for tests and screenshots.
-    static func showsSchoolSystem(usesLiveData: Bool, hasSession: Bool, demoPreview: Bool) -> Bool {
-        (usesLiveData && hasSession) || demoPreview
-    }
+    @State private var pageWidth: CGFloat = 0
 
     private var showsSchoolSystem: Bool {
         #if DEBUG
-        let demoPreview = UserDefaults.standard.bool(forKey: "demoSchoolSystemCard")
-        #else
-        let demoPreview = false
+        if UserDefaults.standard.bool(forKey: "demoSchoolSystemCard") { return true }
         #endif
-        return Self.showsSchoolSystem(
-            usesLiveData: model.usesLiveData, hasSession: model.live?.session != nil, demoPreview: demoPreview
-        )
+        return model.usesLiveData
+    }
+
+    private var wideCampus: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad && sizeClass == .regular
+            && pageWidth >= 740 && !dynamicType.isAccessibilitySize
     }
 
     var body: some View {
@@ -38,41 +36,42 @@ struct CampusView: View {
         }
         let pinned = manualPin ?? announcements.first(where: \.isPinned)
         let failed = model.usesLiveData && announcements.isEmpty && model.live?.lastError != nil
+        let hero = PinnedAnnouncementCard(
+            announcement: pinned,
+            isManualPin: manualPin != nil,
+            isLoading: model.usesLiveData && announcements.isEmpty && !failed,
+            isFailed: failed
+        )
         ScrollView {
             VStack(spacing: PocketMetrics.cardSpacing) {
-                PinnedAnnouncementCard(
-                    announcement: pinned,
-                    isManualPin: manualPin != nil,
-                    isLoading: model.usesLiveData && announcements.isEmpty && !failed,
-                    isFailed: failed
-                )
-                VStack(spacing: PocketMetrics.cardSpacing) {
-                    PocketFoldRow(spacing: PocketMetrics.cardSpacing) {
-                        CampusShortcut(
-                            title: "公告",
-                            detail: unread > 0 ? "\(unreadText) 則未讀" : "學校最新消息",
-                            systemImage: "megaphone",
-                            route: .announcements,
-                            showsDot: unread > 0
-                        )
-                    } trailing: {
-                        CampusShortcut(title: "行事曆", detail: "\(model.clock.year) 年 \(model.clock.month) 月", systemImage: "calendar", route: .calendar)
+                if wideCampus {
+                    let width = min(1200, pageWidth - 2 * PocketMetrics.screenPadding)
+                    let heroWidth = min(340, width * 0.36)
+                    HStack(alignment: .top, spacing: PocketMetrics.cardSpacing) {
+                        hero.frame(width: heroWidth)
+                        let columns = width >= 1060 ? 4 : 2
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: PocketMetrics.cardSpacing), count: columns),
+                                  spacing: PocketMetrics.cardSpacing) {
+                            shortcuts(unread: unread, unreadText: unreadText)
+                        }
+                        .frame(width: width - heroWidth - PocketMetrics.cardSpacing)
                     }
-                    .fixedSize(horizontal: false, vertical: true)
-                    PocketFoldRow(spacing: PocketMetrics.cardSpacing) {
-                        CampusShortcut(title: "出缺勤", detail: "請假與缺曠", systemImage: "person", route: .attendance)
-                    } trailing: {
-                        CampusShortcut(title: "獎懲", detail: "功過紀錄", systemImage: "hand.thumbsup", route: .merits)
+                } else {
+                    hero
+                    if dynamicType.isAccessibilitySize {
+                        shortcuts(unread: unread, unreadText: unreadText)
+                    } else {
+                        compactShortcuts(unread: unread, unreadText: unreadText)
                     }
-                    .fixedSize(horizontal: false, vertical: true)
                 }
                 if showsSchoolSystem {
                     SchoolSystemCard { showingSchoolSystem = true }
                 }
             }
-            .frame(maxWidth: 720)
+            .frame(maxWidth: wideCampus ? 1200 : 720)
             .pocketPage()
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
         .navigationTitle(PocketTab.campus.title)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -85,6 +84,43 @@ struct CampusView: View {
         .fullScreenCover(isPresented: $showingSchoolSystem) {
             SchoolSystemScreen()
         }
+    }
+
+    private func announcementShortcut(unread: Int, unreadText: String) -> CampusShortcut {
+        CampusShortcut(title: "公告", detail: unread > 0 ? "\(unreadText) 則未讀" : "學校最新消息",
+                       systemImage: "megaphone", route: .announcements, showsDot: unread > 0)
+    }
+
+    private var calendarShortcut: CampusShortcut {
+        CampusShortcut(title: "行事曆", detail: "\(model.clock.year) 年 \(model.clock.month) 月",
+                       systemImage: "calendar", route: .calendar)
+    }
+
+    private let attendanceShortcut = CampusShortcut(title: "出缺勤", detail: "請假與缺曠", systemImage: "person", route: .attendance)
+    private let meritsShortcut = CampusShortcut(title: "獎懲", detail: "功過紀錄", systemImage: "hand.thumbsup", route: .merits)
+
+    @ViewBuilder
+    private func shortcuts(unread: Int, unreadText: String) -> some View {
+        announcementShortcut(unread: unread, unreadText: unreadText)
+        calendarShortcut
+        attendanceShortcut
+        meritsShortcut
+    }
+
+    @ViewBuilder
+    private func compactShortcuts(unread: Int, unreadText: String) -> some View {
+        PocketFoldRow(spacing: PocketMetrics.cardSpacing) {
+            announcementShortcut(unread: unread, unreadText: unreadText)
+        } trailing: {
+            calendarShortcut
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        PocketFoldRow(spacing: PocketMetrics.cardSpacing) {
+            attendanceShortcut
+        } trailing: {
+            meritsShortcut
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -131,6 +167,7 @@ private struct SchoolSystemScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var page = SchoolWebPageState()
     @State private var reloadToken = 0
+    @State private var showingLogin = false
 
     var body: some View {
         let session = model.live?.session
@@ -155,6 +192,13 @@ private struct SchoolSystemScreen: View {
                             .progressViewStyle(.linear)
                             .tint(PocketColor.primary)
                     }
+                } else if model.usesLiveData {
+                    ContentUnavailableView {
+                        Label("登入後開啟校務系統", systemImage: "lock")
+                    } actions: {
+                        Button("登入校務帳號") { showingLogin = true }
+                            .buttonStyle(.borderedProminent)
+                    }
                 } else {
                     ContentUnavailableView("無法開啟校務系統", systemImage: "lock.fill")
                 }
@@ -165,18 +209,21 @@ private struct SchoolSystemScreen: View {
         .onChange(of: session == nil) { _, ended in
             if ended { dismiss() }
         }
+        .sheet(isPresented: $showingLogin) { LoginView() }
     }
 }
 
 /// Android's `PinnedAnnouncementCard`: the pinned announcement, or a state line that opens the list.
 private struct PinnedAnnouncementCard: View {
+    @Environment(\.announcementZoom) private var announcementZoom
+    @Environment(\.dynamicTypeSize) private var dynamicType
     let announcement: PocketAnnouncement?
     var isManualPin = false
     let isLoading: Bool
     let isFailed: Bool
 
     var body: some View {
-        NavigationLink(value: announcement.map { PocketRoute.announcement($0.id) } ?? PocketRoute.announcements) {
+        NavigationLink(value: announcement.map { PocketRoute.announcement($0.id, source: .pinned) } ?? PocketRoute.announcements) {
             VStack(alignment: .leading, spacing: 12) {
                 if let announcement {
                     HStack(spacing: 12) {
@@ -194,7 +241,7 @@ private struct PinnedAnnouncementCard: View {
                 }
                 Text(announcement?.title ?? (isLoading ? "正在取得置頂公告" : isFailed ? "公告暫時無法更新" : "目前沒有置頂公告"))
                     .font(PocketFont.display(24, relativeTo: .title2))
-                    .lineLimit(3)
+                    .lineLimit(dynamicType.isAccessibilitySize ? nil : 3)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Spacer(minLength: 0)
@@ -214,6 +261,7 @@ private struct PinnedAnnouncementCard: View {
             .frame(maxWidth: .infinity, minHeight: 176, alignment: .topLeading)
             .background(PocketColor.tertiaryContainer, in: .rect(cornerRadius: 32, style: .continuous))
             .contentShape(.rect(cornerRadius: 32, style: .continuous))
+            .announcementZoomSource(announcement?.id, source: .pinned, in: announcementZoom)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

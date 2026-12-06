@@ -52,10 +52,47 @@ private let fetchedTimeFormat: DateFormatter = {
 
 // MARK: - Announcements
 
+struct AnnouncementSplitView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var selection: String?
+
+    init(initialSelection: String? = nil) {
+        _selection = State(initialValue: initialSelection)
+    }
+
+    var body: some View {
+        NavigationSplitView {
+            AnnouncementListView(selection: $selection)
+                .background(PocketColor.background)
+                .navigationSplitViewColumnWidth(min: 300, ideal: 350, max: 420)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("返回", systemImage: "chevron.backward") { dismiss() }
+                            .labelStyle(.iconOnly)
+                            .accessibilityIdentifier("BackButton")
+                    }
+                }
+        } detail: {
+            if let selection {
+                AnnouncementDetailView(id: selection, showsNavigationTitle: true)
+                    .id(selection)
+            } else {
+                ContentUnavailableView("選擇一則公告", systemImage: "megaphone")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(PocketColor.background)
+            }
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+}
+
 struct AnnouncementListView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.announcementZoom) private var announcementZoom
+    @Namespace private var unreadRotor
+    var selection: Binding<String?>? = nil
     @State private var feed: AnnouncementFeed?
     @State private var query = ""
     @State private var filter: PocketAnnouncementFilter = .all
@@ -113,6 +150,11 @@ struct AnnouncementListView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .accessibilityRotor("未讀") {
+                ForEach(rows.filter(\.isUnread), id: \.id) { item in
+                    AccessibilityRotorEntry(Text(item.title), id: item.id, in: unreadRotor)
+                }
+            }
             .environment(\.defaultMinListRowHeight, 1)
             .onChange(of: scrollRequest) {
                 // Scroll after this update, once the rows of a new filter or search are in the list.
@@ -331,13 +373,28 @@ struct AnnouncementListView: View {
         ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
             let bookmarkLabel = item.isBookmarked ? "取消收藏" : "收藏公告"
             let bookmarkSymbol = item.isBookmarked ? "bookmark.slash" : "bookmark"
+            let isSelected = selection?.wrappedValue == item.id
             Button {
-                model.push(.announcement(item.id))
+                if let selection {
+                    selection.wrappedValue = item.id
+                } else {
+                    model.push(.announcement(item.id, source: .feed))
+                }
             } label: {
                 AnnouncementCardRow(item: item, showsCategory: filter != .all || feed.searchQuery.isEmpty)
+                    .overlay {
+                        if isSelected {
+                            RoundedRectangle(cornerRadius: PocketMetrics.cardRadius)
+                                .strokeBorder(PocketColor.primary, lineWidth: 2)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .announcementZoomSource(item.id, source: .feed, in: selection == nil ? announcementZoom : nil)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
+            .accessibilityRotorEntry(id: item.id, in: unreadRotor)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
             .accessibilityValue(item.isUnread ? "未讀" : "")
             .accessibilityIdentifier("announcement-\(item.id)")
             .accessibilityAction(named: Text(bookmarkLabel)) { toggleBookmark(item) }

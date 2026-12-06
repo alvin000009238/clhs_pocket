@@ -3,6 +3,47 @@ import SwiftUI
 
 // MARK: - Announcements
 
+enum AnnouncementZoomSource: Hashable {
+    case pinned, feed
+
+    struct Key: Hashable {
+        let id: String
+        let source: AnnouncementZoomSource
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var announcementZoom: Namespace.ID? = nil
+}
+
+struct AnnouncementZoom: ViewModifier {
+    @Environment(\.announcementZoom) private var namespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let destination: String
+    let source: AnnouncementZoomSource?
+
+    func body(content: Content) -> some View {
+        if let namespace, let source, !reduceMotion {
+            content.navigationTransition(.zoom(
+                sourceID: AnnouncementZoomSource.Key(id: destination, source: source), in: namespace
+            ))
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func announcementZoomSource(_ id: String?, source: AnnouncementZoomSource, in namespace: Namespace.ID?) -> some View {
+        if let id, let namespace {
+            matchedTransitionSource(id: AnnouncementZoomSource.Key(id: id, source: source), in: namespace)
+        } else {
+            self
+        }
+    }
+}
+
 private struct AnnouncementImageView: View {
     @Environment(\.openURL) private var openURL
     let image: PocketAnnouncementImage
@@ -56,6 +97,7 @@ struct AnnouncementDetailView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     let id: String
+    var showsNavigationTitle = false
     @State private var loadingDetail = true
     @State private var attachmentNotice = false
     @State private var richBody: AttributedString?
@@ -222,7 +264,7 @@ struct AnnouncementDetailView: View {
                     }
                 }
                 .textSelection(.enabled)
-                .frame(maxWidth: 720, alignment: .leading)
+                .frame(maxWidth: 700, alignment: .leading)
                 .frame(maxWidth: .infinity)
                 .pocketPage()
             } else if model.usesLiveData {
@@ -263,6 +305,7 @@ struct AnnouncementDetailView: View {
             pinMessage = nil
         }
         .background(PocketColor.background.ignoresSafeArea())
+        .navigationTitle(showsNavigationTitle ? "公告內容" : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let detail {
@@ -284,7 +327,8 @@ struct AnnouncementDetailView: View {
                     .sensoryFeedback(.impact(weight: .light), trigger: saved)
                     .accessibilityIdentifier("announcement-bookmark")
                     if let url = URL(string: detail.officialUrl) {
-                        ShareLink(item: url, subject: Text(detail.title)) {
+                        ShareLink(item: url, subject: Text(detail.title),
+                                  preview: SharePreview(detail.title, image: Image("PocketLogo"))) {
                             Label("分享公告連結", systemImage: "square.and.arrow.up")
                         }
                         .accessibilityIdentifier("announcement-share")
