@@ -55,6 +55,7 @@ private let fetchedTimeFormat: DateFormatter = {
 struct AdaptiveAnnouncementView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selection: String?
+    @State private var compactPushID: String?
     private let initialSelection: String?
     private let source: AnnouncementZoomSource?
 
@@ -75,23 +76,47 @@ struct AdaptiveAnnouncementView: View {
                     .id(id)
                     .modifier(AnnouncementZoom(destination: id, source: id == initialSelection ? source : nil))
             } else {
-                AnnouncementListView(selection: $selection)
+                AnnouncementListView(selection: Binding {
+                    selection
+                } set: {
+                    selection = $0
+                    compactPushID = $0
+                })
             }
         }
-        .navigationDestination(item: compactPush) { id in
-            AnnouncementDetailView(id: id)
-                .modifier(AnnouncementZoom(destination: id, source: .feed))
+        .navigationDestination(item: compactPresentation) { id in
+            CompactAnnouncementDetail(id: id) {
+                compactPushID = nil
+            }
+        }
+        .onChange(of: sizeClass, initial: true) {
+            guard initialSelection == nil else { return }
+            compactPushID = sizeClass == .regular ? nil : selection
         }
     }
 
-    private var compactPush: Binding<String?> {
+    private var compactPresentation: Binding<String?> {
         Binding {
-            sizeClass != .regular && initialSelection == nil ? selection : nil
-        } set: { selection in
-            if sizeClass != .regular && initialSelection == nil {
-                self.selection = selection
-            }
+            compactPushID
+        } set: { id in
+            guard compactPushID != id else { return }
+            compactPushID = id
+            selection = id
         }
+    }
+}
+
+private struct CompactAnnouncementDetail: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    let id: String
+    let onExpand: () -> Void
+
+    var body: some View {
+        AnnouncementDetailView(id: id)
+            .modifier(AnnouncementZoom(destination: id, source: .feed))
+            .onChange(of: sizeClass, initial: true) {
+                if sizeClass == .regular { onExpand() }
+            }
     }
 }
 
