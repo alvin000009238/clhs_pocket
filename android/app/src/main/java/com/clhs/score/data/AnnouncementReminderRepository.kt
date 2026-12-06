@@ -1,5 +1,6 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -18,6 +19,7 @@ val ANNOUNCEMENT_REMINDER_INTERVALS_MINUTES = listOf(30, 60, 180, 360, 720, 1_44
 const val DEFAULT_ANNOUNCEMENT_REMINDER_INTERVAL_MINUTES = 60
 const val ANNOUNCEMENT_BADGE_MAX_COUNT = 99
 
+@Immutable
 data class AnnouncementReminderState(
     val enabled: Boolean = false,
     val intervalMinutes: Int = DEFAULT_ANNOUNCEMENT_REMINDER_INTERVAL_MINUTES,

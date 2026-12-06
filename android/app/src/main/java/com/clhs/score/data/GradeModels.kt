@@ -1,5 +1,6 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
@@ -14,6 +15,7 @@ data class AuthenticatedSession(
     val authorizationId: String = "",
 )
 
+@Immutable
 @Serializable
 data class YearTermOption(
     val text: String,
@@ -21,12 +23,14 @@ data class YearTermOption(
     val exams: List<ExamOption> = emptyList(),
 )
 
+@Immutable
 @Serializable
 data class ExamOption(
     val text: String,
     val value: String,
 )
 
+@Immutable
 @Serializable
 data class GradeReport(
     val message: String,
@@ -36,8 +40,19 @@ data class GradeReport(
     val standards: List<GradeStandard>,
     val rawResult: JsonObject,
     @Transient internal val originalSubjectIndices: List<Int> = emptyList(),
-)
+) {
+    private val standardsByCleanName: Map<String, GradeStandard> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        buildMap(standards.size) {
+            for (standard in standards) {
+                putIfAbsent(cleanSubjectName(standard.subjectName), standard)
+            }
+        }
+    }
 
+    internal fun findStandardByCleanName(cleanName: String): GradeStandard? = standardsByCleanName[cleanName]
+}
+
+@Immutable
 @Serializable
 data class StudentInfo(
     val studentNo: String,
@@ -51,6 +66,7 @@ data class StudentInfo(
     val showCategoryRankCount: Boolean,
 )
 
+@Immutable
 @Serializable
 data class ExamSummary(
     val year: Int?,
@@ -65,6 +81,7 @@ data class ExamSummary(
     val flunkCount: Int?,
 )
 
+@Immutable
 @Serializable
 data class SubjectScore(
     val subjectName: String,
@@ -95,6 +112,7 @@ data class SubjectScore(
         get() = scoreValue - classAverageValue
 }
 
+@Immutable
 @Serializable
 data class GradeStandard(
     val subjectName: String,
@@ -116,6 +134,7 @@ data class GradeStandard(
     val above0Count: Int,
 )
 
+@Immutable
 @Serializable
 data class ScoreDistribution(
     val label: String,
@@ -162,7 +181,7 @@ fun GradeReport.highestScore(): Double? = subjects.maxOfOrNull { it.scoreValue }
 
 fun GradeReport.standardFor(subject: SubjectScore, index: Int): GradeStandard? {
     val cleanName = cleanSubjectName(subject.subjectName)
-    return standards.firstOrNull { cleanSubjectName(it.subjectName) == cleanName }
+    return findStandardByCleanName(cleanName)
         ?: standards.getOrNull(originalSubjectIndices.getOrElse(index) { index })
 }
 

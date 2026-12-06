@@ -1,5 +1,6 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -12,17 +13,21 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
+@Immutable
 sealed class UpdateResult {
     data object UpToDate : UpdateResult()
+    @Immutable
     data class NewVersion(
         val versionName: String,
         val htmlUrl: String,
         val apkAsset: ApkAsset?,
         val releaseNotes: String,
     ) : UpdateResult()
+    @Immutable
     data class Error(val message: String) : UpdateResult()
 }
 
+@Immutable
 data class ApkAsset(
     val downloadUrl: String,
     val sha256: String,
@@ -137,7 +142,9 @@ class UpdateChecker(
         const val LATEST_RELEASE_URL =
             "https://api.github.com/repos/alvin000009238/clhs_pocket/releases?per_page=20"
 
-        val defaultClient: OkHttpClient = OkHttpClient.Builder()
+        val defaultClient: OkHttpClient = PublicNetworkClients.httpClient.newBuilder()
+            .followRedirects(true)
+            .followSslRedirects(true)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .build()

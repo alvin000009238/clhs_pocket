@@ -16,15 +16,15 @@ internal fun MacrobenchmarkScope.ensureDemoSession() {
         checkNotNull(device.wait(Until.findObject(By.text("繼續")), UI_TIMEOUT_MILLIS)) {
             "Demo onboarding did not show appearance settings"
         }.click()
-        check(device.wait(Until.gone(By.text("選擇喜歡的外觀")), UI_TIMEOUT_MILLIS)) {
+        check(device.wait(Until.gone(By.text("選擇外觀|選擇喜歡的外觀".toPattern())), UI_TIMEOUT_MILLIS)) {
             "Demo onboarding did not leave appearance settings"
         }
         checkNotNull(
-            device.wait(Until.findObject(By.text("先略過|繼續".toPattern())), UI_TIMEOUT_MILLIS),
+            device.wait(Until.findObject(By.text("暫時不要|先略過|繼續".toPattern())), UI_TIMEOUT_MILLIS),
         ) {
             "Demo onboarding did not show notification choice"
         }.click()
-        checkNotNull(device.wait(Until.findObject(By.text("使用學校帳號登入")), UI_TIMEOUT_MILLIS)) {
+        checkNotNull(device.wait(Until.findObject(By.text("登入校務帳號|使用學校帳號登入".toPattern())), UI_TIMEOUT_MILLIS)) {
             "Demo onboarding did not show demo login"
         }.click()
     }

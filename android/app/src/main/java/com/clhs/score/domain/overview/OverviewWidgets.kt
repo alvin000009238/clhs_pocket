@@ -1,6 +1,8 @@
 package com.clhs.score.domain.overview
 
+import androidx.compose.runtime.Immutable
 import com.clhs.score.data.AppSettings
+import com.clhs.score.data.IgnoreUnknownDefaultsJson
 import com.clhs.score.data.OverviewPreferences
 import com.clhs.score.data.PersonalCalendarEvent
 import com.clhs.score.data.PersonalCalendarTime
@@ -12,7 +14,6 @@ import com.clhs.score.data.YouBikeStation
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -21,26 +22,34 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
-internal val OverviewLayoutJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+internal val OverviewLayoutJson = IgnoreUnknownDefaultsJson
 
 internal fun OverviewWidgetConfig.Weather.resourceKey(): String = OverviewLayoutJson.encodeToString(this)
 
+@Immutable
 @Serializable
 data class OverviewWidgetSize(val columns: Int, val rows: Int)
 
+@Immutable
 @Serializable
 sealed interface OverviewWidgetConfig {
     @Serializable @SerialName("none") data object None : OverviewWidgetConfig
+    @Immutable
     @Serializable @SerialName("weather") data class Weather(
         val location: WeatherLocation = WeatherLocation.SCHOOL,
         val source: WeatherSource = WeatherSource.OPEN_METEO,
     ) : OverviewWidgetConfig
+    @Immutable
     @Serializable @SerialName("youbike") data class YouBike(val station: YouBikeStation = YouBikeStation.SCHOOL) : OverviewWidgetConfig
+    @Immutable
     @Serializable @SerialName("school_event") data class SchoolEvent(val eventId: String, val title: String = "") : OverviewWidgetConfig
+    @Immutable
     @Serializable @SerialName("personal_event") data class PersonalEvent(val eventId: String) : OverviewWidgetConfig
+    @Immutable
     @Serializable @SerialName("custom_countdown") data class CustomCountdown(
         val title: String, val date: String, val time: String? = null,
     ) : OverviewWidgetConfig
+    @Immutable
     @Serializable @SerialName("list") data class ListItems(
         val limit: Int = 3,
         val announcementPriority: List<AnnouncementPriority> = AnnouncementPriority.entries,
@@ -52,6 +61,7 @@ sealed interface OverviewWidgetConfig {
 enum class AnnouncementPriority(val title: String) { Unread("未讀"), Pinned("置頂"), Bookmarked("收藏") }
 
 /** Raw type/config preserve future entries when an older app opens this layout. */
+@Immutable
 @Serializable
 data class OverviewWidgetInstance(
     val id: String,
@@ -115,6 +125,7 @@ private fun OverviewWidgetConfig.isValid(): Boolean = when (this) {
         (maxEventDurationDays == null || maxEventDurationDays > 0)
 }
 
+@Immutable
 data class OverviewWidgetDefinition(val type: String, val title: String, val icon: String,
     val sizes: List<OverviewWidgetSize>, val defaultSize: OverviewWidgetSize, val multiple: Boolean = false)
 

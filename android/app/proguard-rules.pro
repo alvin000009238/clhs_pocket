@@ -7,17 +7,6 @@
   *;
 }
 
-# Biweekly loads biweekly.properties relative to this class name.
--keepnames class biweekly.Biweekly
-
-# Biweekly creates unknown iCalendar parameter values and discovers predefined
-# values through reflection.
--keepclassmembers class biweekly.parameter.** extends biweekly.parameter.EnumParameterValue {
-  <init>(java.lang.String);
-  <init>(java.lang.String, biweekly.ICalVersion[]);
-  public static <fields>;
-}
-
 # kotlinx-serialization
 -keepattributes *Annotation*, InnerClasses, Signature
 -dontnote kotlinx.serialization.AnnotationsKt

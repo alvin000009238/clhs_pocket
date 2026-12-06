@@ -87,30 +87,6 @@ class ArchitectureBoundaryTest {
     }
 
     @Test
-    fun releaseKeepsBiweeklyClassNameUsedForRelativeResourceLookup() {
-        val rules = readSource("app/proguard-rules.pro")
-
-        assertTrue(rules.contains("-keepnames class biweekly.Biweekly"))
-    }
-
-    @Test
-    fun releaseKeepsBiweeklyParameterMembersUsedByReflection() {
-        val rules = readSource("app/proguard-rules.pro")
-
-        assertTrue(
-            rules.contains(
-                """
-                -keepclassmembers class biweekly.parameter.** extends biweekly.parameter.EnumParameterValue {
-                  <init>(java.lang.String);
-                  <init>(java.lang.String, biweekly.ICalVersion[]);
-                  public static <fields>;
-                }
-                """.trimIndent(),
-            ),
-        )
-    }
-
-    @Test
     fun releaseKeepsAppProtoFieldNamesUsedByLiteReflection() {
         val rules = readSource("app/proguard-rules.pro")
 
@@ -305,8 +281,10 @@ class ArchitectureBoundaryTest {
         val source = readSource("app/src/main/java/com/clhs/score/MainActivity.kt")
 
         assertTrue(source.contains("override fun onSaveInstanceState(outState: Bundle)"))
-        assertTrue(source.contains("outState.putBoolean(KEY_APP_LOCKED, isAppLocked.value)"))
+        assertTrue(source.contains("isAppLocked.value || (!isInitialLockResolved.value && savedInstanceAppLocked)"))
         assertTrue(source.contains("savedInstanceState?.getBoolean(KEY_APP_LOCKED, false) == true"))
+        assertTrue(source.contains("outState.putBoolean(KEY_PENDING_INITIAL_LOCK, shouldLockOnInitialReady)"))
+        assertTrue(source.contains("savedInstanceState?.getBoolean(KEY_PENDING_INITIAL_LOCK) ?: true"))
         assertTrue(source.contains("hasBiometricSession"))
         assertTrue(source.contains("isInitialLockResolved.value = !shouldLockOnInitialReady || isAppLocked.value"))
         assertTrue(source.contains("const val KEY_APP_LOCKED = \"app_locked\""))

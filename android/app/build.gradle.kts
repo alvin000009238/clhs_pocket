@@ -208,11 +208,26 @@ kotlin {
     }
 }
 
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
+    if (providers.gradleProperty("enableComposeCompilerMetrics").map { it.toBoolean() }.getOrElse(false)) {
+        reportsDestination = layout.buildDirectory.dir("compose_compiler")
+        metricsDestination = layout.buildDirectory.dir("compose_compiler")
+    }
+}
+
+val enableMicrobenchmarks = providers.gradleProperty("enableMicrobenchmarks")
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
 tasks.withType<Test>().configureEach {
     testLogging.exceptionFormat = TestExceptionFormat.FULL
     // DataStore bundles protobuf using Unsafe; remove after upstream fixes it.
     // JEP 498 compatibility is limited to test JVMs, not the Gradle daemon or Android app.
     jvmArgs("--sun-misc-unsafe-memory-access=allow")
+    if (!enableMicrobenchmarks) {
+        exclude("com/clhs/score/microbench/**")
+    }
 }
 
 baselineProfile {
@@ -260,9 +275,6 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
-    implementation("net.sf.biweekly:biweekly:0.6.8") {
-        exclude(group = "com.fasterxml.jackson.core", module = "jackson-core")
-    }
     implementation(libs.multiplatform.markdown.renderer.android)
     implementation(libs.multiplatform.markdown.renderer.m3.android)
     implementation(libs.kotlinx.coroutines.android)

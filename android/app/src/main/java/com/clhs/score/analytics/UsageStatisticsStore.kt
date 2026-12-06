@@ -31,10 +31,13 @@ data class UsageStatistics(
 }
 
 class UsageStatisticsStore(context: Context) {
-    private val preferences = context.applicationContext.getSharedPreferences(
-        PREFERENCES_NAME,
-        Context.MODE_PRIVATE,
-    )
+    private val appContext = context.applicationContext
+    private val preferences by lazy {
+        appContext.getSharedPreferences(
+            PREFERENCES_NAME,
+            Context.MODE_PRIVATE,
+        )
+    }
 
     fun recordEvent(name: String, parameters: Map<String, Any?>) {
         val metric = usageMetricForEvent(name, parameters) ?: return

@@ -1,5 +1,7 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
+
 enum class ThemeMode {
     SYSTEM,
     LIGHT,
@@ -16,11 +18,13 @@ enum class ScheduleDisplayMode {
     WEEK,
 }
 
+@Immutable
 data class WeatherConfiguration(
     val source: WeatherSource,
     val credentialRevision: Long = 0L,
 )
 
+@Immutable
 data class AppSettings(
     val backgroundPause: BackgroundPause = BackgroundPause(),
     val overview: OverviewPreferences = OverviewPreferences(),
@@ -41,6 +45,7 @@ data class AppSettings(
 )
 
 /** Device-wide presentation preferences; calendar selections contain only public event IDs. */
+@Immutable
 data class OverviewPreferences(
     val hiddenSections: Set<String> = emptySet(),
     val calendarLimit: Int = 3,
