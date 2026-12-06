@@ -1,5 +1,6 @@
 package com.clhs.score.data
 
+
 enum class ThemeMode {
     SYSTEM,
     LIGHT,

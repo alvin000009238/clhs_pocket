@@ -33,7 +33,10 @@ import com.clhs.score.data.SettingsRepository
 import java.util.concurrent.TimeUnit
 
 class AnnouncementReminderScheduler(context: Context) {
-    private val workManager = WorkManager.getInstance(context.applicationContext)
+    private val appContext = context.applicationContext
+    private val workManager by lazy(LazyThreadSafetyMode.NONE) {
+        WorkManager.getInstance(appContext)
+    }
 
     fun schedule(intervalMinutes: Int) {
         require(intervalMinutes in ANNOUNCEMENT_REMINDER_INTERVALS_MINUTES)

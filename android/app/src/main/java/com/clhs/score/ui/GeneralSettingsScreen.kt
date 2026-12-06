@@ -587,12 +587,11 @@ private fun ProfileHero(
 
 @Composable
 private fun ProfileAvatar(shapeIndex: Int, onCycleShape: () -> Unit) {
-    val shapes = listOf(
-        MaterialShapes.Cookie9Sided.toShape(),
-        MaterialShapes.Clover4Leaf.toShape(),
-        MaterialShapes.Sunny.toShape(),
-        MaterialShapes.SoftBurst.toShape(),
-    )
+    val s0 = MaterialShapes.Cookie9Sided.toShape()
+    val s1 = MaterialShapes.Clover4Leaf.toShape()
+    val s2 = MaterialShapes.Sunny.toShape()
+    val s3 = MaterialShapes.SoftBurst.toShape()
+    val shapes = remember(s0, s1, s2, s3) { listOf(s0, s1, s2, s3) }
     val safeIndex = shapeIndex.coerceIn(0, shapes.lastIndex)
     val clockwise = safeIndex % 2 == 0
     val rotation = remember { Animatable(0f) }
