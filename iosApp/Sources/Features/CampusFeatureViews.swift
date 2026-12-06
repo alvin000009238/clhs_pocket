@@ -52,13 +52,52 @@ private let fetchedTimeFormat: DateFormatter = {
 
 // MARK: - Announcements
 
-struct AnnouncementSplitView: View {
-    @Environment(\.dismiss) private var dismiss
+struct AdaptiveAnnouncementView: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selection: String?
+    private let initialSelection: String?
+    private let source: AnnouncementZoomSource?
 
-    init(initialSelection: String? = nil) {
+    init(initialSelection: String? = nil, source: AnnouncementZoomSource? = nil) {
+        self.initialSelection = initialSelection
+        self.source = source
         _selection = State(initialValue: initialSelection)
     }
+
+    var body: some View {
+        Group {
+            if sizeClass == .regular {
+                AnnouncementSplitView(selection: $selection)
+                    .toolbar(.hidden, for: .navigationBar)
+            } else if let initialSelection {
+                let id = selection ?? initialSelection
+                AnnouncementDetailView(id: id)
+                    .id(id)
+                    .modifier(AnnouncementZoom(destination: id, source: id == initialSelection ? source : nil))
+            } else {
+                AnnouncementListView(selection: $selection)
+            }
+        }
+        .navigationDestination(item: compactPush) { id in
+            AnnouncementDetailView(id: id)
+                .modifier(AnnouncementZoom(destination: id, source: .feed))
+        }
+    }
+
+    private var compactPush: Binding<String?> {
+        Binding {
+            sizeClass != .regular && initialSelection == nil ? selection : nil
+        } set: { selection in
+            if sizeClass != .regular && initialSelection == nil {
+                self.selection = selection
+            }
+        }
+    }
+}
+
+private struct AnnouncementSplitView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var selection: String?
 
     var body: some View {
         NavigationSplitView {
