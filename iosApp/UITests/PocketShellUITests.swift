@@ -962,7 +962,7 @@ final class PocketShellUITests: XCTestCase {
         late?.tap()
         XCTAssertTrue(app.buttons["announcement-bookmark"].waitForExistence(timeout: 5))
         app.buttons["announcement-bookmark"].tap()
-        if !list.isHittable { leaveAnnouncements() }
+        if UIDevice.current.userInterfaceIdiom != .pad { leaveAnnouncements() }
         XCTAssertTrue(app.buttons["announcements-top"].waitForExistence(timeout: 5))
         app.buttons["announcements-top"].tap()
 
