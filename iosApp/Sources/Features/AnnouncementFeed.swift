@@ -72,6 +72,7 @@ final class AnnouncementFeed {
     private(set) var pageIndex = 0
     private(set) var hasMore = false
     private(set) var isInitialLoading = true
+    private(set) var resultRevision = 0
     private(set) var isRefreshing = false
     private(set) var isLoadingMore = false
     /// Bumped for every page applied, including a refresh that returns the same announcements, and when
@@ -253,6 +254,7 @@ final class AnnouncementFeed {
         let keepsItems = showsRefreshing && !items.isEmpty
         if keepsItems { isRefreshing = true } else { isInitialLoading = true; items = [] }
         errorMessage = nil
+        noticeMessage = nil
         loadMoreError = nil
         isLoadingMore = false
         do {
@@ -275,6 +277,7 @@ final class AnnouncementFeed {
         if current == generation {
             isRefreshing = false
             isInitialLoading = false
+            resultRevision += 1
         }
     }
 

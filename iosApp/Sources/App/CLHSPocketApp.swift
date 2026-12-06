@@ -7,6 +7,7 @@ struct CLHSPocketApp: App {
 
     init() {
         PocketFont.installNavigationFonts()
+        PocketTip.configure()
     }
 
     var body: some Scene {

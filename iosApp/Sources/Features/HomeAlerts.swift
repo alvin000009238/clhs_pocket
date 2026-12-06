@@ -168,18 +168,15 @@ struct HomeAlertPanel: View {
             stacked = !collapsed
         } label: {
             ZStack(alignment: .trailing) {
-                controlLabel("chevron.down", "+\(alerts.count - 1)")
-                    .opacity(1 - shownExpansion)
-                    .offset(y: -4 * shownExpansion)
-                controlLabel("chevron.up", "顯示較少")
-                    .opacity(shownExpansion)
-                    .offset(y: 4 * (1 - shownExpansion))
+                if collapsed {
+                    controlChip("chevron.down", "+\(alerts.count - 1)")
+                        .transition(.opacity.combined(with: .offset(y: -4)))
+                } else {
+                    controlChip("chevron.up", "顯示較少")
+                        .transition(.opacity.combined(with: .offset(y: 4)))
+                }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(PocketColor.secondaryContainer, in: .capsule)
-            .overlay(Capsule().strokeBorder(PocketColor.outline, lineWidth: 1))
-            .foregroundStyle(PocketColor.onSecondaryContainer)
+            .animation(motion(.timingCurve(0.4, 0, 0.2, 1, duration: 0.28)), value: collapsed)
             .frame(minWidth: 48, minHeight: 44, alignment: .bottomTrailing)
             .contentShape(.rect)
         }
@@ -189,12 +186,17 @@ struct HomeAlertPanel: View {
         .accessibilityIdentifier("home-alerts-stack")
     }
 
-    private func controlLabel(_ symbol: String, _ label: String) -> some View {
+    private func controlChip(_ symbol: String, _ label: String) -> some View {
         HStack(spacing: 3) {
             Image(systemName: symbol).font(.caption2.weight(.semibold))
             Text(label).font(.caption.weight(.medium)).lineLimit(1)
         }
         .fixedSize()
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(PocketColor.secondaryContainer, in: .capsule)
+        .overlay(Capsule().strokeBorder(PocketColor.outline, lineWidth: 1))
+        .foregroundStyle(PocketColor.onSecondaryContainer)
     }
 }
 

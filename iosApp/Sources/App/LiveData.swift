@@ -28,13 +28,18 @@ final class LiveDataController {
     private static let gradeCheckInterval: TimeInterval = 15 * 60
     private(set) var isLoadingPublic = false
     private(set) var isLoadingPrivate = false
+    private(set) var calendarPending = true
+    private(set) var calendarError: String?
     /// Whose data `refreshPrivate` is loading, so a new account never waits behind the previous one.
     @ObservationIgnored private var loadingAuthorization: String?
     @ObservationIgnored private var accountWork: Task<Void, Never>?
     /// Bumped by every sign-in, sign-out and expiry, so a login can tell it was overtaken.
     @ObservationIgnored private var accountEpoch = 0
     /// zh-TW message of the most recent failure, safe to show.
-    var lastError: String?
+    var lastError: String? {
+        didSet { if lastError != nil { errorRevision += 1 } }
+    }
+    private(set) var errorRevision = 0
 
     @ObservationIgnored private let defaults: UserDefaults
     private static let accountStoredKey = "live.accountStored"
@@ -127,7 +132,14 @@ final class LiveDataController {
             let snapshot = try await backend.call { try await $0.calendar(forceRefresh: force, token: $1) }
             guard isCurrentPublic(epoch) else { return }
             live.putEvents(items: snapshot.feed.events)
-        } catch { if isCurrentPublic(epoch) { lastError = error.message } }
+            calendarError = nil
+        } catch {
+            if isCurrentPublic(epoch), error.kind != .cancelled {
+                calendarError = error.message
+                lastError = error.message
+            }
+        }
+        if isCurrentPublic(epoch) { calendarPending = false }
         publish()
         await loadWidgets(force: force, epoch: epoch)
     }
@@ -268,6 +280,8 @@ final class LiveDataController {
         announcementWork = nil
         bookmarkSync = nil
         isLoadingPublic = false
+        calendarPending = true
+        calendarError = nil
         announcementsLoadedAt = nil
         for task in pending { task.cancel() }
         for task in pending { await task.value }

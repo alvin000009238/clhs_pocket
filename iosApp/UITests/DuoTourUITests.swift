@@ -16,6 +16,7 @@ final class DuoTourUITests: XCTestCase {
     private func launch(onboarded: Bool = true, extra: [String] = []) {
         XCUIDevice.shared.orientation = orientation
         app.launchArguments = [
+            "-disableTips",
             "-resetLocalState", "YES", "-hasCompletedOnboarding", onboarded ? "YES" : "NO", "-session", "demo",
             "-appearance", ProcessInfo.processInfo.environment["APPEARANCE"] ?? "system",
             "-demoClock", "2026-11-18T10:35", "-dataMode", "demo", "-lockAuth", "succeed",

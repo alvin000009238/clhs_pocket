@@ -21,6 +21,9 @@ struct CalendarListView: View {
     /// Android's collapsible month panel: collapsed shows only the selected week above the day.
     @State private var monthCollapsed = false
     @State private var refreshing = false
+    @AccessibilityFocusState(for: .voiceOver) private var focusedResult: String?
+
+    private var isLoadingEvents: Bool { model.isCalendarLoading }
 
     private var today: Date { SchoolCalendar.startOfDay(model.now) }
     private var selectedDay: Date { selected ?? today }
@@ -81,6 +84,13 @@ struct CalendarListView: View {
             if search.isEmpty && !model.personalCalendar.readFailed { addButton }
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜尋行事曆")
+        .onSubmit(of: .search) {
+            let results = CalendarAgenda.search(items, query: search, now: model.now)
+            focusedResult = (results.upcoming.first ?? results.past.first)?.id
+        }
+        .onChange(of: model.live?.calendarError) { _, error in
+            if let error, !refreshing { PocketVoiceOver.announce(error) }
+        }
         .navigationTitle("行事曆")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
@@ -106,19 +116,20 @@ struct CalendarListView: View {
         .sensoryFeedback(.selection, trigger: selected)
         .sensoryFeedback(.selection, trigger: mode)
         .sensoryFeedback(.impact(weight: .light), trigger: monthCollapsed)
-        .overlay(alignment: .top) {
-            if refreshing {
-                ProgressView().progressViewStyle(.linear).tint(PocketColor.primary)
-                    .accessibilityLabel("重新整理行事曆")
-            }
-        }
     }
 
     private func refresh() async {
+        guard !refreshing else { return }
         refreshing = true
+        defer { refreshing = false }
         await model.refreshPublicData()
         model.personalCalendar.reload()
-        refreshing = false
+        guard !Task.isCancelled else { return }
+        if model.personalCalendar.readFailed {
+            PocketVoiceOver.announce("暫時無法讀取個人行程")
+        } else {
+            PocketVoiceOver.announce(model.live?.calendarError ?? "已更新")
+        }
     }
 
     private func setCollapsed(_ collapsed: Bool) {
@@ -326,7 +337,11 @@ struct CalendarListView: View {
                 guard abs(value.translation.height) > abs(value.translation.width) else { return }
                 setCollapsed(value.translation.height < 0)
             } : nil)
-            CalendarItemRows(items: dayItems, day: selectedDay) { detail = $0 }
+            if isLoadingEvents, dayItems.isEmpty {
+                CalendarEventSkeleton()
+            } else {
+                CalendarItemRows(items: dayItems, day: selectedDay) { detail = $0 }
+            }
         }
     }
 
@@ -374,7 +389,11 @@ struct CalendarListView: View {
                 LazyVStack(alignment: .leading, spacing: 12, pinnedViews: .sectionHeaders) {
                     ForEach(days, id: \.day) { entry in
                         Section {
-                            CalendarItemRows(items: entry.items, day: entry.day) { detail = $0 }
+                            if isLoadingEvents, entry.items.isEmpty {
+                                CalendarEventSkeleton()
+                            } else {
+                                CalendarItemRows(items: entry.items, day: entry.day) { detail = $0 }
+                            }
                         } header: {
                             HStack(spacing: 8) {
                                 Text(CalendarAgenda.header(entry.day))
@@ -411,19 +430,26 @@ struct CalendarListView: View {
     private func searchResults(_ items: [CalendarItem], query: String) -> some View {
         let results = CalendarAgenda.search(items, query: query, now: model.now)
         VStack(alignment: .leading, spacing: 12) {
-            if results.upcoming.isEmpty && results.past.isEmpty {
+            if results.upcoming.isEmpty && results.past.isEmpty && isLoadingEvents {
+                CalendarEventSkeleton()
+            } else if results.upcoming.isEmpty && results.past.isEmpty {
                 ContentUnavailableView("找不到符合「\(query)」的行程", systemImage: "magnifyingglass")
             }
             if !results.upcoming.isEmpty {
                 Text("即將到來與進行中").font(.subheadline.weight(.semibold)).padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
-                CalendarItemRows(items: results.upcoming, day: nil) { detail = $0 }
+                CalendarItemRows(items: results.upcoming, day: nil, focus: $focusedResult) { detail = $0 }
             }
             if !results.past.isEmpty {
                 Text("過往行程").font(.subheadline.weight(.semibold)).padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
-                CalendarItemRows(items: results.past, day: nil) { detail = $0 }
+                CalendarItemRows(items: results.past, day: nil, focus: $focusedResult) { detail = $0 }
             }
         }
         .foregroundStyle(PocketColor.onSurface)
+        .task(id: "\(isLoadingEvents):\(query)") {
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            guard !isLoadingEvents else { return }
+            PocketVoiceOver.results(results.upcoming.count + results.past.count)
+        }
     }
 
     private var jumpSheet: some View {
@@ -469,10 +495,25 @@ private struct MonthTracks: View {
     }
 }
 
+struct CalendarEventSkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("行事曆").font(.body.weight(.medium))
+            Text("整天 · 學校行程").font(.footnote)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(PocketColor.surfaceLow, in: .rect(cornerRadius: 16))
+        .pocketPlaceholder("正在載入行事曆")
+    }
+}
+
 struct CalendarItemRows: View {
     let items: [CalendarItem]
     /// The agenda day the rows are shown under; nil in search, which shows each event's own days.
     let day: Date?
+    var focus: AccessibilityFocusState<String?>.Binding?
     let onSelect: (CalendarItem) -> Void
 
     var body: some View {
@@ -486,9 +527,14 @@ struct CalendarItemRows: View {
                     .background(PocketColor.surfaceLow, in: .rect(cornerRadius: 16, style: .continuous))
             }
             ForEach(items) { item in
-                Button { onSelect(item) } label: { row(item) }
+                let button = Button { onSelect(item) } label: { row(item) }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("event-\(item.id)")
+                if let focus {
+                    button.accessibilityFocused(focus, equals: item.id)
+                } else {
+                    button
+                }
             }
         }
     }
