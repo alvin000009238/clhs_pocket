@@ -9,11 +9,13 @@ import com.clhs.score.data.AnnouncementBookmarkRepository
 import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@Immutable
 internal data class CampusAnnouncementPinState(
     val pin: AnnouncementBookmark? = null,
     val isLoading: Boolean = true,

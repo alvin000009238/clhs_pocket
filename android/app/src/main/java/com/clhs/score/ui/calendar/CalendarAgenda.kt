@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,6 +25,7 @@ private val agendaDate = DateTimeFormatter.ofPattern("M月d日")
 private val agendaYearDate = DateTimeFormatter.ofPattern("yyyy年M月d日")
 private val agendaTime = DateTimeFormatter.ofPattern("HH:mm")
 
+@Immutable
 internal class CalendarAgendaDates(
     events: List<SchoolCalendarEvent>,
     anchors: List<LocalDate>,

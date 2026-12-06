@@ -1,5 +1,7 @@
 package com.clhs.score.viewmodel
 
+import androidx.compose.runtime.Immutable
+
 import com.clhs.score.analytics.AnalyticsEvents
 import com.clhs.score.analytics.AnalyticsLogger
 import com.clhs.score.analytics.AnalyticsParams
@@ -42,6 +44,7 @@ enum class TrendMetric(val label: String) {
     YEAR_PERCENTILE("校排%"),
 }
 
+@Immutable
 data class SubjectFamilyOption(
     val baseName: String,
     val memberKeys: List<String>,
@@ -54,6 +57,7 @@ data class SubjectFamilyOption(
         }
 }
 
+@Immutable
 data class SubjectTrendSummary(
     val label: String,
     val latest: Double,
@@ -66,6 +70,7 @@ data class SubjectTrendSummary(
     val lowerIsBetter: Boolean = false,
 )
 
+@Immutable
 data class SubjectTrendUiState(
     val selectedYearValues: Set<String> = emptySet(),
     val selectedSubjectKeys: Set<String> = emptySet(),
@@ -151,6 +156,7 @@ fun buildTrendSummaries(
     }
 }
 
+@Immutable
 internal data class SubjectTrendPoint(val examIndex: Int, val subject: SubjectScore, val value: Double)
 
 internal fun GradeReport.trendAverage(): Double? = examSummary?.averageScoreDisplay?.toDoubleOrNull()

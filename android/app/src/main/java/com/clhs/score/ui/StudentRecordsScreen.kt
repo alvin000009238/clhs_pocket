@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
@@ -88,7 +88,7 @@ fun AttendanceRecordsScreen(
         onRefresh = onRefresh,
         onBack = onBack,
     ) {
-        item {
+        item(key = "attendance-summary", contentType = "summary") {
             RecordSummary {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("學期摘要", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
@@ -118,21 +118,25 @@ fun AttendanceRecordsScreen(
                 }
             }
         }
-        item {
+        item(key = "attendance-section-header", contentType = "section-header") {
             RecordSection("近期紀錄") {
                 if (state.attendance.data?.details?.isEmpty() == true) RecordEmpty("所選學期沒有缺曠紀錄")
             }
         }
-        dateGroups.forEach { group ->
-            item {
+        dateGroups.forEachIndexed { groupIndex, group ->
+            item(key = "attendance-date:${groupIndex}:${group.date}", contentType = "date-header") {
                 Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
                     Text(group.date.ifBlank { "日期未提供" }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp).semantics { heading() })
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                 }
             }
-            items(group.records) { detail -> AttendanceDetailRow(detail) }
+            itemsIndexed(
+                items = group.records,
+                key = { detailIndex, detail -> "attendance-detail:${groupIndex}:${group.date}:$detailIndex:${detail.category}" },
+                contentType = { _, _ -> "attendance-detail" },
+            ) { _, detail -> AttendanceDetailRow(detail) }
         }
-        item { RecordHistorySection(state.attendanceHistory, "", onRefresh) }
+        item(key = "attendance-history", contentType = "history") { RecordHistorySection(state.attendanceHistory, "", onRefresh) }
     }
 }
 
@@ -153,7 +157,7 @@ fun MeritRecordsScreen(
         onRefresh = onRefresh,
         onBack = onBack,
     ) {
-        item {
+        item(key = "merit-summary", contentType = "summary") {
             RecordSummary {
                 Text("學期摘要", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
                 Text("依校方分類查看獎懲紀錄", style = MaterialTheme.typography.bodyMedium)
@@ -173,9 +177,13 @@ fun MeritRecordsScreen(
                 }
             }
         }
-        item { RecordSection("近期紀錄") {} }
-        items(visibleRecords) { record -> MeritDetailRow(record) }
-        item { RecordHistorySection(state.meritHistory, "次", onRefresh) }
+        item(key = "merit-section-header", contentType = "section-header") { RecordSection("近期紀錄") {} }
+        itemsIndexed(
+            items = visibleRecords,
+            key = { index, record -> "merit:$index:${record.yearTerm}:${record.date}:${record.category}:${record.count}" },
+            contentType = { _, _ -> "merit-detail" },
+        ) { _, record -> MeritDetailRow(record) }
+        item(key = "merit-history", contentType = "history") { RecordHistorySection(state.meritHistory, "次", onRefresh) }
     }
 }
 
@@ -277,18 +285,22 @@ private fun RecordSummary(content: @Composable () -> Unit) {
 private fun RecordCategoriesSheet(summary: List<RecordCategoryCount>, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item {
+            item(key = "categories-header", contentType = "header") {
                 Text("全部分類", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
                 RecordSupportingText("校方統計數量")
             }
-            items(summary) { count ->
+            itemsIndexed(
+                items = summary,
+                key = { index, count -> "category:$index:${count.category}" },
+                contentType = { _, _ -> "category-row" },
+            ) { _, count ->
                 Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text(count.category, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                     Text(count.count.toString(), style = MaterialTheme.typography.titleMedium)
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             }
-            item { TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("關閉") } }
+            item(key = "categories-close", contentType = "footer") { TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("關閉") } }
         }
     }
 }

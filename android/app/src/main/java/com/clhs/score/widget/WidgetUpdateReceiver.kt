@@ -239,8 +239,8 @@ private fun ScheduleReport.nextKnownWidgetBoundaries(now: LocalDateTime): Sequen
             ?: return@flatMap emptySequence()
         val date = nextWidgetDate(dayOfWeek, now)
             ?: return@flatMap emptySequence()
-        sequenceOf(periodTime.start, periodTime.end)
-            .mapNotNull { value -> runCatching { LocalTime.parse(value) }.getOrNull() }
+        sequenceOf(periodTime.startTime, periodTime.endTime)
+            .filterNotNull()
             .mapNotNull { time ->
                 val candidate = date.atTime(time)
                 val next = if (scope == ScheduleScope.SEMESTER && !candidate.isAfter(now)) {
