@@ -825,10 +825,14 @@ final class PocketShellUITests: XCTestCase {
         // A trailing swipe bookmarks a row without opening it.
         let swiped = announcementRow("announcement-45049")
         XCTAssertTrue(swiped.exists)
-        swiped.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5))
-            .press(forDuration: 0.1, thenDragTo: swiped.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)))
         let swipeBookmark = app.buttons["收藏公告"].firstMatch
-        XCTAssertTrue(swipeBookmark.waitForExistence(timeout: 5))
+        // The swipe action can report a zero frame while it settles; swipe again until it can be tapped.
+        for _ in 0..<3 where !(swipeBookmark.exists && swipeBookmark.isHittable) {
+            swiped.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5))
+                .press(forDuration: 0.1, thenDragTo: swiped.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)))
+            _ = waitUntil(timeout: 5) { swipeBookmark.exists && swipeBookmark.isHittable }
+        }
+        XCTAssertTrue(swipeBookmark.isHittable)
         capture("50b-announcements-swipe-bookmark")
         swipeBookmark.tap()
         // Bookmarked rows sort first, so at accessibility sizes the row can move off the screen.
@@ -1365,7 +1369,10 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.buttons["data-delete-confirm"].firstMatch.waitForExistence(timeout: 5))
         capture("68-settings-delete-confirm")
         app.buttons["data-delete-confirm"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["data-message"].waitForExistence(timeout: 5))
+        // Clearing Spotlight, reminders and Live Activities can take several seconds on a cold simulator.
+        let deleted = app.staticTexts["data-message"]
+        XCTAssertTrue(deleted.waitForExistence(timeout: 30))
+        XCTAssertEqual(deleted.label, "已刪除資料並登出。")
         app.navigationBars.buttons.firstMatch.tap()
         for _ in 0..<3 where !app.staticTexts["訪客模式"].exists { app.swipeDown() }
         XCTAssertTrue(app.staticTexts["訪客模式"].waitForExistence(timeout: 5))
