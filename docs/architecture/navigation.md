@@ -18,7 +18,7 @@ flowchart TD
 - App 圖示長按的「課表」捷徑使用 `scoreapp://schedule?entry=launcher_shortcut`，建置時依 variant applicationId 產生明確的自身套件與 `MainActivity` 目標，避免 Demo／Debug 入口交給其他安裝版本；沿用 `AppLaunchTarget.Schedule`、首次設定與登入 gate。`entry` 只標記入口來源，不能放入學生資料；處理後清除 Intent data，且不把捷徑誤記為 Widget 開啟。
 - 設定頁的「啟動時開啟課表」偏好預設關閉並存在 `app_settings`。只有新建立的 Activity 收到一般桌面 `ACTION_MAIN`、沒有資料 URI 或明確 `AppLaunchTarget` 時，才把偏好轉為既有 `AppLaunchTarget.Schedule`；捷徑、通知及其他指定入口優先；設定載入期間收到的新指定入口同樣優先，套用啟動偏好前須再次確認沒有待處理目標。Android 還原的 Activity back stack 保留原目的地。切換偏好不會改變目前頁面。
 - Welcome、外觀、權限、帳號保留同一個 `NavDisplay` 的四個首次設定 route，由 `OnboardingSceneStrategy` 共用固定頁框。只有內容以短距離水平位移與淡入淡出切換，返回鍵、進度列與底部操作位置固定；各步驟保留捲動位置。首次設定期間不顯示 App-level Navigation Bar／Rail。
-- 首次設定以 `app_settings` 的 `has_completed_onboarding_v2` 判定。缺少旗標時原子清空 App 設定並寫入 `false`，所以舊版升級會重跑 Welcome；完成或選「稍後登入」後寫入 `true`，後續啟動不再重設。這與 session authority 分開：舊 session 不遷移，私人功能需要重新登入，新格式 VALID session 則保留正常 restore。
+- 首次設定以 `app_settings` 的 `has_completed_onboarding_v2` 判定。缺少旗標時原子清空 App 設定並寫入 `false`，所以舊版升級會重跑 Welcome；完成或選「先逛逛」後寫入 `true`，後續啟動不再重設。這與 session authority 分開：舊 session 不遷移，私人功能需要重新登入，新格式 VALID session 則保留正常 restore。
 - 各頂層頁的帳號按鈕直接開啟 `GeneralSettingsRoute`。同一頁顯示學生資料、帳號安全、確認登出，以及外觀、啟動、通知、背景工作、使用統計與關於。Guest 可在這裡登入或使用公開設定。使用統計、開源授權、開發者選項與背景工作狀態各自保有子頁。還原舊版堆疊時，將 `PersonalRoute` 替換為 `GeneralSettingsRoute`，並將相鄰的舊個人頁與設定頁合併成一層。
 - `AttendanceRoute` 與 `MeritRoute` 由 `AuthGate` 保護，登入後沿用原目的地載入紀錄。兩頁消費 `ScoreViewModel.studentRecords`，只在進入時按需載入；學期選擇、更新與重試交回同一個 state owner。缺曠的學期摘要／明細與歷年統計、獎懲的明細與歷年統計保留各自載入和錯誤狀態。歷年表格預設收合，沿用校方頁面的年級相對欄名「一上」至「三下」，未提供的值顯示「—」，不推算功過。缺曠摘要預設只顯示非零類別，可展開全部；各類皆為 0 時明確顯示零值狀態。獎懲以校方分類提供篩選，不依文字推算獎或懲。
 - 個人與設定頁使用開啟時所在的頂層 stack。校園的缺曠統計與獎懲紀錄卡片開啟校園 stack 下的子頁，返回時回到校園。紀錄只保存在記憶體，身分變更時同步清除。
@@ -39,7 +39,6 @@ flowchart TD
 - Compact 只觀察已消耗的垂直 user scroll，不消耗手勢或隱藏入口；滑動 indicator、shape morph、icon 與 IME 動效沿用 `PocketMotion`。Haptic 僅在切換不同頂層目的地時發出一次 `SegmentTick`。
 - 首頁日期時間由第一張不可編輯卡片連續變形為左上角浮動 pill；右側編輯／個人入口同樣浮在內容上方。頂部不預留 App Bar viewport，內容可捲至系統狀態列；重選首頁重設 grid 捲動，日期卡片同步展開。首頁編輯期間保留手機主導覽與平板 Rail，使編輯與瀏覽維持相同可用寬度；shell 的導航 clearance 不因編輯而改變。編輯模式下方操作列保留可操作的 grid viewport，避免遮住元件或拖曳把手。一般瀏覽模式仍把導航 clearance 留在 scroll extent。
 - Selected item 支援水平拖曳：gesture position 僅控制 pill／icon preview，正式 selected semantics 與頁面仍由 navigation state 決定。放手依位置與 velocity 判定並提交一次，取消則回原位；拖曳跨 anchor 的 preview 使用遲滯 `SegmentTick`，release 不重複震動。Tap 保留相鄰 slide／遠距離 fade-through 與 root reselect；子頁仍隱藏 Toolbar。
-- 尺寸選擇、裝置驗證與已知限制見 [Floating Navigation 驗證記錄](../design/floating-navigation.md)。
 
 - 新頂層目的地先擴充 `TopLevelDestination` 與 `AppRoute`，不要把 state 藏在 Navigation Bar／Rail Composable。
 - 外部入口先轉為 `AppLaunchTarget`；Widget、deep link 與通知不得在 UI 內另建 navigation state。
@@ -48,6 +47,6 @@ flowchart TD
 - 課表／成績／校園使用 RootFloatingScaffold，將品牌列與頂部安全間距放進捲動內容，不縮小 viewport；PocketBrand 與首頁共用 SVG 衍生向量、Outfit 與動態色彩規則。右側操作膠囊常駐，按鈕形狀固定。成績在捲動內容頂部顯示合併學期／考試選擇膠囊與前後段考快切按鈕，窄螢幕或大字體時上下排列。Guest／restore 保留品牌及個人入口，AuthGate 繼續負責私人資料。
 - 摺疊機書本姿勢（垂直且分隔畫面的摺痕）時，首頁與 RootFloatingScaffold 透過 `ui/FoldPosture.kt` 的 `centerOnFold()` 在較寬一側補白，讓內容中線對齊摺痕，偶數欄 grid 與 2×2 方塊的間隙落在摺痕上；任一半小於 280dp、桌面姿勢或完全展開時不調整。姿勢與內外螢幕切換只改排版，路由與捲動狀態保留。
 
-- 頂層切換的 entry transition 為 None；內容透過 `rootBodyMotion()` 使用同一個 NavDisplay AnimatedContent scope，只做輕微位移，不做淡入／淡出，避免新頁背景先遮住舊內容後出現空白；品牌與操作膠囊不參與位移。課表直接在同一個 Compose composition 繪製，另存圖片使用 GraphicsLayer 擷取，不為匯出建立嵌入式 ComposeView，避免切換時等待 View 重新繪製。子頁轉場維持既有 slide／fade。
+- 頂層切換的 entry transition 為 None；內容透過 `rootBodyMotion()` 使用同一個 NavDisplay AnimatedContent scope，只做輕微位移，不做淡入／淡出，避免新頁背景先遮住舊內容後出現空白；品牌與操作膠囊不參與位移。課表直接在同一個 Compose composition 繪製。另存圖片由 `ScheduleImageExport` 根據課表資料獨立繪製整週內容。子頁轉場維持既有 slide／fade。
 
 - 頂層頁使用 `RootSceneStrategy` 保留首頁 composition，避免返回時重建並測量全部可見 widget。隱藏首頁維持 CREATED lifecycle、不放置或繪製內容、不提供 accessibility 子節點及 root reselect callback；其他目的地的返回紀錄不變。首次設定使用獨立的 `OnboardingSceneStrategy`；登入與其他子頁仍交由預設 SceneStrategy。
