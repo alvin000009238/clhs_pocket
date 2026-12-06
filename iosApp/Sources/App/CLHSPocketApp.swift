@@ -27,5 +27,6 @@ struct CLHSPocketApp: App {
                 .pocketPlatform(model)
                 .pocketStatusBarInset()
         }
+        .commands { PocketCommands(model: model) }
     }
 }
