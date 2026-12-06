@@ -14,6 +14,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.clhs.score.data.AppSettings
 import com.clhs.score.data.FakeData
+import com.clhs.score.data.appUpdate
 import com.clhs.score.ui.theme.ScoreTheme
 import com.clhs.score.viewmodel.AuthState
 import com.clhs.score.viewmodel.SettingsUiState

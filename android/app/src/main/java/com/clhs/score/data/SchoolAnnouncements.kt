@@ -1,6 +1,5 @@
 package com.clhs.score.data
 
-import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -27,78 +26,8 @@ import java.net.URLDecoder
 import java.net.URI
 import java.time.Instant
 
-const val SCHOOL_ANNOUNCEMENTS_WEB_URL = "https://www.clhs.tyc.edu.tw/ischool/publish_page/0/"
-const val SCHOOL_ANNOUNCEMENT_SEARCH_MAX_LENGTH = 100
-
-@Immutable
-data class SchoolAnnouncement(
-    val id: String,
-    val title: String,
-    val date: String,
-    val category: String,
-    val unit: String,
-    val issuer: String,
-    val isPinned: Boolean,
-    val contentType: String,
-    val externalUrl: String? = null,
-)
-
-@Immutable
-data class AnnouncementUnit(
-    val id: String,
-    val name: String,
-)
-
-@Immutable
-data class AnnouncementCategory(val id: String, val name: String)
-
-@Immutable
-data class AnnouncementFilterOptions(
-    val units: List<AnnouncementUnit> = defaultAnnouncementUnits(),
-    val categories: List<AnnouncementCategory> = listOf(AnnouncementCategory(ALL_UNITS_ID, "全部")),
-)
-
-@Immutable
-data class SchoolAnnouncementPage(
-    val announcements: List<SchoolAnnouncement>,
-    val pageIndex: Int,
-    val totalPages: Int,
-    val fetchedAt: Instant,
-)
-
-@Immutable
-data class SchoolAnnouncementImage(
-    val url: String,
-    val description: String,
-    val canPreview: Boolean,
-)
-
-@Immutable
-data class SchoolAnnouncementAttachment(
-    val name: String,
-    val sizeBytes: Long?,
-    val url: String,
-)
-
-@Immutable
-data class SchoolAnnouncementDetail(
-    val id: String,
-    val title: String,
-    val date: String,
-    val category: String,
-    val unit: String,
-    val issuer: String,
-    val htmlContent: String,
-    val images: List<SchoolAnnouncementImage>,
-    val attachments: List<SchoolAnnouncementAttachment>,
-    val officialUrl: String,
-    val isExternal: Boolean = false,
-    val externalUrl: String? = null,
-    val containsTables: Boolean = false,
-    val isSummaryOnly: Boolean = false,
-) {
-    internal val marksReadOnDisplay: Boolean get() = !isExternal && !isSummaryOnly
-}
+internal val SchoolAnnouncementDetail.marksReadOnDisplay: Boolean
+    get() = !isExternal && !isSummaryOnly
 
 interface SchoolAnnouncementsRepository {
     suspend fun loadCached(): SchoolAnnouncementPage?
@@ -660,10 +589,7 @@ private fun announcementUrl(id: String, baseUrl: HttpUrl = SCHOOL_BASE_URL): Str
 
 internal fun schoolAnnouncementOfficialUrl(id: String): String = announcementUrl(id)
 
-const val ALL_UNITS_ID = "-1"
-internal val ANNOUNCEMENT_UNIT_ID_REGEX = Regex("-1|[0-9]+")
 
-internal fun defaultAnnouncementUnits(): List<AnnouncementUnit> = listOf(AnnouncementUnit(ALL_UNITS_ID, "全部"))
 
 private fun attachmentUrl(newsId: String, fileName: String): String =
     SCHOOL_BASE_URL.newBuilder()

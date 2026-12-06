@@ -73,6 +73,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import com.clhs.score.data.FakeData
+import com.clhs.score.data.appUpdate
 import com.clhs.score.data.WeatherLocation
 import com.clhs.score.data.YouBikeStation
 import com.clhs.score.domain.overview.*
