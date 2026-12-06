@@ -54,6 +54,7 @@ struct GradesView: View {
                                 TrendOverviewCard(examValue: report.examValue)
                             }
                             .buttonStyle(.plain)
+                            .pocketHover()
                             .accessibilityIdentifier("trend-overview")
                             tools(report: report)
                         }
@@ -76,16 +77,21 @@ struct GradesView: View {
             .pocketPage()
         }
         .refreshable { await reload(report) }
+        .focusedSceneValue(\.pocketRefresh, model.selectedTab == .grades ? PocketRefresh { await reload(report) } : nil)
         .sensoryFeedback(.selection, trigger: examValue)
         .onChange(of: model.gradesFocus, initial: true) {
-            // A grade alert opens 成績 on the newest exam, also when this page is created after it.
-            if model.takeGradesFocus() { examValue = nil; tab = 0 }
+            // A grade alert or link opens 成績 on its exam (or the newest one), also when this page is created after it.
+            guard model.takeGradesFocus() else { return }
+            // Before the exam list is known (a cold launch), the key is kept for the shared lookup.
+            examValue = model.takeGradesFocusExam().flatMap { model.dataSource.gradeTerms().isEmpty ? $0 : knownExam($0) }
+            tab = 0
         }
         .sensoryFeedback(.selection, trigger: tab)
-        .task(id: "\(report.examValue)#\(creditsRevision)") {
+        // Both reads also re-run once the account and exam list arrive: a cold-launch link asks before either exists.
+        .task(id: "\(report.examValue)#\(creditsRevision)#\(model.account != nil)#\(source.gradeTerms().count)") {
             creditsJson = await model.account?.simulatorCredits(examValue: report.examValue)
         }
-        .task(id: report.examValue + (report.isLoaded ? "" : "?")) {
+        .task(id: "\(report.examValue)\(report.isLoaded ? "" : "?")#\(model.account != nil)#\(source.gradeTerms().count)") {
             guard !report.isLoaded, !report.examValue.isEmpty, let live = model.account else { return }
             loadingExam = true
             await live.loadReport(examValue: report.examValue)
@@ -158,11 +164,13 @@ struct GradesView: View {
                 AnalysisToolRow(title: "成績模擬器", symbol: "plus.forwardslash.minus", index: 0)
             }
             .buttonStyle(.plain)
+            .pocketHover(radius: PocketMetrics.innerRadius)
             .accessibilityIdentifier("grades-simulator")
             NavigationLink(value: PocketRoute.comparison(exam: report.examValue)) {
                 AnalysisToolRow(title: "兩次段考對比", symbol: "arrow.left.arrow.right", index: 1)
             }
             .buttonStyle(.plain)
+            .pocketHover(radius: PocketMetrics.innerRadius)
             .accessibilityIdentifier("grades-comparison")
         }
     }
@@ -196,6 +204,12 @@ struct GradesView: View {
     }
 
     /// Android's merged semester and exam picker with 上一次／下一次段考 beside it.
+    /// The listed exam a link names, by its full key or, for a bare exam code, the newest term with it.
+    private func knownExam(_ key: String) -> String? {
+        let values = model.dataSource.gradeTerms().flatMap { $0.exams.map(\.value) }
+        return values.first { $0 == key } ?? values.first { $0.split(separator: "|").last.map(String.init) == key }
+    }
+
     private func examPicker(report: PocketGradeReport, terms: [PocketGradeTerm]) -> some View {
         let adjacent = PocketGradeInsights.shared.adjacent(examValue: report.examValue)
         let menu = Menu {
@@ -328,6 +342,7 @@ struct GradesView: View {
                                     SubjectGradeRow(subject: subject, context: sort.context(item))
                                 }
                                 .buttonStyle(.plain)
+                                .pocketHover(radius: PocketMetrics.innerRadius)
                                 .accessibilityIdentifier("subject-\(index)")
                                 .accessibilityRotorEntry(id: item.order, in: subjectRotor)
                             }

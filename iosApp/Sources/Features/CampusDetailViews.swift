@@ -136,6 +136,9 @@ struct AnnouncementDetailView: View {
             // A bookmark summary without its body is not read yet either.
             .onChange(of: detail != nil && detail?.isSummaryOnly != true, initial: true) { _, loaded in
                 if loaded { model.markAnnouncementRead(id) }
+                if loaded, let title = detail?.title, let entry = PocketSpotlight.announcementEntry(id: id, title: title) {
+                    PocketSpotlight.add(entry)
+                }
             }
     }
 

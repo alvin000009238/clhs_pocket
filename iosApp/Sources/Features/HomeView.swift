@@ -570,6 +570,7 @@ private struct WidgetView: View {
                 if let hero = widget.hero {
                     Button { model.select(.schedule) } label: { CourseHeroCard(hero: hero, compact: isShort) }
                         .buttonStyle(.plain)
+                        .pocketHover()
                 } else if widget.needsSignIn {
                     GuestHeroCard(compact: isShort)
                 } else {
@@ -928,6 +929,7 @@ private struct AnnouncementTile: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .pocketHover(radius: PocketMetrics.innerRadius)
         .accessibilityElement(children: .combine)
         .accessibilityValue(item.isUnread ? "未讀" : "")
         .accessibilityIdentifier("announcement-\(item.id)")

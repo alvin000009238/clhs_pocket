@@ -808,7 +808,7 @@ final class LiveDataController {
             return PocketPlatform.shared.gradeChangeNotification(
                 before: before, after: after, studentNo: session.studentNo, yearValue: year, examValue: code,
                 examName: after.examSummary?.examName ?? "", nowMillis: date.epochMillis, settings: settings
-            )
+            )?.opening(.grades(exam: key))
         } catch {
             // A failed background check is not worth an error on screen and the next one retries,
             // but a session the school no longer accepts ends here as it does everywhere else.

@@ -269,13 +269,13 @@ final class PlatformTests: XCTestCase {
 
     // MARK: Deep links
 
-    func testDeepLinksAcceptOnlyBareKnownDestinations() {
+    func testDeepLinksAcceptOnlyKnownDestinations() {
         for link in PocketDeepLink.allCases {
             XCTAssertEqual(PocketDeepLink(url: link.url), link)
         }
         XCTAssertEqual(PocketDeepLink(url: URL(string: "CLHSPocket://Grades/")!), .grades)
         let rejected = [
-            "https://grades", "clhspocket://unknown", "clhspocket://grades/113_2_E2",
+            "https://grades", "clhspocket://unknown", "clhspocket://schedule/113_2_E2",
             "clhspocket://grades?student=1", "clhspocket://user@grades", "clhspocket://grades#x", "clhspocket:grades",
         ]
         for text in rejected {

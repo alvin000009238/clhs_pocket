@@ -675,6 +675,29 @@ final class AppModel {
         defer { gradesFocus = false }
         return gradesFocus
     }
+    /// The exam a grade notification or `clhspocket://grades/<exam>` opens, taken with the focus.
+    private(set) var gradesFocusExam: String?
+
+    func focusGrades(on exam: String?) {
+        gradesFocusExam = exam
+        gradesFocus = true
+    }
+
+    func takeGradesFocusExam() -> String? {
+        defer { gradesFocusExam = nil }
+        return gradesFocusExam
+    }
+    /// 新增個人行程 from a Quick Action, Siri or ⌘N, until 行事曆 presents its editor once.
+    private(set) var personalEventRequest: PersonalEventPrefill?
+
+    func requestPersonalEvent(_ prefill: PersonalEventPrefill = PersonalEventPrefill()) {
+        personalEventRequest = prefill
+    }
+
+    func takePersonalEventRequest() -> PersonalEventPrefill? {
+        defer { personalEventRequest = nil }
+        return personalEventRequest
+    }
     /// Random, renewed on sign-out and 刪除所有資料: hidden home alerts kept for state restoration
     /// are keyed by it, so they never outlive the account and never store who the student is.
     private(set) var alertScope = ""

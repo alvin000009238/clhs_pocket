@@ -117,7 +117,7 @@ final class NotificationCapabilityStore {
         let token = UUID().uuidString
         let expiry = max(now, fireDate ?? now).addingTimeInterval(Self.lifetime)
         var all = entries.filter { $0.value["id"] != identifier && !Self.isExpired($0.value, now: now) }
-        all[token] = ["id": identifier, "link": link.rawValue, "until": String(expiry.timeIntervalSince1970)]
+        all[token] = ["id": identifier, "link": link.url.absoluteString, "until": String(expiry.timeIntervalSince1970)]
         entries = all
         return token
     }
@@ -134,7 +134,7 @@ final class NotificationCapabilityStore {
         guard let entry = all.removeValue(forKey: token) else { return nil }
         entries = all
         guard !Self.isExpired(entry, now: now) else { return nil }
-        return entry["link"].flatMap(PocketDeepLink.init(rawValue:))
+        return entry["link"].flatMap(PocketDeepLink.init(stored:))
     }
 
     /// The entry for `token` while it can still be redeemed. Expired entries are only removed
@@ -146,7 +146,7 @@ final class NotificationCapabilityStore {
 
     /// Where `token` leads, without redeeming it.
     func link(for token: String, now: Date = Date()) -> PocketDeepLink? {
-        live(token, now: now)?["link"].flatMap(PocketDeepLink.init(rawValue:))
+        live(token, now: now)?["link"].flatMap(PocketDeepLink.init(stored:))
     }
 
     /// Whether `token` is still outstanding, without redeeming it.
@@ -302,7 +302,7 @@ final class PocketNotificationCenter {
         // The baseline only advances once the alert was actually handed to the system.
         if plan.notification == nil {
             defaults.set(plan.seenIds, forKey: Self.seenAnnouncementsKey)
-        } else if await deliver(plan.notification) {
+        } else if await deliver(plan.notification?.opening(.announcement(fresh: latest, seen: seen ?? []))) {
             defaults.set(plan.seenIds, forKey: Self.seenAnnouncementsKey)
         }
     }
@@ -320,5 +320,28 @@ final class PocketNotificationCenter {
     /// Delete-all: unlike a sign-out, no announcement baseline may remain either.
     func forgetAnnouncementBaseline() {
         defaults.removeObject(forKey: Self.seenAnnouncementsKey)
+    }
+}
+
+extension PlannedNotification {
+    /// The same notification leading to `link` instead of the tab the shared planner chose.
+    func opening(_ link: PocketDeepLink) -> PlannedNotification {
+        PlannedNotification(identifier: identifier, fireAtMillis: fireAtMillis, title: title, body: body, link: link.url.absoluteString)
+    }
+}
+
+extension PocketDeepLink {
+    /// As Android's `announcementNotificationAction`: a single new announcement opens its page,
+    /// several open the list.
+    static func announcement(fresh latest: [AnnouncementHeadline], seen: [String]) -> PocketDeepLink {
+        let seen = Set(seen)
+        let fresh = Set(latest.map(\.id).filter { !seen.contains($0) })
+        guard fresh.count == 1, let id = fresh.first, isValidIdentifier(id) else { return .announcements }
+        return .announcement(id)
+    }
+
+    /// A grade alert opens its exam; a key that cannot travel in a link opens 成績.
+    static func grades(exam: String) -> PocketDeepLink {
+        isValidExamKey(exam) ? .exam(exam) : .grades
     }
 }

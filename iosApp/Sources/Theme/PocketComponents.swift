@@ -393,3 +393,11 @@ extension GeometryProxy {
         return nil
     }
 }
+
+extension View {
+    /// Pointer highlight for tappable cards and rows on iPad, shaped like the card.
+    func pocketHover(radius: CGFloat = PocketMetrics.cardRadius) -> some View {
+        contentShape(.hoverEffect, .rect(cornerRadius: radius, style: .continuous))
+            .hoverEffect(.highlight)
+    }
+}
