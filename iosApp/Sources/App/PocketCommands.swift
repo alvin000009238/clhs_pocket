@@ -4,6 +4,7 @@ import SwiftUI
 struct PocketCommands: Commands {
     let model: AppModel
     @FocusedValue(\.pocketWeekStep) private var weekStep
+    @FocusedValue(\.pocketRefresh) private var screenRefresh
 
     private var canNavigate: Bool { model.hasCompletedOnboarding && !model.lock.isLocked }
 
@@ -18,7 +19,10 @@ struct PocketCommands: Commands {
             Button("搜尋") { open(.campus, routes: [.campusSearch]) }
                 .keyboardShortcut("f", modifiers: .command)
                 .disabled(!canNavigate)
-            Button("重新整理") { Task { await model.refreshLiveData(force: true) } }
+            Button("重新整理") {
+                let refresh = screenRefresh
+                Task { if let refresh { await refresh.run() } else { await model.refreshLiveData(force: true) } }
+            }
                 .keyboardShortcut("r", modifiers: .command)
                 .disabled(!canNavigate)
             Button("新增個人行程") { model.open(.newPersonalEvent) }
@@ -55,7 +59,9 @@ struct PocketWeekStep {
     var current: Int
     var set: (Int) -> Void
 
+    /// Without the school's week list every week is reachable, as with the on-screen arrows.
     private func target(_ delta: Int) -> Int? {
+        if offsets.isEmpty { return current + delta }
         let sorted = offsets.sorted()
         return delta < 0 ? sorted.last { $0 < current } : sorted.first { $0 > current }
     }
@@ -69,4 +75,10 @@ struct PocketWeekStep {
 
 extension FocusedValues {
     @Entry var pocketWeekStep: PocketWeekStep?
+    @Entry var pocketRefresh: PocketRefresh?
+}
+
+/// What ⌘R reloads on the visible page: the exam or week it shows, not only the defaults.
+struct PocketRefresh {
+    let run: @MainActor () async -> Void
 }

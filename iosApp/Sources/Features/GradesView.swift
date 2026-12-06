@@ -73,11 +73,13 @@ struct GradesView: View {
             .pocketPage()
         }
         .refreshable { await reload(report) }
+        .focusedSceneValue(\.pocketRefresh, model.selectedTab == .grades ? PocketRefresh { await reload(report) } : nil)
         .sensoryFeedback(.selection, trigger: examValue)
         .onChange(of: model.gradesFocus, initial: true) {
             // A grade alert or link opens 成績 on its exam (or the newest one), also when this page is created after it.
             guard model.takeGradesFocus() else { return }
-            examValue = model.takeGradesFocusExam().flatMap(knownExam)
+            // Before the exam list is known (a cold launch), the key is kept for the shared lookup.
+            examValue = model.takeGradesFocusExam().flatMap { model.dataSource.gradeTerms().isEmpty ? $0 : knownExam($0) }
             tab = 0
         }
         .sensoryFeedback(.selection, trigger: tab)

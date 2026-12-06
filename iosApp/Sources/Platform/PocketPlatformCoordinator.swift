@@ -250,13 +250,15 @@ final class PocketPlatformCoordinator: NSObject {
         // Revoked first: the widget stops showing the lessons even if the file cannot be deleted.
         try? store.revoke()
         let snapshot = Result { try store.clear() }
-        PocketSpotlight.removeAll()
+        var spotlight: Error?
+        do { try await PocketSpotlight.removeAll() } catch { spotlight = error }
         WidgetCenter.shared.reloadAllTimelines()
         await notifications.removeEverything()
         await LessonActivityController.endAll()
         pendingLink = nil
         scheduleBackgroundRefresh()
         try snapshot.get()
+        if let spotlight { throw spotlight }
     }
 
     /// Delete-all: the session ends for the platform first, so nothing is republished, no

@@ -29,7 +29,7 @@ private struct PocketPlatformHook: ViewModifier {
             .onChange(of: model.lock.isEnabled, initial: true) { _, enabled in
                 PocketIntentPrivacy.publish(restricted: enabled)
             }
-            .task(id: scenePhase == .active && !model.lock.isLocked) {
+            .task(id: SpotlightTrigger(visible: scenePhase == .active && !model.lock.isLocked, calendar: model.calendarItems)) {
                 guard scenePhase == .active, !model.lock.isLocked else { return }
                 PocketSpotlight.replace(.screens, with: PocketSpotlight.screens)
                 PocketSpotlight.replace(.calendar, with: PocketSpotlight.calendarEntries(model.calendarItems, now: model.now))
@@ -64,4 +64,9 @@ private struct PocketPlatformHook: ViewModifier {
         let locked: Bool
         let restored: Bool
     }
+}
+
+private struct SpotlightTrigger: Equatable {
+    let visible: Bool
+    let calendar: [CalendarItem]
 }

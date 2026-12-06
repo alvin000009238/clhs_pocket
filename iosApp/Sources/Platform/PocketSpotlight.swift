@@ -75,9 +75,10 @@ enum PocketSpotlight {
         index.indexSearchableItems([item(entry)])
     }
 
-    static func removeAll() {
+    /// Throws when Spotlight did not confirm the deletion, so cleanup is never reported as done.
+    static func removeAll() async throws {
         guard CSSearchableIndex.isIndexingAvailable() else { return }
-        index.deleteAllSearchableItems()
+        try await index.deleteAllSearchableItems()
     }
 
     private static func item(_ entry: Entry) -> CSSearchableItem {

@@ -92,10 +92,10 @@ final class SystemIntegrationUITests: XCTestCase {
         launch()
         XCUIDevice.shared.press(.home)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let icon = springboard.icons["壢中 Pocket"]
+        let icon = springboard.icons["壢中 Pocket"].firstMatch
         guard icon.waitForExistence(timeout: 5) else { throw XCTSkip("the app icon is not on the first Home Screen page") }
         icon.press(forDuration: 1.2)
-        let action = springboard.buttons["新增個人行程"]
+        let action = springboard.buttons["新增個人行程"].firstMatch
         XCTAssertTrue(action.waitForExistence(timeout: 5))
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "quick-actions"

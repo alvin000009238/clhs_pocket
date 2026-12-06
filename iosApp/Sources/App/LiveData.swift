@@ -311,7 +311,7 @@ final class LiveDataController {
     /// student stays in memory, in the Keychain or in the cache.
     func login(studentNo: String, cookies: [String: String]) async throws(PocketError) {
         let switching = session != nil
-        if switching { endSessionInMemory(); PocketSpotlight.removeAll() }
+        if switching { endSessionInMemory() }
         accountEpoch += 1
         let epoch = accountEpoch
         let result: Result<AuthenticatedSession, PocketError> = await serialized { [backend] in

@@ -121,6 +121,8 @@ final class SystemIntegrationTests: XCTestCase {
         step.move(1)
         XCTAssertEqual(set, 2)
         XCTAssertFalse(PocketWeekStep(offsets: [0], current: 0) { _ in }.canMove(1))
+        PocketWeekStep(offsets: [], current: 3) { set = $0 }.move(-1)
+        XCTAssertEqual(set, 2, "an unloaded week list does not block the arrows")
     }
 
     func testSnippetRendersForScreenshots() throws {
