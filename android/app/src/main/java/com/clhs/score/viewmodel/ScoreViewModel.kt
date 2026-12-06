@@ -1,5 +1,6 @@
 package com.clhs.score.viewmodel
 
+import androidx.compose.runtime.Immutable
 import java.io.IOException
 import kotlinx.coroutines.CoroutineStart
 import android.content.Context
@@ -73,11 +74,13 @@ private data class HistoricalExamRequest(
     val examName: String,
 )
 
+@Immutable
 data class LoginUiState(
     val isWebViewLoginInProgress: Boolean = false,
     val errorMessage: String? = null,
 )
 
+@Immutable
 data class GradesUiState(
     val studentNo: String = "",
     val studentInfo: StudentInfo? = null,

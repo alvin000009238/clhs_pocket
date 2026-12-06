@@ -24,6 +24,8 @@ import com.clhs.score.domain.overview.previousLegacyCountdownPersonalEventId
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
@@ -262,9 +264,9 @@ fun AppShell(
             sharedScheduleRepository = scheduleRepository,
         ),
     )
-    val overviewEditor by overviewViewModel.editor.collectAsStateWithLifecycle()
-    val collectedOverviewState by overviewViewModel.uiState.collectAsStateWithLifecycle()
-    val overviewState = collectedOverviewState.forGeneration((authState as? AuthState.Authenticated)?.generation)
+    val overviewInitialLoaded by remember(overviewViewModel) {
+        overviewViewModel.uiState.map { !it.isInitialLoading }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
     val showUpdateBadge = settingsUiState.updateState is UpdateState.UpdateAvailable
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -291,7 +293,7 @@ fun AppShell(
         if (campusVisible) overviewViewModel.refreshAnnouncements()
     }
 
-    ReportDrawnWhen { !overviewState.isInitialLoading }
+    ReportDrawnWhen { overviewInitialLoaded }
 
     LaunchedEffect(navigationState.currentRoute, gradesState.studentNo, gradesState.selectedYearValue, gradesState.selectedExamValue, gradesState.report) {
         if (navigationState.currentRoute != GradesRoute && navigationState.currentRoute !is ScoreSimulatorRoute) {
@@ -332,6 +334,14 @@ fun AppShell(
     }
 
     var refreshAnnouncementsFromNotification by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(settings.hasCompletedOnboarding) {
+        if (settings.hasCompletedOnboarding &&
+            navigationState.currentBackStack.any { (it as? AppRoute)?.isOnboardingRoute() == true }
+        ) {
+            navigator.finishOnboarding()
+        }
+    }
+
     LaunchedEffect(launchTarget, navigator, settings.hasCompletedOnboarding) {
         if (!settings.hasCompletedOnboarding) return@LaunchedEffect
         when (launchTarget) {
@@ -359,7 +369,6 @@ fun AppShell(
         if (onboardingLoginPending) {
             onboardingLoginPending = false
             onCompleteOnboarding()
-            navigator.finishOnboarding()
             return@LaunchedEffect
         }
         navigator.popAuthRoutes()
@@ -388,7 +397,6 @@ fun AppShell(
     fun finishOnboarding() {
         onboardingLoginPending = false
         onCompleteOnboarding()
-        navigator.finishOnboarding()
     }
 
     fun restartOnboarding() {
@@ -464,6 +472,9 @@ fun AppShell(
                         factory = AnnouncementBookmarksViewModel.factory(context),
                     )
                     val bookmarksUiState by bookmarksViewModel.uiState.collectAsStateWithLifecycle()
+                    val overviewEditor by overviewViewModel.editor.collectAsStateWithLifecycle()
+                    val collectedOverviewState by overviewViewModel.uiState.collectAsStateWithLifecycle()
+                    val overviewState = collectedOverviewState.forGeneration((authState as? AuthState.Authenticated)?.generation)
                     OverviewDashboard(
                         state = overviewState,
                         bookmarksUiState = bookmarksUiState,
@@ -830,6 +841,8 @@ fun AppShell(
                     }
                 }
                 entry<CampusRoute>(metadata = topLevelTransitions) {
+                    val collectedOverviewState by overviewViewModel.uiState.collectAsStateWithLifecycle()
+                    val overviewState = collectedOverviewState.forGeneration((authState as? AuthState.Authenticated)?.generation)
                     CampusScreen(
                         dynamicColor = settings.dynamicColor,
                         state = overviewState,
@@ -883,6 +896,7 @@ fun AppShell(
                         factory = SchoolCalendarViewModel.factory(context, route.eventId, fullCalendar = true),
                     )
                     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                    val overviewEditor by overviewViewModel.editor.collectAsStateWithLifecycle()
                     val countdownPersonalIds = remember(overviewEditor.committed) {
                         overviewEditor.committed.orEmpty().mapNotNull {
                             (it.config() as? OverviewWidgetConfig.PersonalEvent)?.eventId
@@ -1198,7 +1212,7 @@ fun AppShell(
                         onRestartOnboarding = ::restartOnboarding,
                         onDismissRestartDialog = onDismissRestartDialog,
                         onOpenSettingsTransfer = {
-                            if (overviewEditor.editing) android.widget.Toast.makeText(context,
+                            if (overviewViewModel.editor.value.editing) android.widget.Toast.makeText(context,
                                 "請先完成或取消首頁編輯", android.widget.Toast.LENGTH_SHORT).show()
                             else navigator.navigate(SettingsTransferRoute)
                         },

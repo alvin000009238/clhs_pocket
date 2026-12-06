@@ -157,14 +157,14 @@ internal fun ExamComparisonContent(
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item {
+                item(key = "comparison-title", contentType = "header") {
                     Text(
                         text = "兩次段考對比",
                         style = MaterialTheme.typography.headlineSmallEmphasized,
                     )
                 }
 
-                item {
+                item(key = "comparison-picker", contentType = "picker") {
                     ExamPairPickerRow(
                         baseLabel = state.baseRef?.let(::formatExamRefLabel) ?: "選擇基準",
                         targetLabel = state.targetRef?.let(::formatExamRefLabel) ?: "選擇對照",
@@ -177,7 +177,7 @@ internal fun ExamComparisonContent(
                 }
 
                 when {
-                    state.isLoading -> item {
+                    state.isLoading -> item(key = "comparison-loading", contentType = "loading") {
                         Box(
                             modifier = Modifier.fillMaxWidth().height(180.dp),
                             contentAlignment = Alignment.Center,
@@ -186,7 +186,7 @@ internal fun ExamComparisonContent(
                         }
                     }
 
-                    state.errorMessage != null -> item {
+                    state.errorMessage != null -> item(key = "comparison-error", contentType = "error") {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.large,
@@ -211,7 +211,7 @@ internal fun ExamComparisonContent(
                     }
 
                     state.comparison != null -> {
-                        item {
+                        item(key = "comparison-controls", contentType = "controls") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -248,7 +248,7 @@ internal fun ExamComparisonContent(
                         }
 
                         if (displayedDiffs.isEmpty()) {
-                            item {
+                            item(key = "comparison-empty", contentType = "empty") {
                                 Text(
                                     text = if (onlyCommon) "沒有共同科目" else "沒有科目資料",
                                     style = MaterialTheme.typography.bodyMedium,
@@ -257,7 +257,11 @@ internal fun ExamComparisonContent(
                                 )
                             }
                         } else if (useTwoColumns) {
-                            itemsIndexed(diffRows) { _, row ->
+                            itemsIndexed(
+                                items = diffRows,
+                                key = { index, row -> "pair:$index:${row.firstOrNull()?.subjectName.orEmpty()}" },
+                                contentType = { _, _ -> "subject-row-pair" },
+                            ) { _, row ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -273,7 +277,7 @@ internal fun ExamComparisonContent(
                                 }
                             }
                         } else {
-                            item {
+                            item(key = "comparison-single-column-list", contentType = "subject-list") {
                                 Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                                     displayedDiffs.forEachIndexed { index, diff ->
                                         ExamPairSubjectRow(diff = diff, index = index, count = displayedDiffs.size)

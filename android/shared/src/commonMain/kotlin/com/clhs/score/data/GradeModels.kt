@@ -36,7 +36,18 @@ data class GradeReport(
     val standards: List<GradeStandard>,
     val rawResult: JsonObject,
     @Transient internal val originalSubjectIndices: List<Int> = emptyList(),
-)
+) {
+    private val standardsByCleanName: Map<String, GradeStandard> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        buildMap(standards.size) {
+            for (standard in standards) {
+                val key = cleanSubjectName(standard.subjectName)
+                if (key !in this) put(key, standard)
+            }
+        }
+    }
+
+    internal fun findStandardByCleanName(cleanName: String): GradeStandard? = standardsByCleanName[cleanName]
+}
 
 @Serializable
 data class StudentInfo(
@@ -162,7 +173,7 @@ fun GradeReport.highestScore(): Double? = subjects.maxOfOrNull { it.scoreValue }
 
 fun GradeReport.standardFor(subject: SubjectScore, index: Int): GradeStandard? {
     val cleanName = cleanSubjectName(subject.subjectName)
-    return standards.firstOrNull { cleanSubjectName(it.subjectName) == cleanName }
+    return findStandardByCleanName(cleanName)
         ?: standards.getOrNull(originalSubjectIndices.getOrElse(index) { index })
 }
 

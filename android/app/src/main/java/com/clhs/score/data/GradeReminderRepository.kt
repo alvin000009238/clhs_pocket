@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.Json
 
 private val Context.gradeReminderDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "grade_reminder",
@@ -36,10 +35,8 @@ internal class GradeReminderMutationScope(
 
 class GradeReminderRepository(context: Context) {
     private val appContext = context.applicationContext
-    private val json = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-    }
+    private val json
+        get() = IgnoreUnknownDefaultsJson
 
     val state: Flow<GradeReminderState> = combine(
         appContext.gradeReminderDataStore.data,

@@ -1,6 +1,7 @@
 package com.clhs.score.ui
 
 import android.content.ClipData
+import androidx.compose.runtime.Immutable
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
@@ -97,6 +98,7 @@ internal enum class TrendExportFormat(
     PDF("PDF 文件", "單頁橫向文件 · 適合縮放檢視與列印", "application/pdf", "pdf"),
 }
 
+@Immutable
 internal data class TrendExportRow(
     val label: String,
     val colorArgb: Int,
@@ -104,12 +106,14 @@ internal data class TrendExportRow(
     val isDashedIndicator: Boolean = false,
 )
 
+@Immutable
 internal data class TrendExportTermSpan(
     val termLabel: String,
     val startIndex: Int,
     val endExclusive: Int,
 )
 
+@Immutable
 internal data class TrendExportSpec(
     val title: String,
     val scopeSummary: String,

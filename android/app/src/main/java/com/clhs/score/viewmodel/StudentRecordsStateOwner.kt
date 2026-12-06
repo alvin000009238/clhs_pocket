@@ -12,10 +12,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@Immutable
 data class RecordLoadState<T>(val loading: Boolean = false, val data: T? = null, val error: String? = null)
+@Immutable
 data class StudentRecordsState(
     val semesters: List<RecordSemester> = emptyList(),
     val selectedSemester: RecordSemester? = null,
