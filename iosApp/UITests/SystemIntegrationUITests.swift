@@ -137,9 +137,15 @@ final class SystemIntegrationUITests: XCTestCase {
         // A placed widget carries the app's name too; long-pressing it opens the widget menu instead.
         let icon = springboard.icons.matching(NSPredicate(format: "identifier == %@ AND NOT (value == %@)", "壢中 Pocket", "Widget")).firstMatch
         guard icon.waitForExistence(timeout: 5) else { throw XCTSkip("the app icon is not on the first Home Screen page") }
-        icon.press(forDuration: 1.2)
+        // Right after the Home press, SpringBoard can still be settling and drop the long press.
         let action = springboard.buttons["新增個人行程"].firstMatch
-        XCTAssertTrue(action.waitForExistence(timeout: 5))
+        for _ in 0..<3 {
+            icon.press(forDuration: 1.2)
+            if action.waitForExistence(timeout: 5) { break }
+            XCUIDevice.shared.press(.home)
+            _ = icon.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(action.exists, "long-pressing the app icon shows the quick actions")
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "quick-actions"
         shot.lifetime = .keepAlways
