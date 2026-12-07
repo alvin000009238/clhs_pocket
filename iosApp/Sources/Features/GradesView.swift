@@ -123,15 +123,8 @@ struct GradesView: View {
                 tools(report: report)
             }
         } trailing: {
-            VStack(spacing: PocketMetrics.cardSpacing) {
-                if let insight = PocketGradeInsights.shared.insight(examValue: report.examValue, creditsJson: creditsJson) {
-                    GradeInsightCards(insight: insight, examValue: report.examValue)
-                }
-                ShareLink(item: PocketGrades.shared.shareText(examValue: report.examValue)) {
-                    actionLabel("分享摘要", "square.and.arrow.up")
-                }
-                .buttonStyle(GradePressStyle())
-                .accessibilityIdentifier("grades-share")
+            if let insight = PocketGradeInsights.shared.insight(examValue: report.examValue, creditsJson: creditsJson) {
+                GradeInsightCards(insight: insight, examValue: report.examValue)
             }
         }
     }
@@ -222,15 +215,6 @@ struct GradesView: View {
         guard let simulator = PocketGrades.shared.simulator(examValue: report.examValue) else { return false }
         _ = simulator.restoreCredits(json: creditsJson)
         return simulator.state().check != .matches
-    }
-
-    private func actionLabel(_ title: String, _ symbol: String) -> some View {
-        Label(title, systemImage: symbol)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(PocketColor.primary)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(PocketColor.surfaceLow, in: .rect(cornerRadius: PocketMetrics.innerRadius, style: .continuous))
-            .contentShape(.rect)
     }
 
     /// Android's merged semester and exam picker with 上一次／下一次段考 beside it.

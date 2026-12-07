@@ -235,9 +235,10 @@ struct GradeSimulatorView: View {
 
     var body: some View {
         if let simulator = PocketGrades.shared.simulator(examValue: examValue) {
+            let report = model.dataSource.grades(examValue: examValue)
             GradeSimulatorContent(
                 simulator: simulator, examValue: examValue,
-                subjects: model.dataSource.grades(examValue: examValue).subjects
+                subjects: report.subjects, originalTotal: report.totalText
             )
         } else {
             ContentUnavailableView("成績尚未載入", systemImage: "chart.bar", description: Text("載入這次考試的成績後才能試算。"))
@@ -262,16 +263,18 @@ private struct GradeSimulatorContent: View {
     @State private var resetUndo: ResetUndo?
     let examValue: String
     let subjects: [PocketSubjectGrade]
+    let originalTotal: String
 
     private struct ResetUndo {
         let rows: [PocketSimulatorRow]
         let locked: Set<String>
     }
 
-    init(simulator: PocketSimulator, examValue: String, subjects: [PocketSubjectGrade]) {
+    init(simulator: PocketSimulator, examValue: String, subjects: [PocketSubjectGrade], originalTotal: String) {
         _simulator = State(initialValue: simulator)
         self.examValue = examValue
         self.subjects = subjects
+        self.originalTotal = originalTotal
     }
 
     private func edit(_ change: (PocketSimulator) -> Void) {
@@ -396,18 +399,28 @@ private struct GradeSimulatorContent: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("原始平均").font(.caption)
                     Text(state.officialAverageText).font(.subheadline.weight(.semibold)).monospacedDigit()
+                    Text("總分 \(originalTotal)")
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(PocketColor.onSurfaceVariant)
+                        .accessibilityLabel("原始總分 \(originalTotal)")
                 }
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text("模擬加權平均").font(.caption)
+                    Text("模擬平均").font(.caption)
                     Text(state.averageText).font(.title3.weight(.bold)).monospacedDigit()
                         .contentTransition(.numericText())
                         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: state.averageText)
                         .accessibilityIdentifier("simulator-average")
+                    Text("總分 \(state.totalText)")
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(PocketColor.onSurfaceVariant)
+                        .accessibilityLabel("模擬總分 \(state.totalText)")
                 }
             }
             HStack(alignment: .firstTextBaseline) {
-                Text("加權總分 \(state.totalText) · 非官方試算")
+                Text("非官方試算")
                     .font(.caption)
                     .monospacedDigit()
                     .foregroundStyle(PocketColor.onSurfaceVariant)
