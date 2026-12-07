@@ -86,7 +86,7 @@ final class PocketShellUITests: XCTestCase {
     }
 
     func testOnboardingReplayKeepsAppNotificationsOffWithSystemPermission() {
-        launch(onboarded: true, session: "demo", dataMode: "live")
+        launch(onboarded: true, session: "demo", dataMode: "live", extra: ["-developerEnabled", "YES"])
         let personal = app.buttons["personal-button"].firstMatch
         XCTAssertTrue(personal.waitForExistence(timeout: 10))
         personal.tap()
@@ -108,7 +108,8 @@ final class PocketShellUITests: XCTestCase {
         toggle("notifications-master")
         app.navigationBars.buttons.firstMatch.tap()
 
-        open("重新觀看歡迎畫面")
+        open("settings-開發者選項")
+        open("developer-replay-onboarding")
         let next = app.buttons["onboarding-next"]
         XCTAssertTrue(next.waitForExistence(timeout: 5))
         next.tap()

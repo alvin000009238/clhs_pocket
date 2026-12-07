@@ -172,6 +172,7 @@ struct DeveloperSettingsView: View {
                 } label: {
                     SettingsOptionLabel(icon: "arrow.clockwise", title: "重跑 onboarding", subtitle: "重新進行 onboarding 流程。")
                 }
+                .accessibilityIdentifier("developer-replay-onboarding")
             }
 
             Section {

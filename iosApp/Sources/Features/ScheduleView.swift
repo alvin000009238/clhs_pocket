@@ -1000,6 +1000,8 @@ private struct ScheduleGrid: View {
                     .foregroundStyle(PocketColor.onSurface)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 3)
+                    .frame(minHeight: 44)
+                    .contentShape(.accessibility, Rectangle())
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(schedule.scope == .currentWeek ? "週\(day.label)，\(day.dateText)\(today ? "，今天" : "")" : "週\(day.label)")
                 }
