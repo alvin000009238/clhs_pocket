@@ -129,6 +129,7 @@ final class AppModel {
         return storedClock
     }
     var selectedTab: PocketTab
+    private(set) var homeReselection = 0
     var paths: [PocketTab: [PocketRoute]] = [:]
     var showingPersonal = false
 
@@ -210,30 +211,59 @@ final class AppModel {
         didSet { syncWidgetLayout() }
     }
     @ObservationIgnored private var draftHistory: [String] = []
+    @ObservationIgnored private var addedDashboardWidgetIDs: [String] = []
+    var homeWidgetToReveal: String?
     var dashboardHasChanges: Bool { dashboardDraft.map { $0 != dashboardLayout } ?? false }
     var canUndoDashboard: Bool { dashboardDraft != nil && !draftHistory.isEmpty }
 
     func beginDashboardEdit() {
         dashboardDraft = dashboardLayout
         draftHistory = []
+        addedDashboardWidgetIDs = []
+    }
+
+    func addDashboardWidget(type: String) {
+        addDashboardWidget { dashboard, layout in dashboard.add(layout: layout, type: type, clock: clock) }
+    }
+
+    func addDashboardWidget(_ add: (PocketDashboard, String) -> String) {
+        editDashboard { dashboard, layout in
+            let enabled = Set(dashboard.instances(layout: layout).filter(\.enabled).map(\.id))
+            let next = add(dashboard, layout)
+            if let added = dashboard.instances(layout: next).last(where: { $0.enabled && !enabled.contains($0.id) }) {
+                if dashboardDraft != nil {
+                    addedDashboardWidgetIDs.append(added.id)
+                } else {
+                    homeWidgetToReveal = added.id
+                }
+            }
+            return next
+        }
     }
 
     func saveDashboardEdit() {
-        if let dashboardDraft, dashboardDraft != dashboardLayout { dashboardLayout = dashboardDraft }
+        if let dashboardDraft, dashboardDraft != dashboardLayout {
+            dashboardLayout = dashboardDraft
+            let enabled = Set(PocketDashboard.shared.instances(layout: dashboardDraft).filter(\.enabled).map(\.id))
+            homeWidgetToReveal = addedDashboardWidgetIDs.last(where: enabled.contains)
+        }
         dashboardDraft = nil
         draftHistory = []
+        addedDashboardWidgetIDs = []
     }
 
     /// A draft kept across a deep link belongs to the account and saved layout it started from;
     /// a sign-out, account change, delete-all or restore ends it unsaved.
     private func dropDashboardEdit() {
         discardDashboardEdit()
+        homeWidgetToReveal = nil
         showingDashboardEditor = false
     }
 
     func discardDashboardEdit() {
         dashboardDraft = nil
         draftHistory = []
+        addedDashboardWidgetIDs = []
     }
 
     func undoDashboardEdit() {
@@ -465,7 +495,15 @@ final class AppModel {
         accountError = storageFailure
         usage.record(.appOpen)
         usage.record(UsageMetric(tab: selectedTab))
-        if PocketLaunch.demoPersonalEvents, personalCalendar.events.isEmpty { seedDemoPersonalEvents() }
+        if PocketLaunch.demoPersonalEvents || PocketLaunch.demoHomeReadFailures {
+            if personalCalendar.events.isEmpty { seedDemoPersonalEvents() }
+            if PocketLaunch.demoHomeReadFailures, let id = personalCalendar.events.first?.id {
+                let dashboard = PocketDashboard.shared
+                if !dashboard.hasCountdown(layout: dashboardLayout, eventId: id) {
+                    dashboardLayout = dashboard.addPersonalCountdown(layout: dashboardLayout, eventId: id)
+                }
+            }
+        }
         migrateLegacyCountdowns()
     }
 
@@ -572,10 +610,15 @@ final class AppModel {
         Task { await live.loadSchedule(classValue: choice.classValue, yearValue: choice.yearValue) }
     }
 
-    func widgets(columns: Int) -> [PocketWidget] {
-        PocketDashboard.shared.setPersonalEvents(events: personalCalendar.events.map(\.shared))
+    func isPersonalCountdown(_ id: String) -> Bool {
+        PocketDashboard.shared.instances(layout: dashboardDraft ?? dashboardLayout)
+            .first(where: { $0.id == id })?.config() is OverviewWidgetConfigPersonalEvent
+    }
+
+    func widgets(columns: Int, layout: String? = nil) -> [PocketWidget] {
+        if layout == nil { PocketDashboard.shared.setPersonalEvents(events: personalCalendar.events.map(\.shared)) }
         return PocketDashboard.shared.widgets(
-            layout: dashboardDraft ?? dashboardLayout, columns: Int32(columns), clock: clock, signedIn: isSignedIn,
+            layout: layout ?? dashboardDraft ?? dashboardLayout, columns: Int32(columns), clock: clock, signedIn: isSignedIn,
             unreadIds: unreadAnnouncementIds, bookmarkedIds: bookmarkedAnnouncementIds
         )
     }
@@ -650,6 +693,7 @@ final class AppModel {
     /// Selecting the active tab again returns its own stack to the root.
     func select(_ tab: PocketTab) {
         if tab == selectedTab {
+            if tab == .home { homeReselection += 1 }
             paths[tab] = []
         } else {
             selectedTab = tab

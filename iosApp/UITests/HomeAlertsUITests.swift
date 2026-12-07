@@ -106,6 +106,23 @@ final class HomeAlertsUITests: XCTestCase {
         XCTAssertFalse(bell.exists)
     }
 
+    func testDiagonalDismissDoesNotAlsoCollapseTheAlertList() {
+        launch()
+        XCTAssertTrue(control.waitForExistence(timeout: 10))
+        control.tap()
+        XCTAssertTrue(control.wait(for: \.label, toEqual: "顯示較少", timeout: 3))
+        let count = cards.count
+        guard count > 2 else { XCTFail("Need at least three demo alerts"); return }
+        let card = cards.element(boundBy: 1)
+        let start = card.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.6))
+        let end = start.withOffset(CGVector(dx: -card.frame.width * 0.58, dy: -40))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        XCTAssertTrue(bell.waitForExistence(timeout: 3))
+        XCTAssertEqual(bell.label, "有 1 則通知已隱藏")
+        XCTAssertEqual(cards.count, count - 1)
+        XCTAssertEqual(control.label, "顯示較少")
+    }
+
     /// Expanded, stacked and one hidden with the bell, for side-by-side comparison with Android.
     func testCaptureStates() throws {
         guard let dir = ProcessInfo.processInfo.environment["SHOT_DIR"] else { throw XCTSkip("needs SHOT_DIR") }
