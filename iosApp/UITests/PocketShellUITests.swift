@@ -127,6 +127,34 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertEqual(master.value as? String, "0")
     }
 
+    func testOnboardingRestoresAppearanceScrollAtAccessibilitySize() {
+        launch(onboarded: false, session: "demo", extra: [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL",
+            "-platform.notificationsEnabled", "NO",
+        ])
+        let next = app.buttons["onboarding-next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        capture("onboarding-ax-welcome")
+        next.tap()
+        let appearance = app.buttons["onboarding-appearance-dark"]
+        XCTAssertTrue(appearance.waitForExistence(timeout: 5))
+        let initialY = appearance.frame.minY
+        app.scrollViews.firstMatch.swipeUp()
+        let scrolledY = appearance.frame.minY
+        XCTAssertLessThan(scrolledY, initialY - 30, "the appearance step must actually scroll at this text size")
+        capture("onboarding-ax-appearance")
+        next.tap()
+        let allow = app.buttons["onboarding-notifications-allow"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 5))
+        capture("onboarding-ax-notifications")
+        app.buttons["onboarding-notifications-skip"].tap()
+        XCTAssertTrue(app.buttons["onboarding-login"].waitForExistence(timeout: 5))
+        capture("onboarding-ax-account")
+        app.buttons["上一步"].tap()
+        app.buttons["上一步"].tap()
+        XCTAssertTrue(waitUntil { appearance.exists && abs(appearance.frame.minY - scrolledY) <= 2 })
+    }
+
     func testHomeClockDocksWhileScrolling() {
         if UIDevice.current.userInterfaceIdiom == .pad {
             XCUIDevice.shared.orientation = .landscapeLeft

@@ -10,6 +10,7 @@ struct OnboardingView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @State private var step = Step.welcome
+    @State private var scrollOffsets: [Step: CGFloat] = [:]
     @State private var movingForward = true
     @State private var showingLogin = false
     @State private var requestingNotifications = false
@@ -27,7 +28,10 @@ struct OnboardingView: View {
 
     var body: some View {
         GeometryReader { viewport in
-            ScrollView {
+            let page = step
+            OnboardingPageScroll(offset: scrollOffsets[page, default: 0]) { offset in
+                if step == page { scrollOffsets[page] = offset }
+            } content: {
                 VStack(alignment: .leading, spacing: 0) {
                     content
                     if verticalSizeClass == .compact {
@@ -41,8 +45,7 @@ struct OnboardingView: View {
                 .padding(.vertical, 24)
                 .frame(minHeight: step == .welcome && verticalSizeClass != .compact ? viewport.size.height : 0)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .id(step)
+            .id(page)
             .transition(reduceMotion ? .identity : .push(from: movingForward ? .trailing : .leading))
         }
         .clipped()
@@ -342,6 +345,31 @@ struct OnboardingView: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
         .accessibilityIdentifier(id)
+    }
+}
+
+private struct OnboardingPageScroll<Content: View>: View {
+    @State private var position: ScrollPosition
+    let onScroll: (CGFloat) -> Void
+    let content: Content
+
+    init(offset: CGFloat, onScroll: @escaping (CGFloat) -> Void, @ViewBuilder content: () -> Content) {
+        _position = State(initialValue: offset == 0 ? ScrollPosition(edge: .top) : ScrollPosition(y: offset))
+        self.onScroll = onScroll
+        self.content = content()
+    }
+
+    var body: some View {
+        ScrollView { content }
+            .scrollPosition($position)
+            .scrollBounceBehavior(.basedOnSize)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                max(0, min(geometry.contentOffset.y + geometry.contentInsets.top,
+                           geometry.contentSize.height + geometry.contentInsets.top
+                           + geometry.contentInsets.bottom - geometry.containerSize.height))
+            } action: { _, offset in
+                onScroll(offset)
+            }
     }
 }
 
