@@ -1,5 +1,6 @@
 import BackgroundTasks
 import Foundation
+import OSLog
 import PocketShared
 import UIKit
 @preconcurrency import UserNotifications
@@ -259,6 +260,13 @@ final class PocketPlatformCoordinator: NSObject {
         await LessonActivityController.endAll()
         pendingLink = nil
         scheduleBackgroundRefresh()
+        let cleanupLog = Logger(subsystem: "com.clhs.pocket.ios", category: "DataCleanup")
+        if case .failure(let error) = snapshot {
+            cleanupLog.error("Widget snapshot cleanup failed: \(String(reflecting: type(of: error)), privacy: .public) (code \((error as NSError).code, privacy: .public))")
+        }
+        if let spotlight {
+            cleanupLog.error("Spotlight cleanup failed: \(String(reflecting: type(of: spotlight)), privacy: .public) (code \((spotlight as NSError).code, privacy: .public))")
+        }
         try snapshot.get()
         if let spotlight { throw spotlight }
     }

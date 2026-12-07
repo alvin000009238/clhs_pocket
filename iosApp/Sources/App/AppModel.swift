@@ -1,4 +1,5 @@
 import Observation
+import OSLog
 import PocketShared
 import SwiftUI
 
@@ -1008,6 +1009,7 @@ final class AppModel {
     /// surfaced through `accountError`. Preferences and scheduled alerts are reset either way.
     @discardableResult
     func deleteAllData() async -> Bool {
+        let cleanupLog = Logger(subsystem: "com.clhs.pocket.ios", category: "DataCleanup")
         var succeeded = true
         do {
             if let live {
@@ -1019,12 +1021,15 @@ final class AppModel {
                 throw PocketError(kind: .storage, message: "無法存取設定儲存空間")
             }
         } catch {
-            accountError = Self.cleanupMessage(PocketError(error))
+            let failure = PocketError(error)
+            cleanupLog.error("Backend cleanup failed: \(String(describing: failure.kind), privacy: .public) [\(failure.cleanupFailures.sorted().joined(separator: ", "), privacy: .public)]")
+            accountError = Self.cleanupMessage(failure)
             succeeded = false
         }
         do {
             try personalCalendar.clear()
         } catch {
+            cleanupLog.error("Personal calendar cleanup failed: \(String(reflecting: type(of: error)), privacy: .public)")
             if succeeded { accountError = "無法刪除個人行程，請再試一次。" }
             succeeded = false
         }
@@ -1059,6 +1064,7 @@ final class AppModel {
         do {
             try await PocketPlatformCoordinator.shared.endSessionAndClear()
         } catch {
+            cleanupLog.error("Platform cleanup failed: \(String(reflecting: type(of: error)), privacy: .public) (code \((error as NSError).code, privacy: .public))")
             accountError = "小工具的課表資料未能刪除。請再試一次。"
             succeeded = false
         }
