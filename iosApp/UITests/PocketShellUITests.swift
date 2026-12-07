@@ -456,6 +456,27 @@ final class PocketShellUITests: XCTestCase {
         capture("home-added-widget-reveal")
     }
 
+    func testHomeRevealsCountdownAddedFromASchoolEvent() {
+        launch(onboarded: true, session: "demo")
+        let event = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "高二校外教學")).firstMatch
+        reveal(event)
+        XCTAssertTrue(event.isHittable)
+        event.tap()
+        XCTAssertTrue(app.staticTexts["event-title"].waitForExistence(timeout: 5))
+        let add = app.buttons["event-add-countdown"]
+        reveal(add)
+        add.tap()
+        app.navigationBars.buttons["完成"].tap()
+
+        let countdown = app.descendants(matching: .any).matching(identifier: "widget-countdown")
+            .containing(.staticText, identifier: "高二校外教學").firstMatch
+        let frame = app.windows.firstMatch.frame
+        XCTAssertTrue(waitUntil {
+            countdown.exists && countdown.frame.midY > frame.minY + 100 && countdown.frame.midY < frame.maxY - 90
+        }, "Home should reveal the school event countdown without a swipe")
+        capture("home-school-event-countdown-reveal")
+    }
+
     func testHomeScheduleDistinguishesUnpublishedFailureAndRetainedData() {
         let states = [
             ("unpublished", "學校尚未提供目標週課表"),
