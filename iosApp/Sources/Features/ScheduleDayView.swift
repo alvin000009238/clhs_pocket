@@ -259,11 +259,6 @@ private struct ScheduleDayRow: View {
         return layout {
             times
             HStack(spacing: 10) {
-                Capsule()
-                    .fill(PocketColor.subject(light: cell.colorLight, dark: cell.colorDark))
-                    .frame(width: 4)
-                    .frame(minHeight: 28)
-                    .opacity(dimmed ? 0.45 : 1)
                 VStack(alignment: .leading, spacing: 2) {
                     let titleLayout = typeSize.isAccessibilitySize
                         ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
@@ -286,8 +281,16 @@ private struct ScheduleDayRow: View {
                     if !cell.changeNote.isEmpty {
                         Text(cell.changeNote)
                             .font(.caption.weight(.medium))
-                            .foregroundStyle(PocketColor.onTertiaryContainer)
+                        .foregroundStyle(PocketColor.onTertiaryContainer)
                     }
+                }
+                .padding(.leading, 14)
+                .overlay(alignment: .leading) {
+                    Capsule()
+                        .fill(PocketColor.subject(light: cell.colorLight, dark: cell.colorDark))
+                        .frame(width: 4)
+                        .opacity(dimmed ? 0.45 : 1)
+                        .accessibilityHidden(true)
                 }
                 Spacer(minLength: 0)
                 if !typeSize.isAccessibilitySize {
@@ -299,11 +302,11 @@ private struct ScheduleDayRow: View {
                 }
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
         .opacity(dimmed ? 0.65 : 1)
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
         .background(fill, in: ScheduleShape.tile)
         .overlay {
             if isCurrent { ScheduleShape.tile.strokeBorder(PocketColor.primary, lineWidth: 2) }
