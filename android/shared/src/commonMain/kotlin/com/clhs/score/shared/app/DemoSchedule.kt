@@ -160,7 +160,8 @@ internal object DemoSchedule {
                     val previous = sorted[index + span - 1]
                     val contiguous = next.item.period == previous.item.period + 1 &&
                         previous.item.period != LAST_MORNING_PERIOD
-                    val sameBlock = next.item.subjectName == head.item.subjectName &&
+                    val sameBlock = next.original == head.original &&
+                        next.item.subjectName == head.item.subjectName &&
                         next.item.classroom == head.item.classroom &&
                         next.item.teacherName == head.item.teacherName &&
                         next.change == head.change && next.note == head.note
