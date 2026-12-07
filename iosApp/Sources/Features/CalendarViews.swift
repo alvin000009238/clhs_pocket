@@ -6,6 +6,11 @@ import SwiftUI
 /// Android PR #279's calendar: a month grid with event bars, the selected day, a continuous agenda,
 /// search over school and personal events, and personal events added on this device.
 struct CalendarListView: View {
+    private struct AgendaScrollRequest: Equatable {
+        let day: Date
+        let id = UUID()
+    }
+
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var dynamicType
@@ -21,7 +26,7 @@ struct CalendarListView: View {
     @State private var detail: CalendarItem?
     @State private var editor: PersonalEventEditor.Request?
     @State private var jumping = false
-    @State private var agendaTarget: Date?
+    @State private var agendaScrollRequest: AgendaScrollRequest?
     @State private var visibleAgendaDay: Date?
     /// Android's collapsible month panel: collapsed shows only the selected week above the day.
     @State private var monthCollapsed = false
@@ -48,9 +53,10 @@ struct CalendarListView: View {
     }
 
     private func select(_ day: Date, scrollAgenda: Bool = true) {
-        selected = SchoolCalendar.startOfDay(day)
+        let startOfDay = SchoolCalendar.startOfDay(day)
+        selected = startOfDay
         shownMonth = monthStart(day)
-        if scrollAgenda { agendaTarget = selected }
+        if scrollAgenda { agendaScrollRequest = AgendaScrollRequest(day: startOfDay) }
     }
 
     private func step(_ delta: Int) {
@@ -508,10 +514,15 @@ struct CalendarListView: View {
                     proxy.scrollTo(first.day, anchor: .top)
                 }
             }
-            .onChange(of: agendaTarget) { _, target in
-                guard let target else { return }
-                let key = days.first { $0.day >= target }?.day
-                if let key { withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo(key, anchor: .top) } }
+            .onChange(of: agendaScrollRequest) { _, request in
+                guard let request, let key = days.first(where: { $0.day >= request.day })?.day else { return }
+                withAnimation(reduceMotion ? nil : .snappy) {
+                    if selectsDay || visibleAgendaDay == key {
+                        proxy.scrollTo(key, anchor: .top)
+                    } else {
+                        visibleAgendaDay = key
+                    }
+                }
             }
         }
     }

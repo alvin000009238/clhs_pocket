@@ -1206,6 +1206,38 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertEqual(app.buttons["calendar-add"].label, "於 11月18日新增")
     }
 
+    func testCalendarAgendaReturnsToTodayAfterScrolling() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else {
+            throw XCTSkip("This test covers the scrolling single-column agenda.")
+        }
+        XCUIDevice.shared.orientation = .portrait
+        launch(onboarded: true, session: "demo")
+        tab("校園").tap()
+        open("campus-行事曆")
+        app.buttons["calendar-mode-agenda"].tap()
+
+        let agenda = app.descendants(matching: .any)["calendar-agenda"]
+        let add = app.buttons["calendar-add"]
+        let today = agenda.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "11月18日")).firstMatch
+        let todayLabel = "於 11月18日新增"
+        XCTAssertTrue(agenda.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntil { today.exists && today.isHittable && add.label == todayLabel })
+
+        for attempt in 1...2 {
+            for _ in 0..<4 where today.isHittable || add.label == todayLabel {
+                agenda.swipeUp(velocity: .slow)
+            }
+            XCTAssertFalse(today.isHittable, "The agenda must scroll away from today first.")
+            XCTAssertNotEqual(add.label, todayLabel)
+            capture("calendar-agenda-scrolled-\(attempt)")
+            app.buttons["calendar-menu"].tap()
+            app.buttons["回到今天"].tap()
+            let returned = waitUntil { today.exists && today.isHittable && add.label == todayLabel }
+            capture("calendar-agenda-returned-to-today-\(attempt)")
+            XCTAssertTrue(returned, "Returning to today must scroll, even when today is already selected; add was \(add.label).")
+        }
+    }
+
     func testPersonalCalendarEventsAndCampusPin() {
         launch(onboarded: true, session: "demo", extra: ["-demoPersonalEvents", "YES"])
         func starting(_ text: String) -> XCUIElement {
