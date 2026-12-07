@@ -673,7 +673,7 @@ struct PendingImport: Identifiable {
 }
 
 /// What a backup will change, confirmed before anything is overwritten.
-private struct ImportPreviewView: View {
+struct ImportPreviewView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let pending: PendingImport
@@ -706,7 +706,7 @@ private struct ImportPreviewView: View {
                         }
                     }
                 } footer: {
-                    Text(subjectFooter)
+                    Text(Self.subjectFooter(subjectCount: subjectCount, canImportSubjects: model.canImportSubjects))
                 }
                 if restoring {
                     Section { ProgressView("正在還原…") }
@@ -747,9 +747,10 @@ private struct ImportPreviewView: View {
 
     private var canApplySubjects: Bool { model.canImportSubjects && subjectCount != nil }
 
-    private var subjectFooter: String {
+    static func subjectFooter(subjectCount: Int?, canImportSubjects: Bool) -> String {
         guard subjectCount != nil else { return "備份未包含自訂科目，現有設定會保留。" }
-        guard model.canImportSubjects else { return "尚未登入，這次保留現有自訂科目。" }
+        guard canImportSubjects else { return "尚未登入，這次保留現有自訂科目。" }
+        if subjectCount == 0 { return "開啟此選項會清除目前登入帳號的所有自訂科目；關閉則保留。" }
         return "套用至目前登入的帳號。"
     }
 }
