@@ -487,6 +487,10 @@ final class PocketShellUITests: XCTestCase {
         slider.adjust(toNormalizedSliderPosition: 1)
         XCTAssertTrue(app.buttons["simulator-reset"].isEnabled)
         capture("33-simulator-adjusted")
+        app.buttons["simulator-reset"].tap()
+        XCTAssertFalse(app.buttons["simulator-reset"].isEnabled)
+        app.buttons["simulator-undo-reset"].tap()
+        XCTAssertTrue(app.buttons["simulator-reset"].isEnabled)
 
         let credits = app.buttons["simulator-credits"]
         for _ in 0..<4 where !credits.isHittable { app.swipeDown() }
@@ -630,10 +634,9 @@ final class PocketShellUITests: XCTestCase {
     func testGradesAreExportedAsCSV() {
         launch(onboarded: true, session: "demo")
         tab("成績").tap()
-        if app.buttons["分析"].firstMatch.waitForExistence(timeout: 5) { app.buttons["分析"].firstMatch.tap() }
-        let export = app.buttons["grades-export"]
+        app.buttons["grades-menu"].tap()
+        let export = app.buttons["grades-menu-export"]
         XCTAssertTrue(export.waitForExistence(timeout: 10))
-        reveal(export)
         export.tap()
         XCTAssertTrue(app.navigationBars["選擇要匯出的考試"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["export-114_1|114_1_E4"].isSelected, "the exam on screen is chosen at first")

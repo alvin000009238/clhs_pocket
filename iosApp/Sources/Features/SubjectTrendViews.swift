@@ -38,6 +38,7 @@ struct SubjectTrendView: View {
     @State private var loadMessage = ""
     @State private var highlighted: String?
     @State private var selection: (series: String, exam: Int32)?
+    @State private var pointFeedback = 0
     @State private var showsYears = false
     @State private var showsSubjects = false
     @State private var showsExport = false
@@ -75,6 +76,7 @@ struct SubjectTrendView: View {
         .background(PocketColor.background)
         .navigationTitle("歷次走勢圖")
         .navigationBarTitleDisplayMode(.inline)
+        .sensoryFeedback(.selection, trigger: pointFeedback)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("匯出圖表", systemImage: "arrow.down.to.line") { showsExport = true }
@@ -183,15 +185,32 @@ struct SubjectTrendView: View {
                             .font(.footnote).foregroundStyle(PocketColor.negative)
                     }
                     PocketTipView(tip: .trendPoint)
-                    TrendLineChart(chart: chart, highlighted: highlighted, selected: selection) { hit in
-                        selection = hit
-                        if hit != nil { PocketTip.trendPoint.performed() }
+                    GeometryReader { geometry in
+                        let width = max(geometry.size.width, CGFloat(chart.exams.count) * 54 + 44)
+                        ScrollView(.horizontal) {
+                            TrendLineChart(chart: chart, highlighted: highlighted, selected: selection) { hit in
+                                if let hit, selection?.exam != hit.exam || selection?.series != hit.series {
+                                    pointFeedback += 1
+                                    PocketTip.trendPoint.performed()
+                                }
+                                selection = hit
+                            }
+                            .frame(width: width, height: height)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .defaultScrollAnchor(.trailing)
+                        .id(ChartViewport(metric: state.metric, examCount: chart.exams.count))
                     }
                     .frame(height: height)
                     if state.metric != .overallSummary { legend }
                 }
             }
         }
+    }
+
+    private struct ChartViewport: Hashable {
+        let metric: PocketTrendMetric
+        let examCount: Int
     }
 
     private var legend: some View {

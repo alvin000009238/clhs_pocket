@@ -5,6 +5,7 @@ import SwiftUI
 
 struct GradesView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var examValue: String?
     @State private var loadingExam = false
@@ -22,10 +23,11 @@ struct GradesView: View {
     var body: some View {
         let source = model.dataSource
         let report = source.grades(examValue: examValue ?? source.defaultExamValue())
+        let terms = source.gradeTerms()
         ScrollView {
             VStack(alignment: .leading, spacing: PocketMetrics.sectionSpacing) {
-                if !source.gradeTerms().isEmpty {
-                    examPicker(report: report, terms: source.gradeTerms())
+                if !terms.isEmpty {
+                    examPicker(report: report, terms: terms)
                 }
                 if !report.isLoaded, model.live?.isLoadingPrivate == true || loadingExam {
                     GradeLoadingCards()
@@ -43,7 +45,13 @@ struct GradesView: View {
                 .accessibilityIdentifier("grades-tab")
                 if tab == 0 {
                     PocketColumns {
-                        GradeSummaryCard(report: report)
+                        GradeReportSummary(
+                            report: report,
+                            needsCredits: needsCredits(report),
+                            hasPreviousExam: PocketGradeInsights.shared.adjacent(examValue: report.examValue).previous != nil
+                        ) {
+                            creditsExam = CreditsExam(examValue: report.examValue)
+                        }
                     } trailing: {
                         subjectList(report)
                     }
@@ -68,7 +76,11 @@ struct GradesView: View {
                             if !report.strengths.isEmpty || !report.weaknesses.isEmpty {
                                 InsightCard(strengths: report.strengths, weaknesses: report.weaknesses)
                             }
-                            actions(report: report)
+                            ShareLink(item: PocketGrades.shared.shareText(examValue: report.examValue)) {
+                                actionLabel("分享摘要", "square.and.arrow.up")
+                            }
+                            .buttonStyle(GradePressStyle())
+                            .accessibilityIdentifier("grades-share")
                         }
                     }
                 }
@@ -88,10 +100,10 @@ struct GradesView: View {
         }
         .sensoryFeedback(.selection, trigger: tab)
         // Both reads also re-run once the account and exam list arrive: a cold-launch link asks before either exists.
-        .task(id: "\(report.examValue)#\(creditsRevision)#\(model.account != nil)#\(source.gradeTerms().count)") {
+        .task(id: "\(report.examValue)#\(creditsRevision)#\(model.account != nil)#\(terms.count)") {
             creditsJson = await model.account?.simulatorCredits(examValue: report.examValue)
         }
-        .task(id: "\(report.examValue)\(report.isLoaded ? "" : "?")#\(model.account != nil)#\(source.gradeTerms().count)") {
+        .task(id: "\(report.examValue)\(report.isLoaded ? "" : "?")#\(model.account != nil)#\(terms.count)") {
             guard !report.isLoaded, !report.examValue.isEmpty, let live = model.account else { return }
             loadingExam = true
             await live.loadReport(examValue: report.examValue)
@@ -129,7 +141,7 @@ struct GradesView: View {
                     Button("段考更新提醒", systemImage: "bell") { showsReminders = true }
                         .accessibilityIdentifier("grades-menu-reminders")
                     Button("匯出成績", systemImage: "arrow.down.to.line") { showsExport = true }
-                        .disabled(source.gradeTerms().isEmpty)
+                        .disabled(terms.isEmpty)
                         .accessibilityIdentifier("grades-menu-export")
                 } label: {
                     Label("更多", systemImage: "ellipsis")
@@ -175,23 +187,10 @@ struct GradesView: View {
         }
     }
 
-    private func actions(report: PocketGradeReport) -> some View {
-        Group {
-            let layout = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(spacing: PocketMetrics.cardSpacing))
-                : AnyLayout(HStackLayout(spacing: PocketMetrics.cardSpacing))
-            layout {
-                ShareLink(item: PocketGrades.shared.shareText(examValue: report.examValue)) {
-                    actionLabel("分享摘要", "square.and.arrow.up")
-                }
-                .accessibilityIdentifier("grades-share")
-                Button { showsExport = true } label: {
-                    actionLabel("匯出成績", "tablecells")
-                }
-                .accessibilityIdentifier("grades-export")
-            }
-            .buttonStyle(.plain)
-        }
+    private func needsCredits(_ report: PocketGradeReport) -> Bool {
+        guard let simulator = PocketGrades.shared.simulator(examValue: report.examValue) else { return false }
+        _ = simulator.restoreCredits(json: creditsJson)
+        return simulator.state().check != .matches
     }
 
     private func actionLabel(_ title: String, _ symbol: String) -> some View {
@@ -225,6 +224,7 @@ struct GradesView: View {
                                 Text(exam.text)
                             }
                         }
+                        .accessibilityAddTraits(exam.value == report.examValue ? .isSelected : [])
                     }
                 }
             }
@@ -233,14 +233,16 @@ struct GradesView: View {
                 Text("\(report.termTitle) · \(report.examTitle)")
                     .font(PocketFont.cardTitle)
                     .foregroundStyle(PocketColor.onSurface)
-                    .lineLimit(2)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                     .minimumScaleFactor(0.85)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(PocketColor.primary)
             }
-            .padding(.horizontal, 18)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
             .frame(minHeight: 52)
             .contentShape(.capsule)
             .pocketGlass(in: .capsule, interactive: true)
@@ -252,9 +254,12 @@ struct GradesView: View {
             step("上一次段考", "chevron.left", adjacent.previous, id: "exam-previous")
             step("下一次段考", "chevron.right", adjacent.next, id: "exam-next")
         }
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { menu; steps }
-            VStack(alignment: .leading, spacing: 8) { menu; steps }
+        return Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) { menu; steps }
+            } else {
+                HStack(spacing: 6) { menu; steps }
+            }
         }
     }
 
@@ -263,7 +268,7 @@ struct GradesView: View {
             .labelStyle(.iconOnly)
             .font(.body.weight(.semibold))
             .foregroundStyle(target == nil ? PocketColor.onSurfaceVariant.opacity(0.4) : PocketColor.primary)
-            .frame(width: 52, height: 52)
+            .frame(width: 44, height: 44)
             .contentShape(.circle)
             .pocketGlass(in: .circle, interactive: true)
             .disabled(target == nil)
@@ -341,7 +346,7 @@ struct GradesView: View {
                                 NavigationLink(value: PocketRoute.subject(exam: report.examValue, name: subject.name)) {
                                     SubjectGradeRow(subject: subject, context: sort.context(item))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(GradePressStyle())
                                 .pocketHover(radius: PocketMetrics.innerRadius)
                                 .accessibilityIdentifier("subject-\(index)")
                                 .accessibilityRotorEntry(id: item.order, in: subjectRotor)
@@ -349,7 +354,7 @@ struct GradesView: View {
                         }
                     }
                 }
-                .animation(.snappy, value: visible.map(\.order))
+                .animation(reduceMotion ? nil : .snappy, value: visible.map(\.order))
             }
             Text("資料更新於 \(report.updatedAtText)")
                 .font(.footnote)
@@ -471,75 +476,6 @@ struct GradeLoadingCards: View {
             }
             .pocketPlaceholder("正在載入各科成績")
         }
-    }
-}
-
-private struct GradeSummaryCard: View {
-    let report: PocketGradeReport
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-                Text("加權平均")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(PocketColor.onPrimaryContainer.opacity(0.85))
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(report.averageText)
-                        .font(PocketFont.display(56, relativeTo: .largeTitle))
-                        .foregroundStyle(PocketColor.onPrimaryContainer)
-                        .minimumScaleFactor(0.6)
-                        .lineLimit(1)
-                        .accessibilityLabel("加權平均 \(report.averageText) 分")
-                    if report.deltaSign != 0 {
-                        let up = report.deltaSign > 0
-                        HStack(spacing: 3) {
-                            Image(systemName: up ? "arrow.up" : "arrow.down")
-                                .imageScale(.small)
-                            Text(report.deltaText.trimmingCharacters(in: CharacterSet(charactersIn: "+-")))
-                        }
-                        .font(.subheadline.weight(.bold))
-                        .monospacedDigit()
-                        .foregroundStyle(up ? PocketColor.positive : PocketColor.negative)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(PocketColor.background.opacity(0.7), in: .capsule)
-                        .accessibilityLabel("較上次\(up ? "進步" : "退步") \(report.deltaText)")
-                    }
-                }
-                .padding(.top, 2)
-                Text("總分 \(report.totalText)")
-                    .font(.subheadline)
-                    .monospacedDigit()
-                    .foregroundStyle(PocketColor.onPrimaryContainer.opacity(0.85))
-
-                HStack(spacing: 10) {
-                    rank("班級排名", report.classRankText, report.classTopText)
-                    rank("類組排名", report.categoryRankText, report.categoryTopText)
-                }
-                .padding(.top, 20)
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background { GradeHeroBackground() }
-    }
-
-    private func rank(_ title: String, _ value: String, _ detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(PocketColor.onPrimaryContainer.opacity(0.85))
-            Text(value)
-                .font(PocketFont.display(28, relativeTo: .title))
-                .monospacedDigit()
-                .foregroundStyle(PocketColor.onPrimaryContainer)
-            Text(detail)
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundStyle(PocketColor.onPrimaryContainer.opacity(0.85))
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PocketColor.background.opacity(0.55), in: .rect(cornerRadius: PocketMetrics.innerRadius, style: .continuous))
-        .accessibilityElement(children: .combine)
     }
 }
 
