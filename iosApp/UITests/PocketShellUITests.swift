@@ -1365,9 +1365,17 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "SIL Open Font License")).firstMatch.waitForExistence(timeout: 5),
                       "the bundled licence text must load")
         capture("66c-settings-license-huninn")
-        app.navigationBars.buttons.firstMatch.tap()
-        app.navigationBars.buttons.firstMatch.tap()
-        app.navigationBars.buttons.firstMatch.tap()
+        // On iPad the personal sheet sits over 首頁, whose bar buttons can match first; tap the
+        // sheet's visible back button and let each pop finish before the next.
+        for _ in 0..<3 {
+            guard let back = app.buttons.matching(identifier: "BackButton").allElementsBoundByIndex.last(where: \.isHittable) else {
+                app.navigationBars.buttons.firstMatch.tap()
+                continue
+            }
+            let label = back.label
+            back.tap()
+            _ = waitUntil(timeout: 3) { !back.exists || !back.isHittable || back.label != label }
+        }
 
         open("settings-資料管理")
         let json = app.buttons["data-json"]
