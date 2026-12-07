@@ -1,4 +1,5 @@
 import Observation
+import OSLog
 import PocketShared
 import SwiftUI
 
@@ -1242,9 +1243,15 @@ final class AppModel {
         defer { cleanupInProgress = false }
         markCleanupPending("deleteAll")
         await cancelSettingsRestore()
+        let cleanupLog = Logger(subsystem: "com.clhs.pocket.ios", category: "DataCleanup")
         async let platformCleanup: String? = cleanupFailure("小工具、通知與搜尋索引") {
             PlatformSettings.shared.reset()
-            try await self.platformCoordinator.endSessionAndClear()
+            do {
+                try await self.platformCoordinator.endSessionAndClear()
+            } catch {
+                cleanupLog.error("Platform cleanup failed: \(String(reflecting: type(of: error)), privacy: .public) (code \((error as NSError).code, privacy: .public))")
+                throw error
+            }
         }
         async let exportsCleanup: String? = cleanupFailure("匯出檔案") {
             try await self.privateExports.clear()
@@ -1260,12 +1267,15 @@ final class AppModel {
                 throw PocketError(kind: .storage, message: "無法存取設定儲存空間")
             }
         } catch {
-            accountError = Self.cleanupMessage(PocketError(error))
+            let failure = PocketError(error)
+            cleanupLog.error("Backend cleanup failed: \(String(describing: failure.kind), privacy: .public) [\(failure.cleanupFailures.sorted().joined(separator: ", "), privacy: .public)]")
+            accountError = Self.cleanupMessage(failure)
             succeeded = false
         }
         do {
             try personalCalendar.clear()
         } catch {
+            cleanupLog.error("Personal calendar cleanup failed: \(String(reflecting: type(of: error)), privacy: .public)")
             accountError = [accountError, "無法刪除個人行程，請再試一次。"].compactMap { $0 }.joined(separator: "\n")
             succeeded = false
         }

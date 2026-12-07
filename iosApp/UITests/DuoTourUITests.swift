@@ -120,7 +120,9 @@ final class DuoTourUITests: XCTestCase {
 
         tab("校園").tap(); sleep(1); capture("30-campus")
         tap(app.buttons["campus-公告"], "公告"); capture("31-announcements")
-        tap(app.buttons["announcement-45055"], "row"); capture("32-announcement-detail")
+        let announcement = app.buttons["announcement-45055"]
+        for _ in 0..<10 where !announcement.exists { app.swipeUp() }
+        tap(announcement, "row"); capture("32-announcement-detail")
         backToRoot()
         tap(app.buttons["campus-行事曆"], "行事曆"); capture("33-calendar")
         rotate(other); capture("33b-calendar-rotated"); rotate(orientation)

@@ -99,7 +99,6 @@ struct ScheduleView: View {
     }
 
     private var scheduleContent: some View {
-        let store = PocketScheduleStore.shared
         let schedule = currentSchedule
         let request = loadRequest
         let content = ScrollView {
@@ -208,6 +207,18 @@ struct ScheduleView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    if typeSize.isAccessibilitySize, !schedule.cells.isEmpty {
+                        Menu("課表圖片", systemImage: "photo") {
+                            imageActions(schedule)
+                        }
+                        .accessibilityIdentifier("schedule-image-actions")
+                    }
+                    if typeSize.isAccessibilitySize {
+                        Menu("班級", systemImage: "person.2") {
+                            classPicker
+                        }
+                        .accessibilityIdentifier("schedule-class-actions")
+                    }
                     Button("重新選擇", systemImage: "slider.horizontal.3") { openChoice() }
                         .accessibilityIdentifier("schedule-rechoose")
                     if !showsSemester {
@@ -218,28 +229,11 @@ struct ScheduleView: View {
                         .accessibilityIdentifier("schedule-custom-subjects")
                     Button("課程提醒", systemImage: "bell") { showsCourseReminders = true }
                         .accessibilityIdentifier("schedule-course-reminders")
-                    Picker("班級", selection: Binding(
-                        get: { model.scheduleClass },
-                        set: { model.chooseSchedule(yearValue: model.scheduleYear, classValue: $0) }
-                    )) {
-                        // An empty value is the student's own timetable; every school class keeps its own code.
-                        Text("我的課表").tag("")
-                        ForEach(store.classes()) { item in
-                            Text(item.title).tag(item.id)
-                        }
+                    if !typeSize.isAccessibilitySize {
+                        classPicker
                     }
-                    if !schedule.cells.isEmpty {
-                        ShareLink(
-                            item: ScheduleImageExport(schedule: schedule, colorScheme: colorScheme),
-                            preview: SharePreview("\(schedule.className) \(schedule.scopeLabel)")
-                        ) {
-                            Label("分享課表圖片", systemImage: "square.and.arrow.up")
-                        }
-                        Button("儲存到照片", systemImage: "square.and.arrow.down") {
-                            Task { await saveToPhotos(schedule) }
-                        }
-                        .disabled(savingPhoto)
-                        .accessibilityIdentifier("schedule-save-photo")
+                    if !typeSize.isAccessibilitySize, !schedule.cells.isEmpty {
+                        imageActions(schedule)
                     }
                 } label: {
                     Label("課表選項", systemImage: "ellipsis")
@@ -643,6 +637,34 @@ struct ScheduleView: View {
         loadingWeeks = true
         weeksError = await live.loadScheduleWeeks(yearValue: shownYear)
         loadingWeeks = false
+    }
+
+    private var classPicker: some View {
+        Picker("班級", selection: Binding(
+            get: { model.scheduleClass },
+            set: { model.chooseSchedule(yearValue: model.scheduleYear, classValue: $0) }
+        )) {
+            // An empty value is the student's own timetable; every school class keeps its own code.
+            Text("我的課表").tag("")
+            ForEach(PocketScheduleStore.shared.classes()) { item in
+                Text(item.title).tag(item.id)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func imageActions(_ schedule: PocketSchedule) -> some View {
+        ShareLink(
+            item: ScheduleImageExport(schedule: schedule, colorScheme: colorScheme),
+            preview: SharePreview("\(schedule.className) \(schedule.scopeLabel)")
+        ) {
+            Label("分享課表圖片", systemImage: "square.and.arrow.up")
+        }
+        Button("儲存到照片", systemImage: "square.and.arrow.down") {
+            Task { await saveToPhotos(schedule) }
+        }
+        .disabled(savingPhoto)
+        .accessibilityIdentifier("schedule-save-photo")
     }
 
     /// Add-only access: the app can write the image but never read the library.

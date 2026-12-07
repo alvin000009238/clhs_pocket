@@ -1,6 +1,7 @@
 import BackgroundTasks
 import CryptoKit
 import Foundation
+import OSLog
 import PocketShared
 import UIKit
 @preconcurrency import UserNotifications
@@ -346,10 +347,15 @@ final class PocketPlatformCoordinator: NSObject {
     func clearSessionData() async throws {
         cleanupPending = true
         publishSurfacePrivacy()
+        let cleanupLog = Logger(subsystem: "com.clhs.pocket.ios", category: "DataCleanup")
         var failures: [String] = []
-        do { try store.revoke() } catch { failures.append("課表授權") }
-        do { try store.clear() } catch { failures.append("小工具資料") }
-        do { try await removeSearchIndex() } catch { failures.append("搜尋索引") }
+        func recordFailure(_ area: String, operation: String, error: Error) {
+            failures.append(area)
+            cleanupLog.error("\(operation, privacy: .public) failed: \(String(reflecting: type(of: error)), privacy: .public) (code \((error as NSError).code, privacy: .public))")
+        }
+        do { try store.revoke() } catch { recordFailure("課表授權", operation: "Widget snapshot revocation", error: error) }
+        do { try store.clear() } catch { recordFailure("小工具資料", operation: "Widget snapshot cleanup", error: error) }
+        do { try await removeSearchIndex() } catch { recordFailure("搜尋索引", operation: "Spotlight cleanup", error: error) }
         await notifications.removeEverything()
         await LessonActivityController.endAll()
         pendingLink = nil
