@@ -230,7 +230,10 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertFalse(remove.exists)
         done.tap()
         XCTAssertFalse(app.descendants(matching: .any)["widget-schedule"].exists)
-        XCTAssertTrue(app.buttons["home-edit"].exists, "進階編輯仍可使用")
+        let advancedEdit = app.buttons["home-edit"]
+        XCTAssertTrue(advancedEdit.wait(for: \.isHittable, toEqual: true, timeout: 5), "進階編輯仍可使用")
+        advancedEdit.tap()
+        XCTAssertTrue(app.buttons["dashboard-done"].waitForExistence(timeout: 5))
     }
 
     func testNotificationsDeniedShowOffAndDisabledItems() {
