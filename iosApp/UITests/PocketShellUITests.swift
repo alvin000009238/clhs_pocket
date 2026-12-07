@@ -709,7 +709,9 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["schedule-custom-subjects"].tap()
         let restore = app.buttons["custom-subject-restore-數學"]
         XCTAssertTrue(restore.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["custom-subject-edit-數學"].label.contains("數學 → 數學A"))
+        let customSubject = app.buttons["custom-subject-edit-數學"]
+        XCTAssertTrue(customSubject.label.contains("數學A"))
+        XCTAssertTrue(customSubject.label.contains("原始名稱：數學"))
         capture("41b-schedule-custom-subjects")
         // Editing from the list, as Android's 自訂 dialog does.
         app.buttons["custom-subject-edit-數學"].tap()
@@ -724,7 +726,7 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(waitUntil { save.isHittable && save.isEnabled })
         save.tap()
         if !waitUntil({ !name.exists }), save.exists { save.tap() }
-        XCTAssertTrue(waitUntil { self.app.buttons["custom-subject-edit-數學"].label.contains("數學 → 數學AB") })
+        XCTAssertTrue(waitUntil { customSubject.label.contains("數學AB") })
         restore.tap()
         XCTAssertTrue(app.staticTexts["尚未自訂科目"].waitForExistence(timeout: 5))
         app.buttons["關閉"].tap()
@@ -799,6 +801,20 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertFalse(app.buttons["schedule-day-3"].exists, "整週 is back")
         app.staticTexts["schedule-range"].tap()
         capture("60b-schedule-week")
+    }
+
+    func testScheduleChangeShowsSemesterAndWeek() {
+        launch(onboarded: true, session: "demo")
+        tab("課表").tap()
+        let added = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "本週加課")).firstMatch
+        XCTAssertTrue(added.waitForExistence(timeout: 10))
+        reveal(added)
+        added.tap()
+        XCTAssertTrue(app.staticTexts["加課"].waitForExistence(timeout: 5))
+        let semester = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "學期課表", "無排課")).firstMatch
+        XCTAssertTrue(semester.exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "本週課表")).firstMatch.exists)
+        capture("65-schedule-change-comparison")
     }
 
     func testScheduleReselectReturnsToTodayAndRefreshRecoversWithoutDroppingCache() {

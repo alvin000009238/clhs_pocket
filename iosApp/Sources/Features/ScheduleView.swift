@@ -260,7 +260,7 @@ struct ScheduleView: View {
             Text(photoMessage ?? "")
         }
         .sheet(item: $selectedLesson) { lesson in
-            ScheduleCellSheet(lesson: lesson, days: schedule.days)
+            ScheduleCellSheet(lesson: lesson, days: schedule.days, semesterCell: semesterCell(for: lesson))
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
@@ -283,6 +283,20 @@ struct ScheduleView: View {
                         }
                     }
             }
+        }
+    }
+
+    private func semesterCell(for lesson: ScheduleLessonSelection) -> PocketScheduleCell? {
+        let cell = lesson.cell
+        if cell.change == .cancelled { return cell }
+        guard cell.change == .changed else { return nil }
+        let period = lesson.period?.number ?? cell.period
+        let baseline = PocketScheduleStore.shared.chosenSchedule(
+            scope: .semester, clock: model.clock, yearValue: shownYear,
+            classValue: classValue, weekOffset: 0, overrides: model.scheduleOverrides
+        )
+        return baseline.cells.first {
+            $0.dayOfWeek == cell.dayOfWeek && $0.period <= period && period < $0.period + $0.span
         }
     }
 
@@ -387,10 +401,11 @@ struct ScheduleView: View {
 
     private func customSubjectLabel(_ item: PocketSubjectOverride, showAbsent: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(item.subject.isEmpty ? item.original : "\(item.original) → \(item.subject)")
+            Text(item.subject.isEmpty ? item.original : item.subject)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(PocketColor.onSurface)
             Group {
+                Text("原始名稱：\(item.original)")
                 if !item.teacher.isEmpty { Text("教師：\(item.teacher)") }
                 if !item.classroom.isEmpty { Text("教室：\(item.classroom)") }
                 if showAbsent { Text("目前課表未出現") }
@@ -1241,21 +1256,21 @@ private struct ScheduleCellSheet: View {
     @State private var classroom = ""
     let lesson: ScheduleLessonSelection
     let days: [PocketScheduleDay]
+    let semesterCell: PocketScheduleCell?
     private var cell: PocketScheduleCell { lesson.cell }
 
     var body: some View {
-        let color = PocketColor.subject(light: cell.colorLight, dark: cell.colorDark)
         let day = days.first { $0.dayOfWeek == cell.dayOfWeek }
         ScrollView {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
-                        Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
                         Text("週\(day?.label ?? "") · \(lesson.periodText)")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(PocketColor.onSurfaceVariant)
+                        if !lesson.timeText.isEmpty { Text(lesson.timeText).monospacedDigit() }
                     }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(PocketColor.onSurfaceVariant)
                     Text(cell.subject)
                         .font(PocketFont.display(32, relativeTo: .largeTitle))
                         .foregroundStyle(PocketColor.onSurface)
@@ -1274,24 +1289,13 @@ private struct ScheduleCellSheet: View {
                 }
                 .accessibilityLabel("關閉")
             }
-            if !cell.changeNote.isEmpty {
-                PocketChip(
-                    text: cell.changeNote,
-                    systemImage: "arrow.left.arrow.right",
-                    foreground: PocketColor.onTertiaryContainer,
-                    background: PocketColor.tertiaryContainer
-                )
-                .padding(.top, 10)
-            }
-            if !lesson.timeText.isEmpty || !cell.classroom.isEmpty || !cell.teacher.isEmpty {
+            if cell.change != .none {
+                changeComparison.padding(.top, 14)
+            } else if !cell.classroom.isEmpty || !cell.teacher.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    detail("時間", lesson.timeText)
-                    detail("教師", cell.teacher)
-                    detail("教室", cell.classroom)
+                    detail("person", "授課教師", cell.teacher)
+                    detail("door.left.hand.open", "上課教室", cell.classroom)
                 }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(PocketColor.surfaceLow, in: .rect(cornerRadius: 20, style: .continuous))
                 .padding(.top, 14)
             }
             overrideSection
@@ -1351,28 +1355,66 @@ private struct ScheduleCellSheet: View {
                 classroom = saved?.classroom ?? ""
                 editing = true
             } label: {
-                Label(cell.isOverridden ? "編輯自訂名稱（原「\(cell.originalSubject)」）" : "自訂科目名稱", systemImage: "pencil")
+                Text(cell.isOverridden ? "編輯自訂名稱（原「\(cell.originalSubject)」）" : "自訂")
                     .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .background(PocketColor.surfaceLow, in: .rect(cornerRadius: 16, style: .continuous))
             }
+            .buttonStyle(.bordered)
+            .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.top, 14)
             .accessibilityIdentifier("override-edit")
         }
     }
 
     @ViewBuilder
-    private func detail(_ label: String, _ value: String) -> some View {
+    private func detail(_ icon: String, _ label: String, _ value: String) -> some View {
         if !value.isEmpty {
             let layout = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 12))
             layout {
-                Text(label).foregroundStyle(PocketColor.onSurfaceVariant)
-                Text(value).foregroundStyle(PocketColor.onSurface)
+                PocketIconTile(systemImage: icon, size: 40)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(label).font(.footnote).foregroundStyle(PocketColor.onSurfaceVariant)
+                    Text(value).font(.body.weight(.semibold)).foregroundStyle(PocketColor.onSurface)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(PocketColor.surfaceLow, in: .rect(cornerRadius: 20))
             .accessibilityElement(children: .combine)
         }
+    }
+
+    private var changeComparison: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(cell.change == .added ? "加課" : cell.change == .cancelled ? "停課" : "調課")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .foregroundStyle(PocketColor.onTertiaryContainer)
+                .background(PocketColor.tertiaryContainer, in: .capsule)
+            layout {
+                comparisonCard("學期課表", semesterCell, empty: cell.change == .added ? "無排課" : "尚未載入")
+                comparisonCard("本週課表", cell.change == .cancelled ? nil : cell, empty: "無", highlighted: true)
+            }
+        }
+    }
+
+    private func comparisonCard(_ title: String, _ cell: PocketScheduleCell?, empty: String, highlighted: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.subheadline.weight(.semibold))
+            Text(cell?.subject ?? empty).font(.headline)
+            if let cell, !cell.teacher.isEmpty { Text("教師：\(cell.teacher)").font(.subheadline) }
+            if let cell, !cell.classroom.isEmpty { Text("教室：\(cell.classroom)").font(.subheadline) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .foregroundStyle(highlighted ? PocketColor.onTertiaryContainer : PocketColor.onSurface)
+        .background(highlighted ? PocketColor.tertiaryContainer : PocketColor.surfaceLow, in: .rect(cornerRadius: 16))
+        .accessibilityElement(children: .combine)
     }
 }
 
