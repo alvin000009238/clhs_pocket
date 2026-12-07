@@ -471,10 +471,11 @@ final class PocketShellUITests: XCTestCase {
         let countdown = app.descendants(matching: .any).matching(identifier: "widget-countdown")
             .containing(.staticText, identifier: "高二校外教學").firstMatch
         let frame = app.windows.firstMatch.frame
-        XCTAssertTrue(waitUntil {
-            countdown.exists && countdown.frame.midY > frame.minY + 100 && countdown.frame.midY < frame.maxY - 90
-        }, "Home should reveal the school event countdown without a swipe")
+        let revealed = waitUntil {
+            countdown.exists && countdown.isHittable && frame.contains(countdown.frame)
+        }
         capture("home-school-event-countdown-reveal")
+        XCTAssertTrue(revealed, "Home should reveal the school event countdown without a swipe; countdown \(countdown.frame), window \(frame)")
     }
 
     func testHomeScheduleDistinguishesUnpublishedFailureAndRetainedData() {
