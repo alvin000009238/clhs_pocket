@@ -29,6 +29,8 @@ protocol NotificationScheduling: Sendable {
     /// Pending course reminders with their fire dates, for "暫停一日".
     func pendingCourseReminders() async -> [(identifier: String, fireDate: Date)]
     func removePending(_ identifiers: [String]) async
+    func deliveredIdentifiers() async -> [String]
+    func removeDelivered(_ identifiers: [String]) async
     func removeAll() async
 }
 
@@ -72,6 +74,14 @@ struct SystemNotificationScheduler: NotificationScheduling {
 
     func removePending(_ identifiers: [String]) async {
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
+    }
+
+    func deliveredIdentifiers() async -> [String] {
+        await center.deliveredNotifications().map(\.request.identifier)
+    }
+
+    func removeDelivered(_ identifiers: [String]) async {
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
     }
 
     /// Registers the course category so reminders show "暫停一日".
@@ -159,6 +169,10 @@ final class NotificationCapabilityStore {
 
     func revokeAll() {
         defaults.removeObject(forKey: Self.key)
+    }
+
+    func revokeAll(except identifier: String) {
+        entries = entries.filter { $0.value["id"] == identifier }
     }
 
     var count: Int { entries.count }
@@ -318,8 +332,12 @@ final class PocketNotificationCenter {
     }
 
     func withdrawPrivateAlerts() async {
-        await scheduler.removeAll()
-        capabilities.revokeAll()
+        let announcement = ReminderPlanningKt.ANNOUNCEMENT_NOTIFICATION_ID
+        capabilities.revokeAll(except: announcement)
+        async let pending = scheduler.pendingIdentifiers()
+        async let delivered = scheduler.deliveredIdentifiers()
+        await scheduler.removePending(pending.filter { $0 != announcement })
+        await scheduler.removeDelivered(delivered.filter { $0 != announcement })
     }
 
     /// Delete-all: unlike a sign-out, no announcement baseline may remain either.

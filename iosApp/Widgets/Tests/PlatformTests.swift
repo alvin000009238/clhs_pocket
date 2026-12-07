@@ -5,6 +5,7 @@ import XCTest
 private actor FakeScheduler: NotificationScheduling {
     var authorized = true
     var pending: [PocketNotificationRequest] = []
+    var delivered: [String] = []
     var removedAll = false
 
     func setAuthorized(_ value: Bool) { authorized = value }
@@ -26,8 +27,12 @@ private actor FakeScheduler: NotificationScheduling {
         pending.compactMap { request in request.fireDate.map { (request.identifier, $0) } }
     }
     func removePending(_ identifiers: [String]) async { pending.removeAll { identifiers.contains($0.identifier) } }
+    func setDelivered(_ identifiers: [String]) { delivered = identifiers }
+    func deliveredIdentifiers() async -> [String] { delivered }
+    func removeDelivered(_ identifiers: [String]) async { delivered.removeAll { identifiers.contains($0) } }
     func removeAll() async {
         pending = []
+        delivered = []
         removedAll = true
     }
 }
@@ -905,6 +910,30 @@ final class PlatformTests: XCTestCase {
         await center.checkAnnouncements([new, old], now: lessonTime, settings: settings())
         pending = await scheduler.pending
         XCTAssertTrue(pending.isEmpty, "an announced item is not repeated")
+    }
+
+    func testWithdrawingPrivateAlertsKeepsPublicAnnouncementAndItsCapability() async throws {
+        let scheduler = FakeScheduler()
+        let center = center(scheduler)
+        let old = AnnouncementHeadline(id: "old", title: "公告")
+        let new = AnnouncementHeadline(id: "new", title: "新公告")
+        await center.checkAnnouncements([old], now: lessonTime, settings: settings())
+        await center.checkAnnouncements([new, old], now: lessonTime, settings: settings())
+        let scheduled = await scheduler.pending
+        let announcement = try XCTUnwrap(scheduled.first)
+        let legacy = "unknown-legacy-notification"
+        let token = center.capabilities.issue(for: legacy, link: .grades)
+        try await scheduler.add(.init(identifier: legacy, title: "private", body: "", fireDate: nil, capability: token))
+        await scheduler.setDelivered([legacy, announcement.identifier])
+
+        await center.withdrawPrivateAlerts()
+
+        let pending = await scheduler.pendingIdentifiers()
+        let delivered = await scheduler.deliveredIdentifiers()
+        XCTAssertEqual(pending, [announcement.identifier])
+        XCTAssertEqual(delivered, [announcement.identifier])
+        XCTAssertNotNil(center.capabilities.consume(announcement.capability))
+        XCTAssertNil(center.capabilities.consume(token))
     }
 
     func testSignOutCleanupRevokesEverything() async throws {
