@@ -540,6 +540,26 @@ final class PlatformTests: XCTestCase {
         XCTAssertEqual(center.capabilities.count, 0)
     }
 
+    func testIdenticalPendingReminderKeepsItsTokenUntilRevoked() async throws {
+        let scheduler = FakeScheduler()
+        let center = center(scheduler)
+        let json = try demoJSON(at: lessonTime)
+        await center.syncCourseReminders(snapshotJSON: json, now: lessonTime, settings: settings())
+        let original = await scheduler.pending
+        let first = try XCTUnwrap(original.first)
+
+        await center.syncCourseReminders(snapshotJSON: json, now: lessonTime, settings: settings())
+        let unchanged = await scheduler.pending
+        XCTAssertEqual(unchanged, original)
+
+        center.capabilities.revoke(identifiers: [first.identifier])
+        await center.syncCourseReminders(snapshotJSON: json, now: lessonTime, settings: settings())
+        let updated = await scheduler.pending
+        let replacement = try XCTUnwrap(updated.first { $0.identifier == first.identifier })
+        XCTAssertNotEqual(replacement.capability, first.capability)
+        XCTAssertTrue(center.capabilities.isValid(replacement.capability))
+    }
+
     func testSignOutDuringSchedulingLeavesNoReminderBehind() async throws {
         let scheduler = FakeScheduler()
         let center = center(scheduler)

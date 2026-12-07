@@ -1,6 +1,6 @@
 import Charts
 import Accessibility
-import PocketShared
+@preconcurrency import PocketShared
 import SwiftUI
 
 struct GradesView: View {
@@ -658,6 +658,7 @@ private struct GradeExportSheet: View {
     let terms: [PocketGradeTerm]
     @State private var selection: Set<String>
     @State private var file: URL?
+    @State private var exportTask: Task<Void, Never>?
     @State private var working = false
     @State private var message: String?
 
@@ -690,7 +691,7 @@ private struct GradeExportSheet: View {
                             let isOn = selection.contains(exam.value)
                             Button {
                                 if isOn { selection.remove(exam.value) } else { selection.insert(exam.value) }
-                                file = nil
+                                removeFile()
                             } label: {
                                 HStack {
                                     Text(exam.text).foregroundStyle(PocketColor.onSurface)
@@ -712,7 +713,7 @@ private struct GradeExportSheet: View {
                             let keys = Set(term.exams.map(\.value))
                             Button(keys.isSubset(of: selection) ? "取消全選" : "全選") {
                                 if keys.isSubset(of: selection) { selection.subtract(keys) } else { selection.formUnion(keys) }
-                                file = nil
+                                removeFile()
                             }
                             .font(.footnote.weight(.semibold))
                             .textCase(nil)
@@ -728,7 +729,7 @@ private struct GradeExportSheet: View {
                     if working {
                         ProgressView()
                     } else {
-                        Button("匯出") { Task { await export() } }
+                        Button("匯出") { exportTask = Task { await export() } }
                             .disabled(selection.isEmpty || file != nil)
                             .accessibilityIdentifier("export-confirm")
                     }
@@ -737,33 +738,54 @@ private struct GradeExportSheet: View {
         }
         .presentationDetents([.medium, .large])
         // The CSV holds grades; it only lives while it can be shared.
-        .onDisappear { removeFile() }
+        .onDisappear {
+            exportTask?.cancel()
+            removeFile()
+        }
     }
 
     private func removeFile() {
-        if let file { try? FileManager.default.removeItem(at: file) }
+        if let file { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         file = nil
     }
 
     private func export() async {
         working = true
-        defer { working = false }
+        defer { working = false; exportTask = nil }
         let keys = terms.flatMap { $0.exams.map(\.value) }.filter(selection.contains)
+        let appSession = model.session
+        let account = model.account?.session
+        func isCurrent() -> Bool {
+            !Task.isCancelled && !model.lock.isLocked && model.session == appSession && model.account?.session === account
+        }
         if let live = model.account { await live.loadReports(examValues: keys) }
-        let missing = PocketGradeExport.shared.missing(examValues: keys)
-        guard missing.count < keys.count else {
+        guard isCurrent() else { return }
+        let snapshot = PocketGradeExport.shared.snapshot(examValues: keys)
+        let count = Int(snapshot.count)
+        guard count > 0 else {
             message = "所選考試的成績尚未載入，請稍後再試。"
             return
         }
-        let format = DateFormatter()
-        format.dateFormat = "yyyyMMdd_HHmmss"
         removeFile()
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("成績_\(format.string(from: .now)).csv")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         do {
-            try Data(PocketGradeExport.shared.csv(examValues: keys).utf8).write(to: url, options: [.atomic, .completeFileProtection])
+            let url = try await Task.detached(priority: .userInitiated) {
+                let format = DateFormatter()
+                format.dateFormat = "yyyyMMdd_HHmmss"
+                let url = directory.appendingPathComponent("成績_\(format.string(from: .now)).csv")
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+                try Data(snapshot.csv().utf8).write(to: url, options: [.atomic, .completeFileProtection])
+                return url
+            }.value
+            guard isCurrent() else {
+                try? FileManager.default.removeItem(at: directory)
+                return
+            }
             file = url
-            message = missing.isEmpty ? "已匯出 \(keys.count) 次考試。" : "已匯出 \(keys.count - missing.count) 次考試，\(missing.count) 次尚未載入。"
+            message = count == keys.count ? "已匯出 \(keys.count) 次考試。" : "已匯出 \(count) 次考試，\(keys.count - count) 次尚未載入。"
         } catch {
+            try? FileManager.default.removeItem(at: directory)
+            guard isCurrent() else { return }
             message = "無法建立匯出檔案，請再試一次。"
         }
     }

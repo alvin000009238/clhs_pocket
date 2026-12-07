@@ -16,8 +16,14 @@ enum LessonActivityController {
             return
         }
         let content = ActivityContent(state: state, staleDate: state.isInClass ? state.end : state.start)
+        let activities = Activity<LessonActivityAttributes>.activities
+        if activities.count == 1, let activity = activities.first,
+           activity.attributes.epochDay == day, activity.activityState == .active,
+           activity.content.state == state, activity.content.staleDate == content.staleDate {
+            return
+        }
         var current: Activity<LessonActivityAttributes>?
-        for activity in Activity<LessonActivityAttributes>.activities {
+        for activity in activities {
             if current == nil, activity.attributes.epochDay == day, activity.activityState == .active || activity.activityState == .stale {
                 current = activity
             } else {

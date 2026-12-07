@@ -884,8 +884,6 @@ private struct TrendExportSheet: View {
     @State private var preview: UIImage?
     @State private var failedFormat: Bool?
     @State private var retry = 0
-    @State private var directory = FileManager.default.temporaryDirectory
-        .appendingPathComponent("TrendExport-\(UUID().uuidString)", isDirectory: true)
 
     var body: some View {
         NavigationStack {
@@ -928,15 +926,15 @@ private struct TrendExportSheet: View {
                     }
                 }
             }
-            .task(id: "\(pdf)-\(retry)") { render() }
+            .task(id: "\(pdf)-\(retry)") { await render(pdf: pdf) }
         }
         .onDisappear {
-            try? FileManager.default.removeItem(at: directory)
+            for file in files.values { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
             files.removeAll()
         }
     }
 
-    @MainActor private func render() {
+    @MainActor private func render(pdf: Bool) async {
         guard !Task.isCancelled, files[pdf] == nil else { return }
         let page = TrendExportPage(export: export, chart: chart)
             .environment(\.colorScheme, .light)
@@ -944,16 +942,20 @@ private struct TrendExportSheet: View {
             .frame(width: max(1080, CGFloat(chart.exams.count) * 72 + 192))
         let renderer = ImageRenderer(content: page)
         renderer.scale = 2
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TrendExport-\(UUID().uuidString)", isDirectory: true)
         let url = directory.appendingPathComponent(pdf ? export.pdfFilename : export.pngFilename)
         do {
             if preview == nil { preview = renderer.uiImage }
             guard let preview else { throw CocoaError(.fileWriteUnknown) }
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let document: Data?
             if pdf {
+                let buffer = NSMutableData()
                 var rendered = false
                 renderer.render { size, draw in
                     var box = CGRect(origin: .zero, size: size)
-                    guard let context = CGContext(url as CFURL, mediaBox: &box, nil) else { return }
+                    guard let consumer = CGDataConsumer(data: buffer),
+                          let context = CGContext(consumer: consumer, mediaBox: &box, nil) else { return }
                     context.beginPDFPage(nil)
                     draw(context)
                     context.endPDFPage()
@@ -961,14 +963,21 @@ private struct TrendExportSheet: View {
                     rendered = true
                 }
                 guard rendered else { throw CocoaError(.fileWriteUnknown) }
+                document = buffer as Data
             } else {
-                guard let data = preview.pngData() else { throw CocoaError(.fileWriteUnknown) }
-                try data.write(to: url, options: .atomic)
+                document = nil
             }
+            try await Task.detached(priority: .userInitiated) {
+                guard let data = document ?? preview.pngData() else { throw CocoaError(.fileWriteUnknown) }
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try data.write(to: url, options: .atomic)
+            }.value
+            try Task.checkCancellation()
             files[pdf] = url
             failedFormat = nil
         } catch {
-            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: directory)
+            guard !Task.isCancelled else { return }
             failedFormat = pdf
             PocketVoiceOver.announce("無法匯出圖表，請再試一次。")
         }

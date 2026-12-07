@@ -1,6 +1,7 @@
 import PocketShared
 import Photos
 import SwiftUI
+import ImageIO
 
 struct ScheduleView: View {
     @Environment(AppModel.self) private var model
@@ -651,7 +652,7 @@ struct ScheduleView: View {
         savingPhoto = true
         defer { savingPhoto = false }
         let export = ScheduleImageExport(schedule: schedule, colorScheme: colorScheme)
-        guard let data = try? export.png() else {
+        guard let data = try? await export.png() else {
             photoMessage = "無法產生課表圖片。"
             return
         }
@@ -911,7 +912,7 @@ private final class ScheduleImageExport: Transferable {
             .suggestedFileName("課表.png")
     }
 
-    func png() throws -> Data {
+    func png() async throws -> Data {
         let heading = schedule.scope == .semester
             ? schedule.termText
             : [schedule.rangeText, schedule.weekText].filter { !$0.isEmpty }.joined(separator: " · ")
@@ -932,8 +933,15 @@ private final class ScheduleImageExport: Transferable {
         .dynamicTypeSize(.large)
         let renderer = ImageRenderer(content: content)
         renderer.scale = 2
-        guard let data = renderer.uiImage?.pngData() else { throw RenderingError.missingImage }
-        return data
+        guard let image = renderer.cgImage else { throw RenderingError.missingImage }
+        return try await Task.detached(priority: .userInitiated) {
+            let data = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)
+            else { throw RenderingError.missingImage }
+            CGImageDestinationAddImage(destination, image, nil)
+            guard CGImageDestinationFinalize(destination) else { throw RenderingError.missingImage }
+            return data as Data
+        }.value
     }
 }
 
