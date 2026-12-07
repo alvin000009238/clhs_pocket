@@ -13,6 +13,8 @@ struct HomeView: View {
     @State private var isEditingInPlace = false
     @State private var dropTarget: String?
     @State private var refreshes = 0
+    @State private var dateHeaderVisible = true
+    @State private var homeScroll = ScrollPosition(edge: .top)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Column count comes from the shared layout engine so breakpoints match Android.
@@ -34,13 +36,11 @@ struct HomeView: View {
                             )
                         )
                 }
-                HomeGreeting(clock: model.clock, greeting: greetingLine, isRefreshing: isRefreshing)
+                HomeDateHeader(clock: model.clock, isRefreshing: isRefreshing)
                     .onLongPressGesture { beginInPlaceEdit() }
                     .accessibilityAction(named: Text("編輯首頁")) { beginInPlaceEdit() }
                     .accessibilityIdentifier("home-greeting")
-                if !isEditingInPlace, !widgets.isEmpty {
-                    PocketTipView(tip: .homeEdit)
-                }
+                    .onScrollVisibilityChange(threshold: 0.1) { dateHeaderVisible = $0 }
                 if isEditingInPlace, widgets.isEmpty {
                     Button("新增小工具", systemImage: "plus") { openAdvancedEditor() }
                         .buttonStyle(.bordered)
@@ -72,10 +72,14 @@ struct HomeView: View {
                     }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-                .sensoryFeedback(.selection, trigger: widgets.map(\.id))
+                .sensoryFeedback(.selection, trigger: widgets.map(\.id)) { _, _ in isEditingInPlace }
             }
             .animation(reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.3), value: showsAlerts)
             .pocketPage()
+        }
+        .scrollPosition($homeScroll)
+        .onChange(of: model.homeReselection) {
+            withAnimation(reduceMotion ? nil : .smooth) { homeScroll.scrollTo(edge: .top) }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
         .onChange(of: model.alertScope) { alertStorage = "" }
@@ -93,6 +97,7 @@ struct HomeView: View {
             }
         }
         .sensoryFeedback(.success, trigger: refreshes)
+        .sensoryFeedback(.selection, trigger: isEditingInPlace) { _, editing in editing }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             brandItem
@@ -187,7 +192,6 @@ struct HomeView: View {
     private func beginInPlaceEdit() {
         guard !isEditingInPlace else { return }
         isEditingInPlace = true
-        PocketTip.homeEdit.performed()
     }
 
     private func openAdvancedEditor() {
@@ -292,10 +296,22 @@ struct HomeView: View {
     @ToolbarContentBuilder
     private var brandItem: some ToolbarContent {
         if #available(iOS 26.0, *) {
-            ToolbarItem(placement: .topBarLeading) { PocketBrandMark() }
+            ToolbarItem(placement: .topBarLeading) { leadingTitle }
                 .sharedBackgroundVisibility(.hidden)
         } else {
-            ToolbarItem(placement: .topBarLeading) { PocketBrandMark() }
+            ToolbarItem(placement: .topBarLeading) { leadingTitle }
+        }
+    }
+
+    @ViewBuilder
+    private var leadingTitle: some View {
+        if dateHeaderVisible && !isEditingInPlace {
+            PocketBrandMark()
+        } else {
+            HomeTime(clock: model.clock, font: .headline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .accessibilityIdentifier("home-compact-clock")
         }
     }
 
@@ -303,17 +319,6 @@ struct HomeView: View {
         model.live?.isLoadingPublic == true || model.live?.isLoadingPrivate == true
     }
 
-    private var greetingLine: String {
-        let hour = Int(model.clock.minuteOfDay) / 60
-        let salutation = switch hour {
-        case 5..<11: "早安"
-        case 11..<14: "午安"
-        case 14..<18: "下午好"
-        default: "晚安"
-        }
-        let studentName = model.isSignedIn ? model.profile.studentName : ""
-        return studentName.isEmpty ? salutation : "\(salutation)，\(studentName)"
-    }
 }
 
 private struct HomeCardJiggle: ViewModifier {
@@ -407,11 +412,6 @@ private struct GuestHeroCard: View {
                 Text("登入後顯示今日課程")
                     .font(PocketFont.display(compact ? 20 : 24, relativeTo: .title2))
                     .foregroundStyle(PocketColor.onPrimaryContainer)
-                if !compact {
-                    Text("課表與成績需要登入。校園公告、行事曆與天氣可直接瀏覽。")
-                        .font(.subheadline)
-                        .foregroundStyle(PocketColor.onPrimaryContainer.opacity(0.85))
-                }
                 Button {
                     model.requestLogin()
                 } label: {
@@ -686,33 +686,62 @@ enum HomeClock {
     }
 }
 
-/// The date and greeting at the top of 首頁.
-private struct HomeGreeting: View {
+private struct HomeTime: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let clock: PocketClock
-    let greeting: String
+    let font: Font
+
+    var body: some View {
+        let minute = Int(clock.minuteOfDay)
+        Text(String(format: "%02d:%02d", minute / 60, minute % 60))
+            .font(font)
+            .monospacedDigit()
+            .foregroundStyle(PocketColor.primary)
+            .contentTransition(reduceMotion ? .identity : .numericText(value: Double(minute)))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: minute)
+            .accessibilityLabel("\(minute / 60) 點 \(minute % 60) 分")
+    }
+}
+
+private struct HomeDateHeader: View {
+    let clock: PocketClock
     let isRefreshing: Bool
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(clock.month) 月 \(clock.day) 日 星期\(HomeClock.weekday(clock))")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(PocketColor.onSurfaceVariant)
-                Text(greeting)
-                    .font(PocketFont.display(30, relativeTo: .largeTitle))
-                    .foregroundStyle(PocketColor.onSurface)
+        HomeSurface(shape: .rect(cornerRadius: HomeShape.radius), fill: PocketColor.surfaceLow, padding: 16) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    time.fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 0)
+                    date.fixedSize(horizontal: true, vertical: false)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    time
+                    date
+                }
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
+        }
+        .overlay(alignment: .topTrailing) {
             if isRefreshing {
-                Text("更新中")
-                    .font(.footnote)
-                    .foregroundStyle(PocketColor.onSurfaceVariant)
+                ProgressView()
+                    .controlSize(.mini)
+                    .accessibilityLabel("更新中")
+                    .padding(8)
             }
         }
-        .padding(.horizontal, 4)
-        .padding(.top, 4)
+    }
+
+    private var time: some View {
+        HomeTime(clock: clock, font: PocketFont.display(42, relativeTo: .largeTitle))
+    }
+
+    private var date: some View {
+        Text("\(clock.month) 月 \(clock.day) 日 星期\(HomeClock.weekday(clock))")
+            .font(.subheadline.weight(.medium))
+            .monospacedDigit()
+            .foregroundStyle(PocketColor.onSurfaceVariant)
     }
 }
 
@@ -1198,7 +1227,17 @@ private struct YouBikeCard: View {
 
     var body: some View {
         HomeSurface(shape: HomeShape.metric, fill: PocketColor.surfaceLow, padding: short ? 16 : PocketMetrics.cardPadding) {
-            if short {
+            if station.detailText == "暫停營運" {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(station.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(PocketColor.onSurfaceVariant)
+                    Text(station.detailText)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(PocketColor.onSurface)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            } else if short {
                 HStack(spacing: 12) {
                     PocketIconTile(systemImage: "bicycle", size: 40)
                     VStack(alignment: .leading, spacing: 2) {
@@ -1206,9 +1245,7 @@ private struct YouBikeCard: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(PocketColor.onSurface)
                             .lineLimit(1)
-                        // The narrow layout drops the detail line, except a suspension notice that changes what the numbers mean.
                         Text(wide ? "可借 \(station.bikesText) · 可還 \(station.docksText) · \(station.detailText)"
-                            : station.detailText.contains("暫停") ? station.detailText
                             : "可借 \(station.bikesText) · 可還 \(station.docksText)")
                             .font(.caption)
                             .monospacedDigit()
@@ -1249,6 +1286,7 @@ private struct YouBikeCard: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("YouBike \(station.name)，可借 \(station.bikesText) 輛，可還 \(station.docksText) 格")
+        .accessibilityLabel(station.detailText == "暫停營運" ? "YouBike \(station.name)，暫停營運"
+            : "YouBike \(station.name)，可借 \(station.bikesText) 輛，可還 \(station.docksText) 格")
     }
 }

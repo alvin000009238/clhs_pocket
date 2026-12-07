@@ -57,6 +57,42 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(waitUntil { window.frame.height > window.frame.width }, "the window never rotated back to portrait")
     }
 
+    func testOnboardingKeepsAppearanceAndShowsNotificationConfirmation() {
+        launch(onboarded: false, session: "demo")
+        let next = app.buttons["onboarding-next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        next.tap()
+        let dark = app.buttons["onboarding-appearance-dark"]
+        XCTAssertTrue(dark.waitForExistence(timeout: 5))
+        dark.tap()
+        next.tap()
+        let allow = app.buttons["onboarding-notifications-allow"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 5))
+        allow.tap()
+        let proceed = app.buttons["onboarding-notifications-continue"]
+        XCTAssertTrue(proceed.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["已開啟通知"].exists)
+        proceed.tap()
+        XCTAssertTrue(app.buttons["onboarding-login"].waitForExistence(timeout: 5))
+        app.buttons["上一步"].tap()
+        XCTAssertTrue(proceed.waitForExistence(timeout: 5))
+        app.buttons["上一步"].tap()
+        XCTAssertTrue(dark.waitForExistence(timeout: 5))
+        XCTAssertTrue(dark.isSelected)
+    }
+
+    func testHomeClockDocksWhileScrolling() {
+        launch(onboarded: true, session: "demo")
+        let compactClock = app.staticTexts["home-compact-clock"]
+        let home = app.scrollViews.firstMatch
+        XCTAssertTrue(app.buttons["home-edit"].waitForExistence(timeout: 10))
+        XCTAssertFalse(compactClock.exists)
+        home.swipeUp()
+        XCTAssertTrue(compactClock.waitForExistence(timeout: 5))
+        home.swipeDown(velocity: .fast)
+        XCTAssertTrue(waitUntil { !compactClock.exists })
+    }
+
     func testGuestFirstShellAndFourIndependentStacks() {
         launch(onboarded: false, session: "guest")
         XCTAssertTrue(app.staticTexts["把校園生活放進口袋。"].waitForExistence(timeout: 10))

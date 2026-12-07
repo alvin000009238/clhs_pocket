@@ -28,8 +28,6 @@ struct DashboardEditorView: View {
                     }
                 } header: {
                     Text("首頁上的小工具")
-                } footer: {
-                    Text("長按拖曳可以調整順序，向左滑可移除。")
                 }
 
                 Section("新增小工具") {

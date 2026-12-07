@@ -61,7 +61,6 @@ struct HomeAlertPanel: View {
         .scaleEffect(1 - 0.16 * minimization, anchor: UnitPoint(x: 0.85, y: 0))
         .opacity(1 - minimization)
         .offset(y: -24 * minimization)
-        .frame(height: minimization > 0 ? nil : nil)
         .onAppear { expansion = collapsed ? 0 : 1 }
         .onChange(of: collapsed) { _, now in
             withAnimation(motion(.timingCurve(0.4, 0, 0.2, 1, duration: 0.28))) { expansion = now ? 0 : 1 }
@@ -133,9 +132,12 @@ struct HomeAlertPanel: View {
             }
             .onEnded { value in
                 let distance = value.translation.height
-                guard !scrollable || (atTop && distance > 0) else {
-                    dragExpansion = nil
-                    minimization = 0
+                guard abs(distance) > abs(value.translation.width),
+                      !scrollable || (atTop && distance > 0) else {
+                    withAnimation(motion(.snappy)) {
+                        dragExpansion = nil
+                        minimization = 0
+                    }
                     return
                 }
                 let canMinimize = collapsed || !hasStackControl

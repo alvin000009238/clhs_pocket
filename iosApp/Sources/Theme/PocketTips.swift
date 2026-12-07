@@ -2,13 +2,12 @@ import SwiftUI
 import TipKit
 
 enum PocketTip: String, Tip {
-    case homeEdit, trendPoint, announcementSwipe, scheduleWeek
+    case trendPoint, announcementSwipe, scheduleWeek
 
     var id: String { rawValue }
 
     var title: Text {
         switch self {
-        case .homeEdit: Text("長按問候語編輯首頁")
         case .trendPoint: Text("點一下圖上的資料點查看明細")
         case .announcementSwipe: Text("滑動公告即可置頂或標為已讀")
         case .scheduleWeek: Text("長按週次箭頭選擇週次")

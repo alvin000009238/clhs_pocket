@@ -129,6 +129,7 @@ final class AppModel {
         return storedClock
     }
     var selectedTab: PocketTab
+    private(set) var homeReselection = 0
     var paths: [PocketTab: [PocketRoute]] = [:]
     var showingPersonal = false
 
@@ -650,6 +651,7 @@ final class AppModel {
     /// Selecting the active tab again returns its own stack to the root.
     func select(_ tab: PocketTab) {
         if tab == selectedTab {
+            if tab == .home { homeReselection += 1 }
             paths[tab] = []
         } else {
             selectedTab = tab
