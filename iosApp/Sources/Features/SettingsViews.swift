@@ -55,14 +55,16 @@ struct NotificationPermissionHelp: View {
     }
 }
 
-/// The one notifications page: permission, items, Live Activity and (in demo mode) test alerts.
-/// Every control writes `PlatformSettings` and asks the platform coordinator to re-plan.
+/// General and course-only settings share the system permission and scheduling owner.
 struct NotificationSettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var settings = PlatformSettings.shared
     @State private var permissionDenied = false
     @State private var requestingPermission = false
+    @State private var permissionLoaded = false
+    @State private var courseToggleFeedback = false
+    var courseOnly = false
 
     private func binding(_ keyPath: ReferenceWritableKeyPath<PlatformSettings, Bool>) -> Binding<Bool> {
         Binding(
@@ -75,21 +77,22 @@ struct NotificationSettingsView: View {
         )
     }
 
-    private var itemsEnabled: Bool { settings.notificationsEnabled && !permissionDenied }
+    private var itemsEnabled: Bool { permissionLoaded && settings.notificationsEnabled && !permissionDenied }
 
     private func checkSystemPermission() async {
         let denied = await PocketNotificationPermission.isDenied(demo: model.dataSource.isDemo)
         guard !Task.isCancelled else { return }
         permissionDenied = denied
+        permissionLoaded = true
     }
 
     var body: some View {
-        SettingsForm(title: "通知") {
+        SettingsForm(title: courseOnly ? "課程提醒" : "通知") {
             Section {
                 Toggle("允許通知", isOn: Binding(
                     get: { itemsEnabled },
                     set: { wanted in
-                        guard !permissionDenied, !requestingPermission else { return }
+                        guard permissionLoaded, !permissionDenied, !requestingPermission else { return }
                         guard wanted else {
                             settings.notificationsEnabled = false
                             model.platformSettingsChanged()
@@ -104,47 +107,43 @@ struct NotificationSettingsView: View {
                     }
                 ))
                 .accessibilityIdentifier("notifications-master")
-                .disabled(permissionDenied || requestingPermission)
+                .disabled(!permissionLoaded || permissionDenied || requestingPermission)
                 if permissionDenied {
                     NotificationPermissionHelp()
                 }
             }
-            Section("通知項目") {
-                Toggle(isOn: binding(\.courseReminders)) { row("上課前提醒", "上課前 5 分鐘") }
-                    .accessibilityIdentifier("notifications-course")
-                Toggle(isOn: binding(\.gradeUpdates)) { row("成績更新", "不顯示分數與排名") }
-                    .accessibilityIdentifier("notifications-grades")
-                Toggle(isOn: binding(\.announcements)) { row("學校公告", nil) }
-                    .accessibilityIdentifier("notifications-announcements")
-                NavigationLink {
-                    AnnouncementReminderView()
-                } label: {
-                    LabeledContent("公告提醒設定", value: "單位與檢查頻率")
+            Section(courseOnly ? "通知" : "通知項目") {
+                courseToggle
+                if !courseOnly {
+                    Toggle(isOn: binding(\.gradeUpdates)) { row("成績更新", "不顯示分數與排名") }
+                        .accessibilityIdentifier("notifications-grades")
+                    Toggle(isOn: binding(\.announcements)) { row("學校公告", nil) }
+                        .accessibilityIdentifier("notifications-announcements")
+                    NavigationLink {
+                        AnnouncementReminderView()
+                    } label: {
+                        LabeledContent("公告提醒設定", value: "單位與檢查頻率")
+                    }
+                    .accessibilityIdentifier("settings-announcement-reminders")
                 }
-                .accessibilityIdentifier("settings-announcement-reminders")
             }
             .disabled(!itemsEnabled)
             Section {
-                Toggle(isOn: Binding(
-                    get: { settings.liveActivity },
-                    set: {
-                        settings.liveActivity = $0
-                        model.platformSettingsChanged()
-                    }
-                )) { row("即時動態", "在鎖定畫面與動態島顯示目前課程") }
-                    .accessibilityIdentifier("live-activity-toggle")
-                NavigationLink {
-                    BackgroundPauseView()
-                } label: {
-                    LabeledContent("安靜時段") {
-                        Text(settings.pauseEnabled ? "\(SettingsFormat.time(settings.pauseStartMinute)) – \(SettingsFormat.time(settings.pauseEndMinute))" : "未啟用")
-                            .monospacedDigit()
+                liveActivityToggle
+                if !courseOnly {
+                    NavigationLink {
+                        BackgroundPauseView()
+                    } label: {
+                        LabeledContent("安靜時段") {
+                            Text(settings.pauseEnabled ? "\(SettingsFormat.time(settings.pauseStartMinute)) – \(SettingsFormat.time(settings.pauseEndMinute))" : "未啟用")
+                                .monospacedDigit()
+                        }
                     }
                 }
             } header: {
-                Text("動態與時段")
+                if !courseOnly { Text("動態與時段") }
             }
-            if model.dataSource.isDemo, itemsEnabled {
+            if !courseOnly, model.dataSource.isDemo, itemsEnabled {
                 Section("示範") {
                     Menu {
                         ForEach(PocketPlatformCoordinator.DemoAlert.allCases) { alert in
@@ -162,6 +161,35 @@ struct NotificationSettingsView: View {
             guard scenePhase == .active else { return }
             await checkSystemPermission()
         }
+    }
+
+    private var courseToggle: some View {
+        Toggle(isOn: Binding(
+            get: { itemsEnabled && settings.courseReminders },
+            set: { wanted in
+                guard itemsEnabled, wanted != settings.courseReminders else { return }
+                settings.courseReminders = wanted
+                courseToggleFeedback.toggle()
+                model.platformSettingsChanged()
+            }
+        )) {
+            row("課前提醒", "上課前 5 分鐘通知")
+        }
+        .sensoryFeedback(.selection, trigger: courseToggleFeedback)
+        .accessibilityIdentifier("notifications-course")
+    }
+
+    private var liveActivityToggle: some View {
+        Toggle(isOn: Binding(
+            get: { settings.liveActivity },
+            set: {
+                settings.liveActivity = $0
+                model.platformSettingsChanged()
+            }
+        )) {
+            row("即時動態", "在鎖定畫面與動態島顯示目前課程")
+        }
+        .accessibilityIdentifier("live-activity-toggle")
     }
 
     private func row(_ title: String, _ detail: String?) -> some View {

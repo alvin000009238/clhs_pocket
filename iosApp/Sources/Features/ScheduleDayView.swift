@@ -2,13 +2,14 @@ import PocketShared
 import SwiftUI
 
 /// Android's 單日 schedule: weekday chips above one page per weekday, swiped sideways, each a
-/// list of periods with time, teacher and room. Free periods keep their row so times line up.
+/// list of scheduled periods with time, teacher and room.
 struct ScheduleDayView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let schedule: PocketSchedule
+    let clock: PocketClock
     @Binding var selectedDay: Int32?
-    let onSelect: (PocketScheduleCell) -> Void
+    let onSelect: (PocketScheduleCell, PocketPeriod) -> Void
 
     /// The weekday shown: the chosen one, else today, else the first school day.
     private var shownDay: Int32? {
@@ -18,12 +19,16 @@ struct ScheduleDayView: View {
     }
 
     var body: some View {
+        let cellsByDay = Dictionary(grouping: schedule.cells, by: \.dayOfWeek)
         VStack(alignment: .leading, spacing: 12) {
-            dayChips
+            dayChips(cellsByDay)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 0) {
                     ForEach(schedule.days, id: \.dayOfWeek) { day in
-                        ScheduleDayPage(schedule: schedule, day: day, onSelect: onSelect)
+                        ScheduleDayPage(
+                            day: day, periods: schedule.periods, cells: cellsByDay[day.dayOfWeek] ?? [],
+                            minuteOfDay: Int(clock.minuteOfDay), onSelect: onSelect
+                        )
                             .containerRelativeFrame(.horizontal)
                             .id(day.dayOfWeek)
                     }
@@ -35,15 +40,29 @@ struct ScheduleDayView: View {
             .scrollPosition(id: Binding(get: { shownDay }, set: { if let day = $0 { selectedDay = day } }))
             .accessibilityIdentifier("schedule-day-pages")
         }
-        .frame(maxWidth: sizeClass == .regular ? 760 : .infinity, alignment: .leading)
+        .frame(maxWidth: sizeClass == .regular ? 760 : .infinity)
+        .frame(maxWidth: .infinity)
         .sensoryFeedback(.selection, trigger: selectedDay)
     }
 
-    private var dayChips: some View {
+    private func dayChips(_ cellsByDay: [Int32: [PocketScheduleCell]]) -> some View {
+        ViewThatFits(in: .horizontal) {
+            chipRow(cellsByDay)
+            ScrollView(.horizontal) {
+                chipRow(cellsByDay)
+                    .scrollTargetLayout()
+            }
+            .scrollPosition(id: Binding(get: { shownDay }, set: { _ in }))
+            .defaultScrollAnchor(.center, for: .alignment)
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private func chipRow(_ cellsByDay: [Int32: [PocketScheduleCell]]) -> some View {
         HStack(spacing: 6) {
             ForEach(schedule.days, id: \.dayOfWeek) { day in
                 let selected = day.dayOfWeek == shownDay
-                let changed = schedule.cells.contains { $0.dayOfWeek == day.dayOfWeek && $0.change != .none }
+                let changed = cellsByDay[day.dayOfWeek]?.contains { $0.change != .none } ?? false
                 Button {
                     if reduceMotion { selectedDay = day.dayOfWeek } else {
                         withAnimation(.snappy) { selectedDay = day.dayOfWeek }
@@ -51,7 +70,7 @@ struct ScheduleDayView: View {
                 } label: {
                     ScheduleDayChip(day: day, selected: selected, changed: changed, showsDate: schedule.scope == .currentWeek)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SchedulePressStyle())
                 .accessibilityLabel(chipLabel(day, changed: changed))
                 .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
                 .accessibilityIdentifier("schedule-day-\(day.dayOfWeek)")
@@ -74,6 +93,7 @@ private struct ScheduleDayChip: View {
     let changed: Bool
     let showsDate: Bool
     @ScaledMetric(relativeTo: .subheadline) private var minHeight: CGFloat = 56
+    @ScaledMetric(relativeTo: .subheadline) private var minWidth: CGFloat = 44
 
     /// "11/18" → "18"; the weekday is above it.
     private var dayNumber: String {
@@ -96,8 +116,7 @@ private struct ScheduleDayChip: View {
                 .frame(width: 5, height: 5)
         }
         .lineLimit(1)
-        .minimumScaleFactor(0.7)
-        .frame(maxWidth: .infinity, minHeight: minHeight)
+        .frame(minWidth: minWidth, maxWidth: .infinity, minHeight: minHeight)
         .background(selected ? PocketColor.primaryContainer : PocketColor.surfaceLow, in: ScheduleShape.tile)
         .overlay {
             if day.isToday { ScheduleShape.tile.strokeBorder(PocketColor.primary, lineWidth: 1.5) }
@@ -106,52 +125,48 @@ private struct ScheduleDayChip: View {
     }
 }
 
-/// One weekday: every period in order, with 午休 after the fourth.
+/// One weekday: list consecutive lessons as separate periods, unlike the merged week board.
 private struct ScheduleDayPage: View {
-    let schedule: PocketSchedule
     let day: PocketScheduleDay
-    let onSelect: (PocketScheduleCell) -> Void
+    let periods: [PocketPeriod]
+    let cells: [PocketScheduleCell]
+    let minuteOfDay: Int
+    let onSelect: (PocketScheduleCell, PocketPeriod) -> Void
 
     private struct Row: Identifiable {
-        let id: String
         let period: PocketPeriod
-        let lastPeriod: PocketPeriod
-        let cell: PocketScheduleCell?
+        let cell: PocketScheduleCell
+        var id: Int32 { period.number }
     }
 
-    /// A lesson spanning periods takes one row from its first to its last period.
     private var rows: [Row] {
-        let periods = schedule.periods
-        let cells = schedule.cells.filter { $0.dayOfWeek == day.dayOfWeek }
-        var result: [Row] = []
-        var index = 0
-        while index < periods.count {
-            let period = periods[index]
-            if let cell = cells.first(where: { $0.period == period.number }) {
-                let last = min(index + max(Int(cell.span), 1), periods.count) - 1
-                result.append(Row(id: "cell-\(cell.id)", period: period, lastPeriod: periods[last], cell: cell))
-                index = last + 1
-            } else {
-                result.append(Row(id: "free-\(period.number)", period: period, lastPeriod: period, cell: nil))
-                index += 1
+        let periodByNumber = Dictionary(uniqueKeysWithValues: periods.map { ($0.number, $0) })
+        return cells.flatMap { cell in
+            (cell.period..<(cell.period + cell.span)).compactMap { number in
+                periodByNumber[number].map { Row(period: $0, cell: cell) }
             }
-        }
-        return result
+        }.sorted { $0.period.number < $1.period.number }
     }
 
     var body: some View {
         let rows = rows
-        VStack(spacing: 6) {
-            if schedule.cells.contains(where: { $0.dayOfWeek == day.dayOfWeek }) {
-                ForEach(rows) { row in
-                    ScheduleDayRow(period: row.period, lastPeriod: row.lastPeriod, cell: row.cell, onSelect: onSelect)
-                    if row.lastPeriod.number == 4, row.id != rows.last?.id {
+        VStack(spacing: 4) {
+            if !rows.isEmpty {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    ScheduleDayRow(period: row.period, cell: row.cell,
+                                   minuteOfDay: day.isToday ? minuteOfDay : nil, onSelect: onSelect)
+                    if index + 1 < rows.count, row.period.number <= 4, rows[index + 1].period.number >= 5 {
                         lunch
                     }
                 }
             } else {
-                ContentUnavailableView("這天沒有課", systemImage: "sun.max")
-                    .frame(minHeight: 220)
+                VStack(spacing: 6) {
+                    Text("當日無課程").font(.headline)
+                    Text("可選擇其他日期查看課表").foregroundStyle(PocketColor.onSurfaceVariant)
+                }
+                .multilineTextAlignment(.center)
+                .padding(16)
+                .frame(maxWidth: .infinity, minHeight: 120)
             }
         }
         .padding(ScheduleShape.inset)
@@ -163,48 +178,53 @@ private struct ScheduleDayPage: View {
     private var lunch: some View {
         HStack(spacing: 8) {
             Rectangle().fill(PocketColor.outline).frame(height: 1)
-            Text("午休")
+            Text("午休 12:00–13:00")
                 .font(.caption.weight(.medium))
+                .monospacedDigit()
                 .foregroundStyle(PocketColor.onSurfaceVariant)
                 .fixedSize()
             Rectangle().fill(PocketColor.outline).frame(height: 1)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
-        .accessibilityHidden(true)
     }
 }
 
 private struct ScheduleDayRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let period: PocketPeriod
-    let lastPeriod: PocketPeriod
-    let cell: PocketScheduleCell?
-    let onSelect: (PocketScheduleCell) -> Void
+    let cell: PocketScheduleCell
+    let minuteOfDay: Int?
+    let onSelect: (PocketScheduleCell, PocketPeriod) -> Void
     @ScaledMetric(relativeTo: .body) private var timeWidth: CGFloat = 36
 
     private var periodText: String {
-        lastPeriod.number == period.number ? "第 \(period.number) 節" : "第 \(period.number)–\(lastPeriod.number) 節"
+        "第 \(period.number) 節"
     }
 
     private var timeText: String {
-        let end = lastPeriod.end.isEmpty ? period.end : lastPeriod.end
-        return [period.start, end].filter { !$0.isEmpty }.joined(separator: "–")
+        [period.start, period.end].filter { !$0.isEmpty }.joined(separator: "–")
+    }
+
+    private var status: PocketCellStatus {
+        guard let minuteOfDay, cell.span > 1, cell.change != .cancelled else { return cell.status }
+        func minutes(_ time: String) -> Int? {
+            let parts = time.split(separator: ":")
+            guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]) else { return nil }
+            return hour * 60 + minute
+        }
+        guard let start = minutes(period.start), let end = minutes(period.end) else { return .normal }
+        if minuteOfDay >= end { return .ended }
+        return minuteOfDay >= start ? .current : .normal
     }
 
     var body: some View {
-        if let cell {
-            Button { onSelect(cell) } label: { content(cell) }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(accessibilityText(cell))
-                .accessibilityAddTraits(.isButton)
-                .accessibilityIdentifier("schedule-day-row-\(cell.id)")
-        } else {
-            freeRow
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(periodText)，\(timeText)，空堂")
-        }
+        Button { onSelect(cell, period) } label: { content }
+            .buttonStyle(SchedulePressStyle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accessibilityText)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("schedule-day-row-\(cell.dayOfWeek)-\(period.number)")
     }
 
     @ViewBuilder
@@ -212,7 +232,7 @@ private struct ScheduleDayRow: View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 1))
         layout {
-            Text(lastPeriod.number == period.number ? "\(period.number)" : "\(period.number)–\(lastPeriod.number)")
+            Text("\(period.number)")
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(PocketColor.onSurface)
             // The row's trailing edge has the full time; at accessibility sizes it moves here.
@@ -226,11 +246,11 @@ private struct ScheduleDayRow: View {
         .frame(width: typeSize.isAccessibilitySize ? nil : timeWidth, alignment: .leading)
     }
 
-    private func content(_ cell: PocketScheduleCell) -> some View {
-        let isCurrent = cell.status == .current
+    private var content: some View {
+        let isCurrent = status == .current
         let isCancelled = cell.change == .cancelled
         let isChanged = cell.change != .none
-        let dimmed = cell.status == .ended || isCancelled
+        let dimmed = status == .ended
         let fill = isChanged ? PocketColor.tertiaryContainer : isCurrent ? PocketColor.primaryContainer : ScheduleShape.lessonFill
         let ink = isChanged ? PocketColor.onTertiaryContainer : isCurrent ? PocketColor.onPrimaryContainer : PocketColor.onSurface
         let detail = [cell.teacher, cell.classroom].filter { !$0.isEmpty }.joined(separator: " · ")
@@ -245,7 +265,9 @@ private struct ScheduleDayRow: View {
                     .frame(minHeight: 28)
                     .opacity(dimmed ? 0.45 : 1)
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
+                    let titleLayout = typeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
+                    titleLayout {
                         Text(cell.subject)
                             .font(.body.weight(.semibold))
                             .strikethrough(isCancelled)
@@ -253,7 +275,7 @@ private struct ScheduleDayRow: View {
                         if isCurrent {
                             Text("上課中")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(PocketColor.primary)
+                                .foregroundStyle(ink)
                         }
                     }
                     if !detail.isEmpty {
@@ -277,36 +299,22 @@ private struct ScheduleDayRow: View {
                 }
             }
         }
-        .opacity(dimmed ? 0.6 : 1)
+        .fixedSize(horizontal: false, vertical: true)
+        .opacity(dimmed ? 0.65 : 1)
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-        .background(fill.opacity(dimmed ? 0.6 : 1), in: ScheduleShape.tile)
+        .background(fill, in: ScheduleShape.tile)
         .overlay {
             if isCurrent { ScheduleShape.tile.strokeBorder(PocketColor.primary, lineWidth: 2) }
         }
         .contentShape(ScheduleShape.tile)
     }
 
-    private var freeRow: some View {
-        HStack(spacing: 12) {
-            times
-            Text("空堂")
-                .font(.subheadline)
-                .foregroundStyle(PocketColor.onSurfaceVariant)
-            Spacer(minLength: 0)
-            if !typeSize.isAccessibilitySize {
-                Text(timeText).font(.caption).monospacedDigit().foregroundStyle(PocketColor.onSurfaceVariant)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-    }
-
-    private func accessibilityText(_ cell: PocketScheduleCell) -> String {
+    private var accessibilityText: String {
         var parts = [periodText, timeText, cell.subject, cell.teacher, cell.classroom]
-        if cell.status == .current { parts.append("上課中") }
+        if status == .current { parts.append("上課中") }
+        if status == .ended { parts.append("已下課") }
         if !cell.changeNote.isEmpty { parts.append(cell.changeNote) }
         return parts.filter { !$0.isEmpty }.joined(separator: "，")
     }
