@@ -568,13 +568,20 @@ private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
 /// non-persistent and cleared when they close); this also empties the default store and the shared
 /// cookie storage so that no school cookie can survive anywhere in the app's web state.
 final class SchoolWebDataCleaner: NSObject, WebDataCleaner, @unchecked Sendable {
+    private let cookies: SchoolWebCookies
+
+    init(cookies: SchoolWebCookies = SchoolWebCookies()) {
+        self.cookies = cookies
+    }
+
     func clear(completion: @escaping (KotlinBoolean) -> Void) {
         nonisolated(unsafe) let completion = completion
         Task { @MainActor in
             HTTPCookieStorage.shared.removeCookies(since: .distantPast)
             let active = await SchoolWebCoordinator.clearActiveViews()
             let persistent = await SchoolWebCoordinator.clear(.default())
-            completion(KotlinBoolean(bool: active && persistent && (HTTPCookieStorage.shared.cookies ?? []).isEmpty))
+            let keychainCleared = (try? cookies.clear()) != nil
+            completion(KotlinBoolean(bool: active && persistent && keychainCleared && (HTTPCookieStorage.shared.cookies ?? []).isEmpty))
         }
     }
 }

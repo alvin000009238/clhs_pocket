@@ -1,5 +1,6 @@
 @preconcurrency import PocketShared
 import SwiftUI
+import Security
 import WebKit
 import XCTest
 @testable import CLHSPocket
@@ -286,6 +287,31 @@ final class AppLockControllerTests: XCTestCase {
 }
 
 final class SchoolWebPolicyTests: XCTestCase {
+    @MainActor
+    func testWebDataCleanerDeletesStoredCookiesAndReportsKeychainFailure() async throws {
+        let keychain = KeychainStore(service: UUID().uuidString)
+        let cookies = SchoolWebCookies(keychain: keychain)
+        defer { try? cookies.clear() }
+        let cookie = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "session", .value: "demo", .domain: "shcloud2.k12ea.gov.tw", .path: "/",
+        ]))
+        try cookies.save([cookie], authorization: "demo")
+        XCTAssertEqual(cookies.load(authorization: "demo").count, 1)
+        let cleaner = SchoolWebDataCleaner(cookies: cookies)
+        let cleared: Bool = await withCheckedContinuation { continuation in
+            cleaner.clear { continuation.resume(returning: $0.boolValue) }
+        }
+        XCTAssertTrue(cleared)
+        XCTAssertTrue(cookies.load(authorization: "demo").isEmpty)
+
+        let failing = SchoolWebDataCleaner(cookies: SchoolWebCookies(keychain: KeychainStore(
+            operations: KeychainOperations(delete: { _ in errSecInteractionNotAllowed })
+        )))
+        let failure: Bool = await withCheckedContinuation { continuation in
+            failing.clear { continuation.resume(returning: $0.boolValue) }
+        }
+        XCTAssertFalse(failure)
+    }
     @MainActor
     func testWebViewTeardownDisablesLateInjectionAndWaitsForCookieRemoval() async throws {
         let coordinator = SchoolWebCoordinator(page: .constant(SchoolWebPageState()), onLogin: nil, onAuthenticationExpired: nil)
