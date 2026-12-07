@@ -143,6 +143,7 @@ final class AppModel {
     }
     var selectedTab: PocketTab
     private(set) var homeReselection = 0
+    private(set) var didFinishStartup = false
     var paths: [PocketTab: [PocketRoute]] = [:]
     private(set) var gradesRootReselection = 0
     private(set) var scheduleReselection = 0
@@ -532,8 +533,6 @@ final class AppModel {
         }
         // With storage unavailable the widget and reminders keep what they have; no demo lessons.
         accountError = storageFailure
-        usage.record(.appOpen)
-        usage.record(UsageMetric(tab: selectedTab))
     }
 
     func prepareUnlockedData() async {
@@ -558,6 +557,14 @@ final class AppModel {
                 dashboardLayout = dashboard.addPersonalCountdown(layout: dashboardLayout, eventId: id)
             }
         }
+    }
+
+    func finishStartup() {
+        guard !didFinishStartup else { return }
+        PocketTip.configure()
+        usage.record(.appOpen)
+        usage.record(UsageMetric(tab: selectedTab))
+        didFinishStartup = true
     }
 
     var sharedWeatherSource: WeatherSource { weatherSource == "cwa" ? .cwa : .openMeteo }
@@ -692,12 +699,34 @@ final class AppModel {
             .first(where: { $0.id == id })?.config() is OverviewWidgetConfigPersonalEvent
     }
 
+    private struct WidgetInputs: Equatable {
+        let layout: String
+        let columns: Int
+        let clock: PocketClock
+        let session: PocketSession
+        let signedIn: Bool
+        let revision: Int?
+        let unread: Set<String>
+        let bookmarks: Set<String>
+        let events: [PersonalCalendarEvent]
+    }
+
+    @ObservationIgnored private var widgetCache: (WidgetInputs, [PocketWidget])?
+
     func widgets(columns: Int, layout: String? = nil) -> [PocketWidget] {
-        if layout == nil { PocketDashboard.shared.setPersonalEvents(events: personalCalendar.events.map(\.shared)) }
-        return PocketDashboard.shared.widgets(
-            layout: layout ?? dashboardDraft ?? dashboardLayout, columns: Int32(columns), clock: clock, signedIn: isSignedIn,
-            unreadIds: unreadAnnouncementIds, bookmarkedIds: bookmarkedAnnouncementIds
+        let inputs = WidgetInputs(
+            layout: layout ?? dashboardDraft ?? dashboardLayout, columns: columns, clock: clock,
+            session: session, signedIn: isSignedIn, revision: live?.revision, unread: unreadAnnouncementIds,
+            bookmarks: bookmarkedAnnouncementIds, events: personalCalendar.events
         )
+        if layout == nil, let (cached, widgets) = widgetCache, cached == inputs { return widgets }
+        PocketDashboard.shared.setPersonalEvents(events: inputs.events.map(\.shared))
+        let widgets = PocketDashboard.shared.widgets(
+            layout: inputs.layout, columns: Int32(columns), clock: inputs.clock, signedIn: inputs.signedIn,
+            unreadIds: inputs.unread, bookmarkedIds: inputs.bookmarks
+        )
+        if layout == nil { widgetCache = (inputs, widgets) }
+        return widgets
     }
 
     /// The current time on the school's clock.

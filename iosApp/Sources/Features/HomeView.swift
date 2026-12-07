@@ -10,12 +10,12 @@ struct HomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var width: CGFloat = 0
+    @State private var columns = 4
     @State private var editing: PocketWidget?
     @State private var isEditingInPlace = false
     @State private var dropTarget: String?
     @State private var widgetFrames: [String: CGRect] = [:]
     @State private var drag: HomeWidgetDrag?
-    @State private var scrollOffset: CGFloat = 0
     @State private var scrollAnchor = HomeScrollAnchor.Reference()
     @State private var refreshes = 0
     @State private var dateHeaderVisible = true
@@ -24,9 +24,9 @@ struct HomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Column count comes from the shared layout engine so breakpoints match Android.
-    private var columns: Int {
-        guard width > 0 else { return 4 }
-        return Int(PocketDashboard.shared.columns(widthPoints: Double(width), fontScale: typeSize.pocketFontScale))
+    private struct ColumnInputs: Equatable {
+        let width: CGFloat
+        let typeSize: DynamicTypeSize
     }
 
     var body: some View {
@@ -74,11 +74,17 @@ struct HomeView: View {
             .background { HomeScrollAnchor(reference: scrollAnchor).allowsHitTesting(false) }
         }
         .coordinateSpace(.named("home-viewport"))
+        .onChange(of: ColumnInputs(width: width, typeSize: typeSize), initial: true) { _, input in
+            columns = input.width > 0
+                ? Int(PocketDashboard.shared.columns(widthPoints: Double(input.width), fontScale: input.typeSize.pocketFontScale))
+                : 4
+        }
         .scrollPosition($homeScroll)
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             geometry.contentOffset.y + geometry.contentInsets.top
         } action: { _, offset in
-            scrollOffset = offset
+            scrollAnchor.offset = offset
+            guard drag != nil else { return }
             reorderDraggedWidget()
         }
         .task(id: drag?.id) {
@@ -208,7 +214,7 @@ struct HomeView: View {
                 return packed.map { (id: $0.id, placement: $0.gridPlacement) }
             }
             drag = HomeWidgetDrag(
-                id: widget.id, index: index, initialScroll: scrollOffset,
+                id: widget.id, index: index, initialScroll: scrollAnchor.offset,
                 start: frame.center, startPointer: pointer, pointer: pointer, windowPoint: windowPoint,
                 slots: HomeWidgetDragSlots(id: widget.id, originIndex: index, candidates: candidates)
             )
@@ -225,7 +231,7 @@ struct HomeView: View {
     }
 
     private func reorderDraggedWidget() {
-        guard let target = drag?.reorder(at: scrollOffset),
+        guard let target = drag?.reorder(at: scrollAnchor.offset),
               let id = drag?.id else { return }
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
             model.editDashboard { $0.move(layout: $1, id: id, index: Int32(target)) }
@@ -448,6 +454,7 @@ private struct HomeScrollAnchor: UIViewRepresentable {
     @MainActor
     final class Reference {
         weak var view: UIView?
+        var offset: CGFloat = 0
 
         var scrollView: UIScrollView? {
             var ancestor = view?.superview

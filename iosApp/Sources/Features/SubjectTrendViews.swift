@@ -927,7 +927,7 @@ private struct TrendExportSheet: View {
                     }
                 }
             }
-            .task(id: "\(pdf)-\(retry)") { render() }
+            .task(id: "\(pdf)-\(retry)") { await render(pdf: pdf) }
         }
         .onDisappear {
             for file in files.values {
@@ -938,8 +938,10 @@ private struct TrendExportSheet: View {
         }
     }
 
-    @MainActor private func render() {
-        guard !Task.isCancelled, !model.lock.isLocked, model.isSignedIn, files[pdf] == nil else { return }
+    @MainActor private func render(pdf: Bool) async {
+        guard !Task.isCancelled, !model.lock.isLocked, !model.hasPendingCleanup, model.isSignedIn, files[pdf] == nil else { return }
+        let generation = model.lock.generation
+        let session = model.session
         let page = TrendExportPage(export: export, chart: chart)
             .environment(\.colorScheme, .light)
             .dynamicTypeSize(.large)
@@ -949,7 +951,7 @@ private struct TrendExportSheet: View {
         do {
             if preview == nil { preview = renderer.uiImage }
             guard let preview else { throw CocoaError(.fileWriteUnknown) }
-            let data: Data
+            let document: Data?
             if pdf {
                 var rendered = false
                 let buffer = NSMutableData()
@@ -964,14 +966,21 @@ private struct TrendExportSheet: View {
                     rendered = true
                 }
                 guard rendered else { throw CocoaError(.fileWriteUnknown) }
-                data = buffer as Data
+                document = buffer as Data
             } else {
-                guard let png = preview.pngData() else { throw CocoaError(.fileWriteUnknown) }
-                data = png
+                document = nil
             }
+            let data = try await Task.detached(priority: .userInitiated) {
+                guard let data = document ?? preview.pngData() else { throw CocoaError(.fileWriteUnknown) }
+                return data
+            }.value
+            try Task.checkCancellation()
+            guard model.lock.generation == generation, !model.lock.isLocked, model.isSignedIn,
+                  model.session == session, !model.hasPendingCleanup else { return }
             files[pdf] = try model.privateExports.write(pdf ? export.pdfFilename : export.pngFilename, data: data)
             failedFormat = nil
         } catch {
+            guard !Task.isCancelled else { return }
             failedFormat = pdf
             PocketVoiceOver.announce("無法匯出圖表，請再試一次。")
         }

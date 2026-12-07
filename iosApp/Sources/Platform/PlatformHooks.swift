@@ -28,8 +28,8 @@ private struct PocketPlatformHook: ViewModifier {
             .onChange(of: model.lock.generation, initial: true) { _, _ in
                 PocketPlatformCoordinator.shared.updateSurfacePrivacy(restricted: model.lock.isEnabled || model.lock.isLocked || model.hasPendingCleanup)
             }
-            .task(id: SpotlightTrigger(visible: scenePhase == .active && !model.lock.isLocked, calendar: model.calendarItems)) {
-                guard scenePhase == .active, !model.lock.isLocked, !model.hasPendingCleanup else { return }
+            .task(id: model.didFinishStartup && scenePhase == .active && !model.lock.isLocked && !model.hasPendingCleanup ? model.calendarItems : nil) {
+                guard model.didFinishStartup, scenePhase == .active, !model.lock.isLocked, !model.hasPendingCleanup else { return }
                 PocketSpotlight.replace(.screens, with: PocketSpotlight.screens)
                 PocketSpotlight.replace(.calendar, with: PocketSpotlight.calendarEntries(model.calendarItems, now: model.now))
             }
@@ -40,11 +40,11 @@ private struct PocketPlatformHook: ViewModifier {
             // the timetable the snapshot is built from arrives or changes.
             .onChange(of: model.lock.isLocked) { PocketPlatformCoordinator.shared.flushPendingLink() }
             .task(id: RefreshTrigger(
-                active: scenePhase == .active, signedIn: model.isSignedIn, schedule: model.live?.scheduleRevision ?? 0,
+                ready: model.didFinishStartup, active: scenePhase == .active, signedIn: model.isSignedIn, schedule: model.live?.scheduleRevision ?? 0,
                 locked: model.lock.isLocked, cleanupPending: model.hasPendingCleanup, restored: model.live?.restoreSettled ?? true,
                 authorization: model.account?.session?.authorizationId
             )) {
-                guard !model.hasPendingCleanup else { return }
+                guard model.didFinishStartup, !model.hasPendingCleanup else { return }
                 guard scenePhase == .active else {
                     PocketPlatformCoordinator.shared.scheduleBackgroundRefresh()
                     return
@@ -63,6 +63,7 @@ private struct PocketPlatformHook: ViewModifier {
     }
 
     private struct RefreshTrigger: Equatable {
+        let ready: Bool
         let active: Bool
         let signedIn: Bool
         let schedule: Int
@@ -71,9 +72,4 @@ private struct PocketPlatformHook: ViewModifier {
         let restored: Bool
         let authorization: String?
     }
-}
-
-private struct SpotlightTrigger: Equatable {
-    let visible: Bool
-    let calendar: [CalendarItem]
 }

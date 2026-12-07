@@ -85,6 +85,17 @@ struct ScheduleSnapshot: Codable, Equatable, Sendable {
 
     var validUntil: Date { Date(timeIntervalSince1970: Double(validUntilMillis) / 1000) }
 
+    func hasSameTimeline(as next: Self) -> Bool {
+        guard schemaVersion == next.schemaVersion, validUntilMillis == next.validUntilMillis,
+              weekLabel == next.weekLabel, lessons == next.lessons,
+              entries.dropFirst() == next.entries.dropFirst(),
+              let first = entries.first, let nextFirst = next.entries.first else { return self == next }
+        return first.epochDay == nextFirst.epochDay && first.phase == nextFirst.phase
+            && first.currentLessonId == nextFirst.currentLessonId && first.nextLessonId == nextFirst.nextLessonId
+            && first.atMillis == generatedAtMillis && nextFirst.atMillis == next.generatedAtMillis
+            && generatedAtMillis <= next.generatedAtMillis
+    }
+
     static func decode(_ data: Data) -> ScheduleSnapshot? {
         guard let snapshot = try? JSONDecoder().decode(ScheduleSnapshot.self, from: data),
               snapshot.schemaVersion == schemaVersion else { return nil }
@@ -311,11 +322,17 @@ struct ScheduleSnapshotStore: Sendable {
 
     /// Throws when the file exists but cannot be removed, so privacy cleanup
     /// is never reported as successful by mistake.
-    func clear() throws {
+    @discardableResult
+    func clear() throws -> Bool {
+        var removed = false
         var failure: Error?
         for url in [fileURL, authorityURL].compactMap({ $0 }) where FileManager.default.fileExists(atPath: url.path) {
-            do { try FileManager.default.removeItem(at: url) } catch { failure = error }
+            do {
+                try FileManager.default.removeItem(at: url)
+                removed = true
+            } catch { failure = error }
         }
         if let failure { throw failure }
+        return removed
     }
 }

@@ -7,7 +7,6 @@ struct CLHSPocketApp: App {
 
     init() {
         PocketFont.installNavigationFonts()
-        PocketTip.configure()
     }
 
     var body: some Scene {
@@ -27,6 +26,10 @@ struct CLHSPocketApp: App {
                 .environment(\.locale, Locale(identifier: "zh_Hant_TW"))
                 .pocketPlatform(model)
                 .pocketStatusBarInset()
+                .onAppear {
+                    guard !model.didFinishStartup else { return }
+                    DispatchQueue.main.async { model.finishStartup() }
+                }
         }
         .commands { PocketCommands(model: model) }
     }

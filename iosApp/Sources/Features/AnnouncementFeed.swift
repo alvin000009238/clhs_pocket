@@ -98,6 +98,8 @@ final class AnnouncementFeed {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var started = false
     @ObservationIgnored private var searchTask: Task<Void, Never>?
+    @ObservationIgnored private var searchRequest = 0
+    @ObservationIgnored private var debouncingSearch = false
 
     init(loader: AnnouncementPageLoading, unreadIds: @escaping () async -> Set<String> = { [] }) {
         self.loader = loader
@@ -207,14 +209,27 @@ final class AnnouncementFeed {
     /// Debounced, like typing into the Android search field.
     func search(_ text: String, debounce: Duration = .milliseconds(400)) {
         let query = PocketAnnouncementFeed.shared.normalizedQuery(query: text)
-        searchTask?.cancel()
-        guard query != searchQuery else { return }
+        guard query != searchQuery else {
+            if debouncingSearch { cancelSearch() }
+            return
+        }
+        cancelSearch()
+        let request = searchRequest
+        debouncingSearch = true
         searchTask = Task {
+            defer { if request == searchRequest { searchTask = nil } }
             try? await Task.sleep(for: debounce)
             guard !Task.isCancelled else { return }
-            searchTask = nil
+            debouncingSearch = false
             await searchImmediately(query)
         }
+    }
+
+    func cancelSearch() {
+        searchRequest += 1
+        debouncingSearch = false
+        searchTask?.cancel()
+        searchTask = nil
     }
 
     func searchImmediately(_ query: String) async {
@@ -284,7 +299,10 @@ final class AnnouncementFeed {
         isLoadingMore = false
         do {
             let page = try await loader.page(0, keyword: searchQuery, unitId: unitId, categoryId: categoryId)
-            guard current == generation else { return }
+            guard current == generation, !Task.isCancelled else {
+                if current == generation { isInitialLoading = false; isRefreshing = false }
+                return
+            }
             if let page { apply(page, appending: false) }
             if searchQuery.isEmpty, !hasFilters {
                 isRefreshing = false
@@ -292,8 +310,12 @@ final class AnnouncementFeed {
                 await revealUnread(generation: current)
             }
         } catch {
-            guard current == generation, !(error is CancellationError) else { return }
-            if keepsItems {
+            guard current == generation else { return }
+            if error is CancellationError || Task.isCancelled {
+                isInitialLoading = false
+                isRefreshing = false
+                return
+            } else if keepsItems {
                 noticeMessage = Self.refreshFailure
             } else {
                 errorMessage = searchQuery.isEmpty && !hasFilters ? Self.initialFailure : Self.searchFailure
@@ -312,7 +334,7 @@ final class AnnouncementFeed {
     /// footer retry, and loading further pages by scrolling still works afterwards.
     private func revealUnread(generation current: Int) async {
         let snapshot = await unreadIds()
-        guard current == generation else { return }
+        guard current == generation, !Task.isCancelled else { return }
         // The first page was ordered before the sync; re-sort with announcements it newly marked unread.
         listRevision += 1
         // A first page of pinned announcements only also reads on to the first ordinary one.
@@ -321,12 +343,12 @@ final class AnnouncementFeed {
         isLoadingMore = true
         defer { if current == generation { isLoadingMore = false } }
         for _ in 1..<Self.unreadLookupMaxPages {
-            guard current == generation, hasMore,
+            guard current == generation, !Task.isCancelled, hasMore,
                   !snapshot.isSubset(of: Set(items.map(\.id))) || onlyPinned() else { return }
             let all = PocketAnnouncementFeed.shared.ALL_ID
             do {
                 guard let page = try await loader.page(pageIndex + 1, keyword: "", unitId: all, categoryId: all),
-                      current == generation else { return }
+                      current == generation, !Task.isCancelled else { return }
                 apply(page, appending: true)
                 if page.announcements.isEmpty { return }
             } catch {

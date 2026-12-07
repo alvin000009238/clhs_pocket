@@ -159,7 +159,9 @@ def download_upstream_font(destination: Path) -> Path:
     return destination
 
 
-def subset_font(source_path: Path, output_path: Path, dry_run: bool = False) -> None:
+def subset_font(
+    source_path: Path, output_path: Path, dry_run: bool = False, ios: bool = False
+) -> None:
     android_app_dir = repo_root() / "android" / "app"
     with TTFont(source_path, recalcTimestamp=False) as source_font:
         source_cmap = set(source_font.getBestCmap().keys())
@@ -167,6 +169,13 @@ def subset_font(source_path: Path, output_path: Path, dry_run: bool = False) -> 
         horizontal_features = collect_horizontal_features(source_font)
 
     target_codepoints, app_supported = build_target_codepoints(android_app_dir, source_cmap)
+    if ios:
+        for root in ("iosApp/Sources", "iosApp/Widgets", "android/shared"):
+            for path in (repo_root() / root).rglob("*"):
+                if path.is_file() and path.suffix in (SCAN_EXTENSIONS | {".swift", ".strings", ".plist"}) and "build" not in path.relative_to(repo_root()).parts:
+                    app_supported.update(map(ord, path.read_text(encoding="utf-8", errors="ignore")))
+        app_supported &= source_cmap
+        target_codepoints |= app_supported
     print(
         f"Source: {source_path} ({source_path.stat().st_size:,} B, "
         f"{orig_glyphs:,} glyphs, {len(source_cmap):,} codepoints)"
@@ -234,17 +243,18 @@ def main() -> None:
         action="store_true",
         help="Print subset statistics without modifying files.",
     )
+    parser.add_argument("--ios", action="store_true", help="Also include iOS and shared source characters.")
     args = parser.parse_args()
 
     if args.download:
         with tempfile.TemporaryDirectory(prefix="huninn-upstream-") as temp_name:
             downloaded = download_upstream_font(Path(temp_name) / "Huninn-Regular.ttf")
-            subset_font(downloaded, args.output_font.resolve(), dry_run=args.dry_run)
+            subset_font(downloaded, args.output_font.resolve(), dry_run=args.dry_run, ios=args.ios)
     else:
         source_path = args.source_font.resolve()
         if not source_path.exists():
             raise SystemExit(f"Source font does not exist: {source_path}")
-        subset_font(source_path, args.output_font.resolve(), dry_run=args.dry_run)
+        subset_font(source_path, args.output_font.resolve(), dry_run=args.dry_run, ios=args.ios)
 
 
 if __name__ == "__main__":

@@ -172,6 +172,7 @@ final class PocketNotificationCenter {
     let scheduler: NotificationScheduling
     let capabilities: NotificationCapabilityStore
     private let defaults: UserDefaults
+    private var courseRequests: [String: (plan: PlannedNotification, token: String)] = [:]
     /// App Group copy of the pause for the Control Center toggle; nil in tests.
     private let pauseMirror: UserDefaults?
 
@@ -233,7 +234,7 @@ final class PocketNotificationCenter {
         capabilities.revoke(identifiers: paused)
     }
 
-    /// Replaces every pending course reminder with the current plan.
+    /// Reconciles the pending course reminders with the current plan.
     ///
     /// `isCurrent` is asked again after every suspension point: a sign-out
     /// that lands in the middle must not leave reminders behind.
@@ -245,20 +246,31 @@ final class PocketNotificationCenter {
         isCurrent: @MainActor () -> Bool = { true }
     ) async {
         let pending = await scheduler.pendingIdentifiers().filter { $0.hasPrefix(ReminderPlanningKt.COURSE_REMINDER_PREFIX) }
-        if !preservePending {
-            await scheduler.removePending(pending)
-            capabilities.revoke(identifiers: pending)
-        }
-        guard await scheduler.isAuthorized(), isCurrent() else { return }
-        let planned = PocketPlatform.shared.courseReminders(
+        let authorized = await scheduler.isAuthorized()
+        guard isCurrent() else { return }
+        let planned = authorized ? PocketPlatform.shared.courseReminders(
             snapshotJson: snapshotJSON, nowMillis: now.epochMillis, settings: settings,
             pausedUntilMillis: coursePausedUntilMillis
-        )
+        ) : []
+        let byID = Dictionary(planned.map { ($0.identifier, $0) }, uniquingKeysWith: { _, last in last })
+        let kept = Set(pending.filter { id in
+            if preservePending { return true }
+            guard let old = courseRequests[id], let next = byID[id],
+                  old.plan.fireAtMillis == next.fireAtMillis, old.plan.title == next.title,
+                  old.plan.body == next.body, old.plan.link == next.link else { return false }
+            return capabilities.isValid(old.token)
+        })
+        courseRequests = courseRequests.filter { kept.contains($0.key) }
+        let stale = pending.filter { !kept.contains($0) }
+        if !stale.isEmpty {
+            await scheduler.removePending(stale)
+            capabilities.revoke(identifiers: stale)
+        }
         var added: [String] = []
         var addedBefore: [(id: String, fireMillis: Int64)] = []
         for item in planned {
             guard isCurrent() else { break }
-            if preservePending, pending.contains(item.identifier) { continue }
+            guard !kept.contains(item.identifier) else { continue }
             // "暫停一日" can arrive between two adds; the plan predates it.
             let fireMillis = item.fireAtMillis?.int64Value ?? 0
             guard fireMillis >= coursePausedUntilMillis, let request = request(for: item) else { continue }
@@ -271,6 +283,7 @@ final class PocketNotificationCenter {
             }
             added.append(request.identifier)
             addedBefore.append((request.identifier, fireMillis))
+            courseRequests[request.identifier] = (item, request.capability)
         }
         // The last add may have raced a sign-out or a pause; withdraw what no longer belongs.
         let withdrawn = isCurrent()
@@ -279,6 +292,7 @@ final class PocketNotificationCenter {
         if !withdrawn.isEmpty {
             await scheduler.removePending(withdrawn)
             capabilities.revoke(identifiers: withdrawn)
+            for id in withdrawn { courseRequests.removeValue(forKey: id) }
         }
     }
 
@@ -316,6 +330,7 @@ final class PocketNotificationCenter {
     /// next (guest) check still reports what was published in between.
     func removeEverything() async {
         await scheduler.removeAll()
+        courseRequests.removeAll()
         capabilities.revokeAll()
         defaults.removeObject(forKey: Self.coursePausedUntilKey)
         mirrorPause(nil)

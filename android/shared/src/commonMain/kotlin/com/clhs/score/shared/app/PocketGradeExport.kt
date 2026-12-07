@@ -20,13 +20,20 @@ object PocketGradeExport {
     /** Exam keys of [examValues] whose reports are loaded; the others cannot be exported yet. */
     fun missing(examValues: List<String>): List<String> = examValues.filter { PocketGrades.report(it) == null }
 
-    fun csv(examValues: List<String>): String {
-        val reports = examValues.mapNotNull { key ->
+    class Snapshot internal constructor(
+        private val reports: List<Pair<String, GradeReport>>,
+    ) {
+        val count: Int get() = reports.size
+        fun csv(): String = buildCsv(reports)
+    }
+
+    fun snapshot(examValues: List<String>): Snapshot =
+        Snapshot(examValues.mapNotNull { key ->
             val exam = PocketData.current.locateExam(key)?.second ?: return@mapNotNull null
             PocketGrades.report(key)?.let { exam.text to it }
-        }
-        return buildCsv(reports)
-    }
+        })
+
+    fun csv(examValues: List<String>): String = snapshot(examValues).csv()
 
     internal fun buildCsv(reports: List<Pair<String, GradeReport>>): String = buildString {
         append(BOM)

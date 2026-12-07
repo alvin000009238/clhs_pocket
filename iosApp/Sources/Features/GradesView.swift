@@ -1,6 +1,6 @@
 import Charts
 import Accessibility
-import PocketShared
+@preconcurrency import PocketShared
 import SwiftUI
 
 struct GradesView: View {
@@ -658,6 +658,7 @@ private struct GradeExportSheet: View {
     let terms: [PocketGradeTerm]
     @State private var selection: Set<String>
     @State private var file: URL?
+    @State private var exportTask: Task<Void, Never>?
     @State private var working = false
     @State private var message: String?
 
@@ -690,7 +691,7 @@ private struct GradeExportSheet: View {
                             let isOn = selection.contains(exam.value)
                             Button {
                                 if isOn { selection.remove(exam.value) } else { selection.insert(exam.value) }
-                                file = nil
+                                removeFile()
                             } label: {
                                 HStack {
                                     Text(exam.text).foregroundStyle(PocketColor.onSurface)
@@ -712,7 +713,7 @@ private struct GradeExportSheet: View {
                             let keys = Set(term.exams.map(\.value))
                             Button(keys.isSubset(of: selection) ? "取消全選" : "全選") {
                                 if keys.isSubset(of: selection) { selection.subtract(keys) } else { selection.formUnion(keys) }
-                                file = nil
+                                removeFile()
                             }
                             .font(.footnote.weight(.semibold))
                             .textCase(nil)
@@ -728,7 +729,7 @@ private struct GradeExportSheet: View {
                     if working {
                         ProgressView()
                     } else {
-                        Button("匯出") { _ = model.privateExports.run { await export(generation: $0) } }
+                        Button("匯出") { exportTask = model.privateExports.run { await export(generation: $0) } }
                             .disabled(selection.isEmpty || file != nil)
                             .accessibilityIdentifier("export-confirm")
                     }
@@ -737,7 +738,10 @@ private struct GradeExportSheet: View {
         }
         .presentationDetents([.medium, .large])
         // The CSV holds grades; it only lives while it can be shared.
-        .onDisappear { removeFile() }
+        .onDisappear {
+            exportTask?.cancel()
+            removeFile()
+        }
     }
 
     private func removeFile() {
@@ -750,25 +754,34 @@ private struct GradeExportSheet: View {
 
     private func export(generation: Int) async {
         working = true
-        defer { working = false }
+        defer { working = false; exportTask = nil }
         let keys = terms.flatMap { $0.exams.map(\.value) }.filter(selection.contains)
+        let appSession = model.session
+        let account = model.account?.session
+        func isCurrent() -> Bool {
+            !Task.isCancelled && !model.lock.isLocked && !model.hasPendingCleanup
+                && model.session == appSession && model.account?.session === account
+        }
         if let live = model.account { await live.loadReports(examValues: keys) }
-        guard !Task.isCancelled, !model.lock.isLocked else { return }
-        let missing = PocketGradeExport.shared.missing(examValues: keys)
-        guard missing.count < keys.count else {
+        guard isCurrent() else { return }
+        let snapshot = PocketGradeExport.shared.snapshot(examValues: keys)
+        let count = Int(snapshot.count)
+        guard count > 0 else {
             message = "所選考試的成績尚未載入，請稍後再試。"
             return
         }
-        let format = DateFormatter()
-        format.dateFormat = "yyyyMMdd_HHmmss"
         removeFile()
         do {
-            file = try model.privateExports.write(
-                "成績_\(format.string(from: .now)).csv", generation: generation,
-                data: Data(PocketGradeExport.shared.csv(examValues: keys).utf8)
-            )
-            message = missing.isEmpty ? "已匯出 \(keys.count) 次考試。" : "已匯出 \(keys.count - missing.count) 次考試，\(missing.count) 次尚未載入。"
+            let data = await Task.detached(priority: .userInitiated) {
+                Data(snapshot.csv().utf8)
+            }.value
+            guard isCurrent() else { return }
+            let format = DateFormatter()
+            format.dateFormat = "yyyyMMdd_HHmmss"
+            file = try model.privateExports.write("成績_\(format.string(from: .now)).csv", generation: generation, data: data)
+            message = count == keys.count ? "已匯出 \(keys.count) 次考試。" : "已匯出 \(count) 次考試，\(keys.count - count) 次尚未載入。"
         } catch {
+            guard isCurrent() else { return }
             message = "無法建立匯出檔案，請再試一次。"
         }
     }

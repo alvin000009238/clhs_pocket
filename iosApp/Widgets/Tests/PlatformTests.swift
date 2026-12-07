@@ -416,6 +416,40 @@ final class PlatformTests: XCTestCase {
         XCTAssertNil(fallback.announcementHeadlines(at: lessonTime))
     }
 
+    func testBackgroundRefreshWaitsForTheNextRequestEvenBehindTheAppLock() async {
+        let (release, continuation) = AsyncStream<Void>.makeStream()
+        let lookupStarted = expectation(description: "the background wake checks for a pending request")
+        var waitForLookup = false
+        var submissions = 0
+        let coordinator = PocketPlatformCoordinator(
+            defaults: defaults,
+            backgroundScheduler: BackgroundRefreshScheduler(
+                hasPendingRequest: {
+                    guard waitForLookup else { return true }
+                    lookupStarted.fulfill()
+                    for await _ in release { break }
+                    return false
+                },
+                submit: { _ in submissions += 1 },
+                cancel: {}
+            )
+        )
+        coordinator.isLocked = { true }
+        await coordinator.sessionChanged(signedIn: true)
+        await coordinator.scheduleBackgroundRefresh()?.value
+
+        waitForLookup = true
+        let work = Task {
+            await coordinator.runBackgroundRefresh()
+            return submissions
+        }
+        await fulfillment(of: [lookupStarted], timeout: 5)
+        continuation.yield(())
+        continuation.finish()
+        let submittedBeforeCompletion = await work.value
+        XCTAssertEqual(submittedBeforeCompletion, 1)
+    }
+
     /// A background refresh runs with the device unlocked but the app still behind its lock.
     func testRefreshBehindTheAppLockLoadsAndPublishesNothingPersonal() async throws {
         let coordinator = PocketPlatformCoordinator.shared
@@ -630,6 +664,26 @@ final class PlatformTests: XCTestCase {
         let disabled = await scheduler.pending
         XCTAssertTrue(disabled.isEmpty)
         XCTAssertEqual(center.capabilities.count, 0)
+    }
+
+    func testIdenticalPendingReminderKeepsItsTokenUntilRevoked() async throws {
+        let scheduler = FakeScheduler()
+        let center = center(scheduler)
+        let json = try demoJSON(at: lessonTime)
+        await center.syncCourseReminders(snapshotJSON: json, now: lessonTime, settings: settings())
+        let original = await scheduler.pending
+        let first = try XCTUnwrap(original.first)
+
+        await center.syncCourseReminders(snapshotJSON: json, now: lessonTime, settings: settings())
+        let unchanged = await scheduler.pending
+        XCTAssertEqual(unchanged, original)
+
+        center.capabilities.revoke(identifiers: [first.identifier])
+        await center.syncCourseReminders(snapshotJSON: json, now: lessonTime, settings: settings())
+        let updated = await scheduler.pending
+        let replacement = try XCTUnwrap(updated.first { $0.identifier == first.identifier })
+        XCTAssertNotEqual(replacement.capability, first.capability)
+        XCTAssertTrue(center.capabilities.isValid(replacement.capability))
     }
 
     func testSignOutDuringSchedulingLeavesNoReminderBehind() async throws {

@@ -330,6 +330,7 @@ struct AnnouncementListView: View {
             if self.feed == nil { self.feed = feed }
             await feed.start()
         }
+        .onDisappear { feed.cancelSearch() }
     }
 
     private func filterPicker(unread: Int) -> some View {
