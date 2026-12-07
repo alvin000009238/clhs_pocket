@@ -505,21 +505,26 @@ struct SchoolLoginScreen: View {
 
     @State private var page = SchoolWebPageState()
     @State private var reloadToken = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
             SchoolWebHeader(page: page, onClose: onClose) { reloadToken += 1 }
+                .disabled(isVerifying)
             ZStack(alignment: .top) {
                 SchoolLoginWebView(page: $page, reloadToken: reloadToken, loginResetToken: loginResetToken, onLogin: onLogin)
                     .ignoresSafeArea(.container, edges: .bottom)
-                if page.loadFailed {
+                    .accessibilityHidden(isVerifying || page.loadFailed)
+                if page.loadFailed && !isVerifying {
                     SchoolWebLoadFailure { reloadToken += 1 }
                 }
-                if page.isLoading || isVerifying {
-                    ProgressView(value: isVerifying ? nil : page.progress)
+                if page.isLoading && !isVerifying {
+                    ProgressView(value: page.progress)
                         .progressViewStyle(.linear)
                         .tint(PocketColor.primary)
                 }
+            }
+            .overlay {
                 if isVerifying {
                     ZStack {
                         Color.black.opacity(0.38).ignoresSafeArea()
@@ -534,30 +539,37 @@ struct SchoolLoginScreen: View {
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isModal)
+                    .transition(.opacity)
                 }
             }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isVerifying)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(PocketColor.background.ignoresSafeArea())
         .overlay(alignment: .bottom) {
             if let errorMessage {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text(errorMessage).fixedSize()
+                        Button("關閉", action: onDismissError)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
                     Text(errorMessage)
-                        .font(.callout)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     Button("關閉", action: onDismissError)
-                        .font(.callout.weight(.semibold))
+                    }
                 }
-                .foregroundStyle(PocketColor.onSurface)
+                .font(.callout)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .foregroundStyle(PocketColor.negative)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
                 .background(PocketColor.surfaceHigh, in: RoundedRectangle(cornerRadius: PocketMetrics.innerRadius))
-                .overlay(
-                    RoundedRectangle(cornerRadius: PocketMetrics.innerRadius).stroke(PocketColor.negative.opacity(0.6), lineWidth: 1)
-                )
                 .padding(16)
                 .accessibilityIdentifier("login-error")
             }
+        }
+        .onChange(of: errorMessage) { _, error in
+            if let error { AccessibilityNotification.Announcement(error).post() }
         }
     }
 }
@@ -589,7 +601,7 @@ struct SchoolWebLoadFailure: View {
                     .frame(minHeight: 52)
                     .background(PocketColor.primary, in: Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PersonalPressStyle())
             .padding(.top, 4)
             .accessibilityIdentifier("login-retry")
         }
@@ -636,7 +648,7 @@ struct SchoolWebHeader: View {
             .accessibilityLabel("重新載入")
         }
         .foregroundStyle(PocketColor.onSurface)
-        .buttonStyle(.plain)
+        .buttonStyle(PersonalPressStyle())
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(PocketColor.surface)

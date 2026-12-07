@@ -15,7 +15,7 @@ struct UsageStatisticsView: View {
                         .monospacedDigit()
                         .accessibilityIdentifier("usage-\(metric.rawValue)")
                 }
-            } footer: {
+            } header: {
                 Text("\(usage.startedAt.map { "自 \($0.formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).locale(Locale(identifier: "zh_TW")))) 起" } ?? "尚未開始記錄")\n以下資料只儲存在這台裝置。")
             }
         }
@@ -84,7 +84,13 @@ enum LocalDataCategory: String, CaseIterable, Identifiable {
         }
     }
 
-    func bytes() -> Int64 { locations.reduce(0) { $0 + Self.bytes(at: $1) } }
+    private func bytes() -> Int64 { locations.reduce(0) { $0 + Self.bytes(at: $1) } }
+
+    static func measure() async -> [Self: Int64] {
+        await Task.detached(priority: .utility) {
+            Dictionary(uniqueKeysWithValues: allCases.map { ($0, $0.bytes()) })
+        }.value
+    }
 
     private static func bytes(at url: URL) -> Int64 {
         let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .isRegularFileKey]
@@ -141,9 +147,80 @@ struct DeveloperSettingsView: View {
     @State private var clearing = false
     @State private var confirmingClear = false
     @State private var report: String?
+    @State private var showingStorage = false
 
     var body: some View {
         SettingsForm(title: "開發者選項") {
+            Section {
+                Button {
+                    showingStorage = true
+                } label: {
+                    SettingsOptionLabel(icon: "chart.bar", title: "本機資料與儲存空間", subtitle: "查看各項資料大小，並只清除選取的本機資料。")
+                }
+                .accessibilityIdentifier("developer-storage")
+                Menu {
+                    ForEach(PocketPlatformCoordinator.DemoAlert.allCases) { alert in
+                        Button(alert.title) { Task { await PocketPlatformCoordinator.shared.sendDemoAlert(alert) } }
+                    }
+                } label: {
+                    SettingsOptionLabel(icon: "bell", title: "測試通知", subtitle: PlatformSettings.shared.notificationsEnabled ? "傳送模擬通知，確認裝置是否收到。" : "目前無法傳送測試通知")
+                }
+                .disabled(!PlatformSettings.shared.notificationsEnabled)
+                .accessibilityIdentifier("developer-test-alert")
+                Button {
+                    model.replayOnboarding()
+                } label: {
+                    SettingsOptionLabel(icon: "arrow.clockwise", title: "重跑 onboarding", subtitle: "重新進行 onboarding 流程。")
+                }
+            }
+
+            Section {
+                Button {
+                    report = diagnosticReport()
+                } label: {
+                    SettingsOptionLabel(icon: "flask", title: "錯誤診斷包", subtitle: "產生偵錯用診斷文字。")
+                }
+                .accessibilityIdentifier("developer-diagnostics")
+                if let report {
+                    Text(report)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("developer-report")
+                    Button("複製", systemImage: "doc.on.doc") { UIPasteboard.general.string = report }
+                    ShareLink(item: report) { Label("分享", systemImage: "square.and.arrow.up") }
+                }
+            } footer: {
+                Text("不含帳號、密碼、成績或公告內容。")
+            }
+
+            Section {
+                Button("關閉開發者選項", role: .destructive) {
+                    model.developerEnabled = false
+                    dismiss()
+                }
+                .accessibilityIdentifier("developer-disable")
+            }
+        }
+        .sheet(isPresented: $showingStorage) {
+            NavigationStack {
+                storageForm
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("完成") { showingStorage = false }
+                                .disabled(clearing)
+                        }
+                    }
+            }
+            .interactiveDismissDisabled(clearing)
+        }
+        .task {
+            let measured = await LocalDataCategory.measure()
+            if !Task.isCancelled, sizes.isEmpty { sizes = measured }
+        }
+    }
+
+    private var storageForm: some View {
+        SettingsForm(title: "本機資料與儲存空間") {
             Section {
                 ForEach(LocalDataCategory.allCases) { category in
                     Toggle(isOn: Binding(
@@ -155,10 +232,10 @@ struct DeveloperSettingsView: View {
                             Text(category.detail).font(.footnote).foregroundStyle(PocketColor.onSurfaceVariant)
                         }
                     }
-                    .disabled(!category.isClearable || clearing)
+                    .disabled(!category.isClearable || clearing || sizes.isEmpty)
                     .accessibilityIdentifier("storage-\(category.rawValue)")
                 }
-                LabeledContent("合計", value: LocalDataCategory.size(sizes.values.reduce(0, +)))
+                LabeledContent("合計", value: sizes.isEmpty ? "計算中…" : LocalDataCategory.size(sizes.values.reduce(0, +)))
                     .font(.body.weight(.semibold))
                 Button(selected.isEmpty ? "請先選擇" : "清除選取", role: .destructive) { confirmingClear = true }
                     .disabled(selected.isEmpty || clearing)
@@ -180,49 +257,8 @@ struct DeveloperSettingsView: View {
                         .foregroundStyle(PocketColor.negative)
                         .accessibilityIdentifier("storage-error")
                 }
-            } header: {
-                Text("本機資料與儲存空間")
-            }
-
-            Section {
-                Button("產生錯誤診斷包", systemImage: "stethoscope") { report = diagnosticReport() }
-                    .accessibilityIdentifier("developer-diagnostics")
-                if let report {
-                    Text(report)
-                        .font(.caption.monospaced())
-                        .textSelection(.enabled)
-                        .accessibilityIdentifier("developer-report")
-                    Button("複製", systemImage: "doc.on.doc") { UIPasteboard.general.string = report }
-                    ShareLink(item: report) { Label("分享", systemImage: "square.and.arrow.up") }
-                }
-            } header: {
-                Text("錯誤診斷包")
-            } footer: {
-                Text("不含帳號、密碼、成績或公告內容。")
-            }
-
-            Section("測試") {
-                Menu {
-                    ForEach(PocketPlatformCoordinator.DemoAlert.allCases) { alert in
-                        Button(alert.title) { Task { await PocketPlatformCoordinator.shared.sendDemoAlert(alert) } }
-                    }
-                } label: {
-                    Label("傳送測試通知", systemImage: "paperplane")
-                }
-                .disabled(!PlatformSettings.shared.notificationsEnabled)
-                .accessibilityIdentifier("developer-test-alert")
-                Button("重跑 onboarding", systemImage: "sparkles") { model.replayOnboarding() }
-            }
-
-            Section {
-                Button("關閉開發者選項", role: .destructive) {
-                    model.developerEnabled = false
-                    dismiss()
-                }
-                .accessibilityIdentifier("developer-disable")
             }
         }
-        .task { measure() }
     }
 
     private func value(for category: LocalDataCategory) -> String {
@@ -252,13 +288,9 @@ struct DeveloperSettingsView: View {
                 do { try await model.clearSession() } catch { failures.append(error.message); break }
             }
         }
-        measure()
+        sizes = await LocalDataCategory.measure()
         freed = max(0, before - chosen.reduce(Int64(0)) { $0 + (sizes[$1] ?? 0) })
         clearError = failures.isEmpty ? nil : "部分資料未能清除，請再試一次。\n" + failures.joined(separator: "\n")
-    }
-
-    private func measure() {
-        sizes = Dictionary(uniqueKeysWithValues: LocalDataCategory.allCases.map { ($0, $0.bytes()) })
     }
 
     private func diagnosticReport() -> String {
