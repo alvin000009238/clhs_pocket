@@ -463,19 +463,6 @@ private struct HomeScrollAnchor: UIViewRepresentable {
 }
 
 struct HomeWidgetDrag {
-    struct Swap {
-        let neighbor: String
-        let center: CGPoint
-        let direction: CGVector
-        var furthestAdvance: CGFloat = 0
-
-        mutating func hasReversed(at point: CGPoint, threshold: CGFloat) -> Bool {
-            let advance = (point.x - center.x) * direction.dx + (point.y - center.y) * direction.dy
-            furthestAdvance = max(furthestAdvance, advance)
-            return furthestAdvance - advance >= threshold
-        }
-    }
-
     let id: String
     var order: [String]
     var index: Int
@@ -483,35 +470,26 @@ struct HomeWidgetDrag {
     let startPointer: CGPoint
     var pointer: CGPoint
     var windowPoint: CGPoint
-    var lastSwap: Swap?
+    var blockedNeighbor: String?
+    var lastHitTestPoint: CGPoint?
 
     var center: CGPoint {
         CGPoint(x: start.x + pointer.x - startPointer.x, y: start.y + pointer.y - startPointer.y)
     }
 
     mutating func reorder(in frames: [String: CGRect], scrollOffset: CGFloat) -> Int? {
-        let center = center
-        let contentCenter = CGPoint(x: center.x, y: center.y + scrollOffset)
-        let threshold: CGFloat = 16
-        let hasReversed = lastSwap?.hasReversed(at: contentCenter, threshold: threshold) ?? false
-        let moved = lastSwap.map { hypot($0.center.x - contentCenter.x, $0.center.y - contentCenter.y) >= threshold } ?? true
-        guard let currentFrame = frames[id] else { return nil }
-        func distance(_ frame: CGRect) -> CGFloat { hypot(center.x - frame.midX, center.y - frame.midY) }
-        let candidates = order.enumerated().compactMap { index, neighbor -> (index: Int, frame: CGRect, distance: CGFloat)? in
-            guard neighbor != id, (neighbor == lastSwap?.neighbor ? hasReversed : moved),
-                  let frame = frames[neighbor] else { return nil }
-            return (index, frame, distance(frame))
+        let contentPoint = CGPoint(x: pointer.x, y: pointer.y + scrollOffset)
+        guard contentPoint != lastHitTestPoint else { return nil }
+        lastHitTestPoint = contentPoint
+        if let blockedNeighbor {
+            guard frames[blockedNeighbor]?.contains(pointer) == false else { return nil }
+            self.blockedNeighbor = nil
         }
-        guard let target = candidates.min(by: { $0.distance < $1.distance }),
-              target.distance + threshold < distance(currentFrame) else { return nil }
-        let nearest = target.index
-        let dx = target.frame.midX - currentFrame.midX
-        let dy = target.frame.midY - currentFrame.midY
-        let length = hypot(dx, dy)
-        lastSwap = Swap(neighbor: order[nearest], center: contentCenter, direction: CGVector(dx: dx / length, dy: dy / length))
-        order.insert(order.remove(at: index), at: nearest)
-        index = nearest
-        return nearest
+        guard let target = order.firstIndex(where: { $0 != id && frames[$0]?.contains(pointer) == true }) else { return nil }
+        blockedNeighbor = order[target]
+        order.insert(order.remove(at: index), at: target)
+        index = target
+        return target
     }
 }
 
