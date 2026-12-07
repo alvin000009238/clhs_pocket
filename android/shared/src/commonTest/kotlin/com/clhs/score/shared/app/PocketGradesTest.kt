@@ -115,6 +115,26 @@ class PocketGradesTest {
     }
 
     @Test
+    fun simulatorTotalsKeepExactDecimalsAndStripTrailingZeros() {
+        val report = FakeData.reportFor("114_1", "114_1_E1")
+        val subject = report.subjects.first().copy(score = 82.875, scoreDisplay = "82.875")
+        val simulator = PocketSimulator(report.copy(subjects = listOf(subject)))
+        val name = simulator.state().rows.single().name
+        simulator.setCredits(name, 2)
+        val initial = simulator.state()
+        assertEquals("165.75", initial.originalTotalText)
+        assertEquals("165.75", initial.totalText)
+
+        simulator.setScore(name, 83.125)
+        val adjusted = simulator.state()
+        assertEquals("165.75", adjusted.originalTotalText)
+        assertEquals("166.25", adjusted.totalText)
+
+        simulator.setScore(name, 83.5)
+        assertEquals("167", simulator.state().totalText)
+    }
+
+    @Test
     fun classAverageQuickPickRoundsHalfUpFromTheOriginalAverage() {
         val report = FakeData.reportFor("114_1", "114_1_E1")
         val subject = report.subjects.first()
@@ -133,6 +153,7 @@ class PocketGradesTest {
         simulator.state().rows.forEach { simulator.setIncluded(it.name, false) }
         val empty = simulator.state()
         assertEquals("--", empty.averageText)
+        assertEquals("--", empty.totalText)
         assertEquals("--", empty.originalAverageText)
         assertEquals("--", empty.originalTotalText)
         assertEquals(0, empty.deltaSign)

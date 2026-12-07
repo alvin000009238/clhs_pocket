@@ -11,9 +11,8 @@ import com.clhs.score.data.previousExamOf
 import com.clhs.score.data.rankDeltaText
 import com.clhs.score.data.requiredSimulatorAverage
 import com.clhs.score.data.scoreDistributions
+import com.clhs.score.data.simulatorCalculation
 import com.clhs.score.data.standardFor
-import com.clhs.score.data.weightedAverageFor
-import com.clhs.score.data.weightedTotalFor
 import com.clhs.score.shared.math.BigDecimal
 import com.clhs.score.shared.math.RoundingMode
 import com.clhs.score.shared.math.decimalValueOf
@@ -388,10 +387,10 @@ class PocketSimulator internal constructor(private val report: GradeReport) {
 
     fun state(): PocketSimulation {
         val verification = SimulatorCredits.verify(subjects, report.examSummary, credits)
-        val average = weightedAverageFor(subjects, adjusted, included, credits)
-        val total = weightedTotalFor(subjects, adjusted, included, credits)
-        val baseline = weightedAverageFor(subjects, emptyMap(), included, credits)
-        val baselineTotal = weightedTotalFor(subjects, emptyMap(), included, credits)
+        val simulated = simulatorCalculation(subjects, adjusted, included, credits)
+        val original = simulatorCalculation(subjects, emptyMap(), included, credits)
+        val average = simulated.weightedAverage?.toDoubleValue() ?: 0.0
+        val baseline = original.weightedAverage?.toDoubleValue() ?: 0.0
         val delta = ((average - baseline) * 100).roundToInt()
         val changed = adjusted.isNotEmpty() || included != simulatable
         val check = when (verification.status) {
@@ -419,9 +418,9 @@ class PocketSimulator internal constructor(private val report: GradeReport) {
                 )
             },
             averageText = if (included.isEmpty()) "--" else hundredthsText((average * 100).roundToInt()),
-            totalText = if (included.isEmpty()) "--" else tenthsText((total * 10).roundToInt()),
+            totalText = simulated.weightedTotal?.stripTrailingZeros()?.toPlainString() ?: "--",
             originalAverageText = if (included.isEmpty()) "--" else hundredthsText((baseline * 100).roundToInt()),
-            originalTotalText = if (included.isEmpty()) "--" else tenthsText((baselineTotal * 10).roundToInt()),
+            originalTotalText = original.weightedTotal?.stripTrailingZeros()?.toPlainString() ?: "--",
             deltaText = if (!changed || delta == 0 || included.isEmpty()) "" else (if (delta > 0) "+" else "") + hundredthsText(delta),
             deltaSign = if (!changed || delta == 0 || included.isEmpty()) 0 else if (delta > 0) 1 else -1,
             totalCredits = names.filter { it in included }.sumOf { credits[it] ?: 1 },

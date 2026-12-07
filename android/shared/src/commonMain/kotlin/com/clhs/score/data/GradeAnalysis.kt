@@ -386,7 +386,7 @@ fun weightedTotalFor(
     credits: Map<String, Int> = emptyMap(),
 ): Double = simulatorCalculation(subjects, adjustedScores, includedSubjects, credits).weightedTotal?.toDoubleValue() ?: 0.0
 
-private fun simulatorCalculation(
+internal fun simulatorCalculation(
     subjects: List<SubjectScore>,
     adjustedScores: Map<String, Double>,
     includedSubjects: Set<String>?,
