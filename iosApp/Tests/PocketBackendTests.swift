@@ -554,6 +554,39 @@ final class PocketBackendTests: XCTestCase {
         try await controller.logout()
     }
 
+    func testExplicitRecordRefreshLoadsNewSemestersWithoutChangingTheSelectedTerm() async throws {
+        let (model, _) = try accountModel()
+        let live = try XCTUnwrap(model.live)
+        try await live.login(studentNo: "DEMO-001", cookies: ["ASP.NET_SessionId": "web"])
+        let updated = OSAllocatedUnfairLock(initialState: false)
+        StubURLProtocol.install { request in
+            switch request.url.lastPathComponent {
+            case "GetStudentYearTermDropdownList":
+                let old = #"{"Year":115,"Term":1,"YearTermInfoFullName":"115 上"}"#
+                let new = #"{"Year":115,"Term":2,"YearTermInfoFullName":"115 下"}"#
+                return StubURLProtocol.text(updated.withLock { $0 } ? "[\(new),\(old)]" : "[\(old)]")
+            case "GetTutorShSheAbsentTermStatistics":
+                return StubURLProtocol.text(#"{"Status":"Success","Result":{"TermStatisticsList":[]}}"#)
+            case "GetTutorShSheAbsentDetails":
+                return StubURLProtocol.text(#"{"Status":"Success","Result":{"absentDetailList":[]}}"#)
+            case "GetMeritPenaltyDetailsList":
+                return StubURLProtocol.text(#"{"Status":"Success","Result":[]}"#)
+            default:
+                return Self.schoolPage(request)
+            }
+        }
+        XCTAssertTrue(PocketLive.shared.recordSemesters.isEmpty)
+        let initial = await live.loadRecords(selected: nil)
+        XCTAssertNil(initial)
+        let selected = try XCTUnwrap(PocketLive.shared.recordSemesters.first)
+        updated.withLock { $0 = true }
+        _ = await live.loadRecords(selected: selected)
+        XCTAssertEqual(PocketLive.shared.recordSemesters.count, 1)
+        let refreshed = await live.loadRecords(selected: selected, refreshSemesters: true)
+        XCTAssertNil(refreshed)
+        XCTAssertEqual(Set(PocketLive.shared.recordSemesters.map(\.term)), [1, 2])
+    }
+
     func testSchoolRejectionExpiresTheSessionAndPublicFailuresStaySeparate() async throws {
         let backend = backend()
         let session = try await backend.login(studentNo: "DEMO-001", cookies: ["ASP.NET_SessionId": "web"])

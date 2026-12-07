@@ -934,13 +934,13 @@ final class LiveDataController {
     /// Returns the message to show when either part failed, so the screen can say that the
     /// records shown are from the last successful update.
     @discardableResult
-    func loadRecords(semesterIndex: Int) async -> String? {
+    func loadRecords(selected: RecordSemester?, refreshSemesters: Bool = false) async -> String? {
         guard let session, let generation = privacyGeneration() else { return nil }
         func current() -> Bool {
             privacyGeneration() == generation && !Task.isCancelled && self.session?.authorizationId == session.authorizationId
         }
         var semesters = PocketLive.shared.recordSemesters
-        if semesters.isEmpty {
+        if refreshSemesters || semesters.isEmpty {
             do {
                 semesters = try await backend.call { try await $0.recordSemesters(session: session, token: $1) }
                 guard current() else { return nil }
@@ -952,8 +952,8 @@ final class LiveDataController {
                 return error.message
             }
         }
-        guard semesters.indices.contains(semesterIndex) else { return nil }
-        let semester = semesters[semesterIndex]
+        guard let semester = semesters.first(where: { $0.year == selected?.year && $0.term == selected?.term })
+            ?? semesters.first else { return nil }
         var failure: String?
         // Attendance and merits are independent: one failing must not discard the other.
         do {

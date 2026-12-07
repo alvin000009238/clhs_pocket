@@ -353,7 +353,8 @@ struct StudentRecordsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let kind: Kind
-    @State private var semester = 0
+    @State private var demoSemester = 0
+    @State private var selectedSemester: RecordSemester?
     @State private var loadingRecords = false
     @State private var recordRequest = 0
     @State private var recordsError: String?
@@ -365,6 +366,14 @@ struct StudentRecordsView: View {
     @State private var historyError: String?
 
     private var title: String { kind == .attendance ? "出缺勤" : "獎懲紀錄" }
+
+    private var semester: Int {
+        guard model.usesLiveData else { return demoSemester }
+        guard let selectedSemester else { return 0 }
+        return PocketLive.shared.recordSemesters.firstIndex {
+            $0.year == selectedSemester.year && $0.term == selectedSemester.term
+        } ?? 0
+    }
 
     var body: some View {
         Group {
@@ -466,7 +475,9 @@ struct StudentRecordsView: View {
         .accessibilityAction(named: Text("重新整理")) {
             Task { await refreshRecords() }
         }
-        .task(id: "\(semester)-\(model.lock.generation)") { await loadRecords() }
+        .task(id: "\(demoSemester)-\(selectedSemester?.year ?? 0)-\(selectedSemester?.term ?? 0)-\(model.lock.generation)") {
+            await loadRecords()
+        }
         .sensoryFeedback(.selection, trigger: semester)
         .sensoryFeedback(.selection, trigger: filter)
         .sheet(isPresented: $showsCategories) {
@@ -496,12 +507,12 @@ struct StudentRecordsView: View {
         guard !refreshing, !loadingRecords else { return }
         refreshing = true
         defer { refreshing = false }
-        let requestedSemester = semester
+        let selection = selectedSemester
         await model.refreshLiveData(force: true)
-        guard !Task.isCancelled, semester == requestedSemester else { return }
-        await loadRecords()
+        guard !Task.isCancelled, selectedSemester == selection else { return }
+        await loadRecords(refreshSemesters: true)
         if historyExpanded { await loadHistory(force: true) }
-        guard !Task.isCancelled, semester == requestedSemester else { return }
+        guard !Task.isCancelled, selectedSemester == selection else { return }
         PocketVoiceOver.announce(recordsError ?? historyError ?? "已更新")
     }
 
@@ -528,7 +539,12 @@ struct StudentRecordsView: View {
                     recordsError = nil
                     loadingRecords = model.usesLiveData
                     filter = "全部"
-                    semester = index
+                    if model.usesLiveData {
+                        let semesters = PocketLive.shared.recordSemesters
+                        if semesters.indices.contains(index) { selectedSemester = semesters[index] }
+                    } else {
+                        demoSemester = index
+                    }
                 } label: {
                     if index == Int(records.semesterIndex) { Label(label, systemImage: "checkmark") } else { Text(label) }
                 }
@@ -677,14 +693,13 @@ struct StudentRecordsView: View {
         }
     }
 
-    private func loadRecords() async {
+    private func loadRecords(refreshSemesters: Bool = false) async {
         guard model.usesLiveData, let live = model.live else { return }
-        let requestedSemester = semester
         recordRequest += 1
         let request = recordRequest
         loadingRecords = true
-        let error = await live.loadRecords(semesterIndex: requestedSemester)
-        guard !Task.isCancelled, request == recordRequest, requestedSemester == semester else { return }
+        let error = await live.loadRecords(selected: selectedSemester, refreshSemesters: refreshSemesters)
+        guard !Task.isCancelled, request == recordRequest else { return }
         recordsError = error
         loadingRecords = false
     }
