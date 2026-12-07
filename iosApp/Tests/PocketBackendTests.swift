@@ -56,6 +56,38 @@ final class PocketBackendTests: XCTestCase {
         )
     }
 
+    func testColdGradesCanRetryAfterFailureAndKeepTheirLastSuccessfulReport() async throws {
+        let live = PocketLive.shared
+        live.clearPrivate()
+        defer { live.clearPrivate() }
+        let store = try XCTUnwrap(UserDefaults(suiteName: service))
+        defer { store.removePersistentDomain(forName: service) }
+        let controller = LiveDataController(backend: backend(), defaults: store)
+        try await controller.login(studentNo: "DEMO-001", cookies: ["ASP.NET_SessionId": "web"])
+        live.putStructure(items: [
+            YearTermOption(text: "115 上", value: "115_1", exams: [ExamOption(text: "期末考", value: "期末考")])
+        ])
+        let key = try XCTUnwrap(live.currentTermExamValues().first)
+        XCTAssertFalse(live.hasReport(yearValue: "115_1", examValue: "期末考"))
+        StubURLProtocol.install { _ in .failure(.notConnectedToInternet) }
+        let firstError = controller.errorRevision
+        await controller.loadReport(examValue: key)
+        XCTAssertGreaterThan(controller.errorRevision, firstError)
+        XCTAssertFalse(live.hasReport(yearValue: "115_1", examValue: "期末考"), "the loading failure leaves an exam eligible for retry")
+
+        StubURLProtocol.install { _ in
+            StubURLProtocol.text(#"{"Result":{"StudentNo":"DEMO-001","ExamItem":{"ExamName":"期末考","AVGScoreDisplay":"82.00"},"SubjectExamInfoList":[{"SubjectName":"國文","Score":82}]}}"#)
+        }
+        await controller.loadReport(examValue: key)
+        XCTAssertTrue(live.hasReport(yearValue: "115_1", examValue: "期末考"))
+
+        StubURLProtocol.install { _ in .failure(.notConnectedToInternet) }
+        let refreshError = controller.errorRevision
+        await controller.loadReport(examValue: key, force: true)
+        XCTAssertGreaterThan(controller.errorRevision, refreshError)
+        XCTAssertEqual(live.report(yearValue: "115_1", examValue: "期末考")?.subjects.first?.subjectName, "國文")
+    }
+
     private func error<T>(_ body: () async throws -> T) async -> PocketError? {
         do {
             _ = try await body()

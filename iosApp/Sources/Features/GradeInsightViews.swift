@@ -173,6 +173,7 @@ struct ExamComparisonView: View {
     @State private var base: String?
     @State private var target: String?
     @State private var sort = 0
+    @State private var onlyCommon = true
     @State private var picking: Bool?
     @State private var retry = 0
     @State private var failed = false
@@ -229,6 +230,7 @@ struct ExamComparisonView: View {
             .presentationDetents([.medium, .large])
         }
         .sensoryFeedback(.selection, trigger: sort)
+        .sensoryFeedback(.selection, trigger: onlyCommon)
         .sensoryFeedback(.selection, trigger: baseValue)
         .sensoryFeedback(.selection, trigger: targetValue)
     }
@@ -314,7 +316,9 @@ struct ExamComparisonView: View {
     private func subjects(_ comparison: PocketExamComparison) -> some View {
         let sorts = ["預設", "進步最多", "退步最多", "相對實力進步"]
         let rows: [PocketComparisonSubject] = {
-            let items = comparison.subjects
+            let items = onlyCommon ? comparison.subjects.filter {
+                !$0.scoreLine.hasPrefix("僅基準有此科") && !$0.scoreLine.hasPrefix("僅對照有此科")
+            } : comparison.subjects
             switch sort {
             case 1: return items.filter(\.hasDelta).sorted { $0.delta > $1.delta } + items.filter { !$0.hasDelta }
             case 2: return items.filter(\.hasDelta).sorted { $0.delta < $1.delta } + items.filter { !$0.hasDelta }
@@ -324,7 +328,7 @@ struct ExamComparisonView: View {
         }()
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("共同科目").font(PocketFont.cardTitle).foregroundStyle(PocketColor.onSurface).accessibilityAddTraits(.isHeader)
+                Text("科目明細").font(PocketFont.cardTitle).foregroundStyle(PocketColor.onSurface).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Menu {
                     Picker("排序", selection: $sort) {
@@ -336,8 +340,12 @@ struct ExamComparisonView: View {
                 .accessibilityIdentifier("comparison-sort")
             }
             .padding(.horizontal, 4)
+            Toggle("共同科目", isOn: $onlyCommon)
+                .font(.subheadline)
+                .padding(.horizontal, 4)
+                .accessibilityIdentifier("comparison-only-common")
             if rows.isEmpty {
-                Text(comparison.emptyText.isEmpty ? "沒有共同科目" : comparison.emptyText)
+                Text(onlyCommon ? "沒有共同科目" : "沒有科目資料")
                     .font(.subheadline)
                     .foregroundStyle(PocketColor.onSurfaceVariant)
             } else {

@@ -230,11 +230,15 @@ private struct DistributionCard: View {
 // MARK: - Simulator
 
 struct GradeSimulatorView: View {
+    @Environment(AppModel.self) private var model
     let examValue: String
 
     var body: some View {
         if let simulator = PocketGrades.shared.simulator(examValue: examValue) {
-            GradeSimulatorContent(simulator: simulator, examValue: examValue)
+            GradeSimulatorContent(
+                simulator: simulator, examValue: examValue,
+                subjects: model.dataSource.grades(examValue: examValue).subjects
+            )
         } else {
             ContentUnavailableView("成績尚未載入", systemImage: "chart.bar", description: Text("載入這次考試的成績後才能試算。"))
                 .navigationTitle("成績模擬器")
@@ -257,15 +261,17 @@ private struct GradeSimulatorContent: View {
     @State private var notice: String?
     @State private var resetUndo: ResetUndo?
     let examValue: String
+    let subjects: [PocketSubjectGrade]
 
     private struct ResetUndo {
         let rows: [PocketSimulatorRow]
         let locked: Set<String>
     }
 
-    init(simulator: PocketSimulator, examValue: String) {
+    init(simulator: PocketSimulator, examValue: String, subjects: [PocketSubjectGrade]) {
         _simulator = State(initialValue: simulator)
         self.examValue = examValue
+        self.subjects = subjects
     }
 
     private func edit(_ change: (PocketSimulator) -> Void) {
@@ -312,7 +318,6 @@ private struct GradeSimulatorContent: View {
                 if mode == 1 { targetCard(state) }
                 if mode == 2 { groupCard(state) }
                 PocketColumns {
-                    result(state)
                     creditCheck(state)
                 } trailing: {
                     PocketSectionHeader(title: "調整各科分數") {
@@ -327,6 +332,7 @@ private struct GradeSimulatorContent: View {
                                 if index > 0 { PocketRowDivider().padding(.leading, 12) }
                                 SimulatorRow(
                                     row: row, index: index, edit: edit,
+                                    classAverage: subjects.first { $0.name == row.name }.map { $0.averageFraction * 100 } ?? 0,
                                     isLocked: mode == 1 ? locked.contains(row.name) : nil
                                 ) {
                                     resetUndo = nil
@@ -385,32 +391,46 @@ private struct GradeSimulatorContent: View {
 
     /// Android pins the simulated average while the subject list scrolls.
     private func pinned(_ state: PocketSimulation) -> some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(spacing: 12))
-        return layout {
-            Text("模擬平均").font(.subheadline.weight(.semibold))
-            Text(state.averageText).font(.title3.weight(.bold)).monospacedDigit()
-                .contentTransition(.numericText())
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: state.averageText)
-            if state.deltaSign != 0 {
-                Text(state.deltaText)
-                    .font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(state.deltaSign > 0 ? PocketColor.positive : PocketColor.negative)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("原始平均").font(.caption)
+                    Text(state.officialAverageText).font(.subheadline.weight(.semibold)).monospacedDigit()
+                }
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("模擬加權平均").font(.caption)
+                    Text(state.averageText).font(.title3.weight(.bold)).monospacedDigit()
+                        .contentTransition(.numericText())
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: state.averageText)
+                        .accessibilityIdentifier("simulator-average")
+                }
             }
-            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-            Text("原始 \(state.officialAverageText)").font(.footnote).monospacedDigit().foregroundStyle(PocketColor.onSurfaceVariant)
+            HStack(alignment: .firstTextBaseline) {
+                Text("加權總分 \(state.totalText) · 非官方試算")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(PocketColor.onSurfaceVariant)
+                if state.deltaSign != 0 {
+                    Spacer(minLength: 4)
+                    Text(state.deltaText)
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .fixedSize()
+                        .foregroundStyle(state.deltaSign > 0 ? PocketColor.positive : PocketColor.negative)
+                        .accessibilityLabel("與原始成績相差 \(state.deltaText)")
+                }
+            }
         }
         .foregroundStyle(PocketColor.onSurface)
         .padding(.horizontal, 18)
-        .padding(.vertical, 5)
+        .padding(.vertical, 8)
         .frame(minHeight: 52)
         .frame(maxWidth: .infinity, alignment: .leading)
         .pocketGlass(in: .rect(cornerRadius: 24), interactive: false)
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("simulator-pinned")
     }
 
@@ -455,47 +475,6 @@ private struct GradeSimulatorContent: View {
         .accessibilityIdentifier("simulator-groups")
     }
 
-    private func result(_ state: PocketSimulation) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("模擬加權平均")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(PocketColor.onPrimaryContainer.opacity(0.85))
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(state.averageText)
-                    .font(PocketFont.display(56, relativeTo: .largeTitle))
-                    .monospacedDigit()
-                    .foregroundStyle(PocketColor.onPrimaryContainer)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .contentTransition(.numericText())
-                    .accessibilityIdentifier("simulator-average")
-                if state.deltaSign != 0, state.averageText != "--" {
-                    Text(state.deltaText)
-                        .font(.subheadline.weight(.bold))
-                        .monospacedDigit()
-                        .foregroundStyle(state.deltaSign > 0 ? PocketColor.positive : PocketColor.negative)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(PocketColor.background.opacity(0.7), in: .capsule)
-                        .accessibilityLabel("與原始成績相差 \(state.deltaText)")
-                }
-            }
-            .padding(.top, 2)
-            Text("加權總分 \(state.totalText) · 成績單平均 \(state.officialAverageText)")
-                .font(.subheadline)
-                .monospacedDigit()
-                .foregroundStyle(PocketColor.onPrimaryContainer.opacity(0.85))
-            Text("* 非官方試算")
-                .font(.caption)
-                .foregroundStyle(PocketColor.onPrimaryContainer.opacity(0.75))
-                .padding(.top, 4)
-                .accessibilityIdentifier("simulator-unofficial")
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background { GradeHeroBackground() }
-    }
-
     private func creditCheck(_ state: PocketSimulation) -> some View {
         let ok = state.check == .matches
         return PocketCard {
@@ -532,6 +511,7 @@ private struct SimulatorRow: View {
     let row: PocketSimulatorRow
     let index: Int
     let edit: ((PocketSimulator) -> Void) -> Void
+    let classAverage: Double
     /// Non-nil in 目標反推, where a locked score stays as it is.
     var isLocked: Bool?
     var toggleLock: () -> Void = {}
@@ -605,6 +585,27 @@ private struct SimulatorRow: View {
                     .labelsHidden()
                     .accessibilityLabel("\(row.name)計入平均")
                     .accessibilityIdentifier("simulator-include-\(index)")
+                }
+                if row.isIncluded, row.score < 59.95 || row.score < classAverage - 0.5 || row.isAdjusted {
+                    let layout = typeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                        : AnyLayout(HStackLayout(spacing: 8))
+                    layout {
+                        if row.score < 59.95 {
+                            Button("補至 60") { edit { $0.setScore(name: row.name, value: 60) } }
+                                .accessibilityIdentifier("simulator-pass-\(index)")
+                        }
+                        if row.score < classAverage - 0.5 {
+                            let rounded = Int(classAverage.rounded())
+                            Button("拉至班均 \(rounded)") { edit { $0.setScore(name: row.name, value: Double(rounded)) } }
+                                .accessibilityIdentifier("simulator-class-average-\(index)")
+                        }
+                        if row.isAdjusted {
+                            Button("還原 \(row.officialScoreText)") { edit { $0.clearScore(name: row.name) } }
+                        }
+                    }
+                    .font(.footnote)
+                    .buttonStyle(.bordered)
                 }
             } else {
                 Text("沒有可用分數，不列入模擬。")

@@ -17,6 +17,7 @@ struct GradeReportSummary: View {
                 }
                 VStack(spacing: 8) { average; rankings(stacked: false) }
             }
+            .fixedSize(horizontal: false, vertical: true)
             if report.deltaSign != 0, hasPreviousExam {
                 NavigationLink(value: PocketRoute.comparison(exam: report.examValue)) {
                     actionLabel("較上次段考 · 平均 \(report.deltaText) 分")

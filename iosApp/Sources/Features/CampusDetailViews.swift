@@ -360,6 +360,7 @@ struct StudentRecordsView: View {
     @State private var loadingRecords = false
     @State private var recordRequest = 0
     @State private var recordsError: String?
+    @State private var refreshing = false
     @State private var filter = "全部"
     @State private var showsCategories = false
     @State private var historyExpanded = false
@@ -401,7 +402,15 @@ struct StudentRecordsView: View {
                 .pocketPage()
             } else {
             VStack(alignment: .leading, spacing: PocketMetrics.sectionSpacing) {
-                semesterMenu(records)
+                HStack(spacing: 8) {
+                    semesterMenu(records)
+                    Spacer(minLength: 0)
+                    Button("重新整理", systemImage: "arrow.clockwise") { Task { await refreshRecords() } }
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .disabled(refreshing || loadingRecords)
+                        .accessibilityIdentifier("records-refresh")
+                }
 
                 if !records.isLoaded {
                     PocketPendingView(isLoading: loadingRecords, title: "這個學期的紀錄尚未載入", message: recordsError ?? model.live?.lastError) {
@@ -474,10 +483,9 @@ struct StudentRecordsView: View {
             .pocketPage()
             }
         }
-        .refreshable {
-            await model.refreshLiveData(force: true)
-            await loadRecords()
-            if historyExpanded { await loadHistory(force: true) }
+        .refreshable { await refreshRecords() }
+        .accessibilityAction(named: Text("重新整理")) {
+            Task { await refreshRecords() }
         }
         .task(id: "\(semester)-\(records.semesters.count)") { await loadRecords() }
         .sensoryFeedback(.selection, trigger: semester)
@@ -503,6 +511,19 @@ struct StudentRecordsView: View {
             }
             .presentationDetents([.medium, .large])
         }
+    }
+
+    private func refreshRecords() async {
+        guard !refreshing, !loadingRecords else { return }
+        refreshing = true
+        defer { refreshing = false }
+        let requestedSemester = semester
+        await model.refreshLiveData(force: true)
+        guard !Task.isCancelled, semester == requestedSemester else { return }
+        await loadRecords()
+        if historyExpanded { await loadHistory(force: true) }
+        guard !Task.isCancelled, semester == requestedSemester else { return }
+        PocketVoiceOver.announce(recordsError ?? historyError ?? "已更新")
     }
 
     private struct MeritItem: Identifiable {
@@ -688,22 +709,26 @@ private struct TrailingIconLabelStyle: LabelStyle {
 
 /// Category column fixed, six halves scrolling sideways, as Android's table.
 private struct RecordHistoryTable: View {
+    @ScaledMetric(relativeTo: .subheadline) private var categoryWidth = 84.0
+    @ScaledMetric(relativeTo: .subheadline) private var valueWidth = 60.0
+    @ScaledMetric(relativeTo: .subheadline) private var headerHeight = 36.0
+    @ScaledMetric(relativeTo: .subheadline) private var rowHeight = 44.0
     let history: PocketRecordHistory
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
-                cell("類別", header: true).frame(width: 72, alignment: .leading)
+                cell("類別", header: true).frame(width: categoryWidth, alignment: .leading)
                 ForEach(history.rows, id: \.category) { row in
                     Divider()
-                    cell(row.category, header: false).frame(width: 72, alignment: .leading)
+                    cell(row.category, header: false).frame(width: categoryWidth, alignment: .leading)
                 }
             }
             .accessibilityHidden(true)
             ScrollView(.horizontal) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 0) {
-                        ForEach(history.terms, id: \.self) { cell($0, header: true).frame(width: 56) }
+                        ForEach(history.terms, id: \.self) { cell($0, header: true).frame(width: valueWidth) }
                     }
                     .accessibilityHidden(true)
                     ForEach(history.rows, id: \.category) { row in
@@ -711,7 +736,7 @@ private struct RecordHistoryTable: View {
                         HStack(spacing: 0) {
                             ForEach(Array(row.cells.enumerated()), id: \.offset) { index, value in
                                 cell(value, header: false)
-                                    .frame(width: 56)
+                                    .frame(width: valueWidth)
                                     .monospacedDigit()
                                     .accessibilityLabel(row.descriptions[index])
                             }
@@ -720,6 +745,7 @@ private struct RecordHistoryTable: View {
                 }
             }
             .scrollIndicators(.visible)
+            .defaultScrollAnchor(.leading, for: .alignment)
         }
         .accessibilityIdentifier("records-history-table")
     }
@@ -728,7 +754,8 @@ private struct RecordHistoryTable: View {
         Text(text)
             .font(header ? .caption.weight(.semibold) : .subheadline)
             .foregroundStyle(header ? PocketColor.onSurfaceVariant : PocketColor.onSurface)
-            .frame(minHeight: header ? 36 : 44)
+            .lineLimit(2)
+            .frame(height: header ? headerHeight : rowHeight)
     }
 }
 

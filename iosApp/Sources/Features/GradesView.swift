@@ -15,6 +15,7 @@ struct GradesView: View {
     @State private var showsReminders = false
     /// Android's 成績／分析 tabs; scene storage keeps the tab when returning to the page.
     @SceneStorage("grades-tab") private var tab = 0
+    @State private var visitedTabs: Set<Int> = []
     @State private var filter = GradeSubjectFilter.all
     @State private var sort = GradeSubjectSort.school
     @State private var creditsJson: String?
@@ -24,99 +25,129 @@ struct GradesView: View {
         let source = model.dataSource
         let report = source.grades(examValue: examValue ?? source.defaultExamValue())
         let terms = source.gradeTerms()
-        ScrollView {
-            VStack(alignment: .leading, spacing: PocketMetrics.sectionSpacing) {
-                if !terms.isEmpty {
-                    examPicker(report: report, terms: terms)
-                }
-                if !report.isLoaded, model.live?.isLoadingPrivate == true || loadingExam {
-                    GradeLoadingCards()
-                } else if !report.isLoaded {
-                    PocketPendingView(
-                        isLoading: false,
-                        title: "成績尚未載入", message: model.live?.lastError
-                    ) { Task { await reload(report) } }
-                } else {
-                Picker("檢視", selection: $tab) {
-                    Text("成績").tag(0)
-                    Text("分析").tag(1)
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("grades-tab")
-                if tab == 0 {
-                    PocketColumns {
-                        GradeReportSummary(
-                            report: report,
-                            needsCredits: needsCredits(report),
-                            hasPreviousExam: PocketGradeInsights.shared.adjacent(examValue: report.examValue).previous != nil
-                        ) {
-                            creditsExam = CreditsExam(examValue: report.examValue)
-                        }
-                    } trailing: {
-                        subjectList(report)
-                    }
-                } else {
-                    PocketColumns {
-                        VStack(spacing: PocketMetrics.cardSpacing) {
-                            NavigationLink(value: PocketRoute.subjectTrend()) {
-                                TrendOverviewCard(examValue: report.examValue)
-                            }
-                            .buttonStyle(.plain)
-                            .pocketHover()
-                            .accessibilityIdentifier("trend-overview")
-                            tools(report: report)
-                        }
-                    } trailing: {
-                        // Android's order, then the iOS summary cards kept from before the sync.
-                        VStack(spacing: PocketMetrics.cardSpacing) {
-                            if let insight = PocketGradeInsights.shared.insight(examValue: report.examValue, creditsJson: creditsJson) {
-                                GradeInsightCards(insight: insight, examValue: report.examValue)
-                            }
-                            AnalysisCard(analysis: PocketGrades.shared.analysis(examValue: report.examValue, unused: false))
-                            if !report.strengths.isEmpty || !report.weaknesses.isEmpty {
-                                InsightCard(strengths: report.strengths, weaknesses: report.weaknesses)
-                            }
-                            ShareLink(item: PocketGrades.shared.shareText(examValue: report.examValue)) {
-                                actionLabel("分享摘要", "square.and.arrow.up")
-                            }
-                            .buttonStyle(GradePressStyle())
-                            .accessibilityIdentifier("grades-share")
-                        }
-                    }
-                }
+        let pages = ZStack {
+            ForEach(0..<2) { page in
+                if page == tab || visitedTabs.contains(page) {
+                    gradePage(report, terms: terms, page: page)
+                        .opacity(tab == page ? 1 : 0)
+                        .allowsHitTesting(tab == page)
+                        .accessibilityHidden(tab != page)
                 }
             }
-            .pocketPage()
         }
-        .refreshable { await reload(report) }
+        .onChange(of: tab, initial: true) { visitedTabs.insert(tab) }
         .focusedSceneValue(\.pocketRefresh, model.selectedTab == .grades ? PocketRefresh { await reload(report) } : nil)
         .sensoryFeedback(.selection, trigger: examValue)
         .onChange(of: model.gradesFocus, initial: true) {
-            // A grade alert or link opens 成績 on its exam (or the newest one), also when this page is created after it.
             guard model.takeGradesFocus() else { return }
-            // Before the exam list is known (a cold launch), the key is kept for the shared lookup.
             examValue = model.takeGradesFocusExam().flatMap { model.dataSource.gradeTerms().isEmpty ? $0 : knownExam($0) }
             tab = 0
         }
         .sensoryFeedback(.selection, trigger: tab)
-        // Both reads also re-run once the account and exam list arrive: a cold-launch link asks before either exists.
         .task(id: "\(report.examValue)#\(creditsRevision)#\(model.account != nil)#\(terms.count)") {
             creditsJson = await model.account?.simulatorCredits(examValue: report.examValue)
         }
-        .task(id: "\(report.examValue)\(report.isLoaded ? "" : "?")#\(model.account != nil)#\(terms.count)") {
+        .task(id: "\(report.examValue)#\(model.account != nil)#\(terms.count)") {
+            loadingExam = false
             guard !report.isLoaded, !report.examValue.isEmpty, let live = model.account else { return }
+            let currentTerm = terms.first { $0.exams.contains { $0.value == source.defaultExamValue() } }
+            if live.isLoadingPrivate, currentTerm?.exams.contains(where: { $0.value == report.examValue }) == true { return }
             loadingExam = true
             await live.loadReport(examValue: report.examValue)
+            guard !Task.isCancelled else { return }
             loadingExam = false
-            // Refreshes load only the newest term; an older exam needs its term's other exams for the
-            // comparison and the trend.
+            guard model.dataSource.grades(examValue: report.examValue).isLoaded else { return }
             if let term = model.dataSource.gradeTerms().first(where: { $0.exams.contains { $0.value == report.examValue } }) {
                 await live.loadReports(examValues: term.exams.map(\.value))
             }
         }
         .navigationTitle(PocketTab.grades.title)
-        .sheet(isPresented: $showsExport) {
-            GradeExportSheet(terms: model.dataSource.gradeTerms(), initial: report.examValue)
+        return gradeActions(pages, report: report, terms: terms)
+    }
+
+    private func gradePage(_ report: PocketGradeReport, terms: [PocketGradeTerm], page: Int) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: PocketMetrics.sectionSpacing, pinnedViews: [.sectionHeaders]) {
+                    Color.clear.frame(height: 0).id("grades-top").accessibilityHidden(true)
+                    if !terms.isEmpty { examPicker(report: report, terms: terms) }
+                    if !report.isLoaded, model.live?.isLoadingPrivate == true || loadingExam {
+                        GradeLoadingCards()
+                    } else if !report.isLoaded {
+                        PocketPendingView(isLoading: false, title: "成績尚未載入", message: model.live?.lastError) {
+                            Task { await reload(report) }
+                        }
+                    } else {
+                        Section {
+                            if page == 0 {
+                                PocketColumns {
+                                    GradeReportSummary(
+                                        report: report,
+                                        needsCredits: needsCredits(report),
+                                        hasPreviousExam: PocketGradeInsights.shared.adjacent(examValue: report.examValue).previous != nil
+                                    ) {
+                                        creditsExam = CreditsExam(examValue: report.examValue)
+                                    }
+                                } trailing: {
+                                    subjectList(report)
+                                }
+                            } else {
+                                analysis(report)
+                            }
+                        } header: {
+                            gradeTabs
+                                .padding(.vertical, 4)
+                                .background(PocketColor.background)
+                        }
+                    }
+                }
+                .pocketPage()
+            }
+            .refreshable { await reload(report) }
+            .onChange(of: model.gradesRootReselection) {
+                guard tab == page else { return }
+                withAnimation(reduceMotion ? nil : .smooth) { proxy.scrollTo("grades-top", anchor: .top) }
+            }
+        }
+    }
+
+    private func analysis(_ report: PocketGradeReport) -> some View {
+        PocketColumns {
+            VStack(spacing: PocketMetrics.cardSpacing) {
+                NavigationLink(value: PocketRoute.subjectTrend()) {
+                    TrendOverviewCard(examValue: report.examValue)
+                }
+                .buttonStyle(.plain)
+                .pocketHover()
+                .accessibilityIdentifier("trend-overview")
+                tools(report: report)
+            }
+        } trailing: {
+            VStack(spacing: PocketMetrics.cardSpacing) {
+                if let insight = PocketGradeInsights.shared.insight(examValue: report.examValue, creditsJson: creditsJson) {
+                    GradeInsightCards(insight: insight, examValue: report.examValue)
+                }
+                ShareLink(item: PocketGrades.shared.shareText(examValue: report.examValue)) {
+                    actionLabel("分享摘要", "square.and.arrow.up")
+                }
+                .buttonStyle(GradePressStyle())
+                .accessibilityIdentifier("grades-share")
+            }
+        }
+    }
+
+    private var gradeTabs: some View {
+        Picker("檢視", selection: $tab) {
+            Text("成績").tag(0)
+            Text("分析").tag(1)
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("grades-tab")
+    }
+
+    private func gradeActions<Content: View>(_ content: Content, report: PocketGradeReport, terms: [PocketGradeTerm]) -> some View {
+        content.sheet(isPresented: $showsExport) {
+            GradeExportSheet(terms: terms, initial: report.examValue)
         }
         // Bound to the exam it opened for, so a refresh that changes the exam on screen never
         // redirects the draft; credits are read again once it closes.
@@ -756,63 +787,6 @@ private struct GradeExportSheet: View {
 
 /// One card with 表現亮點 and 值得留意 groups, each row led by a colour rule bar (Android's
 /// insight cards); a single full-width card reads better on iPhone than two cramped halves.
-private struct InsightCard: View {
-    let strengths: [PocketSubjectInsight]
-    let weaknesses: [PocketSubjectInsight]
-
-    var body: some View {
-        PocketCard(padding: 18) {
-            VStack(alignment: .leading, spacing: 14) {
-                if !strengths.isEmpty {
-                    group("表現亮點", "sparkles", PocketColor.positive, strengths, verb: "高於")
-                }
-                if !strengths.isEmpty, !weaknesses.isEmpty { PocketRowDivider() }
-                if !weaknesses.isEmpty {
-                    group("值得留意", "exclamationmark.triangle", PocketColor.warning, weaknesses, verb: "低於")
-                }
-            }
-        }
-        .accessibilityIdentifier("grade-insights")
-    }
-
-    private func group(_ title: String, _ symbol: String, _ tone: Color, _ items: [PocketSubjectInsight], verb: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(title, systemImage: symbol)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(tone)
-                .accessibilityAddTraits(.isHeader)
-            ForEach(items, id: \.name) { item in
-                HStack(alignment: .center, spacing: 12) {
-                    Capsule()
-                        .fill(tone)
-                        .frame(width: 4)
-                        .frame(minHeight: 32)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.name)
-                            .font(PocketFont.cardTitle)
-                            .foregroundStyle(PocketColor.onSurface)
-                        if !item.detail.isEmpty {
-                            Text(item.detail)
-                                .font(.caption)
-                                .monospacedDigit()
-                                .foregroundStyle(PocketColor.onSurfaceVariant)
-                        }
-                    }
-                    Spacer(minLength: 4)
-                    Text(item.percentText)
-                        .font(.headline)
-                        .monospacedDigit()
-                        .foregroundStyle(tone)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(item.name)\(item.detail.isEmpty ? "" : "，\(item.detail)")，\(verb)班平均 \(item.percentText.trimmingCharacters(in: CharacterSet(charactersIn: "+-"))) 分")
-            }
-        }
-    }
-}
-
 /// Android's `AnalysisToolRow`: a segmented secondary-container row.
 private struct AnalysisToolRow: View {
     let title: String
@@ -909,57 +883,6 @@ private struct SubjectGradeRow: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("查看班級統計與走勢")
         .accessibilityLabel("\(subject.name) \(subject.fraction >= 0 ? "\(subject.scoreText) 分" : subject.scoreText)，班平均 \(subject.classAverageText)，班排 \(subject.classRankText)\(subject.isFlunk ? "，不及格" : "")\(context.isEmpty ? "" : "，\(context)")")
-    }
-}
-
-private struct AnalysisCard: View {
-    let analysis: PocketAnalysis
-
-    var body: some View {
-        PocketCard {
-            VStack(alignment: .leading, spacing: 12) {
-                Label("成績分析", systemImage: "text.magnifyingglass")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(PocketColor.onSurfaceVariant)
-                Text(analysis.summary)
-                    .font(.body)
-                    .foregroundStyle(PocketColor.onSurface)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !analysis.changes.isEmpty {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { chips }
-                        VStack(alignment: .leading, spacing: 8) { chips }
-                    }
-                }
-                if !analysis.improved.isEmpty || !analysis.declined.isEmpty {
-                    PocketRowDivider()
-                    ForEach(analysis.improved + analysis.declined, id: \.name) { item in
-                        let up = !item.percentText.hasPrefix("-")
-                        HStack(alignment: .firstTextBaseline) {
-                            Image(systemName: up ? "arrow.up.right" : "arrow.down.right")
-                                .font(.footnote.weight(.bold))
-                                .foregroundStyle(up ? PocketColor.positive : PocketColor.negative)
-                                .accessibilityHidden(true)
-                            Text(item.name).font(.subheadline.weight(.medium)).foregroundStyle(PocketColor.onSurface)
-                            Text(item.detail).font(.footnote).monospacedDigit().foregroundStyle(PocketColor.onSurfaceVariant)
-                            Spacer(minLength: 4)
-                            Text(item.percentText)
-                                .font(.subheadline.weight(.semibold))
-                                .monospacedDigit()
-                                .foregroundStyle(up ? PocketColor.positive : PocketColor.negative)
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-            }
-        }
-        .accessibilityIdentifier("grade-analysis")
-    }
-
-    @ViewBuilder private var chips: some View {
-        ForEach(analysis.changes, id: \.self) { change in
-            PocketChip(text: change, foreground: PocketColor.onPrimaryContainer, background: PocketColor.primaryContainer)
-        }
     }
 }
 

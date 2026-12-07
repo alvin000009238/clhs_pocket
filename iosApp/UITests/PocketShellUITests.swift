@@ -482,6 +482,21 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["模擬加權平均"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["simulator-reset"].isEnabled)
         capture("32-simulator")
+        let score = app.buttons["simulator-score-0"]
+        reveal(score)
+        score.tap()
+        let entry = app.alerts.textFields.firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        entry.tap()
+        if let value = entry.value as? String {
+            entry.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))
+        }
+        entry.typeText("42")
+        app.alerts.buttons["套用"].tap()
+        let pass = app.buttons["simulator-pass-0"]
+        reveal(pass)
+        pass.tap()
+        XCTAssertTrue(score.label.contains("60"))
         let slider = app.sliders["simulator-slider-0"]
         reveal(slider)
         slider.adjust(toNormalizedSliderPosition: 1)
@@ -491,6 +506,7 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertFalse(app.buttons["simulator-reset"].isEnabled)
         app.buttons["simulator-undo-reset"].tap()
         XCTAssertTrue(app.buttons["simulator-reset"].isEnabled)
+        capture("33b-simulator-undo")
 
         let credits = app.buttons["simulator-credits"]
         for _ in 0..<4 where !credits.isHittable { app.swipeDown() }
@@ -613,6 +629,9 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.images["trend-export-preview"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["trend-export-share"].waitForExistence(timeout: 5))
         capture("36-trend-export")
+        app.segmentedControls["trend-export-format"].buttons["PDF 文件"].tap()
+        XCTAssertTrue(app.buttons["trend-export-share"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.images["trend-export-preview"].exists)
         app.buttons["關閉"].tap()
         app.navigationBars.buttons.firstMatch.tap()
 
@@ -629,6 +648,52 @@ final class PocketShellUITests: XCTestCase {
         // One subject on 原始分 offers the 班級平均 overlay, as on Android.
         XCTAssertTrue(app.buttons["trend-class-average"].waitForExistence(timeout: 10))
         capture("37-trend-subject")
+    }
+
+    func testGradeTabsRememberPositionAndRootReselectReturnsToTop() {
+        launch(onboarded: true, session: "demo")
+        let grades = tab("成績")
+        grades.tap()
+        let picker = app.descendants(matching: .any)["exam-picker"].firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        capture("28-grades")
+        picker.tap()
+        capture("28b-exam-picker")
+        app.buttons["期末考"].firstMatch.tap()
+        let comparison = app.buttons["grades-summary-comparison"]
+        reveal(comparison)
+        comparison.tap()
+        let common = app.switches["comparison-only-common"]
+        XCTAssertTrue(common.waitForExistence(timeout: 5))
+        capture("29-comparison")
+        reveal(common)
+        common.tap()
+        XCTAssertEqual(common.value as? String, "0")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            XCTAssertTrue(waitUntil { self.app.windows.firstMatch.frame.width > self.app.windows.firstMatch.frame.height })
+        }
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let segments = app.segmentedControls["grades-tab"]
+        func pickerY() -> CGFloat { picker.exists ? picker.frame.minY : -1_000 }
+        let gradesTop = pickerY()
+        app.swipeUp()
+        XCTAssertLessThan(pickerY(), gradesTop - 20)
+        let gradesScrolled = pickerY()
+        segments.buttons["分析"].tap()
+        XCTAssertTrue(picker.isHittable)
+        let analysisTop = pickerY()
+        app.swipeUp()
+        XCTAssertLessThan(pickerY(), analysisTop - 20)
+        let analysisScrolled = pickerY()
+        segments.buttons["成績"].tap()
+        XCTAssertEqual(pickerY(), gradesScrolled, accuracy: 10)
+        segments.buttons["分析"].tap()
+        XCTAssertEqual(pickerY(), analysisScrolled, accuracy: 10)
+        tab("成績").tap()
+        XCTAssertTrue(waitUntil { picker.isHittable && pickerY() > analysisScrolled + 20 })
     }
 
     func testGradesAreExportedAsCSV() {
@@ -881,6 +946,8 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["campus-出缺勤"].tap()
         XCTAssertTrue(app.buttons["records-semester"].waitForExistence(timeout: 5))
         capture("58-attendance")
+        app.buttons["records-refresh"].tap()
+        XCTAssertTrue(app.buttons["records-semester"].exists)
         app.buttons["records-categories"].tap()
         XCTAssertTrue(app.navigationBars["全部分類"].waitForExistence(timeout: 5))
         // At accessibility text sizes the half-height sheet shows only the first categories.
@@ -901,6 +968,7 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["campus-獎懲"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "銷過")).firstMatch.waitForExistence(timeout: 5))
         capture("59-merits")
+        app.buttons["records-refresh"].tap()
         // 懲處 shows only the penalty, whose approval details open on request.
         app.segmentedControls["records-filter"].buttons["懲處"].tap()
         XCTAssertTrue(waitUntil { !self.app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "協助校園活動")).firstMatch.exists })
