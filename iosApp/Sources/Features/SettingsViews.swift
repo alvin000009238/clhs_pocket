@@ -74,14 +74,18 @@ struct NotificationPermissionHelp: View {
     }
 }
 
-/// The one notifications page: permission, items, Live Activity and (in demo mode) test alerts.
-/// Every control writes `PlatformSettings` and asks the platform coordinator to re-plan.
+/// General and course-only settings share the system permission and scheduling owner.
 struct NotificationSettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var settings = PlatformSettings.shared
     @State private var permissionDenied = false
     @State private var requestingPermission = false
+    @State private var permissionLoaded = false
+    @State private var courseToggleFeedback = false
+    @State private var coursePausedUntil = Date.distantPast
+    @State private var showsCourseFeatures = false
+    var courseOnly = false
 
     private func binding(_ keyPath: ReferenceWritableKeyPath<PlatformSettings, Bool>) -> Binding<Bool> {
         Binding(
@@ -94,21 +98,33 @@ struct NotificationSettingsView: View {
         )
     }
 
-    private var itemsEnabled: Bool { settings.notificationsEnabled && !permissionDenied }
+    private var itemsEnabled: Bool { permissionLoaded && settings.notificationsEnabled && !permissionDenied }
 
     private func checkSystemPermission() async {
         let denied = await PocketNotificationPermission.isDenied(demo: model.dataSource.isDemo)
         guard !Task.isCancelled else { return }
         permissionDenied = denied
+        permissionLoaded = true
+        if courseOnly {
+            #if DEBUG
+            if model.dataSource.isDemo, UserDefaults.standard.bool(forKey: "demoCoursePausedToday") {
+                coursePausedUntil = .distantFuture
+                return
+            }
+            #endif
+            coursePausedUntil = model.dataSource.isDemo ? .distantPast : Date(
+                epochMillis: PocketPlatformCoordinator.shared.notifications.coursePausedUntilMillis
+            )
+        }
     }
 
     var body: some View {
-        SettingsForm(title: "通知") {
+        SettingsForm(title: courseOnly ? "課程提醒" : "通知") {
             Section {
                 Toggle("允許通知", isOn: Binding(
                     get: { itemsEnabled },
                     set: { wanted in
-                        guard !permissionDenied, !requestingPermission else { return }
+                        guard permissionLoaded, !permissionDenied, !requestingPermission else { return }
                         guard wanted else {
                             settings.notificationsEnabled = false
                             model.platformSettingsChanged()
@@ -123,39 +139,45 @@ struct NotificationSettingsView: View {
                     }
                 ))
                 .accessibilityIdentifier("notifications-master")
-                .disabled(permissionDenied || requestingPermission)
+                .disabled(!permissionLoaded || permissionDenied || requestingPermission)
                 .sensoryFeedback(.selection, trigger: itemsEnabled)
                 if permissionDenied {
                     NotificationPermissionHelp()
                 }
             }
-            Section("通知項目") {
-                Toggle(isOn: binding(\.courseReminders)) { row("上課前提醒", "上課前 5 分鐘") }
-                    .accessibilityIdentifier("notifications-course")
-                Toggle(isOn: binding(\.gradeUpdates)) { row("成績更新", "不顯示分數與排名") }
-                    .accessibilityIdentifier("notifications-grades")
-                Toggle(isOn: binding(\.announcements)) { row("學校公告", nil) }
-                    .accessibilityIdentifier("notifications-announcements")
-                NavigationLink {
-                    AnnouncementReminderView()
-                } label: {
-                    LabeledContent("公告提醒設定", value: "單位與檢查頻率")
+            if courseOnly {
+                Section { liveActivityToggle }
+            }
+            Section(courseOnly ? "通知" : "通知項目") {
+                courseToggle
+                if !courseOnly {
+                    Toggle(isOn: binding(\.gradeUpdates)) { row("成績更新", "不顯示分數與排名") }
+                        .accessibilityIdentifier("notifications-grades")
+                    Toggle(isOn: binding(\.announcements)) { row("學校公告", nil) }
+                        .accessibilityIdentifier("notifications-announcements")
+                    NavigationLink {
+                        AnnouncementReminderView()
+                    } label: {
+                        LabeledContent("公告提醒設定", value: "單位與檢查頻率")
+                    }
+                    .accessibilityIdentifier("settings-announcement-reminders")
                 }
-                .accessibilityIdentifier("settings-announcement-reminders")
             }
             .disabled(!itemsEnabled)
-            Section {
-                Toggle(isOn: Binding(
-                    get: { settings.liveActivity },
-                    set: {
-                        settings.liveActivity = $0
-                        model.platformSettingsChanged()
+            if !courseOnly {
+                Section("動態與時段") {
+                    liveActivityToggle
+                    NavigationLink {
+                        BackgroundPauseView()
+                    } label: {
+                        LabeledContent("安靜時段") {
+                            Text(settings.pauseEnabled ? "\(SettingsFormat.time(settings.pauseStartMinute)) – \(SettingsFormat.time(settings.pauseEndMinute))" : "未啟用")
+                                .monospacedDigit()
+                        }
                     }
-                )) { row("即時動態", "在鎖定畫面與動態島顯示目前課程") }
-                .accessibilityIdentifier("live-activity-toggle")
-                .sensoryFeedback(.selection, trigger: settings.liveActivity)
+                }
             }
-            if model.dataSource.isDemo, itemsEnabled {
+            if !courseOnly, model.dataSource.isDemo, itemsEnabled {
                 Section("示範") {
                     Menu {
                         ForEach(PocketPlatformCoordinator.DemoAlert.allCases) { alert in
@@ -168,10 +190,79 @@ struct NotificationSettingsView: View {
                 }
             }
         }
+        .toolbar {
+            if courseOnly {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("功能介紹", systemImage: "info.circle") { showsCourseFeatures = true }
+                }
+            }
+        }
+        .sheet(isPresented: $showsCourseFeatures) {
+            NavigationStack {
+                SettingsForm(title: "課程通知功能") {
+                    courseRow("bell.badge", "顯示本節課資訊", "包含節次、科目、上課時間與教室（若課表有提供）。")
+                    courseRow("calendar", "依課表自動更新", "使用已載入的有效課表，在課程切換時更新通知。")
+                    courseRow("info.circle", "自由掌控通知", "點選「暫停一日」，即可暫停當天的課程通知，隔日自動恢復。")
+                }
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("知道了") { showsCourseFeatures = false }
+                    }
+                }
+            }
+        }
         .tint(PocketColor.primary)
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             await checkSystemPermission()
+        }
+    }
+
+    private var courseToggle: some View {
+        Toggle(isOn: Binding(
+            get: { itemsEnabled && settings.courseReminders },
+            set: { wanted in
+                guard itemsEnabled, wanted != settings.courseReminders else { return }
+                settings.courseReminders = wanted
+                courseToggleFeedback.toggle()
+                model.platformSettingsChanged()
+            }
+        )) {
+            if courseOnly {
+                courseRow("alarm", "課前提醒", "上課前 5 分鐘顯示下一節課。")
+            } else {
+                row("課前提醒", "上課前 5 分鐘通知")
+            }
+        }
+        .sensoryFeedback(.selection, trigger: courseToggleFeedback)
+        .accessibilityIdentifier("notifications-course")
+    }
+
+    private var liveActivityToggle: some View {
+        Toggle(isOn: Binding(
+            get: { settings.liveActivity },
+            set: {
+                settings.liveActivity = $0
+                model.platformSettingsChanged()
+            }
+        )) {
+            if courseOnly {
+                courseRow("bell.badge", "當前課程通知",
+                          coursePausedUntil > Date() && (settings.liveActivity || itemsEnabled && settings.courseReminders)
+                              ? "今日已關閉，明日自動恢復。"
+                              : settings.liveActivity ? "依照有效課表，在課程切換時更新通知。" : "使用即時動態在鎖定畫面與動態島顯示目前課程。")
+            } else {
+                row("即時動態", "在鎖定畫面與動態島顯示目前課程")
+            }
+        }
+        .accessibilityIdentifier("live-activity-toggle")
+        .sensoryFeedback(.selection, trigger: settings.liveActivity)
+    }
+
+    private func courseRow(_ icon: String, _ title: String, _ detail: String) -> some View {
+        HStack(spacing: 12) {
+            PocketIconTile(systemImage: icon, size: 40)
+            row(title, detail)
         }
     }
 

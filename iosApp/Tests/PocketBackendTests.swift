@@ -281,6 +281,47 @@ final class PocketBackendTests: XCTestCase {
         try await controller.logout()
     }
 
+    func testChangingClassOnSaturdayLoadsTheSelectedWeekAfterRollover() async {
+        let live = PocketLive.shared
+        let saturday = PocketClock(year: 2026, month: 11, day: 21, dayOfWeek: 6, minuteOfDay: 600)
+        let year = "115_1"
+        let classCode = "231"
+        let request = ScheduleView.LoadRequest(yearValue: year, classValue: classCode, weekOffset: 1, reloadToken: 0)
+        let lessons = [ScheduleItem(dayOfWeek: 5, period: 1, subjectName: "數學", teacherName: "", classroom: "")]
+        func publishWeek(start: String, end: String) {
+            live.putSchedule(classValue: classCode, report: ScheduleReport(
+                yearTermValue: year, classNo: classCode, scope: .currentWeek, weekNo: nil,
+                weekStartDate: start, weekEndDate: end, items: lessons, changes: nil, subjectOverrides: []
+            ))
+        }
+        func shownWeek() -> PocketSchedule {
+            PocketScheduleStore.shared.chosenSchedule(
+                scope: .currentWeek, clock: saturday, yearValue: year, classValue: classCode, weekOffset: 1, overrides: "[]"
+            )
+        }
+        PocketData.shared.useLive()
+        live.clearSchedules()
+        defer {
+            live.clearSchedules()
+            PocketData.shared.useDemo()
+        }
+        // The old independent week task translated the offset against this empty class cache.
+        XCTAssertEqual(request.schoolWeekOffset(clock: saturday), 1)
+        var requested: [Int] = []
+        await request.load(clock: { saturday }) {
+            publishWeek(start: "2026-11-16", end: "2026-11-22")
+            publishWeek(start: "2026-11-23", end: "2026-11-29")
+        } loadWeek: { offset in
+            requested.append(offset)
+            if offset == 2 {
+                publishWeek(start: "2026-11-30", end: "2026-12-06")
+            }
+        }
+        XCTAssertEqual(requested, [2])
+        XCTAssertEqual(shownWeek().rangeText, "11/30 – 12/4")
+        XCTAssertTrue(shownWeek().isAvailable)
+    }
+
     func testSubjectOverridesAreStoredInOrderAndRolledBackWhenTheyCannotBeSaved() async throws {
         let controller = LiveDataController(backend: backend())
         try await controller.login(studentNo: "DEMO-001", cookies: ["ASP.NET_SessionId": "web"])

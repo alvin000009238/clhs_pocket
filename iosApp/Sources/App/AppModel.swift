@@ -131,6 +131,7 @@ final class AppModel {
     var selectedTab: PocketTab
     var paths: [PocketTab: [PocketRoute]] = [:]
     private(set) var gradesRootReselection = 0
+    private(set) var scheduleReselection = 0
     var showingPersonal = false
 
     var hasCompletedOnboarding: Bool {
@@ -654,6 +655,7 @@ final class AppModel {
             if tab == .grades, paths[tab, default: []].isEmpty {
                 gradesRootReselection += 1
             }
+            if tab == .schedule, paths[tab]?.isEmpty != false { scheduleReselection += 1 }
             paths[tab] = []
         } else {
             selectedTab = tab

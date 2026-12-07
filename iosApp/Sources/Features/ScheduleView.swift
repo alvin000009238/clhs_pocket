@@ -6,13 +6,21 @@ struct ScheduleView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsSemester = false
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var loadingClass = false
+    @ScaledMetric(relativeTo: .footnote) private var axGridColumnWidth: CGFloat = 56
+    @State private var loadingSchedule = false
+    @State private var refreshing = false
+    @State private var refreshNotice: String?
+    @State private var scrollPosition = ScrollPosition(edge: .top)
+    #if DEBUG
+    @State private var demoRefreshAttempts = 0
+    #endif
+    @State private var savingPhoto = false
     @State private var photoMessage: String?
     @State private var weekOffset = 0
-    @State private var selectedCell: PocketScheduleCell?
-    @State private var shareImage: Image?
+    @State private var selectedLesson: ScheduleLessonSelection?
     @State private var overrideError: String?
     /// The term and class choice is open (重新選擇); a first-time account sees it regardless.
     @State private var choosing = false
@@ -22,13 +30,16 @@ struct ScheduleView: View {
     @State private var loadingOptions = false
     @State private var optionsError: String?
     @State private var showsWeekPicker = false
+    @State private var visiblePickerWeek: String?
     @State private var showsCustomSubjects = false
+    @State private var showsCourseReminders = false
     @State private var confirmsRestoreAll = false
     @State private var editingOverride: PocketSubjectOverride?
     @State private var loadingWeeks = false
     @State private var weeksError: String?
-    /// Bumped by 查詢課表 and 重試 so the same choice is fetched again.
+    /// Bumped by 查詢課表 so the same choice is fetched again.
     @State private var reloadToken = 0
+    @State private var handledReloadToken = 0
     @State private var selectedDay: Int32?
     /// Set by a long press on a week arrow, so the release does not also step the week.
     @State private var arrowLongPressed = false
@@ -44,6 +55,17 @@ struct ScheduleView: View {
     private var yearValue: String { model.scheduleYear }
     /// The term the screen shows: the chosen one, else the newest the school lists.
     private var shownYear: String { yearValue.isEmpty ? PocketScheduleStore.shared.years().first?.id ?? "" : yearValue }
+    private var isUpdating: Bool { loadingSchedule || refreshing }
+    private var loadRequest: LoadRequest {
+        LoadRequest(yearValue: yearValue, classValue: classValue, weekOffset: showsSemester ? 0 : weekOffset,
+                    reloadToken: reloadToken)
+    }
+    private var canRefresh: Bool {
+        #if DEBUG
+        if PocketLaunch.usesDemoData, model.dataSource.isDemo { return true }
+        #endif
+        return model.account != nil
+    }
 
     var body: some View {
         Group {
@@ -59,9 +81,13 @@ struct ScheduleView: View {
     }
 
     private var currentSchedule: PocketSchedule {
+        schedule(scope: showsSemester ? .semester : .currentWeek, offset: weekOffset)
+    }
+
+    private func schedule(scope: PocketScheduleScope, offset: Int) -> PocketSchedule {
         PocketScheduleStore.shared.chosenSchedule(
-            scope: showsSemester ? .semester : .currentWeek, clock: model.clock, yearValue: yearValue,
-            classValue: classValue, weekOffset: Int32(weekOffset), overrides: model.scheduleOverrides
+            scope: scope, clock: model.clock, yearValue: yearValue,
+            classValue: classValue, weekOffset: Int32(offset), overrides: model.scheduleOverrides
         )
     }
 
@@ -75,7 +101,8 @@ struct ScheduleView: View {
     private var scheduleContent: some View {
         let store = PocketScheduleStore.shared
         let schedule = currentSchedule
-        return ScrollView {
+        let request = loadRequest
+        let content = ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 10) {
                     Picker("課表範圍", selection: $showsSemester) {
@@ -96,52 +123,58 @@ struct ScheduleView: View {
 
                 if schedule.isAvailable {
                     if displayMode == .day {
-                        ScheduleDayView(schedule: schedule, selectedDay: $selectedDay) { selectedCell = $0 }
+                        ScheduleDayView(schedule: schedule, clock: model.clock, selectedDay: $selectedDay) { cell, period in
+                            selectedLesson = ScheduleLessonSelection(cell: cell, period: period)
+                        }
+                    } else if schedule.cells.isEmpty {
+                        VStack(spacing: 6) {
+                            Text("查無課表資料").font(.headline)
+                            Text("可切換週次或課表範圍").foregroundStyle(PocketColor.onSurfaceVariant)
+                        }
+                        .multilineTextAlignment(.center)
+                        .padding(16)
+                        .frame(maxWidth: .infinity, minHeight: 120)
+                        .schedulePanel()
                     } else {
                         grid(schedule).schedulePanel()
                     }
                 } else {
                     PocketPendingView(
-                        isLoading: model.live?.isLoadingPrivate ?? false || loadingClass,
+                        isLoading: (model.account?.isLoadingPrivate ?? false) || isUpdating,
                         title: weekOffset == 0 ? "課表尚未載入" : "這一週的課表尚未載入",
-                        message: model.live?.lastError,
-                        retry: {
-                            if weekOffset == 0 { reloadToken += 1 } else { Task { await loadWeek() } }
-                        }
+                        message: model.account?.lastError,
+                        retry: { Task { await refreshSchedule() } }
                     )
                 }
             }
             .pocketPage()
         }
-        .refreshable {
-            // The shared refresh loads the chosen term and class; other weeks are fetched here.
-            await model.refreshLiveData(force: true)
-            await loadWeek()
+        .scrollPosition($scrollPosition)
+        .onChange(of: model.scheduleReselection) {
+            selectedDay = nil
+            if !showsSemester { weekOffset = 0 }
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) {
+                scrollPosition.scrollTo(edge: .top)
+            }
         }
-        .task(id: "\(yearValue)|\(classValue)|\(reloadToken)") {
-            // Each switch cancels the previous load; only the current one may clear the flag.
-            loadingClass = false
-            guard let live = model.account else { return }
-            // Opening the tab again does not refetch a timetable that is already here.
-            if reloadToken == 0, currentSchedule.isAvailable { return }
-            loadingClass = true
-            await live.loadSchedule(classValue: classValue, yearValue: yearValue)
-            if !Task.isCancelled { loadingClass = false }
+        .refreshable { await refreshSchedule() }
+        .overlay(alignment: .bottom) { if schedule.isAvailable { refreshBanner } }
+        return content
+        .task(id: request) {
+            loadingSchedule = false
+            refreshNotice = nil
+            await loadSchedule(request)
         }
-        // Rasterising the whole table is expensive, so it happens once per content change, off the
-        // body pass, and only for a schedule that actually has lessons.
-        .task(id: "\(schedule.hashValue)|\(colorScheme)") {
-            guard schedule.isAvailable else { shareImage = nil; return }
-            try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
-            shareImage = exportImage(schedule)
+        .onChange(of: showsSemester) {
+            selectedDay = nil
+            refreshNotice = nil
         }
-        .task(id: "\(yearValue)|\(classValue)|\(weekOffset)|\(showsSemester)") { await loadWeek() }
+        .onChange(of: weekOffset) { _, offset in if offset == 0 { selectedDay = nil } }
+        .onChange(of: schedule.rangeText) { _, _ in if weekOffset == 0 { selectedDay = nil } }
         .sensoryFeedback(.selection, trigger: weekOffset)
         .focusedSceneValue(\.pocketWeekStep, showsSemester ? nil : PocketWeekStep(offsets: weekOffsets, current: weekOffset) { weekOffset = $0 })
         .focusedSceneValue(\.pocketRefresh, model.selectedTab == .schedule ? PocketRefresh {
-            await model.refreshLiveData(force: true)
-            await loadWeek()
+            await refreshSchedule()
         } : nil)
         .onChange(of: model.scheduleFocus, initial: true) {
             // One-shot, so a later 重新選擇 is not pulled back to this week.
@@ -157,6 +190,23 @@ struct ScheduleView: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                if !showsSemester, schedule.isAvailable, canRefresh {
+                    Button {
+                        Task { await refreshSchedule() }
+                    } label: {
+                        if isUpdating {
+                            ProgressView()
+                        } else {
+                            Image(systemName: refreshNotice != nil ? "exclamationmark.circle" : "arrow.clockwise")
+                                .foregroundStyle(refreshNotice != nil ? Color.orange : PocketColor.primary)
+                        }
+                    }
+                    .disabled(isUpdating)
+                    .accessibilityLabel(isUpdating ? "正在更新課表" : refreshNotice != nil ? "更新失敗，點擊重新載入" : "更新課表")
+                    .accessibilityIdentifier("schedule-refresh")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("重新選擇", systemImage: "slider.horizontal.3") { openChoice() }
                         .accessibilityIdentifier("schedule-rechoose")
@@ -166,6 +216,8 @@ struct ScheduleView: View {
                     }
                     Button("自訂科目", systemImage: "pencil.and.list.clipboard") { showsCustomSubjects = true }
                         .accessibilityIdentifier("schedule-custom-subjects")
+                    Button("課程提醒", systemImage: "bell") { showsCourseReminders = true }
+                        .accessibilityIdentifier("schedule-course-reminders")
                     Picker("班級", selection: Binding(
                         get: { model.scheduleClass },
                         set: { model.chooseSchedule(yearValue: model.scheduleYear, classValue: $0) }
@@ -176,22 +228,21 @@ struct ScheduleView: View {
                             Text(item.title).tag(item.id)
                         }
                     }
-                    if schedule.isAvailable, let image = shareImage {
+                    if !schedule.cells.isEmpty {
                         ShareLink(
-                            item: image,
-                            preview: SharePreview("\(schedule.className) \(schedule.scopeLabel)", image: image)
+                            item: ScheduleImageExport(schedule: schedule, colorScheme: colorScheme),
+                            preview: SharePreview("\(schedule.className) \(schedule.scopeLabel)")
                         ) {
                             Label("分享課表圖片", systemImage: "square.and.arrow.up")
                         }
-                    }
-                    if schedule.isAvailable {
                         Button("儲存到照片", systemImage: "square.and.arrow.down") {
                             Task { await saveToPhotos(schedule) }
                         }
+                        .disabled(savingPhoto)
                         .accessibilityIdentifier("schedule-save-photo")
                     }
                 } label: {
-                    Label("班級與分享", systemImage: "ellipsis")
+                    Label("課表選項", systemImage: "ellipsis")
                 }
                 .accessibilityIdentifier("schedule-menu")
             }
@@ -210,20 +261,67 @@ struct ScheduleView: View {
         } message: {
             Text(photoMessage ?? "")
         }
-        .sheet(item: $selectedCell) { cell in
-            ScheduleCellSheet(cell: cell, days: schedule.days)
+        .sheet(item: $selectedLesson) { lesson in
+            ScheduleCellSheet(lesson: lesson, days: schedule.days, semesterCell: semesterCell(for: lesson))
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $showsWeekPicker) {
+        .sheet(isPresented: $showsWeekPicker, onDismiss: { visiblePickerWeek = nil }) {
             weekPicker
-                .presentationDetents([.medium, .large])
+                .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showsCustomSubjects) {
             customSubjects
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showsCourseReminders) {
+            NavigationStack {
+                NotificationSettingsView(courseOnly: true)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("關閉") { showsCourseReminders = false }
+                        }
+                    }
+            }
+        }
+    }
+
+    private func semesterCell(for lesson: ScheduleLessonSelection) -> PocketScheduleCell? {
+        let cell = lesson.cell
+        if cell.change == .cancelled { return cell }
+        guard cell.change == .changed else { return nil }
+        let period = lesson.period?.number ?? cell.period
+        let baseline = PocketScheduleStore.shared.chosenSchedule(
+            scope: .semester, clock: model.clock, yearValue: shownYear,
+            classValue: classValue, weekOffset: 0, overrides: model.scheduleOverrides
+        )
+        return baseline.cells.first {
+            $0.dayOfWeek == cell.dayOfWeek && $0.period <= period && period < $0.period + $0.span
+        }
+    }
+
+    @ViewBuilder
+    private var refreshBanner: some View {
+        if let refreshNotice {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(refreshNotice)
+                    .accessibilityIdentifier("schedule-refresh-notice")
+                HStack {
+                    Button("重試") { Task { await refreshSchedule() } }
+                        .accessibilityIdentifier("schedule-refresh-retry")
+                    Spacer()
+                    Button("關閉") { self.refreshNotice = nil }
+                }
+                .buttonStyle(.borderless)
+            }
+            .font(.subheadline)
+            .padding(12)
+            .frame(maxWidth: 520, alignment: .leading)
+            .background(PocketColor.surfaceHigh, in: .rect(cornerRadius: 16))
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
         }
     }
 
@@ -233,35 +331,31 @@ struct ScheduleView: View {
     private var customSubjects: some View {
         let store = PocketScheduleStore.shared
         let overrides = store.overrides(overrides: model.scheduleOverrides)
+        let visibleSubjects = Set(currentSchedule.cells.map(\.originalSubject))
         return NavigationStack {
             Group {
                 if overrides.isEmpty {
-                    ContentUnavailableView("尚未自訂科目", systemImage: "pencil.and.list.clipboard")
+                    Text("尚未自訂科目")
+                        .foregroundStyle(PocketColor.onSurfaceVariant)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     List {
                         Section {
                             ForEach(overrides, id: \.original) { item in
-                                HStack(alignment: .center, spacing: 12) {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(item.subject.isEmpty ? item.original : "\(item.original) → \(item.subject)")
-                                            .font(.body.weight(.semibold))
-                                            .foregroundStyle(PocketColor.onSurface)
-                                        let extra = [
-                                            item.teacher.isEmpty ? nil : "教師：\(item.teacher)",
-                                            item.classroom.isEmpty ? nil : "教室：\(item.classroom)",
-                                        ].compactMap { $0 }
-                                        if !extra.isEmpty {
-                                            Text(extra.joined(separator: "・"))
-                                                .font(.subheadline)
-                                                .foregroundStyle(PocketColor.onSurfaceVariant)
-                                        }
+                                let layout = typeSize.isAccessibilitySize
+                                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                    : AnyLayout(HStackLayout(spacing: 12))
+                                layout {
+                                    Button {
+                                        editingOverride = item
+                                    } label: {
+                                        customSubjectLabel(item, showAbsent: !visibleSubjects.contains(item.original))
+                                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                            .contentShape(.rect)
                                     }
-                                    .accessibilityElement(children: .combine)
-                                    Spacer(minLength: 8)
-                                    Button("編輯") { editingOverride = item }
-                                        .buttonStyle(.bordered)
-                                        .accessibilityLabel("編輯\(item.original)")
-                                        .accessibilityIdentifier("custom-subject-edit-\(item.original)")
+                                    .buttonStyle(SchedulePressStyle())
+                                    .accessibilityHint("編輯自訂科目")
+                                    .accessibilityIdentifier("custom-subject-edit-\(item.original)")
                                     Button("還原") {
                                         model.scheduleOverrides = store.clearOverride(overrides: model.scheduleOverrides, original: item.original)
                                     }
@@ -305,6 +399,23 @@ struct ScheduleView: View {
                 Text("所有科目將恢復顯示校方提供的名稱、教師與教室。")
             }
         }
+    }
+
+    private func customSubjectLabel(_ item: PocketSubjectOverride, showAbsent: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(item.subject.isEmpty ? item.original : item.subject)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(PocketColor.onSurface)
+            Group {
+                Text("原始名稱：\(item.original)")
+                if !item.teacher.isEmpty { Text("教師：\(item.teacher)") }
+                if !item.classroom.isEmpty { Text("教室：\(item.classroom)") }
+                if showAbsent { Text("目前課表未出現") }
+            }
+            .font(.subheadline)
+            .foregroundStyle(PocketColor.onSurfaceVariant)
+        }
+        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
     }
 
     // MARK: Term and class choice
@@ -457,45 +568,55 @@ struct ScheduleView: View {
         return NavigationStack {
             Group {
                 if let weeks, !weeks.isEmpty {
-                    ScrollViewReader { proxy in
-                        List(weeks, id: \.id) { week in
-                            let offset = PocketScheduleStore.shared.weekOffset(clock: model.clock, startDate: week.id)?.intValue
-                            Button {
-                                if let offset { weekOffset = offset }
-                                showsWeekPicker = false
-                            } label: {
-                                HStack(spacing: 12) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(week.title).font(.body.weight(.semibold))
-                                        Text(week.detail).font(.subheadline).monospacedDigit()
-                                            .foregroundStyle(PocketColor.onSurfaceVariant)
-                                    }
-                                    Spacer(minLength: 8)
-                                    if offset == 0 {
-                                        Text("本週").font(.caption.weight(.semibold)).foregroundStyle(PocketColor.primary)
-                                    }
-                                    if offset == weekOffset {
-                                        Image(systemName: "checkmark").foregroundStyle(PocketColor.primary)
-                                            .accessibilityHidden(true)
-                                    }
-                                }
-                                .contentShape(.rect)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(offset == nil)
-                            .accessibilityAddTraits(offset == weekOffset ? .isSelected : [])
-                            .accessibilityIdentifier("schedule-week-\(week.id)")
-                            .id(week.id)
-                        }
-                        .onAppear {
-                            let selected = weeks.first {
-                                PocketScheduleStore.shared.weekOffset(clock: model.clock, startDate: $0.id)?.intValue == weekOffset
-                            }
-                            if let selected { proxy.scrollTo(selected.id, anchor: .center) }
-                        }
+                    let selected = weeks.first {
+                        PocketScheduleStore.shared.weekOffset(clock: model.clock, startDate: $0.id)?.intValue == weekOffset
                     }
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(weeks, id: \.id) { week in
+                                let offset = PocketScheduleStore.shared.weekOffset(clock: model.clock, startDate: week.id)?.intValue
+                                VStack(spacing: 0) {
+                                    Button {
+                                        if let offset { weekOffset = offset }
+                                        showsWeekPicker = false
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(week.title).font(.body.weight(.semibold))
+                                                Text(week.detail).font(.subheadline).monospacedDigit()
+                                                    .foregroundStyle(PocketColor.onSurfaceVariant)
+                                            }
+                                            Spacer(minLength: 8)
+                                            if offset == 0 {
+                                                Text("本週").font(.caption.weight(.semibold)).foregroundStyle(PocketColor.primary)
+                                            }
+                                            if offset == weekOffset {
+                                                Image(systemName: "checkmark").foregroundStyle(PocketColor.primary)
+                                                    .accessibilityHidden(true)
+                                            }
+                                        }
+                                        .padding(.vertical, 12)
+                                        .padding(.horizontal, 16)
+                                        .contentShape(.rect)
+                                    }
+                                    .buttonStyle(SchedulePressStyle())
+                                    .disabled(offset == nil)
+                                    .accessibilityAddTraits(offset == weekOffset ? .isSelected : [])
+                                    .accessibilityIdentifier("schedule-week-\(week.id)")
+                                    if week.id != weeks.last?.id { Divider().padding(.horizontal, 16) }
+                                }
+                            }
+                        }
+                        .scrollTargetLayout()
+                        .background(PocketColor.surfaceLow, in: RoundedRectangle(cornerRadius: 20))
+                        .padding(16)
+                    }
+                    .scrollPosition(id: Binding(get: { visiblePickerWeek ?? selected?.id },
+                                                set: { visiblePickerWeek = $0 }), anchor: .center)
                 } else if weeks != nil {
-                    ContentUnavailableView("學校尚未提供可選週次", systemImage: "calendar")
+                    Text("學校尚未提供可選週次")
+                        .foregroundStyle(PocketColor.onSurfaceVariant)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     PocketPendingView(isLoading: loadingWeeks, title: "無法取得週次", message: weeksError) {
                         Task { await loadWeeks() }
@@ -507,6 +628,7 @@ struct ScheduleView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("關閉") { showsWeekPicker = false }
+                        .accessibilityIdentifier("schedule-close-week-picker")
                 }
             }
             .task { if weeks == nil { await loadWeeks() } }
@@ -523,19 +645,13 @@ struct ScheduleView: View {
         loadingWeeks = false
     }
 
-    /// Renders the grid off screen so the shared image does not depend on scroll position.
-    @MainActor
-    private func exportImage(_ schedule: PocketSchedule) -> Image? {
-        exportUIImage(schedule).map { Image(uiImage: $0) }
-    }
-
     /// Add-only access: the app can write the image but never read the library.
     private func saveToPhotos(_ schedule: PocketSchedule) async {
-        guard let image = exportUIImage(schedule) else {
-            photoMessage = "無法產生課表圖片。"
-            return
-        }
-        guard let data = image.pngData() else {
+        guard !savingPhoto else { return }
+        savingPhoto = true
+        defer { savingPhoto = false }
+        let export = ScheduleImageExport(schedule: schedule, colorScheme: colorScheme)
+        guard let data = try? export.png() else {
             photoMessage = "無法產生課表圖片。"
             return
         }
@@ -546,116 +662,172 @@ struct ScheduleView: View {
         }
     }
 
-    @MainActor
-    private func exportUIImage(_ schedule: PocketSchedule) -> UIImage? {
-        let content = VStack(alignment: .leading, spacing: 12) {
-            Text("\(schedule.className) · \(schedule.scopeLabel)")
-                .font(PocketFont.sectionTitle)
-                .foregroundStyle(PocketColor.onSurface)
-            Text(showsSemester ? schedule.termText : "\(schedule.rangeText) · \(schedule.weekText)")
-                .font(.subheadline)
-                .foregroundStyle(PocketColor.onSurfaceVariant)
-            ScheduleGrid(schedule: schedule) { _ in }.schedulePanel()
+    struct LoadRequest: Equatable {
+        let yearValue: String
+        let classValue: String
+        let weekOffset: Int
+        let reloadToken: Int
+
+        func schoolWeekOffset(clock: PocketClock) -> Int {
+            Int(PocketSchedules.shared.requestWeekOffset(
+                clock: clock, weekOffset: Int32(weekOffset), classValue: classValue, yearValue: yearValue
+            ))
         }
-        .padding(20)
-        .frame(width: 640)
-        .background(PocketColor.background)
-        .environment(\.colorScheme, colorScheme)
-        .environment(\.horizontalSizeClass, .regular)
-        let renderer = ImageRenderer(content: content)
-        renderer.scale = 2
-        return renderer.uiImage
+
+        @MainActor
+        func load(clock: () -> PocketClock, prepareBaseline: () async -> Void, loadWeek: (Int) async -> Void) async {
+            await prepareBaseline()
+            guard !Task.isCancelled, weekOffset != 0 else { return }
+            // A published next week can move the automatic week while preparing the baseline.
+            await loadWeek(schoolWeekOffset(clock: clock()))
+        }
     }
 
-    /// Other weeks are fetched on demand, as Android does, and kept while the app runs.
-    private func loadWeek() async {
-        guard weekOffset != 0, !showsSemester, let live = model.account else { return }
-        loadingClass = true
-        // Offsets count from the automatic week, which is next week once this one has rolled over.
-        let requested = PocketSchedules.shared.requestWeekOffset(
-            clock: model.clock, weekOffset: Int32(weekOffset), classValue: classValue, yearValue: yearValue
-        )
-        await live.loadScheduleWeek(classValue: classValue, weekOffset: Int(requested), yearValue: yearValue)
-        loadingClass = false
+    private func loadSchedule(_ request: LoadRequest) async {
+        guard let live = model.account, !Task.isCancelled else { return }
+        let needsBaseline = handledReloadToken != request.reloadToken
+            || !schedule(scope: .currentWeek, offset: 0).isAvailable
+            || !schedule(scope: .semester, offset: 0).isAvailable
+        guard needsBaseline || request.weekOffset != 0 else { return }
+        loadingSchedule = true
+        defer { if !Task.isCancelled { loadingSchedule = false } }
+        await request.load(clock: { model.clock }) {
+            guard needsBaseline else { return }
+            _ = await live.loadSchedule(classValue: request.classValue, yearValue: request.yearValue)
+            if !Task.isCancelled { handledReloadToken = request.reloadToken }
+        } loadWeek: { offset in
+            _ = await live.loadScheduleWeek(classValue: request.classValue, weekOffset: offset, yearValue: request.yearValue)
+        }
+    }
+
+    private func refreshSchedule() async {
+        guard !isUpdating, canRefresh else { return }
+        refreshing = true
+        refreshNotice = nil
+        defer { refreshing = false }
+        let year = yearValue, classCode = classValue, offset = weekOffset, semester = showsSemester
+        let outcome: LiveDataController.ScheduleLoadOutcome
+        if let live = model.account {
+            if semester || offset == 0 {
+                outcome = await live.loadSchedule(classValue: classCode, yearValue: year,
+                                                  reporting: semester ? .semester : .currentWeek)
+            } else {
+                outcome = await live.loadScheduleWeek(
+                    classValue: classCode, weekOffset: loadRequest.schoolWeekOffset(clock: model.clock), yearValue: year
+                )
+            }
+        } else {
+            #if DEBUG
+            demoRefreshAttempts += 1
+            try? await Task.sleep(for: .milliseconds(450))
+            outcome = UserDefaults.standard.bool(forKey: "demoScheduleRefreshFailure") && demoRefreshAttempts == 1
+                ? .failed : .loaded
+            #else
+            return
+            #endif
+        }
+        guard !Task.isCancelled, year == yearValue, classCode == classValue,
+              offset == weekOffset, semester == showsSemester else { return }
+        guard currentSchedule.isAvailable else { return }
+        switch outcome {
+        case .loaded, .cancelled: return
+        case .unpublished: refreshNotice = "學校尚未提供這一週的課表，保留目前資料"
+        case .failed: refreshNotice = "無法更新，暫時顯示已儲存的課表"
+        }
+        if let refreshNotice { AccessibilityNotification.Announcement(refreshNotice).post() }
     }
 
     /// With accessibility text five columns cannot hold a subject name, so the grid keeps a
     /// readable column width and scrolls sideways instead.
     @ViewBuilder
     private func grid(_ schedule: PocketSchedule) -> some View {
-        if typeSize.isAccessibilitySize, sizeClass != .regular {
+        if typeSize.isAccessibilitySize {
             ScrollView(.horizontal) {
-                ScheduleGrid(schedule: schedule) { selectedCell = $0 }
-                    .frame(width: 44 + CGFloat(schedule.days.count) * 112)
+                ScheduleGrid(schedule: schedule) { selectedLesson = ScheduleLessonSelection(cell: $0) }
+                    .frame(minWidth: CGFloat(schedule.days.count + 1) * axGridColumnWidth)
+                    .containerRelativeFrame(.horizontal) { length, _ in
+                        max(length, CGFloat(schedule.days.count + 1) * axGridColumnWidth)
+                    }
             }
             .scrollIndicators(.visible)
             // Lessons scrolling past the panel edge are cut along the tiles' own corners.
             .clipShape(ScheduleShape.tile)
             .accessibilityIdentifier("schedule-grid-scroll")
         } else {
-            ScheduleGrid(schedule: schedule) { selectedCell = $0 }
+            ScheduleGrid(schedule: schedule) { selectedLesson = ScheduleLessonSelection(cell: $0) }
         }
     }
 
     private func header(_ schedule: PocketSchedule) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center, spacing: 12) {
-                Group {
-                    if showsSemester {
-                        Text(schedule.termText)
-                    } else if typeSize.isAccessibilitySize {
-                        // Range and week on their own lines; one string wraps into an orphan separator.
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(schedule.rangeText)
-                            Text(schedule.weekText)
-                                .font(.headline)
-                                .foregroundStyle(PocketColor.onSurfaceVariant)
-                        }
-                        .accessibilityElement(children: .combine)
-                    } else {
-                        Text("\(schedule.rangeText) · \(schedule.weekText)")
+            if showsSemester {
+                scheduleRange(Text(schedule.termText))
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        scheduleRange(Text(rangeAndWeek(schedule)).fixedSize(horizontal: true, vertical: false))
+                        Spacer(minLength: 0)
+                        weekArrows
                     }
-                }
-                    .font(PocketFont.sectionTitle)
-                    .monospacedDigit()
-                    .foregroundStyle(PocketColor.onSurface)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.7)
-                    .accessibilityIdentifier("schedule-range")
-                    // Tapping the week returns to the current one, as Android's date range does.
-                    .onTapGesture { if !showsSemester, weekOffset != 0 { weekOffset = 0 } }
-                    // A long press on the week opens the week list, as on Android.
-                    .onLongPressGesture { if !showsSemester { showsWeekPicker = true } }
-                    .accessibilityActions {
-                        if !showsSemester {
-                            Button("回到本週") { weekOffset = 0 }
-                            Button("選擇週次") { showsWeekPicker = true }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            stackedRange(schedule).fixedSize(horizontal: true, vertical: false)
+                            Spacer(minLength: 0)
+                            weekArrows
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            stackedRange(schedule)
+                            weekArrows
                         }
                     }
-                Spacer(minLength: 8)
-                HStack(spacing: 6) {
-                    if !showsSemester {
-                        weekArrow("上一週", systemImage: "chevron.left", delta: -1)
-                            .disabled(!canStepWeek(-1))
-                            .accessibilityIdentifier("schedule-previous-week")
-                        weekArrow("下一週", systemImage: "chevron.right", delta: 1)
-                            .disabled(!canStepWeek(1))
-                            .accessibilityIdentifier("schedule-next-week")
-                    }
                 }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { subtitle(schedule) }
                 VStack(alignment: .leading, spacing: 6) { subtitle(schedule) }
             }
-            if !showsSemester {
-                PocketTipView(tip: .scheduleWeek)
-            }
         }
         .padding(.horizontal, 4)
+    }
+
+    private func rangeAndWeek(_ schedule: PocketSchedule) -> String {
+        [schedule.rangeText, schedule.weekText].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private func stackedRange(_ schedule: PocketSchedule) -> some View {
+        let week = Text(schedule.weekText).font(.headline).foregroundStyle(PocketColor.onSurfaceVariant)
+        let range = schedule.weekText.isEmpty ? Text(schedule.rangeText) : Text("\(schedule.rangeText)\n\(week)")
+        return scheduleRange(range.accessibilityLabel(rangeAndWeek(schedule)))
+    }
+
+    private func scheduleRange<Content: View>(_ content: Content) -> some View {
+        content
+            .font(PocketFont.sectionTitle)
+            .monospacedDigit()
+            .foregroundStyle(PocketColor.onSurface)
+            .accessibilityIdentifier("schedule-range")
+            .onTapGesture { if !showsSemester, weekOffset != 0 { weekOffset = 0 } }
+            .onLongPressGesture { if !showsSemester { showsWeekPicker = true } }
+            .accessibilityActions {
+                if !showsSemester {
+                    Button("回到本週") { weekOffset = 0 }
+                    Button("選擇週次") { showsWeekPicker = true }
+                }
+            }
+    }
+
+    private var weekArrows: some View {
+        HStack(spacing: 4) {
+            weekArrow("上一週", systemImage: "chevron.left", delta: -1)
+                .disabled(!canStepWeek(-1))
+                .accessibilityIdentifier("schedule-previous-week")
+            weekArrow("下一週", systemImage: "chevron.right", delta: 1)
+                .disabled(!canStepWeek(1))
+                .accessibilityIdentifier("schedule-next-week")
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
     }
 
     private func canStepWeek(_ delta: Int) -> Bool {
@@ -670,7 +842,7 @@ struct ScheduleView: View {
     /// Tap steps a week; a long press opens 選擇週次 instead.
     private func weekArrow(_ title: String, systemImage: String, delta: Int) -> some View {
         Button(title, systemImage: systemImage) {
-            if arrowLongPressed { arrowLongPressed = false } else { weekOffset += delta }
+            if arrowLongPressed { arrowLongPressed = false } else { stepWeek(delta) }
         }
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
             arrowLongPressed = true
@@ -709,12 +881,59 @@ struct ScheduleView: View {
                         background: PocketColor.tertiaryContainer
                     )
                 }
-                if !showsSemester, weekOffset != 0 {
-                    Button("回到本週") { weekOffset = 0 }
-                        .font(.subheadline.weight(.semibold))
-                        .frame(minHeight: 32)
-                        .accessibilityIdentifier("schedule-this-week")
-                }
+    }
+}
+
+struct SchedulePressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+@MainActor
+private final class ScheduleImageExport: Transferable {
+    private enum RenderingError: Error { case missingImage }
+
+    private let schedule: PocketSchedule
+    private let colorScheme: ColorScheme
+
+    init(schedule: PocketSchedule, colorScheme: ColorScheme) {
+        self.schedule = schedule
+        self.colorScheme = colorScheme
+    }
+
+    nonisolated static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .png) { try await $0.png() }
+            .suggestedFileName("課表.png")
+    }
+
+    func png() throws -> Data {
+        let heading = schedule.scope == .semester
+            ? schedule.termText
+            : [schedule.rangeText, schedule.weekText].filter { !$0.isEmpty }.joined(separator: " · ")
+        let content = VStack(alignment: .leading, spacing: 12) {
+            Text("\(schedule.className) · \(schedule.scopeLabel)")
+                .font(PocketFont.sectionTitle)
+                .foregroundStyle(PocketColor.onSurface)
+            Text(heading)
+                .font(.subheadline)
+                .foregroundStyle(PocketColor.onSurfaceVariant)
+            ScheduleGrid(schedule: schedule, showsTemporalStatus: false) { _ in }.schedulePanel()
+        }
+        .padding(20)
+        .frame(width: 640)
+        .background(PocketColor.background)
+        .environment(\.colorScheme, colorScheme)
+        .environment(\.horizontalSizeClass, .regular)
+        .dynamicTypeSize(.large)
+        let renderer = ImageRenderer(content: content)
+        renderer.scale = 2
+        guard let data = renderer.uiImage?.pngData() else { throw RenderingError.missingImage }
+        return data
     }
 }
 
@@ -741,7 +960,9 @@ extension View {
 private struct ScheduleGrid: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @ScaledMetric(relativeTo: .caption) private var compactRowHeight: CGFloat = 56
+    @ScaledMetric(relativeTo: .caption2) private var timeFontSize: CGFloat = 9
     let schedule: PocketSchedule
+    var showsTemporalStatus = true
     let onSelect: (PocketScheduleCell) -> Void
 
     private let lunchGap: CGFloat = 20
@@ -749,31 +970,38 @@ private struct ScheduleGrid: View {
 
     private var gap: CGFloat { sizeClass == .regular ? 4 : 3 }
     private var rowHeight: CGFloat { sizeClass == .regular ? compactRowHeight + 30 : compactRowHeight }
-    private var timeColumnWidth: CGFloat { sizeClass == .regular ? 56 : 30 }
+    private var timeColumnWidth: CGFloat { max(sizeClass == .regular ? 56 : 32, timeFontSize * 3.6) }
 
     var body: some View {
+        let cellsByDay = Dictionary(grouping: schedule.cells, by: \.dayOfWeek)
         VStack(spacing: gap) {
             HStack(spacing: gap) {
-                Color.clear.frame(width: timeColumnWidth, height: 1)
+                Text("節次")
+                    .font(.caption2)
+                    .foregroundStyle(PocketColor.onSurfaceVariant)
+                    .frame(width: timeColumnWidth)
+                    .accessibilityHidden(true)
                 ForEach(schedule.days, id: \.dayOfWeek) { day in
+                    let today = showsTemporalStatus && day.isToday
                     VStack(spacing: 1) {
                         Text(day.label)
                             .font(.subheadline.weight(.semibold))
                         if schedule.scope == .currentWeek {
-                            Text(day.dateText)
+                            Text(day.dateText.split(separator: "/").last.map(String.init) ?? day.dateText)
                                 .font(.caption2)
                                 .monospacedDigit()
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.5)
-                                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 3)
+                                .foregroundStyle(today ? PocketColor.onPrimaryContainer : PocketColor.onSurfaceVariant)
+                                .background(today ? PocketColor.primaryContainer : .clear, in: .capsule)
                         }
                     }
-                    .foregroundStyle(day.isToday ? PocketColor.onPrimary : PocketColor.onSurfaceVariant)
+                    .foregroundStyle(PocketColor.onSurface)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                    .background(day.isToday ? PocketColor.primary : .clear, in: ScheduleShape.tile)
+                    .padding(.vertical, 3)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("週\(day.label) \(day.dateText)\(day.isToday ? "，今天" : "")")
+                    .accessibilityLabel(schedule.scope == .currentWeek ? "週\(day.label)，\(day.dateText)\(today ? "，今天" : "")" : "週\(day.label)")
                 }
             }
 
@@ -789,7 +1017,7 @@ private struct ScheduleGrid: View {
                                     Text(period.start)
                                     if !period.end.isEmpty { Text(period.end) }
                                 }
-                                .font(.system(size: 9))
+                                .font(.system(size: timeFontSize))
                                 .monospacedDigit()
                                 .foregroundStyle(PocketColor.onSurfaceVariant)
                                 .fixedSize()
@@ -803,16 +1031,16 @@ private struct ScheduleGrid: View {
                 }
                 ForEach(schedule.days, id: \.dayOfWeek) { day in
                     VStack(spacing: 0) {
-                        ForEach(slots(day: day.dayOfWeek)) { slot in
+                        ForEach(slots(day: day.dayOfWeek, cells: cellsByDay[day.dayOfWeek] ?? [])) { slot in
                             Group {
                                 if let cell = slot.cell {
                                     Button {
                                         onSelect(cell)
                                     } label: {
-                                        ScheduleCellView(cell: cell)
+                                        ScheduleCellView(cell: cell, weekday: day.label, showsTemporalStatus: showsTemporalStatus)
                                             .frame(maxWidth: .infinity)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(SchedulePressStyle())
                                 } else {
                                     Color.clear.accessibilityHidden(true)
                                 }
@@ -822,17 +1050,6 @@ private struct ScheduleGrid: View {
                         }
                     }
                     .frame(maxWidth: .infinity)
-                }
-            }
-            .overlay(alignment: .top) {
-                if let lunchRow {
-                    Text("午休")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(PocketColor.onSurfaceVariant)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: lunchGap)
-                        .offset(y: offset(ofRow: lunchRow + 1) - lunchGap)
-                        .accessibilityHidden(true)
                 }
             }
         }
@@ -846,10 +1063,10 @@ private struct ScheduleGrid: View {
 
     /// One slot per row, by period number: a lesson spans its rows and an empty period keeps its
     /// place, so a free period never pulls later lessons into the wrong row.
-    private func slots(day: Int32) -> [Slot] {
+    private func slots(day: Int32, cells: [PocketScheduleCell]) -> [Slot] {
         let rowOf = Dictionary(schedule.periods.enumerated().map { ($1.number, $0) }, uniquingKeysWith: { first, _ in first })
         var starts: [Int: PocketScheduleCell] = [:]
-        for cell in schedule.cells where cell.dayOfWeek == day {
+        for cell in cells {
             if let row = rowOf[cell.period], starts[row] == nil { starts[row] = cell }
         }
         var result: [Slot] = []
@@ -879,10 +1096,6 @@ private struct ScheduleGrid: View {
         return total
     }
 
-    private func offset(ofRow target: Int) -> CGFloat {
-        (0..<target).reduce(0) { $0 + rowHeight + bottomGap(afterRow: $1) }
-    }
-
     private func bottomGap(afterRow row: Int) -> CGFloat {
         if row >= schedule.periods.count - 1 { return 0 }
         return row == lunchRow ? lunchGap : gap
@@ -898,13 +1111,15 @@ private struct ScheduleGrid: View {
 private struct ScheduleCellView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     let cell: PocketScheduleCell
+    let weekday: String
+    let showsTemporalStatus: Bool
 
     var body: some View {
         let color = PocketColor.subject(light: cell.colorLight, dark: cell.colorDark)
-        let isCurrent = cell.status == .current
+        let isCurrent = showsTemporalStatus && cell.status == .current
         let isCancelled = cell.change == .cancelled
         let isChanged = cell.change != .none
-        let dimmed = cell.status == .ended || isCancelled
+        let dimmed = showsTemporalStatus && cell.status == .ended
         // Every lesson is its own tile; a short subject-colour mark sits above the name, changes
         // use the tertiary container and the current lesson an outline, all on the same shape.
         let fill = isChanged ? PocketColor.tertiaryContainer
@@ -918,24 +1133,20 @@ private struct ScheduleCellView: View {
             Text(cell.subject)
                 .font(sizeClass == .regular ? .callout.weight(.semibold) : .footnote.weight(.semibold))
                 .strikethrough(isCancelled)
-                .lineLimit(2)
-                .minimumScaleFactor(0.75)
+                .lineLimit(cell.span > 1 ? 5 : 3)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(isChanged ? PocketColor.onTertiaryContainer : isCurrent ? PocketColor.onPrimaryContainer : PocketColor.onSurface)
-                // The grid scrolls sideways at accessibility sizes; past this the row height cannot keep up.
-                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-            if sizeClass == .regular || cell.span > 1 {
+            if !cell.classroom.isEmpty, sizeClass == .regular || cell.span > 1 {
                 Text(cell.classroom)
                     .font(.caption2)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .foregroundStyle(PocketColor.onSurfaceVariant)
+                    .foregroundStyle(isChanged ? PocketColor.onTertiaryContainer : PocketColor.onSurfaceVariant)
             }
         }
-        .opacity(dimmed ? 0.55 : 1)
+        .opacity(dimmed ? 0.65 : 1)
         .padding(.horizontal, 3)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(fill.opacity(dimmed ? 0.6 : 1), in: ScheduleShape.tile)
+        .background(fill, in: ScheduleShape.tile)
         .overlay {
             if isCurrent {
                 ScheduleShape.tile.strokeBorder(PocketColor.primary, lineWidth: 2)
@@ -948,18 +1159,71 @@ private struct ScheduleCellView: View {
     }
 
     private var accessibilityText: String {
-        var parts = ["第 \(cell.period) 節", cell.subject, cell.classroom]
-        if isCurrentText { parts.append("上課中") }
+        let lastPeriod = cell.period + cell.span - 1
+        let periods = cell.span > 1 ? "第 \(cell.period) 至 \(lastPeriod) 節" : "第 \(cell.period) 節"
+        var parts = ["週\(weekday)", periods, cell.timeText, cell.subject, cell.teacher, cell.classroom]
+        if showsTemporalStatus, cell.status == .current { parts.append("上課中") }
+        if showsTemporalStatus, cell.status == .ended { parts.append("已下課") }
         if !cell.changeNote.isEmpty { parts.append(cell.changeNote) }
-        return parts.joined(separator: "，")
+        return parts.filter { !$0.isEmpty }.joined(separator: "，")
     }
-
-    private var isCurrentText: Bool { cell.status == .current }
 }
 
 private struct EditedOverride: Identifiable {
     let value: PocketSubjectOverride
     var id: String { value.original }
+}
+
+private struct ScheduleLessonSelection: Identifiable {
+    let cell: PocketScheduleCell
+    var period: PocketPeriod?
+    var id: String { "\(cell.dayOfWeek)-\(period?.number ?? cell.period)" }
+
+    var periodText: String {
+        if let period { return "第 \(period.number) 節" }
+        let last = cell.period + cell.span - 1
+        return cell.span > 1 ? "第 \(cell.period)–\(last) 節" : "第 \(cell.period) 節"
+    }
+
+    var timeText: String {
+        guard let period else { return cell.timeText == periodText ? "" : cell.timeText }
+        return [period.start, period.end].filter { !$0.isEmpty }.joined(separator: "–")
+    }
+}
+
+private struct ScheduleOverrideFields: View {
+    private enum Field: Hashable { case subject, teacher, classroom }
+    @FocusState private var focus: Field?
+    @Binding var subject: String
+    @Binding var teacher: String
+    @Binding var classroom: String
+    let subjectIdentifier: String
+
+    static func isValid(_ values: String...) -> Bool {
+        let limit = Int(PocketScheduleStore.shared.maxOverrideLength())
+        return values.allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count <= limit }
+    }
+
+    var body: some View {
+        TextField("科目名稱", text: $subject)
+            .focused($focus, equals: .subject)
+            .submitLabel(.next)
+            .onSubmit { focus = .teacher }
+            .accessibilityIdentifier(subjectIdentifier)
+        TextField("教師（留空使用原本的）", text: $teacher)
+            .focused($focus, equals: .teacher)
+            .submitLabel(.next)
+            .onSubmit { focus = .classroom }
+        TextField("教室（留空使用原本的）", text: $classroom)
+            .focused($focus, equals: .classroom)
+            .submitLabel(.done)
+            .onSubmit { focus = nil }
+        if !Self.isValid(subject, teacher, classroom) {
+            Text("每欄最多 \(PocketScheduleStore.shared.maxOverrideLength()) 字")
+                .font(.footnote)
+                .foregroundStyle(.red)
+        }
+    }
 }
 
 /// Android's 自訂 dialog in 自訂科目: the school's subject keeps its key; blank fields use the school's value.
@@ -979,24 +1243,16 @@ private struct CustomSubjectEditor: View {
         _classroom = State(initialValue: item.classroom)
     }
 
-    private static func clamped(_ text: String) -> String {
-        String(text.prefix(Int(PocketScheduleStore.shared.maxOverrideLength())))
-    }
-
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("科目名稱", text: $subject).accessibilityIdentifier("custom-subject-name")
-                    TextField("教師（留空使用原本的）", text: $teacher)
-                    TextField("教室（留空使用原本的）", text: $classroom)
+                    ScheduleOverrideFields(subject: $subject, teacher: $teacher, classroom: $classroom,
+                                           subjectIdentifier: "custom-subject-name")
                 } header: {
                     Text("校方科目：\(item.original)")
                 }
             }
-            .onChange(of: subject) { _, value in subject = Self.clamped(value) }
-            .onChange(of: teacher) { _, value in teacher = Self.clamped(value) }
-            .onChange(of: classroom) { _, value in classroom = Self.clamped(value) }
             .navigationTitle("自訂")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1007,6 +1263,7 @@ private struct CustomSubjectEditor: View {
                         dismiss()
                     }
                     .accessibilityIdentifier("custom-subject-save")
+                    .disabled(!ScheduleOverrideFields.isValid(subject, teacher, classroom))
                 }
             }
         }
@@ -1017,29 +1274,33 @@ private struct CustomSubjectEditor: View {
 private struct ScheduleCellSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var editing = false
     @State private var subject = ""
     @State private var teacher = ""
     @State private var classroom = ""
-    let cell: PocketScheduleCell
+    let lesson: ScheduleLessonSelection
     let days: [PocketScheduleDay]
+    let semesterCell: PocketScheduleCell?
+    private var cell: PocketScheduleCell { lesson.cell }
 
     var body: some View {
-        let color = PocketColor.subject(light: cell.colorLight, dark: cell.colorDark)
         let day = days.first { $0.dayOfWeek == cell.dayOfWeek }
         ScrollView {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
-                        Circle().fill(color).frame(width: 10, height: 10)
-                        Text("週\(day?.label ?? "") · 第 \(cell.period)\(cell.span > 1 ? "–\(cell.period + cell.span - 1)" : "") 節")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(PocketColor.onSurfaceVariant)
+                        Text("週\(day?.label ?? "") · \(lesson.periodText)")
+                        if !lesson.timeText.isEmpty { Text(lesson.timeText).monospacedDigit() }
                     }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(PocketColor.onSurfaceVariant)
                     Text(cell.subject)
                         .font(PocketFont.display(32, relativeTo: .largeTitle))
                         .foregroundStyle(PocketColor.onSurface)
+                        .accessibilityAddTraits(.isHeader)
                 }
                 Spacer()
                 Button {
@@ -1054,27 +1315,15 @@ private struct ScheduleCellSheet: View {
                 }
                 .accessibilityLabel("關閉")
             }
-            if !cell.changeNote.isEmpty {
-                PocketChip(
-                    text: cell.changeNote,
-                    systemImage: "arrow.left.arrow.right",
-                    foreground: PocketColor.onTertiaryContainer,
-                    background: PocketColor.tertiaryContainer
-                )
-                .padding(.top, 10)
-            }
-            VStack(spacing: 0) {
-                detail("clock", "時間", cell.timeText)
-                PocketRowDivider().padding(.leading, 44)
-                detail("mappin.and.ellipse", "教室", cell.classroom)
-                if !cell.teacher.isEmpty {
-                    PocketRowDivider().padding(.leading, 44)
-                    detail("person", "教師", cell.teacher)
+            if cell.change != .none {
+                changeComparison.padding(.top, 14)
+            } else if !cell.classroom.isEmpty || !cell.teacher.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    detail("person", "授課教師", cell.teacher)
+                    detail("door.left.hand.open", "上課教室", cell.classroom)
                 }
+                .padding(.top, 14)
             }
-            .padding(.horizontal, 4)
-            .background(PocketColor.surfaceLow, in: .rect(cornerRadius: 20, style: .continuous))
-            .padding(.top, 18)
             overrideSection
         }
         .padding(.horizontal, 24)
@@ -1084,28 +1333,19 @@ private struct ScheduleCellSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .presentationBackground(PocketColor.background)
-    }
-
-    private static func clamped(_ text: String) -> String {
-        String(text.prefix(Int(PocketScheduleStore.shared.maxOverrideLength())))
+        .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: editing)
     }
 
     @ViewBuilder private var overrideSection: some View {
         if editing {
             VStack(alignment: .leading, spacing: 10) {
-                Text("自訂「\(cell.originalSubject)」的顯示")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(PocketColor.onSurfaceVariant)
-                Group {
-                    TextField("科目名稱", text: $subject).accessibilityIdentifier("override-subject")
-                    TextField("教師（留空使用原本的）", text: $teacher)
-                    TextField("教室（留空使用原本的）", text: $classroom)
-                }
-                .textFieldStyle(.roundedBorder)
-                .onChange(of: subject) { _, value in subject = Self.clamped(value) }
-                .onChange(of: teacher) { _, value in teacher = Self.clamped(value) }
-                .onChange(of: classroom) { _, value in classroom = Self.clamped(value) }
-                HStack(spacing: 12) {
+                ScheduleOverrideFields(subject: $subject, teacher: $teacher, classroom: $classroom,
+                                       subjectIdentifier: "override-subject")
+                    .textFieldStyle(.roundedBorder)
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                    : AnyLayout(HStackLayout(spacing: 12))
+                layout {
                     Button("儲存") {
                         model.scheduleOverrides = PocketScheduleStore.shared.setOverride(
                             overrides: model.scheduleOverrides, original: cell.originalSubject,
@@ -1114,6 +1354,7 @@ private struct ScheduleCellSheet: View {
                         dismiss()
                     }
                     .buttonStyle(.borderedProminent)
+                    .disabled(!ScheduleOverrideFields.isValid(subject, teacher, classroom))
                     .accessibilityIdentifier("override-save")
                     if cell.isOverridden {
                         Button("還原", role: .destructive) {
@@ -1125,6 +1366,9 @@ private struct ScheduleCellSheet: View {
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("override-clear")
                     }
+                    Button("取消", role: .cancel) { editing = false }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("override-cancel")
                 }
             }
             .padding(.top, 20)
@@ -1137,33 +1381,65 @@ private struct ScheduleCellSheet: View {
                 classroom = saved?.classroom ?? ""
                 editing = true
             } label: {
-                Label(cell.isOverridden ? "編輯自訂名稱（原「\(cell.originalSubject)」）" : "自訂科目名稱", systemImage: "pencil")
+                Text(cell.isOverridden ? "編輯自訂名稱（原「\(cell.originalSubject)」）" : "自訂")
                     .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .background(PocketColor.surfaceLow, in: .rect(cornerRadius: 16, style: .continuous))
             }
+            .buttonStyle(.bordered)
+            .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.top, 14)
             .accessibilityIdentifier("override-edit")
         }
     }
 
+    @ViewBuilder
     private func detail(_ icon: String, _ label: String, _ value: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .foregroundStyle(PocketColor.primary)
-                .frame(width: 28)
-            Text(label)
-                .foregroundStyle(PocketColor.onSurfaceVariant)
-            Spacer()
-            Text(value)
-                .monospacedDigit()
-                .multilineTextAlignment(.trailing)
-                .foregroundStyle(PocketColor.onSurface)
+        if !value.isEmpty {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                PocketIconTile(systemImage: icon, size: 40)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(label).font(.footnote).foregroundStyle(PocketColor.onSurfaceVariant)
+                    Text(value).font(.body.weight(.semibold)).foregroundStyle(PocketColor.onSurface)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(PocketColor.surfaceLow, in: .rect(cornerRadius: 20))
+            .accessibilityElement(children: .combine)
         }
-        .font(.body)
-        .padding(.vertical, 6)
-        .padding(.horizontal, 12)
-        .frame(minHeight: 48)
+    }
+
+    private var changeComparison: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(cell.change == .added ? "加課" : cell.change == .cancelled ? "停課" : "調課")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .foregroundStyle(PocketColor.onTertiaryContainer)
+                .background(PocketColor.tertiaryContainer, in: .capsule)
+            layout {
+                comparisonCard("學期課表", semesterCell, empty: cell.change == .added ? "無排課" : "尚未載入")
+                comparisonCard("本週課表", cell.change == .cancelled ? nil : cell, empty: "無", highlighted: true)
+            }
+        }
+    }
+
+    private func comparisonCard(_ title: String, _ cell: PocketScheduleCell?, empty: String, highlighted: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.subheadline.weight(.semibold))
+            Text(cell?.subject ?? empty).font(.headline)
+            if let cell, !cell.teacher.isEmpty { Text("教師：\(cell.teacher)").font(.subheadline) }
+            if let cell, !cell.classroom.isEmpty { Text("教室：\(cell.classroom)").font(.subheadline) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .foregroundStyle(highlighted ? PocketColor.onTertiaryContainer : PocketColor.onSurface)
+        .background(highlighted ? PocketColor.tertiaryContainer : PocketColor.surfaceLow, in: .rect(cornerRadius: 16))
         .accessibilityElement(children: .combine)
     }
 }

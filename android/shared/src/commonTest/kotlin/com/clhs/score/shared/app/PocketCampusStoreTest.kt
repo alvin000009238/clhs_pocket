@@ -201,6 +201,18 @@ class PocketScheduleStoreTest {
     }
 
     @Test
+    fun adjacentLessonsWithIdenticalCustomDetailsKeepTheirOwnOriginalSubjects() {
+        val first = PocketScheduleStore.setOverride("[]", "國語文", "共同課名", "共同教師", "共同教室")
+        val both = PocketScheduleStore.setOverride(first, "數學", "共同課名", "共同教師", "共同教室")
+        val adjacent = week(overrides = both).cells.filter { it.dayOfWeek == 3 && it.period in 2..3 }
+        assertEquals(listOf("國語文", "數學"), adjacent.map { it.originalSubject })
+        assertTrue(adjacent.all { it.span == 1 && it.subject == "共同課名" && it.isOverridden })
+
+        val restored = PocketScheduleStore.clearOverride(both, adjacent.last().originalSubject)
+        assertEquals(listOf("國語文"), PocketScheduleStore.overrides(restored).map { it.original })
+    }
+
+    @Test
     fun overrideRenamesEveryLessonOfTheSubjectAndCanBeCleared() {
         val subject = week().cells.first { it.change == PocketCellChange.NONE }.subject
         val saved = PocketScheduleStore.setOverride("[]", subject, "自訂科目", "", "B101")
