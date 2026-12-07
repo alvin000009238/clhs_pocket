@@ -1,3 +1,4 @@
+import OSLog
 import PocketShared
 import SwiftUI
 import UIKit
@@ -110,19 +111,43 @@ enum LocalDataCategory: String, CaseIterable, Identifiable {
     static func clearSystemCaches() throws(PocketError) {
         URLCache.shared.removeAllCachedResponses()
         let manager = FileManager.default
+        try clearCacheContents(in: [caches, manager.temporaryDirectory].compactMap { $0 })
+    }
+
+    static func clearCacheContents(
+        in directories: [URL],
+        remove: (URL) throws -> Void = FileManager.default.removeItem(at:)
+    ) throws(PocketError) {
+        let log = Logger(subsystem: "com.clhs.pocket.ios", category: "DataCleanup")
         var failed = 0
-        for directory in [caches, manager.temporaryDirectory].compactMap({ $0 }) {
+        func recordFailure(_ error: Error) {
+            failed += 1
+            log.error("System cache cleanup failed: \(String(reflecting: type(of: error)), privacy: .public) (code \((error as NSError).code, privacy: .public))")
+        }
+        for directory in directories {
             let items: [URL]
             do {
-                items = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+                items = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
             } catch CocoaError.fileReadNoSuchFile {
                 continue
             } catch {
-                failed += 1
+                recordFailure(error)
                 continue
             }
             for item in items {
-                do { try manager.removeItem(at: item) } catch { failed += 1 }
+                do { try remove(item) }
+                catch {
+                    let missing = (error as? CocoaError)?.code == .fileNoSuchFile
+                        || (error as? POSIXError)?.code == .ENOENT
+                    if missing {
+                        do { _ = try FileManager.default.attributesOfItem(atPath: item.path) }
+                        catch CocoaError.fileReadNoSuchFile { continue }
+                        catch CocoaError.fileNoSuchFile { continue }
+                        catch POSIXError.ENOENT { continue }
+                        catch { }
+                    }
+                    recordFailure(error)
+                }
             }
         }
         if failed > 0 { throw PocketError(kind: .storage, message: "有 \(failed) 個快取檔案未能刪除") }

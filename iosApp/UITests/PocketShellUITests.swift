@@ -406,7 +406,8 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(editorRow(String(stationName.prefix(4))).exists, "the editor row summarises the chosen station")
         // Point the first countdown at a personal event.
         let countdown = app.buttons["dashboard-row-2"]
-        let editorList = app.collectionViews.containing(.button, identifier: "dashboard-row-3").firstMatch
+        let editorList = app.collectionViews.firstMatch
+        XCTAssertTrue(editorList.waitForExistence(timeout: 5))
         for _ in 0..<8 where !countdown.isHittable || countdown.frame.midY <= app.navigationBars.firstMatch.frame.maxY {
             editorList.swipeDown(velocity: .slow)
         }
@@ -2115,7 +2116,10 @@ final class PocketShellUITests: XCTestCase {
         let storage = app.windows.firstMatch
         for category in ["gradeCache", "scheduleCache", "settings", "session", "webData", "cache"] {
             let control = app.switches["storage-\(category)"]
-            for _ in 0..<6 where !control.exists || (category != "settings" && !control.isHittable) {
+            let shouldToggle = ["gradeCache", "scheduleCache", "cache"].contains(category)
+            let tapLimit = storage.frame.maxY - 100
+            for _ in 0..<6 where !control.exists || (category != "settings" && !control.isHittable)
+                || (shouldToggle && control.frame.midY > tapLimit) {
                 storage.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.80))
                     .press(forDuration: 0.05, thenDragTo: storage.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.53)))
             }
@@ -2124,7 +2128,10 @@ final class PocketShellUITests: XCTestCase {
                 XCTAssertFalse(control.isEnabled, "settings are only removed by 刪除資料")
             } else {
                 XCTAssertTrue(control.wait(for: \.isEnabled, toEqual: true, timeout: 10), category)
-                if ["gradeCache", "scheduleCache", "cache"].contains(category) { toggle("storage-\(category)") }
+                if shouldToggle {
+                    XCTAssertLessThanOrEqual(control.frame.midY, tapLimit, category)
+                    toggle("storage-\(category)")
+                }
             }
         }
         capture("73-settings-developer")
@@ -2135,7 +2142,8 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
         XCTAssertTrue(app.staticTexts["storage-freed"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["storage-error"].exists, "every chosen area was cleared")
+        let error = app.staticTexts["storage-error"]
+        XCTAssertFalse(error.exists, error.exists ? error.label : "every chosen area was cleared")
         capture("73b-settings-developer-cleared")
         XCTAssertTrue(app.buttons["settings-使用統計"].exists || app.switches["storage-cache"].exists, "clearing caches keeps the demo signed in")
         app.navigationBars["本機資料與儲存空間"].buttons["完成"].tap()

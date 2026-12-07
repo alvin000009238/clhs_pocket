@@ -52,6 +52,39 @@ final class KeychainStoreTests: XCTestCase {
     }
 }
 
+final class SystemCacheCleanupTests: XCTestCase {
+    func testCacheEntriesRemovedAfterEnumerationAreNotFailures() throws {
+        let directory = temporaryDirectory()
+        let manager = FileManager.default
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: directory) }
+        let entry = directory.appendingPathComponent("entry")
+        try Data().write(to: entry)
+
+        try LocalDataCategory.clearCacheContents(in: [directory]) { item in
+            try manager.removeItem(at: item)
+            try manager.removeItem(at: item)
+        }
+        XCTAssertFalse(manager.fileExists(atPath: entry.path))
+    }
+
+    func testCacheEntriesThatCouldNotBeRemovedStillFailCleanup() throws {
+        let directory = temporaryDirectory()
+        let manager = FileManager.default
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: directory) }
+        let entry = directory.appendingPathComponent("entry")
+        try Data().write(to: entry)
+
+        for code in [CocoaError.fileWriteNoPermission, .fileNoSuchFile] {
+            XCTAssertThrowsError(try LocalDataCategory.clearCacheContents(in: [directory]) { _ in
+                throw CocoaError(code)
+            })
+            XCTAssertTrue(manager.fileExists(atPath: entry.path))
+        }
+    }
+}
+
 final class ProtectedFileStoreTests: XCTestCase {
     private var root: URL!
     private var store: ProtectedFileStore!
