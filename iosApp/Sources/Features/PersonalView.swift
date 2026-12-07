@@ -129,21 +129,30 @@ struct PersonalView: View {
         .accessibilityIdentifier("appearance-picker")
     }
 
-    private func settingText(_ title: String, subtitle: String? = nil) -> some View {
+    private func settingText(_ title: String, subtitle: String? = nil, status: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).foregroundStyle(PocketColor.onSurface)
             if let subtitle {
                 Text(subtitle).font(.footnote).foregroundStyle(PocketColor.onSurfaceVariant)
             }
+            if let status {
+                statusText(status)
+            }
         }
         .multilineTextAlignment(.leading)
     }
 
-    private func settingLabel(_ icon: String, _ title: String, subtitle: String? = nil) -> some View {
+    private func settingLabel(_ icon: String, _ title: String, subtitle: String? = nil, status: String? = nil) -> some View {
         HStack(spacing: 14) {
             PocketIconTile(systemImage: icon, size: 40, semantic: true)
-            settingText(title, subtitle: subtitle)
+            settingText(title, subtitle: subtitle, status: status)
         }
+    }
+
+    private func statusText(_ value: String) -> some View {
+        Text(value)
+            .font(.subheadline)
+            .foregroundStyle(PocketColor.onSurfaceVariant)
     }
 
     private func navRow(_ icon: String, _ title: String, subtitle: String? = nil, value: String? = nil, @ViewBuilder destination: @escaping () -> some View) -> some View {
@@ -151,13 +160,10 @@ struct PersonalView: View {
             destination()
         } label: {
             HStack(spacing: 14) {
-                settingLabel(icon, title, subtitle: subtitle)
+                settingLabel(icon, title, subtitle: subtitle, status: typeSize.isAccessibilitySize ? value : nil)
                 Spacer(minLength: 8)
-                if let value {
-                    Text(value)
-                        .font(.subheadline)
-                        .foregroundStyle(PocketColor.onSurfaceVariant)
-                        .fixedSize()
+                if !typeSize.isAccessibilitySize, let value {
+                    statusText(value).fixedSize()
                 }
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
