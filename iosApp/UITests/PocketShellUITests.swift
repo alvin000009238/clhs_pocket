@@ -49,6 +49,10 @@ final class PocketShellUITests: XCTestCase {
     /// iPad only: the same screen on the wider landscape grid, then back to portrait.
     private func captureLandscapeOnPad(_ name: String) {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        // At accessibility sizes the iPad simulator often stops reporting the app idle after a
+        // rotation (its main thread is idle), so every later step waits a minute. The light and dark
+        // runs cover landscape.
+        guard ProcessInfo.processInfo.environment["CONTENT_SIZE"]?.contains("Accessibility") != true else { return }
         let window = app.windows.firstMatch
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(waitUntil { window.frame.width > window.frame.height }, "the window never rotated to landscape")
@@ -364,13 +368,28 @@ final class PocketShellUITests: XCTestCase {
         // elements), so each is used once.
         let screen = app.windows.firstMatch.frame
         let clear = (screen.minY + 150)...(screen.maxY - 170)
-        var seen = Set<String>()
-        let reachable = widgets.allElementsBoundByIndex
-            .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
-            .filter { clear.contains($0.frame.midY) && $0.isHittable && seen.insert($0.identifier).inserted }
+        func reachableWidgets() -> [XCUIElement] {
+            var seen = Set<String>()
+            return widgets.allElementsBoundByIndex
+                .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+                .filter { clear.contains($0.frame.midY) && $0.isHittable && seen.insert($0.identifier).inserted }
+                // A widget as tall as the band (the schedule at accessibility sizes) opens its context
+                // menu instead of lifting, and the drag then lands on 編輯首頁.
+                .filter { $0.frame.height <= (clear.upperBound - clear.lowerBound) / 2 }
+        }
+        var reachable = reachableWidgets()
+        // At accessibility sizes the first widget can fill the clear band; scroll a third of a screen.
+        for _ in 0..<4 where reachable.count < 2 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)),
+                       withVelocity: .slow, thenHoldForDuration: 0.3)
+            reachable = reachableWidgets()
+        }
         XCTAssertGreaterThanOrEqual(reachable.count, 2)
         let moved = reachable[reachable.count - 2].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let target = reachable[reachable.count - 1].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let movedID = reachable[reachable.count - 2].identifier
+        let targetID = reachable[reachable.count - 1].identifier
         // On a freshly booted simulator the first drag has been seen to change nothing, and on a slow
         // runner the long press has opened the widget's context menu instead of lifting it, which
         // also keeps the app from being read. A person would close the menu and drag again; the flow
@@ -380,11 +399,25 @@ final class PocketShellUITests: XCTestCase {
         var attempts = 0
         var menuOnly = 0
         for press in [1.5, 1.0, 0.7] {
-            if let now = snapshotOrder(), now != before { break }
+            if let now = snapshotOrder(), !now.isEmpty, now != before { break }
             attempts += 1
             _ = app.wait(for: .runningForeground, timeout: 5)
             moved.press(forDuration: press, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 1.0)
             capture("26-drag-attempt-\(attempts)-dropped")
+            // At accessibility sizes the long press opens the context menu and the drag ends on 編輯首頁.
+            // A person then drags in edit mode, where the cards have no menu.
+            let done = app.buttons["home-edit-done"]
+            if done.exists {
+                let source = app.descendants(matching: .any)["home-edit-\(movedID)"].firstMatch
+                let destination = app.descendants(matching: .any)["home-edit-\(targetID)"].firstMatch
+                if source.exists, destination.exists {
+                    source.press(forDuration: 0.5, thenDragTo: destination, withVelocity: .slow, thenHoldForDuration: 1.0)
+                    capture("26-drag-attempt-\(attempts)-edit-mode")
+                }
+                done.tap()
+                _ = waitUntil(timeout: 10) { snapshotOrder().map { !$0.isEmpty && $0 != before } ?? false }
+                continue
+            }
             if menu.waitForExistence(timeout: 2) || snapshotOrder() == nil {
                 menuOnly += 1
                 // Tapping the dimmed area away from the menu closes it. The status bar does not: it
@@ -850,6 +883,10 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["announcement-bookmark"].tap()
         capture("52-announcement-detail")
         if !announcementFilter().isHittable { leaveAnnouncements() }
+        // The list stays in the hierarchy behind the detail, so the back tap can reach the list's own
+        // back button and return to 校園; open 公告 again.
+        let hub = app.buttons["campus-公告"]
+        if hub.waitForExistence(timeout: 2), hub.isHittable { hub.tap() }
         let filter = announcementFilter()
         XCTAssertNotEqual(filter.buttons.element(boundBy: 1).label, unreadBefore)
         filter.buttons["收藏"].tap()
@@ -985,7 +1022,8 @@ final class PocketShellUITests: XCTestCase {
         } else {
             XCTAssertFalse(filter.isHittable, "the phone pushes the detail")
             leaveAnnouncements()
-            XCTAssertTrue(filter.waitForExistence(timeout: 5))
+            // The list keeps its scroll position, so at accessibility sizes the filters can be above the screen.
+            XCTAssertTrue(announcementFilter().exists)
             leaveAnnouncements()
         }
         let calendar = app.buttons["campus-行事曆"]
@@ -1343,7 +1381,7 @@ final class PocketShellUITests: XCTestCase {
 
         open("settings-關於")
         capture("66-settings-about")
-        app.buttons["about-licenses"].tap()
+        open("about-licenses")
         let huninn = app.buttons["license-Huninn-OFL"]
         XCTAssertTrue(huninn.waitForExistence(timeout: 5))
         capture("66b-settings-licenses")
@@ -1351,9 +1389,17 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "SIL Open Font License")).firstMatch.waitForExistence(timeout: 5),
                       "the bundled licence text must load")
         capture("66c-settings-license-huninn")
-        app.navigationBars.buttons.firstMatch.tap()
-        app.navigationBars.buttons.firstMatch.tap()
-        app.navigationBars.buttons.firstMatch.tap()
+        // On iPad the personal sheet sits over 首頁, whose bar buttons can match first; tap the
+        // sheet's visible back button and let each pop finish before the next.
+        for _ in 0..<3 {
+            guard let back = app.buttons.matching(identifier: "BackButton").allElementsBoundByIndex.last(where: \.isHittable) else {
+                app.navigationBars.buttons.firstMatch.tap()
+                continue
+            }
+            let label = back.label
+            back.tap()
+            _ = waitUntil(timeout: 3) { !back.exists || !back.isHittable || back.label != label }
+        }
 
         open("settings-資料管理")
         XCTAssertTrue(app.staticTexts["設定、首頁與自訂科目"].exists)
@@ -1382,7 +1428,13 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["json-message"].label, "已套用設定。")
         editor.tap()
         editor.typeText("}}")
-        reveal(apply)
+        // On iPad the sheet is mostly the editor, where a swipe scrolls the JSON instead of the form.
+        func revealBelowEditor(_ element: XCUIElement) {
+            let note = app.staticTexts["json-message"]
+            for _ in 0..<4 where !(element.exists && element.isHittable) && note.exists { note.swipeUp(velocity: .slow) }
+            reveal(element)
+        }
+        revealBelowEditor(apply)
         apply.tap()
         let invalid = app.staticTexts["json-message"]
         XCTAssertTrue(invalid.waitForExistence(timeout: 5))
@@ -1390,7 +1442,7 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertFalse(app.buttons["import-confirm"].exists)
         capture("67c-settings-json-invalid")
         let reset = app.buttons["json-reset"]
-        reveal(reset)
+        revealBelowEditor(reset)
         reset.tap()
         XCTAssertTrue(invalid.waitForNonExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
@@ -1450,35 +1502,46 @@ final class PocketShellUITests: XCTestCase {
 
         XCTAssertTrue(app.buttons["settings-使用統計"].label.contains("各功能使用次數"))
         open("settings-使用統計")
+        XCTAssertTrue(app.descendants(matching: .any)["usage-app_open"].waitForExistence(timeout: 5))
         let opens = app.descendants(matching: .any)["usage-personal_open"]
-        XCTAssertTrue(opens.waitForExistence(timeout: 5))
+        // At accessibility sizes the last counter can be below the sheet, where the form has not built it yet.
+        reveal(opens)
+        XCTAssertTrue(opens.exists)
         XCTAssertTrue(opens.label.contains("1 次") || (opens.value as? String)?.contains("1 次") == true, "opening 個人 is counted")
         capture("71-settings-usage")
         app.navigationBars.buttons.firstMatch.tap()
 
         open("settings-關於")
         XCTAssertTrue(app.descendants(matching: .any)["about-source"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.descendants(matching: .any)["about-feedback"].exists, "意見回饋 opens the same form as Android")
         let version = app.buttons["about-version"]
         for _ in 0..<10 { version.tap() }
         XCTAssertTrue(app.staticTexts["about-developer-message"].waitForExistence(timeout: 5))
         capture("72-settings-about-developer")
+        // At accessibility sizes 意見回饋 sits below the screen, where the list has not built it yet.
+        let feedback = app.buttons["about-feedback"]
+        reveal(feedback)
+        XCTAssertTrue(feedback.exists, "意見回饋 opens the same form as Android")
         app.navigationBars.buttons.firstMatch.tap()
 
         open("settings-開發者選項")
         capture("73a-settings-developer")
         open("developer-storage")
-        let cache = app.switches["storage-cache"]
-        XCTAssertTrue(cache.waitForExistence(timeout: 5))
-        for category in ["gradeCache", "scheduleCache", "session", "webData"] {
-            XCTAssertTrue(app.switches["storage-\(category)"].isEnabled, category)
+        XCTAssertTrue(app.switches["storage-gradeCache"].waitForExistence(timeout: 5))
+        // At accessibility sizes the rows run past the screen, so they are checked top to bottom.
+        for category in ["gradeCache", "scheduleCache", "settings", "session", "webData", "cache"] {
+            let row = app.switches["storage-\(category)"]
+            reveal(row)
+            if category == "settings" {
+                XCTAssertFalse(row.isEnabled, "settings are only removed by 刪除資料")
+            } else {
+                XCTAssertTrue(row.isEnabled, category)
+            }
+            if ["gradeCache", "scheduleCache", "cache"].contains(category) { toggle(row.identifier) }
         }
-        XCTAssertFalse(app.switches["storage-settings"].isEnabled, "settings are only removed by 刪除資料")
-        toggle("storage-gradeCache")
-        toggle("storage-scheduleCache")
-        toggle("storage-cache")
         capture("73-settings-developer")
-        app.buttons["storage-clear"].tap()
+        let clear = app.buttons["storage-clear"]
+        reveal(clear)
+        clear.tap()
         let confirm = app.buttons["storage-clear-confirm"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
@@ -1539,8 +1602,10 @@ final class PocketShellUITests: XCTestCase {
 
     private func open(_ identifier: String) {
         let row = app.buttons[identifier]
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        // At accessibility sizes the row can sit below the screen, where the list has not built it yet.
+        _ = row.waitForExistence(timeout: 5)
         reveal(row)
+        XCTAssertTrue(row.exists, identifier)
         row.tap()
     }
 
@@ -1582,7 +1647,14 @@ final class PocketShellUITests: XCTestCase {
         if !row.waitForExistence(timeout: 5) {
             let top = app.buttons["announcements-top"]
             if top.exists { top.tap() }
-            for _ in 0..<10 where !row.exists { app.swipeUp() }
+            // On iPad the list is the leading column; a swipe at the screen centre scrolls the detail.
+            let filter = app.segmentedControls["announcement-filter"]
+            let screen = app.windows.firstMatch.frame
+            let x = filter.exists ? filter.frame.midX : screen.midX
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            let start = origin.withOffset(CGVector(dx: x, dy: screen.midY + screen.height / 4))
+            let end = origin.withOffset(CGVector(dx: x, dy: screen.midY - screen.height / 4))
+            for _ in 0..<10 where !row.exists { start.press(forDuration: 0.05, thenDragTo: end) }
         }
         reveal(row)
         return row
