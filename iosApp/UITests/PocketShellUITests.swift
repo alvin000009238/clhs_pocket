@@ -919,6 +919,7 @@ final class PocketShellUITests: XCTestCase {
         // A trailing swipe bookmarks a row without opening it.
         let swiped = announcementRow("announcement-45049")
         XCTAssertTrue(swiped.exists)
+        reveal(swiped)
         let swipeBookmark = app.buttons["收藏公告"].firstMatch
         // The swipe action can report a zero frame while it settles; swipe again until it can be tapped.
         for _ in 0..<3 where !(swipeBookmark.exists && swipeBookmark.isHittable) {
@@ -1011,12 +1012,16 @@ final class PocketShellUITests: XCTestCase {
         app.navigationBars["獎懲紀錄"].buttons.firstMatch.tap()
         let announcementsEntry = app.buttons["campus-公告"]
         XCTAssertTrue(announcementsEntry.waitForExistence(timeout: 5))
-        for _ in 0..<5 where !announcementsEntry.isHittable {
-            app.swipeDown(velocity: .slow)
-        }
-        XCTAssertTrue(announcementsEntry.isHittable)
+        capture("59c-campus-returned-from-records")
+        // The hub preserves its scroll position. At AX sizes the shortcut can be above the viewport.
+        for _ in 0..<6 where !announcementsEntry.isHittable { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(announcementsEntry.isHittable, "Scroll the campus hub back to the announcement shortcut before tapping it.")
         announcementsEntry.tap()
-        let search = app.searchFields.firstMatch
+        let search = app.searchFields["搜尋公告"]
+        let reopenedRow = app.buttons["announcement-45055"]
+        XCTAssertTrue(waitUntil(timeout: 5) { reopenedRow.exists && reopenedRow.isHittable },
+                      "Reopening announcements after records should display the populated list before searching.")
+        capture("59d-announcements-reopened-after-records")
         let announcements = app.collectionViews.firstMatch
         XCTAssertTrue(announcements.waitForExistence(timeout: 5))
         for _ in 0..<6 where !search.isHittable { announcements.swipeDown() }
@@ -1093,6 +1098,10 @@ final class PocketShellUITests: XCTestCase {
             XCTAssertFalse(filter.isHittable, "the phone pushes the detail")
             leaveAnnouncements()
             XCTAssertTrue(filter.waitForExistence(timeout: 5))
+            if isAccessibilityText {
+                XCTAssertTrue(filter.isHittable, "the filter stays available at the restored scroll position")
+            }
+            capture("announcements-returned")
             leaveAnnouncements()
         }
         let calendar = app.buttons["campus-行事曆"]
@@ -1126,6 +1135,9 @@ final class PocketShellUITests: XCTestCase {
         capture("calendar-agenda")
         add.tap()
         XCTAssertTrue(app.textFields["editor-title"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["日期與時間"].exists)
+        XCTAssertTrue(app.staticTexts["行程細節"].exists)
+        capture("calendar-editor")
     }
 
     private func leaveAnnouncements() {
@@ -1233,7 +1245,9 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
         search.typeText("段考")
-        XCTAssertTrue(app.buttons["event-demo-e3"].waitForExistence(timeout: 5))
+        let calendarResult = app.buttons["event-demo-e3"]
+        XCTAssertTrue(calendarResult.waitForExistence(timeout: 5))
+        XCTAssertTrue(calendarResult.label.contains("2026年"), calendarResult.label)
         capture("81-calendar-search")
     }
 
@@ -1247,6 +1261,92 @@ final class PocketShellUITests: XCTestCase {
         search.tap()
         search.typeText(query)
         XCTAssertTrue(app.staticTexts["找不到符合「\(query)」的行程"].waitForExistence(timeout: 5))
+    }
+
+    func testCampusSearchSourcesAndClear() {
+        launch(onboarded: true, session: "demo")
+        tab("校園").tap()
+        app.buttons["campus-search"].tap()
+        let suggestion = app.buttons["quick-期末考"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["搜尋學校公告與尚未結束的行程"].exists)
+        capture("campus-search-empty")
+        suggestion.tap()
+        let event = app.buttons["event-demo-e5"]
+        XCTAssertTrue(event.waitForExistence(timeout: 5))
+        XCTAssertTrue(event.label.contains("2027年1月8日"), event.label)
+        XCTAssertFalse(suggestion.exists)
+        capture("campus-search-all")
+
+        let isAccessibilityText = ProcessInfo.processInfo.environment["CONTENT_SIZE"]?.contains("Accessibility") == true
+        let sources = isAccessibilityText
+            ? app.buttons["campus-search-source"]
+            : app.segmentedControls["campus-search-source"]
+        XCTAssertTrue(sources.exists)
+        func selectSource(_ label: String) {
+            if isAccessibilityText {
+                sources.tap()
+                app.buttons[label].tap()
+            } else {
+                sources.buttons[label].tap()
+            }
+        }
+        selectSource("學校公告")
+        let announcementHeading = app.staticTexts["campus-search-announcements-heading"]
+        XCTAssertTrue(announcementHeading.exists)
+        XCTAssertFalse(event.exists)
+        selectSource("行事曆")
+        XCTAssertTrue(event.exists)
+        XCTAssertFalse(announcementHeading.exists)
+        capture("campus-search-calendar")
+        app.buttons["清除搜尋"].tap()
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+        XCTAssertFalse(sources.exists)
+    }
+
+    func testCalendarMonthPagingSelectsFirstOfMonthAndThenToday() {
+        launch(onboarded: true, session: "demo")
+        tab("校園").tap()
+        open("campus-行事曆")
+        let next = app.buttons["calendar-next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        next.tap()
+        XCTAssertEqual(app.buttons["calendar-add"].label, "於 12月1日新增")
+        capture("calendar-next-month")
+        app.buttons["calendar-previous"].tap()
+        XCTAssertEqual(app.buttons["calendar-add"].label, "於 11月18日新增")
+    }
+
+    func testCalendarAgendaReturnsToTodayAfterScrolling() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else {
+            throw XCTSkip("This test covers the scrolling single-column agenda.")
+        }
+        XCUIDevice.shared.orientation = .portrait
+        launch(onboarded: true, session: "demo")
+        tab("校園").tap()
+        open("campus-行事曆")
+        app.buttons["calendar-mode-agenda"].tap()
+
+        let agenda = app.descendants(matching: .any)["calendar-agenda"]
+        let add = app.buttons["calendar-add"]
+        let today = agenda.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "11月18日")).firstMatch
+        let todayLabel = "於 11月18日新增"
+        XCTAssertTrue(agenda.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntil { today.exists && today.isHittable && add.label == todayLabel })
+
+        for attempt in 1...2 {
+            for _ in 0..<4 where today.isHittable || add.label == todayLabel {
+                agenda.swipeUp(velocity: .slow)
+            }
+            XCTAssertFalse(today.isHittable, "The agenda must scroll away from today first.")
+            XCTAssertNotEqual(add.label, todayLabel)
+            capture("calendar-agenda-scrolled-\(attempt)")
+            app.buttons["calendar-menu"].tap()
+            app.buttons["回到今天"].tap()
+            let returned = waitUntil { today.exists && today.isHittable && add.label == todayLabel }
+            capture("calendar-agenda-returned-to-today-\(attempt)")
+            XCTAssertTrue(returned, "Returning to today must scroll, even when today is already selected; add was \(add.label).")
+        }
     }
 
     func testPersonalCalendarEventsAndCampusPin() {
@@ -1312,7 +1412,7 @@ final class PocketShellUITests: XCTestCase {
         capture("89-calendar-month")
         app.buttons["calendar-next"].tap()
         XCTAssertTrue(waitUntil { title.label == "2026 年 12 月" }, title.label)
-        XCTAssertTrue(app.buttons["day-2026-12-18"].isSelected)
+        XCTAssertTrue(app.buttons["day-2026-12-01"].isSelected)
         app.buttons["calendar-today"].tap()
         XCTAssertTrue(waitUntil { title.label == "2026 年 11 月" }, title.label)
         XCTAssertFalse(app.buttons["calendar-today"].exists)

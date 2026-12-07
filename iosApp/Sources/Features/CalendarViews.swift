@@ -6,6 +6,11 @@ import SwiftUI
 /// Android PR #279's calendar: a month grid with event bars, the selected day, a continuous agenda,
 /// search over school and personal events, and personal events added on this device.
 struct CalendarListView: View {
+    private struct AgendaScrollRequest: Equatable {
+        let day: Date
+        let id = UUID()
+    }
+
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var dynamicType
@@ -21,7 +26,8 @@ struct CalendarListView: View {
     @State private var detail: CalendarItem?
     @State private var editor: PersonalEventEditor.Request?
     @State private var jumping = false
-    @State private var agendaTarget: Date?
+    @State private var agendaScrollRequest: AgendaScrollRequest?
+    @State private var visibleAgendaDay: Date?
     /// Android's collapsible month panel: collapsed shows only the selected week above the day.
     @State private var monthCollapsed = false
     @State private var refreshing = false
@@ -47,18 +53,21 @@ struct CalendarListView: View {
     }
 
     private func select(_ day: Date, scrollAgenda: Bool = true) {
-        selected = SchoolCalendar.startOfDay(day)
+        let startOfDay = SchoolCalendar.startOfDay(day)
+        selected = startOfDay
         shownMonth = monthStart(day)
-        if scrollAgenda { agendaTarget = selected }
+        if scrollAgenda { agendaScrollRequest = AgendaScrollRequest(day: startOfDay) }
     }
 
-    /// Pages the month and keeps the selected day number inside it.
     private func step(_ delta: Int) {
         guard let next = SchoolCalendar.calendar.date(byAdding: .month, value: delta, to: month) else { return }
-        let parts = SchoolCalendar.components(next)
-        let days = SchoolCalendar.calendar.range(of: .day, in: .month, for: next)?.count ?? 28
-        let day = min(SchoolCalendar.components(selectedDay).day, days)
-        select(SchoolCalendar.date(year: parts.year, month: parts.month, day: day))
+        withAnimation(reduceMotion ? nil : .snappy) { select(next == monthStart(today) ? today : next) }
+    }
+
+    private func stepDay(_ delta: Int) {
+        withAnimation(reduceMotion ? nil : .snappy) {
+            select(SchoolCalendar.adding(days: delta, to: selectedDay))
+        }
     }
 
     var body: some View {
@@ -132,6 +141,9 @@ struct CalendarListView: View {
         .sensoryFeedback(.selection, trigger: selected)
         .sensoryFeedback(.selection, trigger: mode)
         .sensoryFeedback(.impact(weight: .light), trigger: monthCollapsed)
+        .onChange(of: mode) { _, mode in
+            if mode == 1 { select(today) }
+        }
     }
 
     private func refresh() async {
@@ -174,9 +186,10 @@ struct CalendarListView: View {
     }
 
     private var addButton: some View {
-        let parts = SchoolCalendar.components(selectedDay)
+        let day = mode == 1 && !usesDayPane ? (visibleAgendaDay ?? selectedDay) : selectedDay
+        let parts = SchoolCalendar.components(day)
         return Button("於 \(parts.month)月\(parts.day)日新增", systemImage: "plus") {
-            editor = .init(event: nil, day: selectedDay)
+            editor = .init(event: nil, day: day)
         }
         .labelStyle(.iconOnly)
         .accessibilityIdentifier("calendar-add")
@@ -216,11 +229,11 @@ struct CalendarListView: View {
                     }
                 }
                 .contentShape(.rect)
-                .gesture(
+                .simultaneousGesture(
                     DragGesture(minimumDistance: 30).onEnded { value in
                         guard abs(value.translation.width) > abs(value.translation.height) * 1.5,
                               abs(value.translation.width) > 50 else { return }
-                        withAnimation(reduceMotion ? nil : .snappy) { step(value.translation.width < 0 ? 1 : -1) }
+                        step(value.translation.width < 0 ? 1 : -1)
                     }
                 )
             }
@@ -237,11 +250,15 @@ struct CalendarListView: View {
                 Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).accessibilityHidden(true)
             }
             .foregroundStyle(PocketColor.onSurface)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityHint("選擇日期")
         .accessibilityAddTraits(.isHeader)
+        .accessibilityAction(named: Text("上個月")) { step(-1) }
+        .accessibilityAction(named: Text("下個月")) { step(1) }
         .accessibilityIdentifier("calendar-title")
 
         let controls = HStack(spacing: 8) {
@@ -344,10 +361,17 @@ struct CalendarListView: View {
                     .foregroundStyle(PocketColor.onSurface)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("calendar-day-header")
+                    .accessibilityAction(named: Text("前一天")) { stepDay(-1) }
+                    .accessibilityAction(named: Text("後一天")) { stepDay(1) }
+                    .accessibilityActions {
+                        if collapsible {
+                            Button(monthCollapsed ? "顯示整月" : "展開當日行程") { setCollapsed(!monthCollapsed) }
+                        }
+                    }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Group {
-                    Button("前一天", systemImage: "chevron.left") { select(SchoolCalendar.adding(days: -1, to: selectedDay)) }
-                    Button("後一天", systemImage: "chevron.right") { select(SchoolCalendar.adding(days: 1, to: selectedDay)) }
+                    Button("前一天", systemImage: "chevron.left") { stepDay(-1) }
+                    Button("後一天", systemImage: "chevron.right") { stepDay(1) }
                     if collapsible {
                         Button(monthCollapsed ? "顯示整月" : "展開當日行程",
                                systemImage: monthCollapsed ? "chevron.down" : "chevron.up") { setCollapsed(!monthCollapsed) }
@@ -361,10 +385,15 @@ struct CalendarListView: View {
             }
             .padding(.leading, 4)
             .contentShape(.rect)
-            .gesture(collapsible ? DragGesture(minimumDistance: 16).onEnded { value in
-                guard abs(value.translation.height) > abs(value.translation.width) else { return }
-                setCollapsed(value.translation.height < 0)
-            } : nil)
+            .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { value in
+                let x = value.translation.width
+                let y = value.translation.height
+                if abs(x) > 1.5 * abs(y), abs(x) > 45 {
+                    stepDay(x < 0 ? 1 : -1)
+                } else if collapsible, abs(y) > 1.5 * abs(x), abs(y) > 30 {
+                    setCollapsed(y < 0)
+                }
+            })
             if isLoadingEvents, dayItems.isEmpty {
                 CalendarEventSkeleton()
             } else {
@@ -463,9 +492,10 @@ struct CalendarListView: View {
                                 }
                             }
                         }
-                        .id(SchoolCalendar.key(entry.day))
+                        .id(entry.day)
                     }
                 }
+                .scrollTargetLayout()
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
                 .padding(.bottom, 24)
@@ -473,20 +503,26 @@ struct CalendarListView: View {
             .accessibilityRotor("有行程的日子") {
                 ForEach(days.filter { !$0.items.isEmpty }, id: \.day) { entry in
                     AccessibilityRotorEntry(Text(CalendarAgenda.header(entry.day)), id: entry.day, in: agendaRotor) {
-                        proxy.scrollTo(SchoolCalendar.key(entry.day), anchor: .top)
+                        proxy.scrollTo(entry.day, anchor: .top)
                     }
                 }
             }
             .accessibilityIdentifier("calendar-agenda")
+            .scrollPosition(id: selectsDay ? .constant(nil) : $visibleAgendaDay, anchor: .top)
             .onAppear {
                 if let first = days.first(where: { $0.day >= selectedDay }) {
-                    proxy.scrollTo(SchoolCalendar.key(first.day), anchor: .top)
+                    proxy.scrollTo(first.day, anchor: .top)
                 }
             }
-            .onChange(of: agendaTarget) { _, target in
-                guard let target else { return }
-                let key = days.first { $0.day >= target }.map { SchoolCalendar.key($0.day) }
-                if let key { withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo(key, anchor: .top) } }
+            .onChange(of: agendaScrollRequest) { _, request in
+                guard let request, let key = days.first(where: { $0.day >= request.day })?.day else { return }
+                withAnimation(reduceMotion ? nil : .snappy) {
+                    if selectsDay || visibleAgendaDay == key {
+                        proxy.scrollTo(key, anchor: .top)
+                    } else {
+                        visibleAgendaDay = key
+                    }
+                }
             }
         }
     }
@@ -615,6 +651,7 @@ struct CalendarEventSkeleton: View {
 }
 
 struct CalendarItemRows: View {
+    @Environment(\.dynamicTypeSize) private var dynamicType
     let items: [CalendarItem]
     /// The agenda day the rows are shown under; nil in search, which shows each event's own days.
     let day: Date?
@@ -624,7 +661,7 @@ struct CalendarItemRows: View {
     var body: some View {
         VStack(spacing: 2) {
             if items.isEmpty {
-                Text("沒有行程")
+                Text("這天沒有行程")
                     .font(.subheadline)
                     .foregroundStyle(PocketColor.onSurfaceVariant)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -652,27 +689,47 @@ struct CalendarItemRows: View {
     }
 
     private func row(_ item: CalendarItem) -> some View {
-        let supporting = day.map { CalendarAgenda.supporting(item, on: $0) }
-            ?? ([CalendarAgenda.shortDate(item.firstDay, year: true), CalendarAgenda.supporting(item, on: item.firstDay)]
-                .joined(separator: " · "))
-        return HStack(spacing: 12) {
-            Capsule()
-                .fill(accent(item.source))
-                .frame(width: 4)
-                .frame(minHeight: 36)
+        let schedule = CalendarAgenda.schedule(item, on: day ?? item.firstDay)
+        let usesTimeColumn = day == nil && !dynamicType.isAccessibilitySize
+        let crossesDays = item.firstDay != item.lastDay || (!item.isAllDay && !SchoolCalendar.calendar.isDate(item.start, inSameDayAs: item.end))
+        return HStack(alignment: .top, spacing: 10) {
+            if day != nil {
+                Group {
+                    if item.isAllDay {
+                        Image(systemName: "calendar")
+                    } else {
+                        Capsule().fill(accent(item.source)).frame(width: 3, height: 17)
+                    }
+                }
+                .foregroundStyle(accent(item.source))
+                .frame(width: 18, height: 24)
                 .accessibilityHidden(true)
+            } else if usesTimeColumn {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.isAllDay ? "全天" : SchoolCalendar.time(item.start))
+                        .font(.subheadline.weight(.medium))
+                    if !item.isAllDay && !crossesDays && item.end > item.start {
+                        Text(SchoolCalendar.time(item.end)).font(.caption)
+                    }
+                }
+                .monospacedDigit()
+                .foregroundStyle(PocketColor.onSurfaceVariant)
+                .frame(minWidth: 48, alignment: .leading)
+            }
             VStack(alignment: .leading, spacing: 3) {
+                if day == nil {
+                    Text(CalendarAgenda.shortDate(item.firstDay, year: true))
+                        .font(.caption).foregroundStyle(PocketColor.onSurfaceVariant)
+                }
                 Text(item.title)
                     .font(.body.weight(.medium))
                     .foregroundStyle(PocketColor.onSurface)
                     .multilineTextAlignment(.leading)
-                HStack(spacing: 6) {
-                    Text(item.source.label)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(accent(item.source))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(accent(item.source).opacity(0.12), in: .capsule)
+                let supporting = [
+                    day != nil || !usesTimeColumn || crossesDays ? schedule : nil,
+                    item.location,
+                ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                if !supporting.isEmpty {
                     Text(supporting)
                         .font(.footnote)
                         .monospacedDigit()
@@ -684,7 +741,7 @@ struct CalendarItemRows: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PocketColor.surfaceLow, in: .rect(cornerRadius: 16, style: .continuous))
+        .background(day == nil || item.isAllDay ? PocketColor.surfaceLow : Color.clear, in: .rect(cornerRadius: 16, style: .continuous))
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
@@ -734,7 +791,11 @@ struct CalendarItemSheet: View {
                             Text(item.note).textSelection(.enabled)
                         }
                     }
-                    LabeledContent("來源", value: item.source == .school ? "學校行事曆" : "個人行程")
+                    Text(item.source.label)
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(PocketColor.surfaceLow, in: .capsule)
                 }
                 Section {
                     Button(isAdded ? "已加入首頁倒數元件" : "加入首頁倒數元件", systemImage: isAdded ? "checkmark.circle.fill" : "timer") {
@@ -771,7 +832,7 @@ struct CalendarItemSheet: View {
                 Text(failure ?? "")
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(item.source == .personal ? [.large] : [.medium, .large])
     }
 
     private func addCountdown() {
@@ -833,8 +894,9 @@ struct PersonalEventEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("行程名稱", text: limited(\.title, max(PersonalCalendarEvent.titleLimit, request.event?.title.count ?? 0)))
+                Section("行程名稱") {
+                    TextField("行程名稱", text: limited(\.title, max(PersonalCalendarEvent.titleLimit, request.event?.title.count ?? 0)), prompt: Text(""))
+                        .submitLabel(.done)
                         .accessibilityIdentifier("editor-title")
                 }
                 Section {
@@ -844,22 +906,31 @@ struct PersonalEventEditor: View {
                         .accessibilityIdentifier("editor-start")
                     DatePicker("結束", selection: $draft.end, displayedComponents: draft.allDay ? .date : [.date, .hourAndMinute])
                         .accessibilityIdentifier("editor-end")
+                } header: {
+                    Text("日期與時間")
                 } footer: {
                     if let rangeError {
                         Text(rangeError).foregroundStyle(PocketColor.negative).accessibilityIdentifier("editor-error")
                     }
                 }
-                Section {
-                    TextField("地點（選填）", text: limited(\.location, PersonalCalendarEvent.locationLimit))
-                        .accessibilityIdentifier("editor-location")
-                    TextField("備註（選填）", text: limited(\.note, PersonalCalendarEvent.noteLimit), axis: .vertical)
-                        .lineLimit(3...8)
-                        .accessibilityIdentifier("editor-note")
+                Section("行程細節") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("地點（選填）").font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
+                        TextField("地點（選填）", text: limited(\.location, PersonalCalendarEvent.locationLimit), prompt: Text(""))
+                            .accessibilityIdentifier("editor-location")
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("備註（選填）").font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
+                        TextField("備註（選填）", text: limited(\.note, PersonalCalendarEvent.noteLimit), prompt: Text(""), axis: .vertical)
+                            .lineLimit(3...8)
+                            .accessibilityIdentifier("editor-note")
+                    }
                 }
             }
             .environment(\.timeZone, SchoolCalendar.timeZone)
             .environment(\.calendar, SchoolCalendar.calendar)
             .navigationTitle(request.event == nil ? "新增行程" : "編輯行程")
+            .scrollDismissesKeyboard(.interactively)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

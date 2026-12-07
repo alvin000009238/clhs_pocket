@@ -30,6 +30,7 @@ final class LiveDataController {
     private(set) var isLoadingPrivate = false
     private(set) var calendarPending = true
     private(set) var calendarError: String?
+    private(set) var calendarHasSkippedRecurringEvents = false
     /// Whose data `refreshPrivate` is loading, so a new account never waits behind the previous one.
     @ObservationIgnored private var loadingAuthorization: String?
     @ObservationIgnored private var accountWork: Task<Void, Never>?
@@ -133,6 +134,7 @@ final class LiveDataController {
             guard isCurrentPublic(epoch) else { return }
             live.putEvents(items: snapshot.feed.events)
             calendarError = nil
+            calendarHasSkippedRecurringEvents = snapshot.feed.skippedRecurringEvents > 0
         } catch {
             if isCurrentPublic(epoch), error.kind != .cancelled {
                 calendarError = error.message
@@ -282,6 +284,7 @@ final class LiveDataController {
         isLoadingPublic = false
         calendarPending = true
         calendarError = nil
+        calendarHasSkippedRecurringEvents = false
         announcementsLoadedAt = nil
         for task in pending { task.cancel() }
         for task in pending { await task.value }
