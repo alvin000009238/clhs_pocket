@@ -165,16 +165,8 @@ struct NotificationSettingsView: View {
             }
             .disabled(!itemsEnabled)
             if !courseOnly {
-                Section("動態與時段") {
+                Section {
                     liveActivityToggle
-                    NavigationLink {
-                        BackgroundPauseView()
-                    } label: {
-                        LabeledContent("安靜時段") {
-                            Text(settings.pauseEnabled ? "\(SettingsFormat.time(settings.pauseStartMinute)) – \(SettingsFormat.time(settings.pauseEndMinute))" : "未啟用")
-                                .monospacedDigit()
-                        }
-                    }
                 }
             }
             if !courseOnly, model.dataSource.isDemo, itemsEnabled {
