@@ -69,14 +69,14 @@ struct PersonalView: View {
                     }
 
                     section("首頁資料") {
-                        navRow("cloud.sun", "天氣來源") { WeatherSourceView() }
+                        navRow("cloud.sun", "天氣來源", subtitle: SettingsFormat.weatherSources.first { $0.id == model.weatherSource }?.title) { WeatherSourceView() }
                     }
 
                     section("資料與隱私") {
                         VStack(spacing: 0) {
                             navRow("externaldrive", "資料管理", subtitle: "設定、首頁配置與自訂科目") { DataSettingsView() }
                             navRow("chart.bar", "使用統計", subtitle: "各功能使用次數") { UsageStatisticsView() }
-                            navRow("lock", "App 鎖定", subtitle: "開啟 App 時需要驗證") { AppLockSettingsView() }
+                            navRow("lock", "App 鎖定", subtitle: "開啟 App 時需要驗證", value: model.appLockEnabled ? "已開啟" : "已關閉") { AppLockSettingsView() }
                         }
                     }
 
@@ -146,13 +146,19 @@ struct PersonalView: View {
         }
     }
 
-    private func navRow(_ icon: String, _ title: String, subtitle: String? = nil, @ViewBuilder destination: @escaping () -> some View) -> some View {
+    private func navRow(_ icon: String, _ title: String, subtitle: String? = nil, value: String? = nil, @ViewBuilder destination: @escaping () -> some View) -> some View {
         NavigationLink {
             destination()
         } label: {
             HStack(spacing: 14) {
                 settingLabel(icon, title, subtitle: subtitle)
                 Spacer(minLength: 8)
+                if let value {
+                    Text(value)
+                        .font(.subheadline)
+                        .foregroundStyle(PocketColor.onSurfaceVariant)
+                        .fixedSize()
+                }
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(PocketColor.outline)

@@ -1319,15 +1319,24 @@ final class PocketShellUITests: XCTestCase {
         capture("63-settings-pause")
         app.navigationBars.buttons.firstMatch.tap()
 
+        let weatherSource = app.buttons["settings-天氣來源"]
+        XCTAssertTrue(weatherSource.label.contains("Open-Meteo"))
         open("settings-天氣來源")
         app.buttons["weather-source-cwa"].tap()
         capture("64-settings-weather")
         app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(weatherSource.label.contains("中央氣象署"))
 
+        let appLock = app.buttons["settings-App 鎖定"]
+        XCTAssertTrue(appLock.label.contains("開啟 App 時需要驗證"))
+        XCTAssertTrue(appLock.label.contains("已關閉"))
         open("settings-App 鎖定")
         toggle("app-lock-toggle")
         capture("65-settings-app-lock")
         app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(appLock.label.contains("已開啟"))
+        reveal(appLock)
+        capture("65b-personal-lock-enabled")
 
         open("settings-關於")
         capture("66-settings-about")
