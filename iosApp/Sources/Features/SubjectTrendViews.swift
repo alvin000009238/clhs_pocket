@@ -884,7 +884,8 @@ private struct TrendExportSheet: View {
     @State private var preview: UIImage?
     @State private var failedFormat: Bool?
     @State private var retry = 0
-    @State private var directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    @State private var directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("TrendExport-\(UUID().uuidString)", isDirectory: true)
 
     var body: some View {
         NavigationStack {
@@ -929,10 +930,14 @@ private struct TrendExportSheet: View {
             }
             .task(id: "\(pdf)-\(retry)") { render() }
         }
+        .onDisappear {
+            try? FileManager.default.removeItem(at: directory)
+            files.removeAll()
+        }
     }
 
     @MainActor private func render() {
-        guard files[pdf] == nil else { return }
+        guard !Task.isCancelled, files[pdf] == nil else { return }
         let page = TrendExportPage(export: export, chart: chart)
             .environment(\.colorScheme, .light)
             .dynamicTypeSize(.large)

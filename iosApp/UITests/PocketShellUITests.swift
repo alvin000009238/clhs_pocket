@@ -640,6 +640,10 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.buttons["trend-export-share"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.images["trend-export-preview"].exists)
         app.buttons["關閉"].tap()
+        app.buttons["trend-export"].tap()
+        XCTAssertTrue(app.images["trend-export-preview"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["trend-export-share"].waitForExistence(timeout: 5))
+        app.buttons["關閉"].tap()
         app.navigationBars.buttons.firstMatch.tap()
 
         let gradesSegment = app.segmentedControls.buttons["成績"]
