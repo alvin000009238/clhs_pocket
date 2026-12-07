@@ -438,6 +438,23 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertFalse(app.buttons["dashboard-undo"].isEnabled)
     }
 
+    func testHomeRevealsAddedWidgetAfterSaving() {
+        launch(onboarded: true, session: "demo")
+        let edit = app.buttons["home-edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        edit.tap()
+        let add = app.buttons["add-widget-youbike"]
+        reveal(add)
+        XCTAssertTrue(add.isEnabled && add.isHittable)
+        add.tap()
+        app.buttons["dashboard-done"].tap()
+        let bike = app.descendants(matching: .any)["widget-youbike"].firstMatch
+        let frame = app.windows.firstMatch.frame
+        XCTAssertTrue(waitUntil {
+            bike.exists && bike.frame.midY > frame.minY + 100 && bike.frame.midY < frame.maxY - 90
+        }, "Home should scroll the newly added widget into view without a swipe")
+        capture("home-added-widget-reveal")
+    }
     func testHomeWidgetsReorderByDragging() {
         launch(onboarded: true, session: "demo")
         let widgets = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "widget-"))

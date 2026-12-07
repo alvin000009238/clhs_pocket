@@ -18,7 +18,7 @@ struct HomeView: View {
     @State private var scrollAnchor = HomeScrollAnchor.Reference()
     @State private var refreshes = 0
     @State private var dateHeaderVisible = true
-    @State private var homeScroll = ScrollPosition(edge: .top)
+    @State private var homeScroll = ScrollPosition(idType: String.self, edge: .top)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Column count comes from the shared layout engine so breakpoints match Android.
@@ -63,6 +63,7 @@ struct HomeView: View {
                         }
                     }
                 }
+                .scrollTargetLayout()
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .sensoryFeedback(.selection, trigger: widgets.map(\.id)) { _, _ in isEditingInPlace }
             }
@@ -87,6 +88,12 @@ struct HomeView: View {
         }
         .onChange(of: model.homeReselection) {
             withAnimation(reduceMotion ? nil : .smooth) { homeScroll.scrollTo(edge: .top) }
+        }
+        .onChange(of: widgetRevealTarget, initial: true) { _, id in
+            if let id {
+                model.homeWidgetToReveal = nil
+                withAnimation(reduceMotion ? nil : .smooth) { homeScroll.scrollTo(id: id, anchor: .top) }
+            }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
         .onChange(of: model.alertScope) { alertStorage = "" }
@@ -138,6 +145,11 @@ struct HomeView: View {
         .sheet(item: $editing) { widget in
             NavigationStack { WidgetSettingsView(widgetID: widget.id, showsDone: true) }
         }
+    }
+
+    private var widgetRevealTarget: String? {
+        guard model.selectedTab == .home, !model.showingDashboardEditor else { return nil }
+        return model.homeWidgetToReveal
     }
 
     private func restingCard(_ widget: PocketWidget, widgets: [PocketWidget]) -> some View {

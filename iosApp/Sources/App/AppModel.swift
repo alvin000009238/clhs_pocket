@@ -211,30 +211,59 @@ final class AppModel {
         didSet { syncWidgetLayout() }
     }
     @ObservationIgnored private var draftHistory: [String] = []
+    @ObservationIgnored private var addedDashboardWidgetIDs: [String] = []
+    var homeWidgetToReveal: String?
     var dashboardHasChanges: Bool { dashboardDraft.map { $0 != dashboardLayout } ?? false }
     var canUndoDashboard: Bool { dashboardDraft != nil && !draftHistory.isEmpty }
 
     func beginDashboardEdit() {
         dashboardDraft = dashboardLayout
         draftHistory = []
+        addedDashboardWidgetIDs = []
+    }
+
+    func addDashboardWidget(type: String) {
+        addDashboardWidget { dashboard, layout in dashboard.add(layout: layout, type: type, clock: clock) }
+    }
+
+    func addDashboardWidget(_ add: (PocketDashboard, String) -> String) {
+        editDashboard { dashboard, layout in
+            let enabled = Set(dashboard.instances(layout: layout).filter(\.enabled).map(\.id))
+            let next = add(dashboard, layout)
+            if let added = dashboard.instances(layout: next).last(where: { $0.enabled && !enabled.contains($0.id) }) {
+                if dashboardDraft != nil {
+                    addedDashboardWidgetIDs.append(added.id)
+                } else {
+                    homeWidgetToReveal = added.id
+                }
+            }
+            return next
+        }
     }
 
     func saveDashboardEdit() {
-        if let dashboardDraft, dashboardDraft != dashboardLayout { dashboardLayout = dashboardDraft }
+        if let dashboardDraft, dashboardDraft != dashboardLayout {
+            dashboardLayout = dashboardDraft
+            let enabled = Set(PocketDashboard.shared.instances(layout: dashboardDraft).filter(\.enabled).map(\.id))
+            homeWidgetToReveal = addedDashboardWidgetIDs.last(where: enabled.contains)
+        }
         dashboardDraft = nil
         draftHistory = []
+        addedDashboardWidgetIDs = []
     }
 
     /// A draft kept across a deep link belongs to the account and saved layout it started from;
     /// a sign-out, account change, delete-all or restore ends it unsaved.
     private func dropDashboardEdit() {
         discardDashboardEdit()
+        homeWidgetToReveal = nil
         showingDashboardEditor = false
     }
 
     func discardDashboardEdit() {
         dashboardDraft = nil
         draftHistory = []
+        addedDashboardWidgetIDs = []
     }
 
     func undoDashboardEdit() {

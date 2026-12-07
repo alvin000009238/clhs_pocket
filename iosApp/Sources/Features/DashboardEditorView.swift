@@ -35,7 +35,7 @@ struct DashboardEditorView: View {
                 Section("新增小工具") {
                     ForEach(PocketDashboard.shared.widgetTypes(layout: model.dashboardDraft ?? model.dashboardLayout)) { type in
                         Button {
-                            model.editDashboard { $0.add(layout: $1, type: type.type, clock: model.clock) }
+                            model.addDashboardWidget(type: type.type)
                         } label: {
                             HStack(spacing: 12) {
                                 PocketIconTile(systemImage: type.symbol, size: 40)
