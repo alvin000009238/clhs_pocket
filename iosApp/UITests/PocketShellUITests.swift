@@ -49,6 +49,10 @@ final class PocketShellUITests: XCTestCase {
     /// iPad only: the same screen on the wider landscape grid, then back to portrait.
     private func captureLandscapeOnPad(_ name: String) {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        // At accessibility sizes the iPad simulator often stops reporting the app idle after a
+        // rotation (its main thread is idle), so every later step waits a minute. The light and dark
+        // runs cover landscape.
+        guard ProcessInfo.processInfo.environment["CONTENT_SIZE"]?.contains("Accessibility") != true else { return }
         let window = app.windows.firstMatch
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(waitUntil { window.frame.width > window.frame.height }, "the window never rotated to landscape")
@@ -1449,8 +1453,11 @@ final class PocketShellUITests: XCTestCase {
         pickProfilePhoto()
 
         open("settings-使用統計")
+        XCTAssertTrue(app.descendants(matching: .any)["usage-app_open"].waitForExistence(timeout: 5))
         let opens = app.descendants(matching: .any)["usage-personal_open"]
-        XCTAssertTrue(opens.waitForExistence(timeout: 5))
+        // At accessibility sizes the last counter can be below the sheet, where the form has not built it yet.
+        reveal(opens)
+        XCTAssertTrue(opens.exists)
         XCTAssertTrue(opens.label.contains("1 次") || (opens.value as? String)?.contains("1 次") == true, "opening 個人 is counted")
         capture("71-settings-usage")
         app.navigationBars.buttons.firstMatch.tap()
