@@ -402,15 +402,8 @@ struct StudentRecordsView: View {
                 .pocketPage()
             } else {
             VStack(alignment: .leading, spacing: PocketMetrics.sectionSpacing) {
-                HStack(spacing: 8) {
-                    semesterMenu(records)
-                    Spacer(minLength: 0)
-                    Button("重新整理", systemImage: "arrow.clockwise") { Task { await refreshRecords() } }
-                        .labelStyle(.iconOnly)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .disabled(refreshing || loadingRecords)
-                        .accessibilityIdentifier("records-refresh")
-                }
+                semesterMenu(records)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                 if !records.isLoaded {
                     PocketPendingView(isLoading: loadingRecords, title: "這個學期的紀錄尚未載入", message: recordsError ?? model.live?.lastError) {

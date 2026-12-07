@@ -419,20 +419,14 @@ private struct GradeSimulatorContent: View {
                         .accessibilityLabel("模擬總分 \(state.totalText)")
                 }
             }
-            HStack(alignment: .firstTextBaseline) {
-                Text("非官方試算")
-                    .font(.caption)
+            if state.deltaSign != 0 {
+                Text(state.deltaText)
+                    .font(.caption.weight(.semibold))
                     .monospacedDigit()
-                    .foregroundStyle(PocketColor.onSurfaceVariant)
-                if state.deltaSign != 0 {
-                    Spacer(minLength: 4)
-                    Text(state.deltaText)
-                        .font(.caption.weight(.semibold))
-                        .monospacedDigit()
-                        .fixedSize()
-                        .foregroundStyle(state.deltaSign > 0 ? PocketColor.positive : PocketColor.negative)
-                        .accessibilityLabel("與原始成績相差 \(state.deltaText)")
-                }
+                    .fixedSize()
+                    .foregroundStyle(state.deltaSign > 0 ? PocketColor.positive : PocketColor.negative)
+                    .accessibilityLabel("與原始成績相差 \(state.deltaText)")
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .foregroundStyle(PocketColor.onSurface)

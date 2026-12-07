@@ -482,6 +482,7 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["模擬平均"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "原始總分 ")).firstMatch.exists)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "模擬總分 ")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["非官方試算"].exists)
         XCTAssertFalse(app.buttons["simulator-reset"].isEnabled)
         capture("32-simulator")
         let score = app.buttons["simulator-score-0"]
@@ -966,7 +967,7 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["campus-出缺勤"].tap()
         XCTAssertTrue(app.buttons["records-semester"].waitForExistence(timeout: 5))
         capture("58-attendance")
-        app.buttons["records-refresh"].tap()
+        pullToRefreshRecords()
         XCTAssertTrue(app.buttons["records-semester"].exists)
         app.buttons["records-categories"].tap()
         XCTAssertTrue(app.navigationBars["全部分類"].waitForExistence(timeout: 5))
@@ -990,7 +991,7 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["campus-獎懲"].tap()
         XCTAssertTrue(app.staticTexts["依校方分類查看獎懲紀錄"].waitForExistence(timeout: 5))
         capture("59-merits")
-        app.buttons["records-refresh"].tap()
+        pullToRefreshRecords()
         // 懲處 shows only the penalty, whose approval details open on request.
         app.segmentedControls["records-filter"].buttons["懲處"].tap()
         XCTAssertTrue(waitUntil { !self.app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "協助校園活動")).firstMatch.exists })
@@ -1636,6 +1637,15 @@ final class PocketShellUITests: XCTestCase {
         }
         reveal(row)
         return row
+    }
+
+    private func pullToRefreshRecords() {
+        XCTAssertFalse(app.buttons["records-refresh"].exists)
+        let records = app.scrollViews.firstMatch
+        XCTAssertTrue(records.waitForExistence(timeout: 5))
+        records.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.40))
+            .press(forDuration: 0.1, thenDragTo: records.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.88)),
+                   withVelocity: .slow, thenHoldForDuration: 0.5)
     }
 
     /// At accessibility text sizes the taller cards can leave the list scrolled past its filter.
