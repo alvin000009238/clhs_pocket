@@ -10,8 +10,12 @@ import com.clhs.score.domain.overview.OverviewWidgetConfig
 import com.clhs.score.domain.overview.OverviewWidgetDefinitions
 import com.clhs.score.domain.overview.OverviewWidgetInstance
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -188,7 +192,7 @@ class SettingsBackupService(
     suspend fun restore(document: SettingsBackupDocument, includeSubjects: Boolean, expectedSession: AuthenticatedSession?) =
         restoreLock.withLock { restoreLocked(document, includeSubjects, expectedSession) }
 
-    private suspend fun restoreLocked(document: SettingsBackupDocument, includeSubjects: Boolean, expectedSession: AuthenticatedSession?) {
+    private suspend fun restoreLocked(document: SettingsBackupDocument, includeSubjects: Boolean, expectedSession: AuthenticatedSession?): PocketSettings {
         SettingsBackupCodec.validate(document)
         if (includeSubjects) {
             require(document.subjects != null && expectedSession != null) { "請先登入再匯入自訂科目" }
@@ -198,6 +202,8 @@ class SettingsBackupService(
         val previousSubjects = if (includeSubjects) cache.loadSubjectOverrides(requireNotNull(expectedSession).studentNo) else null
         val undo = ArrayList<suspend () -> Unit>()
         try {
+            currentCoroutineContext().ensureActive()
+            expectedSession?.let { vault.validateSession(it) }
             if (includeSubjects) {
                 val session = requireNotNull(expectedSession)
                 // The undo is registered before the write: a write that fails after replacing the file
@@ -218,37 +224,43 @@ class SettingsBackupService(
                 }
                 vault.validateSession(session)
             }
+            currentCoroutineContext().ensureActive()
+            expectedSession?.let { vault.validateSession(it) }
             undo += { settings.save(previous) }
-            settings.save(
-                previous.copy(
-                    themeMode = document.settings.themeMode,
-                    dynamicColor = document.settings.dynamicColor,
-                    amoledBlack = document.settings.amoledBlack,
-                    startOnSchedule = document.settings.startOnSchedule,
-                    profileAvatarShapeIndex = document.settings.profileAvatarShapeIndex,
-                    notificationsEnabled = document.settings.notificationsEnabled,
-                    preferExactCourseAlarms = document.settings.preferExactCourseAlarms,
-                    developerEnabled = document.settings.developerEnabled,
-                    weatherSource = document.settings.weatherSource,
-                    backgroundPauseEnabled = document.settings.backgroundPauseEnabled,
-                    backgroundPauseStartMinute = document.settings.backgroundPauseStartMinute,
-                    backgroundPauseEndMinute = document.settings.backgroundPauseEndMinute,
-                    overview = document.overview,
-                    overviewLegacyOrder = document.overviewOrderVersion == 1,
-                    announcementReminderEnabled = document.announcements.enabled,
-                    announcementIntervalMinutes = document.announcements.intervalMinutes,
-                    announcementUnitIds = document.announcements.selectedUnitIds,
-                    remindBeforeClass = document.remindBeforeClass,
-                ),
+            val restored = previous.copy(
+                themeMode = document.settings.themeMode,
+                dynamicColor = document.settings.dynamicColor,
+                amoledBlack = document.settings.amoledBlack,
+                startOnSchedule = document.settings.startOnSchedule,
+                profileAvatarShapeIndex = document.settings.profileAvatarShapeIndex,
+                notificationsEnabled = document.settings.notificationsEnabled,
+                preferExactCourseAlarms = document.settings.preferExactCourseAlarms,
+                developerEnabled = document.settings.developerEnabled,
+                weatherSource = document.settings.weatherSource,
+                backgroundPauseEnabled = document.settings.backgroundPauseEnabled,
+                backgroundPauseStartMinute = document.settings.backgroundPauseStartMinute,
+                backgroundPauseEndMinute = document.settings.backgroundPauseEndMinute,
+                overview = document.overview,
+                overviewLegacyOrder = document.overviewOrderVersion == 1,
+                announcementReminderEnabled = document.announcements.enabled,
+                announcementIntervalMinutes = document.announcements.intervalMinutes,
+                announcementUnitIds = document.announcements.selectedUnitIds,
+                remindBeforeClass = document.remindBeforeClass,
             )
+            settings.save(restored)
+            currentCoroutineContext().ensureActive()
+            expectedSession?.let { vault.validateSession(it) }
+            return restored
         } catch (error: Exception) {
             var rollbackFailed = false
-            undo.asReversed().forEach { rollback ->
-                try {
-                    rollback()
-                } catch (failure: Exception) {
-                    rollbackFailed = true
-                    error.addSuppressed(failure)
+            withContext(NonCancellable) {
+                undo.asReversed().forEach { rollback ->
+                    try {
+                        rollback()
+                    } catch (failure: Exception) {
+                        rollbackFailed = true
+                        error.addSuppressed(failure)
+                    }
                 }
             }
             if (error is CancellationException && !rollbackFailed) throw error

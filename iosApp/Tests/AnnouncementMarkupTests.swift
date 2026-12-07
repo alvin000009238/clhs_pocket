@@ -28,6 +28,18 @@ final class AnnouncementMarkupTests: XCTestCase {
         XCTAssertTrue(body.runs.allSatisfy { $0.link == nil })
     }
 
+    func testCleartextLinksRemainExternalButOnlyHTTPSIsUsedForImagePreviews() throws {
+        let body = try XCTUnwrap(AnnouncementMarkup.attributed(html: "<p><a href='http://example.org/'>公告</a></p>"))
+        XCTAssertEqual(String(body.characters), "公告")
+        XCTAssertEqual(body.runs.compactMap(\.link), [URL(string: "http://example.org/")!])
+        XCTAssertNil(AnnouncementFeed.externalWebURL("http://user@example.org/"))
+        XCTAssertNil(AnnouncementFeed.previewImageURL("http://example.org/a.png", canPreview: false))
+        XCTAssertEqual(
+            AnnouncementFeed.previewImageURL("http://www.clhs.tyc.edu.tw/a.png", canPreview: false)?.absoluteString,
+            "https://www.clhs.tyc.edu.tw/a.png"
+        )
+    }
+
     func testListItemsStayTogetherAndParagraphsAreSeparated() throws {
         let html = "<p>注意事項：</p><ul><li>攜帶學生證</li><li>穿著<strong>制服</strong></li></ul>第二行<br>第三行"
         let body = try XCTUnwrap(AnnouncementMarkup.attributed(html: html))

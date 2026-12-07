@@ -14,7 +14,7 @@ final class PocketBackendTests: XCTestCase {
     private var root: URL!
     private var cleaner: FakeWebDataCleaner!
 
-    private static let tokenPage = "<form><input type=\"hidden\" name=\"__RequestVerificationToken\" value=\"page-token\"></form>"
+    nonisolated private static let tokenPage = "<form><input type=\"hidden\" name=\"__RequestVerificationToken\" value=\"page-token\"></form>"
     private static let calendar = """
     BEGIN:VCALENDAR
     VERSION:2.0
@@ -33,13 +33,28 @@ final class PocketBackendTests: XCTestCase {
         StubURLProtocol.install { request in
             switch request.url.host {
             case "shcloud2.k12ea.gov.tw":
-                request.method == "GET" ? StubURLProtocol.text(Self.tokenPage) : StubURLProtocol.text("[]")
+                Self.schoolPage(request)
             case "calendar.google.com":
                 StubURLProtocol.text(Self.calendar, headers: [("Set-Cookie", "public=1; Path=/")])
             default:
                 .failure(.notConnectedToInternet)
             }
         }
+    }
+
+    nonisolated private static func schoolPage(_ request: StubURLProtocol.Recorded) -> StubURLProtocol.Reply {
+        guard request.method == "GET" else { return StubURLProtocol.text("[]") }
+        if request.url.path.hasSuffix("/ICampus/Home/Index2") {
+            let cookie = request.headers.first { $0.key.caseInsensitiveCompare("Cookie") == .orderedSame }?.value
+            let student = switch cookie {
+            case "ASP.NET_SessionId=second", "ASP.NET_SessionId=next": "DEMO-002"
+            case "ASP.NET_SessionId=third": "DEMO-003"
+            case "ASP.NET_SessionId=fourth": "DEMO-004"
+            default: "DEMO-001"
+            }
+            return StubURLProtocol.text("const userInfo = JSON.parse('{\"No\":\"\(student)\"}')")
+        }
+        return StubURLProtocol.text(tokenPage)
     }
 
     override func tearDown() {
@@ -60,9 +75,7 @@ final class PocketBackendTests: XCTestCase {
         let live = PocketLive.shared
         live.clearPrivate()
         defer { live.clearPrivate() }
-        let store = try XCTUnwrap(UserDefaults(suiteName: service))
-        defer { store.removePersistentDomain(forName: service) }
-        let controller = LiveDataController(backend: backend(), defaults: store)
+        let controller = LiveDataController(backend: backend())
         try await controller.login(studentNo: "DEMO-001", cookies: ["ASP.NET_SessionId": "web"])
         live.putStructure(items: [
             YearTermOption(text: "115 上", value: "115_1", exams: [ExamOption(text: "期末考", value: "期末考")])
@@ -123,6 +136,18 @@ final class PocketBackendTests: XCTestCase {
         let restored = try await restarted.restoreSession()
         XCTAssertEqual(restored?.studentNo, "DEMO-001")
         XCTAssertEqual(restored?.apiToken, "page-token")
+    }
+
+    func testStoredSessionIsNotRestoredWhileAppLockIsClosed() async throws {
+        let backend = backend()
+        _ = try await backend.login(studentNo: "DEMO-001", cookies: ["ASP.NET_SessionId": "web"])
+        let controller = LiveDataController(backend: backend, privacyGeneration: { nil })
+        await controller.restoreOnce()
+        XCTAssertNil(controller.session)
+        XCTAssertFalse(controller.restoreSettled)
+        controller.privacyGeneration = { 1 }
+        await controller.restoreOnce()
+        XCTAssertEqual(controller.session?.studentNo, "DEMO-001")
     }
 
     func testLogoutRemovesTheSessionCacheAndWebDataAndRevokesTheOldSession() async throws {
@@ -415,34 +440,29 @@ final class PocketBackendTests: XCTestCase {
 
     /// Replaying the onboarding into the demo while signed in, then restarting the app.
     func testDemoDoesNotPublishOverAStoredAccountAfterARestart() async throws {
-        let suite = "live-account-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         let now = Date()
         func demoShowing(_ controller: LiveDataController) -> LivePlatformData {
             LivePlatformData(live: controller) { false }
         }
 
-        // No account on the device: the demo owns the widget and the reminders.
-        let guest = LiveDataController(backend: backend(), defaults: defaults)
-        XCTAssertNotEqual(demoShowing(guest).scheduleSnapshot(scheduleNow: now, deviceNow: now), .unknown)
+        let guest = LiveDataController(backend: backend())
+        XCTAssertEqual(demoShowing(guest).scheduleSnapshot(scheduleNow: now, deviceNow: now), .unknown)
 
-        let signedIn = LiveDataController(backend: backend(), defaults: defaults)
+        let signedIn = LiveDataController(backend: backend())
         try await signedIn.login(studentNo: "DEMO-001", cookies: ["ASP.NET_SessionId": "web"])
 
         // After a restart nothing is in memory; the session is not restored while the demo shows.
-        let restarted = LiveDataController(backend: backend(), defaults: defaults)
+        let restarted = LiveDataController(backend: backend())
         XCTAssertNil(restarted.session)
         let data = demoShowing(restarted)
-        XCTAssertEqual(data.scheduleSnapshot(scheduleNow: now, deviceNow: now), .unknown, "the account's snapshot stays")
+        XCTAssertEqual(data.scheduleSnapshot(scheduleNow: now, deviceNow: now), .unknown)
         XCTAssertNil(data.announcementHeadlines(at: now))
         let alert = await data.gradeNotification(at: now, settings: PlatformSettings.shared.shared(at: now))
         XCTAssertNil(alert)
 
-        // Once the account is gone the demo may publish again, also after another restart.
         try await signedIn.logout()
-        let later = LiveDataController(backend: backend(), defaults: defaults)
-        XCTAssertNotEqual(demoShowing(later).scheduleSnapshot(scheduleNow: now, deviceNow: now), .unknown)
+        let later = LiveDataController(backend: backend())
+        XCTAssertEqual(demoShowing(later).scheduleSnapshot(scheduleNow: now, deviceNow: now), .unknown)
     }
 
     /// A launch in the background has no announcement list in memory and no screen to load one.
@@ -503,7 +523,6 @@ final class PocketBackendTests: XCTestCase {
         let verifying = expectation(description: "the fourth login is awaiting the school's verification response")
         let gate = DispatchSemaphore(value: 0)
         let holdNextVerification = OSAllocatedUnfairLock(initialState: true)
-        let tokenPage = Self.tokenPage
         StubURLProtocol.install { request in
             guard request.url.host == "shcloud2.k12ea.gov.tw" else { return .failure(.notConnectedToInternet) }
             guard request.method == "GET" else { return StubURLProtocol.text("[]") }
@@ -515,7 +534,7 @@ final class PocketBackendTests: XCTestCase {
                 verifying.fulfill()
                 guard gate.wait(timeout: .now() + 10) == .success else { return .failure(.timedOut) }
             }
-            return StubURLProtocol.text(tokenPage)
+            return Self.schoolPage(request)
         }
         let overtaken = Task {
             await self.error { try await controller.login(studentNo: "DEMO-004", cookies: ["ASP.NET_SessionId": "fourth"]) }
@@ -535,6 +554,39 @@ final class PocketBackendTests: XCTestCase {
         try await controller.logout()
     }
 
+    func testExplicitRecordRefreshLoadsNewSemestersWithoutChangingTheSelectedTerm() async throws {
+        let (model, _) = try accountModel()
+        let live = try XCTUnwrap(model.live)
+        try await live.login(studentNo: "DEMO-001", cookies: ["ASP.NET_SessionId": "web"])
+        let updated = OSAllocatedUnfairLock(initialState: false)
+        StubURLProtocol.install { request in
+            switch request.url.lastPathComponent {
+            case "GetStudentYearTermDropdownList":
+                let old = #"{"Year":115,"Term":1,"YearTermInfoFullName":"115 上"}"#
+                let new = #"{"Year":115,"Term":2,"YearTermInfoFullName":"115 下"}"#
+                return StubURLProtocol.text(updated.withLock { $0 } ? "[\(new),\(old)]" : "[\(old)]")
+            case "GetTutorShSheAbsentTermStatistics":
+                return StubURLProtocol.text(#"{"Status":"Success","Result":{"TermStatisticsList":[]}}"#)
+            case "GetTutorShSheAbsentDetails":
+                return StubURLProtocol.text(#"{"Status":"Success","Result":{"absentDetailList":[]}}"#)
+            case "GetMeritPenaltyDetailsList":
+                return StubURLProtocol.text(#"{"Status":"Success","Result":[]}"#)
+            default:
+                return Self.schoolPage(request)
+            }
+        }
+        XCTAssertTrue(PocketLive.shared.recordSemesters.isEmpty)
+        let initial = await live.loadRecords(selected: nil)
+        XCTAssertNil(initial)
+        let selected = try XCTUnwrap(PocketLive.shared.recordSemesters.first)
+        updated.withLock { $0 = true }
+        _ = await live.loadRecords(selected: selected)
+        XCTAssertEqual(PocketLive.shared.recordSemesters.count, 1)
+        let refreshed = await live.loadRecords(selected: selected, refreshSemesters: true)
+        XCTAssertNil(refreshed)
+        XCTAssertEqual(Set(PocketLive.shared.recordSemesters.map(\.term)), [1, 2])
+    }
+
     func testSchoolRejectionExpiresTheSessionAndPublicFailuresStaySeparate() async throws {
         let backend = backend()
         let session = try await backend.login(studentNo: "DEMO-001", cookies: ["ASP.NET_SessionId": "web"])
@@ -545,6 +597,89 @@ final class PocketBackendTests: XCTestCase {
         XCTAssertEqual(expired?.kind, .authenticationExpired)
         let publicFailure = await error { try await backend.call { try await $0.calendar(forceRefresh: true, token: $1) } }
         XCTAssertEqual(publicFailure?.kind, .publicData)
+    }
+
+    func testAutomaticExpirationCleansEveryProjectionAndPersistsFailedCleanup() async throws {
+        let (model, platform) = try accountModel()
+        let live = try XCTUnwrap(model.live)
+        try await live.login(studentNo: "DEMO-001", cookies: ["ASP.NET_SessionId": "web"])
+        let session = try XCTUnwrap(live.session)
+        let cookie = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "demo", .value: "cookie", .domain: SchoolWebPolicy.host, .path: "/",
+        ]))
+        try model.schoolWebCookies.save([cookie], authorization: session.authorizationId)
+        let export = try model.privateExports.write("grades.csv", data: Data("demo".utf8))
+        try platform.store.save(json: "{}", account: "demo", generation: 1)
+        platform.removeSearchIndex = { throw CocoaError(.fileWriteUnknown) }
+
+        StubURLProtocol.install { _ in StubURLProtocol.text("", status: 401) }
+        await live.refreshPrivate(force: true)
+        let cleanup = try XCTUnwrap(live.expirationCleanup)
+        await cleanup.value
+
+        XCTAssertNil(live.session)
+        XCTAssertFalse(model.isSignedIn)
+        XCTAssertTrue(model.hasPendingCleanup)
+        XCTAssertNotNil(model.accountError)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: export.path))
+        XCTAssertTrue(model.schoolWebCookies.load(authorization: session.authorizationId).isEmpty)
+        XCTAssertNil(platform.store.loadAuthority())
+        let restartedBackend = backend()
+        let (restarted, restartedPlatform) = try accountModel(backend: restartedBackend)
+        XCTAssertTrue(restarted.hasPendingCleanup)
+        restartedPlatform.removeSearchIndex = {}
+        await restarted.prepareUnlockedData()
+        XCTAssertFalse(restarted.hasPendingCleanup)
+        let restored = try await restartedBackend.restoreSession()
+        XCTAssertNil(restored)
+    }
+
+    func testMixedDemoClearsProjectionsWithoutRestoringOrDeletingTheSchoolAccount() async throws {
+        let (model, platform) = try accountModel()
+        let live = try XCTUnwrap(model.live)
+        try await live.login(studentNo: "DEMO-001", cookies: ["ASP.NET_SessionId": "web"])
+        let authorization = live.session?.authorizationId
+        let schoolExport = try model.privateExports.write("school.csv", data: Data("demo".utf8))
+        try platform.store.save(json: "{}", account: "school", generation: 1)
+
+        await model.enterMixedDemo()
+        XCTAssertEqual(model.session, .demo)
+        XCTAssertNil(model.account)
+        XCTAssertNil(live.privacyGeneration())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: schoolExport.path))
+        XCTAssertNil(platform.store.loadAuthority())
+        await platform.sessionChanged(signedIn: true)
+        XCTAssertNil(platform.store.loadAuthority(), "mixed demo must not publish any timetable")
+        let demoExport = try model.privateExports.write("demo.csv", data: Data("demo".utf8))
+
+        try await model.clearSession()
+        XCTAssertEqual(model.session, .guest)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: demoExport.path))
+        XCTAssertNil(platform.store.loadAuthority())
+        XCTAssertEqual(model.account?.session?.authorizationId, authorization)
+        let restored = try await backend().restoreSession()
+        XCTAssertEqual(restored?.authorizationId, authorization)
+    }
+
+    private func accountModel(backend supplied: PocketBackend? = nil) throws -> (AppModel, PocketPlatformCoordinator) {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: service))
+        let suite = service
+        addTeardownBlock { @MainActor in
+            defaults.removePersistentDomain(forName: suite)
+            PocketLive.shared.clearAll()
+            PocketData.shared.useDemo()
+        }
+        let directory = root.appendingPathComponent("platform", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let platform = PocketPlatformCoordinator(defaults: defaults)
+        platform.store = ScheduleSnapshotStore(directory: directory)
+        platform.removeSearchIndex = {}
+        let keychain = KeychainStore(service: service)
+        return (AppModel(
+            defaults: defaults, backend: { supplied ?? self.backend() },
+            privateExports: PrivateExports(directory: root.appendingPathComponent("exports", isDirectory: true)),
+            schoolWebCookies: SchoolWebCookies(keychain: keychain), platformCoordinator: platform, usesDemoData: false
+        ), platform)
     }
 
     func testCancellingTheSwiftTaskCancelsTheRequest() async throws {
@@ -575,6 +710,44 @@ final class PocketBackendTests: XCTestCase {
         XCTAssertEqual(remaining, [])
         XCTAssertNil(KeychainStore(service: service).read(key: "weather.cwa-api-key.v1").text)
         XCTAssertNil(KeychainStore(service: service).read(key: "school.session.v1").text)
+    }
+
+    func testSameStudentReauthenticationPreservesLocalDataButClearsOldProjections() async throws {
+        let backend = backend()
+        let (model, platform) = try accountModel(backend: backend)
+        XCTAssertFalse(model.lock.isEnabled)
+        func signIn(_ value: String) async throws {
+            let cookie = try XCTUnwrap(HTTPCookie(properties: [
+                .name: "ASP.NET_SessionId", .value: value, .domain: SchoolWebPolicy.host, .path: "/",
+            ]))
+            let failure = await model.signIn(studentNo: "DEMO-001", cookies: [cookie])
+            XCTAssertNil(failure)
+        }
+        try await signIn("web")
+        let before = try XCTUnwrap(model.account?.session)
+        let photo = Data("test photo".utf8).base64EncodedString()
+        try await backend.call { try await $0.saveProfilePhoto(session: before, base64: photo, token: $1) }
+        try await backend.call {
+            try await $0.saveSimulatorCredits(session: before, yearValue: "115-1", examValue: "1", settingsJson: "[]", token: $1)
+        }
+        let export = try model.privateExports.write("old.csv", data: Data())
+        try platform.store.save(json: "{}", account: "demo", generation: 1)
+        platform.removeSearchIndex = { XCTAssertTrue(PocketIntentPrivacy.isRestricted()) }
+
+        try await signIn("renewed")
+        XCTAssertFalse(PocketIntentPrivacy.isRestricted())
+        let after = try XCTUnwrap(model.account?.session)
+        XCTAssertNotEqual(after.authorizationId, before.authorizationId)
+        let storedPhoto = try await backend.call { try await $0.profilePhoto(session: after, token: $1) }
+        let credits = try await backend.call {
+            try await $0.simulatorCredits(session: after, yearValue: "115-1", examValue: "1", token: $1)
+        }
+        XCTAssertEqual(storedPhoto, photo)
+        XCTAssertEqual(credits, "[]")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: export.path))
+        XCTAssertNil(platform.store.loadAuthority())
+        XCTAssertTrue(model.schoolWebCookies.load(authorization: before.authorizationId).isEmpty)
+        XCTAssertEqual(model.schoolWebCookies.load(authorization: after.authorizationId).map(\.value), ["renewed"])
     }
 
     func testProfilePhotoIsStoredForTheAccountAndRemovedByLogout() async throws {
@@ -640,12 +813,24 @@ final class PocketBackendTests: XCTestCase {
 
         _ = try await backend.call { try await $0.inspectSettingsJson(text: backup, token: $1) }
         let failure = await error {
-            try await backend.call { try await $0.restoreSettingsJson(text: backup, includeSubjects: false, session: nil, token: $1) }
+            _ = try await backend.call { try await $0.restoreSettingsJson(text: backup, includeSubjects: false, session: nil, token: $1) }
         }
         XCTAssertTrue(DataSettingsView.requiresSettingsReset(try XCTUnwrap(failure)))
 
         try await backend.call { try await $0.resetSettings(token: $1) }
-        try await backend.call { try await $0.restoreSettingsJson(text: backup, includeSubjects: false, session: nil, token: $1) }
+        _ = try await backend.call { try await $0.restoreSettingsJson(text: backup, includeSubjects: false, session: nil, token: $1) }
+    }
+
+    func testSettingsImportMirrorsTheCommittedPreferencesToIOS() async throws {
+        let backend = backend()
+        let (model, _) = try accountModel(backend: backend)
+        let backup = try await backend.call { try await $0.exportSettingsJson(session: nil, token: $1) }
+        let changed = backup.replacingOccurrences(of: "\"themeMode\": \"SYSTEM\"", with: "\"themeMode\": \"DARK\"")
+        model.appearance = .light
+        try await model.importSettings(changed, includeSubjects: false, authority: model.settingsRestoreAuthority)
+        let stored = try await backend.call { try await $0.loadSettings(token: $1) }
+        XCTAssertEqual(stored.themeMode, .dark)
+        XCTAssertEqual(model.appearance, .dark)
     }
 
     func testSettingsBackupRoundTripsThroughAFileAndRejectsForeignOrOversizedFiles() async throws {
@@ -661,7 +846,8 @@ final class PocketBackendTests: XCTestCase {
         XCTAssertNil(document.subjects)
         let changed = file.text.replacingOccurrences(of: "\"themeMode\": \"SYSTEM\"", with: "\"themeMode\": \"DARK\"")
         XCTAssertNotEqual(changed, file.text)
-        try await backend.call { try await $0.restoreSettingsJson(text: changed, includeSubjects: false, session: nil, token: $1) }
+        let committed = try await backend.call { try await $0.restoreSettingsJson(text: changed, includeSubjects: false, session: nil, token: $1) }
+        XCTAssertEqual(committed.themeMode, .dark)
         let applied = try await backend.call { try await $0.loadSettings(token: $1) }
         XCTAssertEqual(applied.themeMode, .dark)
 

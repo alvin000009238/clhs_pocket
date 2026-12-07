@@ -27,7 +27,7 @@ struct RootView: View {
         .task(id: [scenePhase == .active, model.lock.isLocked]) {
             // Personal data is not fetched or decoded behind the lock screen.
             guard scenePhase == .active, !model.lock.isLocked else { return }
-            await model.refreshLiveData()
+            await model.prepareUnlockedData()
             // A week rollover that came due behind the lock.
             model.refreshClock()
         }

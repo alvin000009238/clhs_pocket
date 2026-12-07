@@ -21,6 +21,9 @@ enum HomeScheduleStatus {
 @Observable
 final class LiveDataController {
     let backend: PocketBackend
+    @ObservationIgnored var privacyGeneration: @MainActor () -> UInt64?
+    @ObservationIgnored var onSessionExpired: (@MainActor () -> Task<Void, Never>?)?
+    @ObservationIgnored private(set) var expirationCleanup: Task<Void, Never>?
     private(set) var session: AuthenticatedSession?
     /// Bumped after every store change so SwiftUI re-reads the facades.
     private(set) var revision = 0
@@ -56,21 +59,9 @@ final class LiveDataController {
     }
     private(set) var errorRevision = 0
 
-    @ObservationIgnored private let defaults: UserDefaults
-    private static let accountStoredKey = "live.accountStored"
-
-    /// Whether a school account is stored on this device, as last seen by a sign-in, a restore or
-    /// a sign-out. It survives a restart, unlike `session`, which is nil until the session is
-    /// restored and is never restored while the demo is showing. Whoever decides if the demo may
-    /// publish to the widget and the reminders asks this, not the session in memory.
-    private(set) var hasStoredAccount: Bool {
-        get { defaults.bool(forKey: Self.accountStoredKey) }
-        set { defaults.set(newValue, forKey: Self.accountStoredKey) }
-    }
-
-    init(backend: PocketBackend, defaults: UserDefaults = .standard) {
+    init(backend: PocketBackend, privacyGeneration: @escaping @MainActor () -> UInt64? = { 0 }) {
         self.backend = backend
-        self.defaults = defaults
+        self.privacyGeneration = privacyGeneration
     }
 
     private func publish() { revision += 1 }
@@ -321,8 +312,9 @@ final class LiveDataController {
         if let restoring { return await restoring.value }
         // Before the first unlock, and on a locked device, the Keychain cannot be read. That is
         // not a failed restore: nothing is reported and the next caller tries again.
-        guard UIApplication.shared.isProtectedDataAvailable else { return }
-        let task = Task { await restore() }
+        guard !restoreSettled, let generation = privacyGeneration(), UIApplication.shared.isProtectedDataAvailable else { return }
+        let epoch = accountEpoch
+        let task = Task { await restore(epoch: epoch, generation: generation) }
         restoring = task
         await task.value
         // A restore that failed (storage busy, Keychain error) is tried again by the next caller.
@@ -333,12 +325,20 @@ final class LiveDataController {
     private(set) var restoreSettled = false
 
     /// Restores a stored session at launch. A failure leaves the app in guest mode.
-    private func restore() async {
+    private func restore(epoch: Int, generation: UInt64) async {
         do {
-            session = try await backend.restoreSession()
+            let result: Result<AuthenticatedSession?, PocketError> = await serialized {
+                guard self.accountEpoch == epoch, self.privacyGeneration() == generation else {
+                    return .failure(PocketError(kind: .cancelled, message: "還原登入已取消"))
+                }
+                do { return .success(try await self.backend.restoreSession()) }
+                catch { return .failure(PocketError(error)) }
+            }
+            guard self.accountEpoch == epoch, privacyGeneration() == generation else { return }
+            session = try result.get()
             restoreSettled = true
-            hasStoredAccount = session != nil
         } catch {
+            guard self.accountEpoch == epoch, privacyGeneration() == generation else { return }
             session = nil
             if error.kind != .cancelled { lastError = error.message }
         }
@@ -350,13 +350,15 @@ final class LiveDataController {
     /// Signing in over another account is a complete logout first: nothing of the previous
     /// student stays in memory, in the Keychain or in the cache.
     func login(studentNo: String, cookies: [String: String]) async throws(PocketError) {
-        let switching = session != nil
-        if switching { endSessionInMemory() }
+        guard let generation = privacyGeneration() else { throw PocketError(kind: .cancelled, message: "登入已取消") }
+        let switching = session.map { $0.studentNo != studentNo } ?? false
+        if session != nil { endSessionInMemory() }
         accountEpoch += 1
         let epoch = accountEpoch
         let result: Result<AuthenticatedSession, PocketError> = await serialized { [backend] in
             do {
-                // The shared core signs out and signs in as one locked step.
+                // Only switching students requires a full sign-out; the same student's
+                // login rotates the authorization without deleting local account settings.
                 return .success(try await switching
                     ? backend.switchAccount(studentNo: studentNo, cookies: cookies)
                     : backend.login(studentNo: studentNo, cookies: cookies))
@@ -368,8 +370,12 @@ final class LiveDataController {
         // A logout or another login asked for while this one was verifying wins; its cleanup is
         // already queued behind this login and removes what was just stored.
         guard epoch == accountEpoch else { throw PocketError(kind: .cancelled, message: "登入已取消") }
+        guard privacyGeneration() == generation else {
+            try await logout()
+            throw PocketError(kind: .cancelled, message: "登入已取消")
+        }
         session = established
-        hasStoredAccount = true
+        restoreSettled = true
         publish()
         await refreshPrivate()
     }
@@ -390,8 +396,8 @@ final class LiveDataController {
     /// Forgets the signed-in student everywhere in memory. Storage is cleaned by the caller.
     private func endSessionInMemory() {
         accountEpoch += 1
+        restoreSettled = true
         session = nil
-        hasStoredAccount = false
         subjectOverrides = nil
         profilePhoto = nil
         lastGradeCheck = nil
@@ -440,12 +446,12 @@ final class LiveDataController {
 
     /// After a backup was restored into the account store.
     func reloadSubjectOverrides() async {
-        guard let session else { return }
+        guard let session, let generation = privacyGeneration() else { return }
         do {
             let overrides = try await backend.call { try await $0.subjectOverrides(session: session, token: $1) }
-            guard self.session?.authorizationId == session.authorizationId else { return }
+            guard isCurrent(session, generation: generation) else { return }
             subjectOverrides = PocketScheduleStore.shared.overridesJson(models: overrides)
-        } catch { note(error, for: session) }
+        } catch { if isCurrent(session, generation: generation) { note(error, for: session) } }
     }
 
     func logout() async throws(PocketError) {
@@ -505,7 +511,11 @@ final class LiveDataController {
             guard let session, session.authorizationId == self.session?.authorizationId else { return }
             lastError = error.message
             endSessionInMemory()
-            Task {
+            if let onSessionExpired {
+                expirationCleanup = onSessionExpired()
+                return
+            }
+            expirationCleanup = Task {
                 let failure: PocketError? = await serialized { [backend] in
                     do { try await backend.logout(); return nil } catch { return PocketError(error) }
                 }
@@ -519,7 +529,7 @@ final class LiveDataController {
     // MARK: Signed-in data
 
     func refreshPrivate(force: Bool = false) async {
-        guard let session, loadingAuthorization != session.authorizationId else { return }
+        guard let session, let generation = privacyGeneration(), loadingAuthorization != session.authorizationId else { return }
         loadingAuthorization = session.authorizationId
         isLoadingPrivate = true
         defer {
@@ -531,7 +541,10 @@ final class LiveDataController {
         }
         let live = PocketLive.shared
         // Each write is skipped when the account changed while the request was in flight.
-        func current() -> Bool { self.session?.authorizationId == session.authorizationId && self.session?.studentNo == session.studentNo }
+        func current() -> Bool {
+            privacyGeneration() == generation && !Task.isCancelled
+                && self.session?.authorizationId == session.authorizationId && self.session?.studentNo == session.studentNo
+        }
 
         do {
             // The cache holds the student's own week only; another chosen class or term waits for its own load.
@@ -542,34 +555,37 @@ final class LiveDataController {
                 scheduleRevision += 1
                 publish()
             }
+            guard current() else { return }
             let overrides = try await backend.call { try await $0.subjectOverrides(session: session, token: $1) }
             guard current() else { return }
             subjectOverrides = PocketScheduleStore.shared.overridesJson(models: overrides)
-            // An unreadable photo is only a missing one; it never stops the grades from loading.
-            let photo = try? await backend.call { try await $0.profilePhoto(session: session, token: $1) }
-            guard current() else { return }
-            profilePhoto = photo.flatMap { Data(base64Encoded: $0) }
             let structure = try await backend.call { try await $0.loadStructure(session: session, forceRefresh: force, token: $1) }
             guard current() else { return }
             live.putStructure(items: structure)
             publish()
             for exam in live.currentTermExamValues().reversed() {
+                guard current() else { return }
                 await loadReport(examValue: exam, force: force)
             }
+        } catch { if current() { note(error, for: session) } }
+
+        if current() { await loadSchedule(classValue: scheduleChoice.classValue, yearValue: scheduleChoice.yearValue) }
+    }
+
+    func loadProfile() async {
+        guard let session, let generation = privacyGeneration() else { return }
+        func current() -> Bool {
+            privacyGeneration() == generation && !Task.isCancelled && self.session?.authorizationId == session.authorizationId
+        }
+        let photo = try? await backend.call { try await $0.profilePhoto(session: session, token: $1) }
+        guard current() else { return }
+        profilePhoto = photo.flatMap { Data(base64Encoded: $0) }
+        do {
             let info = try await backend.call { try await $0.fetchStudentInfo(session: session, token: $1) }
             guard current() else { return }
-            live.studentInfo = info
+            PocketLive.shared.studentInfo = info
             publish()
-        } catch { note(error, for: session) }
-
-        await loadSchedule(classValue: scheduleChoice.classValue, yearValue: scheduleChoice.yearValue)
-
-        do {
-            let semesters = try await backend.call { try await $0.recordSemesters(session: session, token: $1) }
-            guard current() else { return }
-            live.recordSemesters = semesters
-            publish()
-        } catch { note(error, for: session) }
+        } catch { if current() { note(error, for: session) } }
     }
 
     /// The simulator credits stored for this exam and account, for `PocketSimulator.restoreCredits`.
@@ -580,14 +596,19 @@ final class LiveDataController {
     /// nil when nothing is stored; throws when the stored credits could not be read, so an editor
     /// does not offer defaults that would overwrite them.
     func storedSimulatorCredits(examValue: String) async throws(PocketError) -> String? {
+        guard let generation = privacyGeneration() else { throw PocketError(kind: .cancelled, message: "讀取學分已取消") }
         guard let session, let year = PocketLive.shared.yearValueOf(examValue: examValue),
               let code = PocketLive.shared.examCodeOf(examValue: examValue) else {
             throw PocketError(kind: .storage, message: "尚未登入，無法讀取學分")
         }
         do {
-            return try await backend.call {
+            let credits = try await backend.call {
                 try await $0.simulatorCredits(session: session, yearValue: year, examValue: code, token: $1)
             }
+            guard isCurrent(session, generation: generation) else {
+                throw PocketError(kind: .cancelled, message: "讀取學分已取消")
+            }
+            return credits
         } catch {
             throw PocketError(error)
         }
@@ -613,16 +634,16 @@ final class LiveDataController {
 
     func loadReport(examValue: String, force: Bool = false) async {
         // `examValue` is the term + exam key the grade screens use; the school wants the two parts.
-        guard let session, let year = PocketLive.shared.yearValueOf(examValue: examValue),
+        guard let session, let generation = privacyGeneration(), let year = PocketLive.shared.yearValueOf(examValue: examValue),
               let code = PocketLive.shared.examCodeOf(examValue: examValue) else { return }
         if !force, PocketLive.shared.hasReport(yearValue: year, examValue: code) { return }
         do {
             let report = try await backend.call {
                 try await $0.fetchGrades(session: session, yearValue: year, examValue: code, forceRefresh: force, token: $1)
             }
-            guard self.session?.authorizationId == session.authorizationId else { return }
+            guard privacyGeneration() == generation, !Task.isCancelled, self.session?.authorizationId == session.authorizationId else { return }
             PocketLive.shared.putReport(yearValue: year, examValue: code, report: report)
-        } catch { note(error, for: session) }
+        } catch { if isCurrent(session, generation: generation) { note(error, for: session) } }
         publish()
     }
 
@@ -649,16 +670,16 @@ final class LiveDataController {
 
     /// The school's terms, then the classes of `yearValue` (or of the newest term when it is empty
     /// or no longer listed). Returns the term actually used and its `[year, term]` parts.
-    private func scheduleTerm(_ session: AuthenticatedSession, yearValue: String) async throws(PocketError) -> (String, [String])? {
+    private func scheduleTerm(_ session: AuthenticatedSession, yearValue: String, generation: UInt64) async throws(PocketError) -> (String, [String])? {
         let live = PocketLive.shared
         let years = try await backend.call { try await $0.scheduleYears(session: session, token: $1) }
-        guard self.session?.authorizationId == session.authorizationId else { return nil }
+        guard isCurrent(session, generation: generation) else { return nil }
         live.scheduleYears = years
         guard let chosen = (years.first { $0.value == yearValue } ?? years.first)?.value,
               let parts = live.yearTermParts(value: chosen), parts.count == 2 else { return nil }
         if live.scheduleClasses.isEmpty || scheduleClassesYear != chosen {
             let classes = try await backend.call { try await $0.scheduleClasses(session: session, year: parts[0], term: parts[1], token: $1) }
-            guard self.session?.authorizationId == session.authorizationId else { return nil }
+            guard isCurrent(session, generation: generation) else { return nil }
             live.scheduleClasses = classes
             scheduleClassesYear = chosen
         }
@@ -666,16 +687,22 @@ final class LiveDataController {
         return (chosen, parts)
     }
 
+    private func isCurrent(_ session: AuthenticatedSession, generation: UInt64) -> Bool {
+        privacyGeneration() == generation && !Task.isCancelled && self.session?.authorizationId == session.authorizationId
+    }
+
     /// The terms and the classes of `yearValue` for the timetable choice. Returns the message to
     /// show when they could not be loaded.
     func loadScheduleOptions(yearValue: String) async -> String? {
+        guard let generation = privacyGeneration() else { return nil }
         guard let session else { return "請先登入校務帳號" }
         do {
-            guard try await scheduleTerm(session, yearValue: yearValue) != nil else {
-                return self.session?.authorizationId == session.authorizationId ? "學校尚未提供可選學期" : nil
+            guard try await scheduleTerm(session, yearValue: yearValue, generation: generation) != nil else {
+                return isCurrent(session, generation: generation) ? "學校尚未提供可選學期" : nil
             }
             return nil
         } catch {
+            guard isCurrent(session, generation: generation) else { return nil }
             note(error, for: session)
             return error.kind == .cancelled ? nil : "無法載入學期與班級，請重試"
         }
@@ -683,17 +710,18 @@ final class LiveDataController {
 
     /// The school's week list of `yearValue`. Returns the message to show when it failed.
     func loadScheduleWeeks(yearValue: String) async -> String? {
+        guard let generation = privacyGeneration() else { return nil }
         guard let session, let parts = PocketLive.shared.yearTermParts(value: yearValue), parts.count == 2 else {
             return "無法取得週次，請重試"
         }
         do {
             let weeks = try await backend.call { try await $0.scheduleWeeks(session: session, year: parts[0], term: parts[1], token: $1) }
-            guard self.session?.authorizationId == session.authorizationId else { return nil }
+            guard isCurrent(session, generation: generation) else { return nil }
             PocketLive.shared.putScheduleWeeks(yearValue: yearValue, weeks: weeks)
             publish()
             return nil
         } catch {
-            return error.kind == .cancelled ? nil : "無法取得週次，請重試"
+            return isCurrent(session, generation: generation) && error.kind != .cancelled ? "無法取得週次，請重試" : nil
         }
     }
 
@@ -720,18 +748,22 @@ final class LiveDataController {
     /// `yearValue` (empty: the newest term).
     @discardableResult
     func loadSchedule(classValue: String, yearValue: String = "", reporting scopeToReport: ScheduleScope = .currentWeek) async -> ScheduleLoadOutcome {
-        guard let session else { return .cancelled }
+        guard let session, let generation = privacyGeneration() else { return .cancelled }
+        func current() -> Bool {
+            privacyGeneration() == generation && !Task.isCancelled && self.session?.authorizationId == session.authorizationId
+        }
         let live = PocketLive.shared
         var outcome: ScheduleLoadOutcome = .failed
         let choice = ScheduleChoice(yearValue: yearValue, classValue: classValue)
         func updateHome(_ status: HomeScheduleStatus?) {
-            guard !Task.isCancelled, self.session?.authorizationId == session.authorizationId,
+            guard current(),
                   scheduleChoice == choice else { return }
             homeScheduleStatus = status
         }
         var checkedWeek = false
         do {
-            guard let (chosenYear, parts) = try await scheduleTerm(session, yearValue: yearValue) else {
+            guard let (chosenYear, parts) = try await scheduleTerm(session, yearValue: yearValue, generation: generation) else {
+                guard current() else { return .cancelled }
                 updateHome(.unpublished)
                 publish()
                 return .failed
@@ -740,12 +772,13 @@ final class LiveDataController {
             // class list covers the whole school, so its first entry is somebody else's class.
             let classNo = classValue
             for scope in [ScheduleScope.currentWeek, .semester] {
+                guard current() else { return .cancelled }
                 let result = try await backend.call {
                     try await $0.fetchSchedule(
                         session: session, yearValue: chosenYear, year: parts[0], term: parts[1], classNo: classNo, scope: scope, token: $1
                     )
                 }
-                guard self.session?.authorizationId == session.authorizationId else { return .cancelled }
+                guard current() else { return .cancelled }
                 if scope == scopeToReport { outcome = ScheduleLoadOutcome(result) }
                 let report: ScheduleReport? = switch result {
                 case let value as ScheduleFetchResultAvailable: value.report
@@ -769,13 +802,13 @@ final class LiveDataController {
                 }
                 // Android #288: once this week's last class day is over, next week is planned too; an
                 // unpublished next week leaves the current one in place.
-                if scope == .currentWeek, let report, PocketSchedules.shared.needsNextWeek(report: report),
+                if current(), scope == .currentWeek, let report, PocketSchedules.shared.needsNextWeek(report: report),
                    let next = try? await backend.call({
                        try await $0.fetchScheduleWeek(
                            session: session, yearValue: chosenYear, year: parts[0], term: parts[1], classNo: classNo, weekOffset: 1, token: $1
                        )
                    }),
-                   self.session?.authorizationId == session.authorizationId {
+                   current() {
                     let nextReport: ScheduleReport? = switch next {
                     case let value as ScheduleFetchResultAvailable: value.report
                     case let value as ScheduleFetchResultEmpty: value.report
@@ -793,7 +826,7 @@ final class LiveDataController {
                 publish()
             }
         } catch {
-            guard self.session?.authorizationId == session.authorizationId, error.kind != .cancelled else { return .cancelled }
+            guard current(), error.kind != .cancelled else { return .cancelled }
             if !checkedWeek { updateHome(.failed) }
             note(error, for: session)
         }
@@ -803,10 +836,15 @@ final class LiveDataController {
 
     /// Another week of the weekly timetable, `weekOffset` weeks from the current one.
     func loadScheduleWeek(classValue: String, weekOffset: Int, yearValue: String = "") async -> ScheduleLoadOutcome {
-        guard let session, weekOffset != 0 else { return .cancelled }
+        guard let session, let generation = privacyGeneration(), weekOffset != 0 else { return .cancelled }
         let live = PocketLive.shared
         do {
-            guard let (chosenYear, parts) = try await scheduleTerm(session, yearValue: yearValue) else { publish(); return .failed }
+            guard let (chosenYear, parts) = try await scheduleTerm(session, yearValue: yearValue, generation: generation) else {
+                guard isCurrent(session, generation: generation) else { return .cancelled }
+                publish()
+                return .failed
+            }
+            guard privacyGeneration() == generation, !Task.isCancelled, self.session?.authorizationId == session.authorizationId else { return .cancelled }
             let classNo = classValue
             let result = try await backend.call {
                 try await $0.fetchScheduleWeek(
@@ -814,7 +852,7 @@ final class LiveDataController {
                     weekOffset: Int32(weekOffset), token: $1
                 )
             }
-            guard self.session?.authorizationId == session.authorizationId else { return .cancelled }
+            guard privacyGeneration() == generation, !Task.isCancelled, self.session?.authorizationId == session.authorizationId else { return .cancelled }
             switch result {
             case let value as ScheduleFetchResultAvailable: live.putSchedule(classValue: classValue, report: value.report)
             case let value as ScheduleFetchResultEmpty: live.putSchedule(classValue: classValue, report: value.report)
@@ -824,7 +862,7 @@ final class LiveDataController {
             publish()
             return ScheduleLoadOutcome(result)
         } catch {
-            guard self.session?.authorizationId == session.authorizationId, error.kind != .cancelled else { return .cancelled }
+            guard isCurrent(session, generation: generation), error.kind != .cancelled else { return .cancelled }
             note(error, for: session)
             publish()
             return .failed
@@ -834,20 +872,23 @@ final class LiveDataController {
     /// Fetches the newest exam again and compares it with the report the app already had.
     /// Returns the alert to show, or nil when nothing changed or the check could not run.
     func checkGradeUpdate(at date: Date, settings: PlatformNotificationSettings) async -> PlannedNotification? {
-        guard settings.notificationsEnabled, settings.gradeUpdates else { return nil }
+        guard let generation = privacyGeneration(), settings.notificationsEnabled, settings.gradeUpdates else { return nil }
         if let lastGradeCheck, date.timeIntervalSince(lastGradeCheck) < Self.gradeCheckInterval { return nil }
         // The session and the grade cache are unreadable while the device is locked. The check
         // waits for the next refresh instead of failing and blocking the following 15 minutes.
         guard UIApplication.shared.isProtectedDataAvailable else { return nil }
         if session == nil { await restoreOnce() }
         let live = PocketLive.shared
-        guard let session else { return nil }
+        guard let session, privacyGeneration() == generation, !Task.isCancelled else { return nil }
+        func current() -> Bool {
+            privacyGeneration() == generation && !Task.isCancelled && self.session?.authorizationId == session.authorizationId
+        }
         do {
             // Android watches one exam the student picked; here the newest exam is watched
             // automatically, so the exam list is refetched first or a new exam would go unnoticed.
             let baseline = gradeBaseline.exams(authorizationId: session.authorizationId)
             let structure = try await backend.call { try await $0.loadStructure(session: session, forceRefresh: true, token: $1) }
-            guard self.session?.authorizationId == session.authorizationId else { return nil }
+            guard current() else { return nil }
             live.putStructure(items: structure)
             let exams = live.currentTermExamValues()
             // Only a check that ran to the end moves the baseline and the 15-minute timer.
@@ -869,10 +910,11 @@ final class LiveDataController {
             let before: GradeReport? = isNewExam || isFirstCheck ? nil : try await backend.call {
                 try await $0.fetchGrades(session: session, yearValue: year, examValue: code, forceRefresh: false, token: $1)
             }
+            guard current() else { return nil }
             let after = try await backend.call {
                 try await $0.fetchGrades(session: session, yearValue: year, examValue: code, forceRefresh: true, token: $1)
             }
-            guard self.session?.authorizationId == session.authorizationId else { return nil }
+            guard current() else { return nil }
             live.putReport(yearValue: year, examValue: code, report: after)
             completed()
             publish()
@@ -893,26 +935,43 @@ final class LiveDataController {
     /// Returns the message to show when either part failed, so the screen can say that the
     /// records shown are from the last successful update.
     @discardableResult
-    func loadRecords(semesterIndex: Int) async -> String? {
-        guard let session else { return nil }
-        let semesters = PocketLive.shared.recordSemesters
-        guard semesters.indices.contains(semesterIndex) else { return nil }
-        let semester = semesters[semesterIndex]
+    func loadRecords(selected: RecordSemester?, refreshSemesters: Bool = false) async -> String? {
+        guard let session, let generation = privacyGeneration() else { return nil }
+        func current() -> Bool {
+            privacyGeneration() == generation && !Task.isCancelled && self.session?.authorizationId == session.authorizationId
+        }
+        var semesters = PocketLive.shared.recordSemesters
+        if refreshSemesters || semesters.isEmpty {
+            do {
+                semesters = try await backend.call { try await $0.recordSemesters(session: session, token: $1) }
+                guard current() else { return nil }
+                PocketLive.shared.recordSemesters = semesters
+                publish()
+            } catch {
+                guard current() else { return nil }
+                note(error, for: session)
+                return error.message
+            }
+        }
+        guard let semester = semesters.first(where: { $0.year == selected?.year && $0.term == selected?.term })
+            ?? semesters.first else { return nil }
         var failure: String?
         // Attendance and merits are independent: one failing must not discard the other.
         do {
             let attendance = try await backend.call { try await $0.attendance(session: session, semester: semester, token: $1) }
-            guard self.session?.authorizationId == session.authorizationId else { return nil }
+            guard current() else { return nil }
             PocketLive.shared.putAttendance(semester: semester, record: attendance)
         } catch {
-            note(error)
+            guard current() else { return nil }
+            note(error, for: session)
             if error.kind != .cancelled { failure = error.message }
         }
         do {
             let merits = try await backend.call { try await $0.merits(session: session, semester: semester, token: $1) }
-            guard self.session?.authorizationId == session.authorizationId else { return nil }
+            guard current() else { return nil }
             PocketLive.shared.putMerits(semester: semester, records: merits)
         } catch {
+            guard current() else { return nil }
             note(error, for: session)
             if error.kind != .cancelled { failure = failure ?? error.message }
         }
@@ -922,12 +981,12 @@ final class LiveDataController {
 
     /// The six-semester statistics of attendance or merits. Returns the message to show on failure.
     func loadRecordHistory(merits: Bool) async -> String? {
-        guard let session else { return nil }
+        guard let session, let generation = privacyGeneration() else { return nil }
         do {
             let history = try await backend.call {
                 merits ? try await $0.meritHistory(session: session, token: $1) : try await $0.attendanceHistory(session: session, token: $1)
             }
-            guard self.session?.authorizationId == session.authorizationId else { return nil }
+            guard privacyGeneration() == generation, !Task.isCancelled, self.session?.authorizationId == session.authorizationId else { return nil }
             if merits { PocketLive.shared.meritHistory = history } else { PocketLive.shared.attendanceHistory = history }
             publish()
             return nil
@@ -953,12 +1012,6 @@ struct LivePlatformData: PlatformDataProviding {
     let isActive: @MainActor () -> Bool
     private let shared = DemoPlatformData()
 
-    /// The demo is showing on a device that also holds a school account: that account's widget,
-    /// reminders and notifications are left exactly as they are.
-    /// Decided from what is stored, not from memory: after a restart in demo mode the session is
-    /// not restored, and the account's snapshot and reminders must still be left alone.
-    private var standsAside: Bool { !isActive() && (live.session != nil || live.hasStoredAccount) }
-
     /// A cold background launch has nothing in memory: restore the session and the cached timetable.
     func prepare() async {
         guard isActive(), UIApplication.shared.isProtectedDataAvailable else { return }
@@ -972,22 +1025,20 @@ struct LivePlatformData: PlatformDataProviding {
     }
 
     func scheduleSnapshot(scheduleNow: Date, deviceNow: Date) -> PlatformSnapshot {
-        guard !standsAside else { return .unknown }
+        guard isActive() else { return .unknown }
         let snapshot = shared.scheduleSnapshot(scheduleNow: scheduleNow, deviceNow: deviceNow)
         // "Nothing to publish" only counts once the student's own timetable has been loaded.
-        if snapshot == .none, isActive(), live.scheduleRevision == 0 { return .unknown }
+        if snapshot == .none, live.scheduleRevision == 0 { return .unknown }
         return snapshot
     }
 
     func announcementHeadlines(at date: Date) -> [AnnouncementHeadline]? {
-        guard !standsAside else { return nil }
-        if isActive(), !live.announcementsLoaded { return nil }
+        guard isActive(), live.announcementsLoaded else { return nil }
         return shared.announcementHeadlines(at: date)
     }
 
     func announcementHeadlines(unitIds: [String], at date: Date) async -> [AnnouncementHeadline]? {
-        guard !standsAside else { return nil }
-        guard isActive() else { return await shared.announcementHeadlines(unitIds: unitIds, at: date) }
+        guard isActive() else { return nil }
         return await live.announcementHeadlines(unitIds: unitIds)
     }
 

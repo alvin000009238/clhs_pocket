@@ -120,6 +120,20 @@ struct ScheduleGlance: Equatable, Sendable {
     /// Lessons after the focused one on the same day.
     var following: [ScheduleSnapshot.Lesson] { agenda.filter { lesson in focus.map { lesson.id > $0.id } ?? false } }
 
+    func withoutTeachers() -> Self {
+        func redact(_ lesson: ScheduleSnapshot.Lesson) -> ScheduleSnapshot.Lesson {
+            var lesson = lesson
+            lesson.teacher = nil
+            return lesson
+        }
+        var glance = self
+        glance.current = current.map(redact)
+        glance.next = next.map(redact)
+        glance.today = today.map(redact)
+        glance.agenda = agenda.map(redact)
+        return glance
+    }
+
     static let weekdayLabels = ["週一", "週二", "週三", "週四", "週五", "週六", "週日"]
 
     /// "明天" or the weekday when the next lesson is not today.
@@ -236,9 +250,36 @@ struct ScheduleSnapshotStore: Sendable {
 
     /// What the widget may show: the snapshot only while a current authority vouches for this very file.
     func loadAuthorized() -> ScheduleSnapshot? {
+        loadAuthorizedData().flatMap(ScheduleSnapshot.decode)
+    }
+
+    func loadAuthorizedData() -> Data? {
+        loadAuthorizedProjection()?.data
+    }
+
+    func loadAuthorizedSnapshot() -> (snapshot: ScheduleSnapshot, authority: ScheduleSnapshotAuthority)? {
+        guard let projection = loadAuthorizedProjection(), let snapshot = ScheduleSnapshot.decode(projection.data) else { return nil }
+        return (snapshot, projection.authority)
+    }
+
+    func loadAuthorizedProjection() -> (data: Data, authority: ScheduleSnapshotAuthority)? {
+        do { try excludeExistingFilesFromBackup() } catch { return nil }
         guard let data = loadData(), let authority = loadAuthority(), !authority.revoked, !authority.account.isEmpty,
               authority.snapshotDigest == ScheduleSnapshotAuthority.digest(data) else { return nil }
-        return ScheduleSnapshot.decode(data)
+        return (data, authority)
+    }
+
+    func excludeExistingFilesFromBackup() throws {
+        for file in [fileURL, authorityURL].compactMap({ $0 }) where FileManager.default.fileExists(atPath: file.path) {
+            try Self.excludeFromBackup(file)
+        }
+    }
+
+    private static func excludeFromBackup(_ file: URL) throws {
+        var file = file
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try file.setResourceValues(values)
     }
 
     /// The widget's glance: the signed-out empty state unless the snapshot is authorized.
@@ -251,23 +292,30 @@ struct ScheduleSnapshotStore: Sendable {
         let data = Data(json.utf8)
         // The previous authority does not vouch for the new file, so a failure in between shows nothing.
         try data.write(to: fileURL, options: Self.protection)
+        try Self.excludeFromBackup(fileURL)
         let authority = ScheduleSnapshotAuthority(account: account, generation: generation, snapshotDigest: ScheduleSnapshotAuthority.digest(data))
         try JSONEncoder().encode(authority).write(to: authorityURL, options: Self.protection)
+        try Self.excludeFromBackup(authorityURL)
     }
 
     /// Marks the authority revoked by rewriting the file in place, which also works where the
     /// snapshot itself cannot be removed.
     func revoke() throws {
-        guard let authorityURL, var authority = loadAuthority(), !authority.revoked else { return }
+        guard let authorityURL, FileManager.default.fileExists(atPath: authorityURL.path) else { return }
+        var authority = try JSONDecoder().decode(ScheduleSnapshotAuthority.self, from: Data(contentsOf: authorityURL))
+        guard !authority.revoked else { return }
         authority.revoked = true
         try JSONEncoder().encode(authority).write(to: authorityURL)
+        try Self.excludeFromBackup(authorityURL)
     }
 
     /// Throws when the file exists but cannot be removed, so privacy cleanup
     /// is never reported as successful by mistake.
     func clear() throws {
+        var failure: Error?
         for url in [fileURL, authorityURL].compactMap({ $0 }) where FileManager.default.fileExists(atPath: url.path) {
-            try FileManager.default.removeItem(at: url)
+            do { try FileManager.default.removeItem(at: url) } catch { failure = error }
         }
+        if let failure { throw failure }
     }
 }

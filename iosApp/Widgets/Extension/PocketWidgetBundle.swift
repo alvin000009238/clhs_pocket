@@ -35,7 +35,9 @@ struct ScheduleWidget: Widget {
             intent: ScheduleWidgetConfigurationIntent.self,
             provider: ScheduleTimelineProvider()
         ) { entry in
-            ScheduleWidgetView(glance: entry.glance)
+            ScheduleWidgetView(glance: entry.isPreview ? entry.glance : PocketIntentPrivacy.widgetGlance(
+                entry.glance, authority: entry.authority, store: .shared
+            ))
                 .environment(\.scheduleWidgetOptions, entry.options)
                 .widgetURL(PocketPlatformID.scheduleLink)
         }
@@ -52,6 +54,8 @@ struct ScheduleEntry: TimelineEntry {
     let date: Date
     let glance: ScheduleGlance
     var options = ScheduleWidgetOptions()
+    var isPreview = false
+    var authority: ScheduleSnapshotAuthority?
 }
 
 /// Reads the App Group snapshot, its authority metadata and the 今天／明天 flag and nothing else:
@@ -61,30 +65,33 @@ struct ScheduleTimelineProvider: AppIntentTimelineProvider {
     var store = ScheduleSnapshotStore.shared
 
     func placeholder(in context: Context) -> ScheduleEntry {
-        ScheduleEntry(date: .now, glance: store.authorizedGlance(at: .now))
+        ScheduleEntry(date: .now, glance: ScheduleGlance(state: .empty, date: .now))
     }
 
     func snapshot(for configuration: ScheduleWidgetConfigurationIntent, in context: Context) async -> ScheduleEntry {
         let now = Date()
         let options = configuration.options
         // The gallery preview shows made-up lessons, never the student's.
+        let projection = PocketIntentPrivacy.widgetSnapshot(from: store)
         let glance = context.isPreview
             ? ScheduleSnapshot.sample(now: now).glance(at: now, options: options)
-            : store.loadAuthorized()?.glance(at: now, options: options, nextDayShownOn: Self.nextDayShownOn(in: context))
+            : projection?.snapshot.glance(at: now, options: options, nextDayShownOn: Self.nextDayShownOn(in: context))
                 ?? ScheduleGlance(state: .empty, date: now)
-        return ScheduleEntry(date: now, glance: glance, options: options)
+        return ScheduleEntry(date: now, glance: glance, options: options, isPreview: context.isPreview, authority: projection?.authority)
     }
 
     func timeline(for configuration: ScheduleWidgetConfigurationIntent, in context: Context) async -> Timeline<ScheduleEntry> {
         let now = Date()
         let options = configuration.options
-        guard let snapshot = store.loadAuthorized() else {
+        guard let projection = PocketIntentPrivacy.widgetSnapshot(from: store) else {
             // The app reloads timelines whenever it publishes or clears the snapshot.
             return Timeline(entries: [ScheduleEntry(date: now, glance: ScheduleGlance(state: .empty, date: now), options: options)], policy: .never)
         }
+        let snapshot = projection.snapshot
         let shownOn = Self.nextDayShownOn(in: context)
         let entries = snapshot.timelineDates(from: now).map {
-            ScheduleEntry(date: $0, glance: snapshot.glance(at: $0, options: options, nextDayShownOn: shownOn), options: options)
+            ScheduleEntry(date: $0, glance: snapshot.glance(at: $0, options: options, nextDayShownOn: shownOn),
+                          options: options, authority: projection.authority)
         }
         return Timeline(entries: entries, policy: snapshot.timelineContinues(from: now) ? .atEnd : .never)
     }

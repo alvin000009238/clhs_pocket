@@ -3,7 +3,35 @@ import XCTest
 
 @MainActor
 final class PersonalCalendarTests: XCTestCase {
+    @MainActor
+    func testDeferredCalendarDoesNotReadUntilExplicitlyLoaded() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("calendar.json")
+        try Data("not a calendar".utf8).write(to: file)
+        let calendar = PersonalCalendarStore(url: file, loadImmediately: false)
+        XCTAssertFalse(calendar.readFailed)
+        calendar.reload()
+        XCTAssertTrue(calendar.readFailed)
+        XCTAssertEqual(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        #if !targetEnvironment(simulator)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.protectionKey] as? FileProtectionType, .complete)
+        #endif
+    }
     private var url: URL!
+
+    func testSavingBeforeDeferredLoadDoesNotOverwriteExistingEvents() throws {
+        let first = event()
+        try PersonalCalendarStore(url: url).save(first, isNew: true)
+        let deferred = PersonalCalendarStore(url: url, loadImmediately: false)
+        let next = event("考試")
+        XCTAssertThrowsError(try deferred.save(next, isNew: true))
+        XCTAssertEqual(PersonalCalendarStore(url: url).events.map(\.id), [first.id])
+        deferred.reload()
+        try deferred.save(next, isNew: true)
+        XCTAssertEqual(PersonalCalendarStore(url: url).events.map(\.id), [first.id, next.id])
+    }
 
     override func setUp() {
         url = FileManager.default.temporaryDirectory

@@ -75,12 +75,16 @@ final class SystemIntegrationUITests: XCTestCase {
         let unlock = app.buttons["lock-unlock"]
         XCTAssertTrue(unlock.waitForExistence(timeout: 10))
         XCUIDevice.shared.system.open(URL(string: "clhspocket://grades/113_2_E1")!)
+        let open = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Open"]
+        if open.waitForExistence(timeout: 2) { open.tap() }
         XCTAssertTrue(unlock.waitForExistence(timeout: 5), "the link does not open behind the lock")
+        capture("protected-link-locked")
         XCTAssertTrue(waitUntil(timeout: 20) {
             if unlock.exists, unlock.isHittable { unlock.tap() }
             return !unlock.exists
         }, "the lock screen never unlocked")
         XCTAssertTrue(showsExam("第一次段考"), "the link opens that exam after unlocking")
+        capture("protected-link-unlocked")
     }
 
     func testNewPersonalEventLinkOpensTheEditor() {

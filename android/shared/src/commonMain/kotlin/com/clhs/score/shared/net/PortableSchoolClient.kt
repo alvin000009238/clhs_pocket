@@ -126,13 +126,17 @@ class PortableSchoolClient internal constructor(
 
     suspend fun fetchStudentInfo(session: AuthenticatedSession): StudentInfo {
         val generation = prepareSession(session)
+        return fetchStudentInfo(session.studentNo, generation)
+    }
+
+    private suspend fun fetchStudentInfo(expectedStudentNo: String, generation: Long): StudentInfo {
         val body = executeBody("GET", homePageUrl(), defaultHeaders(homePageUrl().toString()), null, generation)
         val rawUserInfo = USER_INFO_PATTERN.find(body)?.groupValues?.get(1)
             ?: throw SchoolException("學校系統未提供帳號資訊")
         val userInfo = runCatching { SchoolJson.parseToJsonElement(rawUserInfo).asObjectOrNull() }.getOrNull()
             ?: throw SchoolException("學校系統帳號資訊格式錯誤")
         val studentNo = userInfo.string("No")
-        if (studentNo != session.studentNo) throw SchoolAuthenticationException("登入帳號資訊不一致")
+        if (studentNo != expectedStudentNo) throw SchoolAuthenticationException("登入帳號資訊不一致")
         return StudentInfo(
             studentNo = studentNo,
             studentName = userInfo.string("UserName"),
@@ -395,6 +399,7 @@ class PortableSchoolClient internal constructor(
             "GET", gradesPageUrl(), defaultHeaders(resolve("Auth/Auth/CloudLogin").toString()), null, generation,
         )
         val apiToken = findNamedInputValue(gradesPage, TOKEN_FIELD) ?: throw SchoolAuthenticationException()
+        fetchStudentInfo(studentNo, generation)
         val session = AuthenticatedSession(
             studentNo = studentNo,
             apiToken = apiToken,

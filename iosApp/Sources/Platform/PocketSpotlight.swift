@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Spotlight holds only public, non-personal entries: app screens, school calendar events and the
-/// titles of announcements the student opened. Grades, attendance, merits and personal events are
+/// titles from the public announcement list. Grades, attendance, merits and personal events are
 /// never indexed. Everything is removed on sign-out, account switch and 刪除所有資料.
 enum PocketSpotlight {
     static let screenActivityType = "com.clhs.pocket.ios.screen"
@@ -62,23 +62,22 @@ enum PocketSpotlight {
 
     private static var index: CSSearchableIndex { .default() }
 
-    static func replace(_ domain: Domain, with entries: [Entry]) {
+    @MainActor private static let mutations = SpotlightMutations()
+
+    @MainActor static func replace(_ domain: Domain, with entries: [Entry]) {
         guard CSSearchableIndex.isIndexingAvailable() else { return }
         let items = entries.map(item)
-        index.deleteSearchableItems(withDomainIdentifiers: [domain.rawValue]) { _ in
-            index.indexSearchableItems(items)
+        mutations.replace { isCurrent in
+            try await index.deleteSearchableItems(withDomainIdentifiers: [domain.rawValue])
+            guard isCurrent(), !items.isEmpty else { return }
+            try await index.indexSearchableItems(items)
         }
     }
 
-    static func add(_ entry: Entry) {
-        guard CSSearchableIndex.isIndexingAvailable() else { return }
-        index.indexSearchableItems([item(entry)])
-    }
-
     /// Throws when Spotlight did not confirm the deletion, so cleanup is never reported as done.
-    static func removeAll() async throws {
+    @MainActor static func removeAll() async throws {
         guard CSSearchableIndex.isIndexingAvailable() else { return }
-        try await index.deleteAllSearchableItems()
+        try await mutations.clear { try await index.deleteAllSearchableItems() }
     }
 
     private static func item(_ entry: Entry) -> CSSearchableItem {
@@ -91,6 +90,51 @@ enum PocketSpotlight {
         // School events end; nothing indexed stays past a semester.
         item.expirationDate = Date().addingTimeInterval(183 * 86_400)
         return item
+    }
+}
+
+@MainActor
+final class SpotlightMutations {
+    private var generation = 0
+    private var tail: Task<Void, Never>?
+    private var clearsInProgress = 0
+
+    func replace(_ work: @escaping @MainActor (@MainActor () -> Bool) async throws -> Void) {
+        guard clearsInProgress == 0 else { return }
+        let revision = generation
+        let previous = tail
+        tail = Task {
+            await previous?.value
+            guard revision == generation else { return }
+            try? await work { revision == self.generation }
+        }
+    }
+
+    func clear(_ work: @escaping @MainActor () async throws -> Void) async throws {
+        generation += 1
+        clearsInProgress += 1
+        let previous = tail
+        let task = Task {
+            defer { clearsInProgress -= 1 }
+            await previous?.value
+            try await work()
+        }
+        tail = Task { _ = await task.result }
+        let (results, signal) = AsyncStream<Result<Void, Error>>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        Task {
+            signal.yield(await task.result)
+            signal.finish()
+        }
+        let deadline = Task {
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            signal.yield(.failure(CocoaError(.fileWriteUnknown)))
+            signal.finish()
+        }
+        defer { deadline.cancel() }
+        for await result in results {
+            return try result.get()
+        }
+        throw CancellationError()
     }
 }
 

@@ -203,11 +203,11 @@ object PublicAnnouncementParser {
         return runCatching { PortableUrl.percentDecode(unicodeDecoded) }.getOrDefault(unicodeDecoded)
     }
 
-    /** Absolute http(s) URL without user info, resolved against the school site; null for anything else. */
+    /** Absolute HTTP(S) URL without user info, resolved against the school site; null for anything else. */
     fun safeWebUrl(value: String?): String? {
         val raw = value?.trim()?.takeIf(String::isNotEmpty) ?: return null
         val explicitScheme = EXPLICIT_SCHEME.find(raw)?.groupValues?.get(1)?.lowercase()
-        if (explicitScheme != null && explicitScheme != "http" && explicitScheme != "https") return null
+        if (explicitScheme != null && explicitScheme != "https" && explicitScheme != "http") return null
         val url = (if (explicitScheme != null) PortableUrl.parse(raw) else siteBase.resolve(raw)) ?: return null
         if (url.hasUserInfo) return null
         // The fragment never reaches the server but locates the section or page inside the opened document.
@@ -222,7 +222,7 @@ object PublicAnnouncementParser {
     /**
      * Reduces an article fragment to the tags the app renders. Active content and tables are removed
      * with their contents, images are returned separately, unknown tags are unwrapped, and links keep
-     * only absolute http(s) targets.
+     * only absolute HTTP(S) targets.
      */
     private class SanitizedArticle(
         val html: String,

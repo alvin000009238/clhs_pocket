@@ -1,25 +1,5 @@
 import SwiftUI
 
-/// Whether Siri, Shortcuts and Spotlight may answer with timetable facts. The app publishes the
-/// setting into the App Group; intents read only that flag and the timetable snapshot, never the
-/// Keychain, the session or the school.
-enum PocketIntentPrivacy {
-    static let restrictedKey = "intents.restricted"
-    static let lockedReply = "開啟 App 查看"
-
-    static var appGroupDefaults: UserDefaults? { UserDefaults(suiteName: PocketPlatformID.appGroup) }
-
-    /// App Lock on (or a future widget privacy setting) hides every answer.
-    static func publish(restricted: Bool, defaults: UserDefaults? = appGroupDefaults) {
-        defaults?.set(restricted, forKey: restrictedKey)
-    }
-
-    /// Nothing published yet counts as restricted: an answer is never shown by default.
-    static func isRestricted(defaults: UserDefaults? = appGroupDefaults) -> Bool {
-        defaults?.object(forKey: restrictedKey) as? Bool ?? true
-    }
-}
-
 /// What 下一節課 and 今天的課表 say and show, from the authorized App Group snapshot only.
 struct PocketLessonAnswer: Equatable {
     var text: String
@@ -30,9 +10,11 @@ struct PocketLessonAnswer: Equatable {
 
     static let locked = PocketLessonAnswer(text: PocketIntentPrivacy.lockedReply)
 
-    static func load(_ make: (ScheduleGlance) -> PocketLessonAnswer, at date: Date = .now) -> PocketLessonAnswer {
-        guard !PocketIntentPrivacy.isRestricted() else { return .locked }
-        return make(ScheduleSnapshotStore.shared.authorizedGlance(at: date))
+    static func load(_ make: (ScheduleGlance) -> PocketLessonAnswer, at date: Date = .now,
+                     store: ScheduleSnapshotStore = .shared, defaults: UserDefaults? = PocketIntentPrivacy.appGroupDefaults)
+        -> PocketLessonAnswer {
+        guard !PocketIntentPrivacy.isRestricted(defaults: defaults) else { return .locked }
+        return make(store.authorizedGlance(at: date))
     }
 
     static func nextLesson(_ glance: ScheduleGlance) -> PocketLessonAnswer {

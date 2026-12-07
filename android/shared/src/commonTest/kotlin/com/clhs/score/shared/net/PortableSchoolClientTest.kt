@@ -297,6 +297,7 @@ class PortableSchoolClientTest {
     fun loginWithCookiesVerifiesTheGradesPageAndReturnsTheSynchronizedJar() = runTest {
         val (client, transport) = client { request ->
             if (request.method == "POST") response("[]")
+            else if (request.url.endsWith("/ICampus/Home/Index2")) response("""const userInfo = JSON.parse('{"No":"DEMO-001"}')""")
             else response(
                 """<form><input type="hidden" name="__RequestVerificationToken" value=" page-token "></form>""",
                 setCookies = listOf(cookie("extra", "1")),
@@ -304,13 +305,25 @@ class PortableSchoolClientTest {
         }
         val created = client.loginWithCookies("DEMO-001", mapOf("ASP.NET_SessionId" to "web", "" to "ignored"))
         assertEquals(AuthenticatedSession("DEMO-001", "page-token", mapOf("ASP.NET_SessionId" to "web", "extra" to "1")), created)
-        assertEquals("GET", transport.requests.single().method)
+        assertEquals("GET", transport.requests.first().method)
         assertEquals("/CLHSTYC/ICampus/StudentInfo/Index", transport.path(0))
-        assertEquals("ASP.NET_SessionId=web", transport.requests.single().header("Cookie"))
-        assertTrue(transport.requests.single().header("Referer")!!.endsWith("/Auth/Auth/CloudLogin"))
+        assertEquals("ASP.NET_SessionId=web", transport.requests.first().header("Cookie"))
+        assertTrue(transport.requests.first().header("Referer")!!.endsWith("/Auth/Auth/CloudLogin"))
+        assertEquals("/CLHSTYC/ICampus/Home/Index2", transport.path(1))
         // The verified session is current: using it does not start another generation or resend login.
         client.loadStructure(created)
         assertEquals("ASP.NET_SessionId=web; extra=1", transport.requests.last().header("Cookie"))
+    }
+
+    @Test
+    fun loginDoesNotAcceptCookiesForAnotherStudent() = runTest {
+        val (client, _) = client { request ->
+            if (request.url.endsWith("/ICampus/Home/Index2")) response("""const userInfo = JSON.parse('{"No":"DEMO-002"}')""")
+            else response("""<input name="__RequestVerificationToken" value="token">""")
+        }
+        assertFailsWith<SchoolAuthenticationException> {
+            client.loginWithCookies("DEMO-001", mapOf("ASP.NET_SessionId" to "web"))
+        }
     }
 
     @Test

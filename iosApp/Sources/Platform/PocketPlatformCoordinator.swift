@@ -1,4 +1,5 @@
 import BackgroundTasks
+import CryptoKit
 import Foundation
 import OSLog
 import PocketShared
@@ -13,10 +14,20 @@ final class PocketPlatformCoordinator: NSObject {
     static let shared = PocketPlatformCoordinator()
 
     var data: PlatformDataProviding = UnavailablePlatformData()
-    let settings = PlatformSettings.shared
-    let notifications = PocketNotificationCenter(pauseMirror: CoursePause.defaults)
+    let settings: PlatformSettings
+    let notifications: PocketNotificationCenter
     var store = ScheduleSnapshotStore.shared
-    private let defaults = UserDefaults.standard
+    var removeSearchIndex: @MainActor () async throws -> Void = { try await PocketSpotlight.removeAll() }
+    private var lockGeneration = 0
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard, settings: PlatformSettings = .shared,
+         notifications: PocketNotificationCenter = PocketNotificationCenter(pauseMirror: CoursePause.defaults)) {
+        self.defaults = defaults
+        self.settings = settings
+        self.notifications = notifications
+        super.init()
+    }
 
     /// Set by the app shell; taps that arrive before it exists are held here.
     var openLink: ((PocketDeepLink) -> Void)? {
@@ -31,6 +42,30 @@ final class PocketPlatformCoordinator: NSObject {
     /// Whether the app lock is closed right now. A background launch that has no shell yet counts
     /// as locked whenever the lock is switched on: the app always starts locked.
     var lockIsClosed: Bool { isLocked?() ?? AppLockSetting().isEnabled }
+    var isLockEnabled: (@MainActor () -> Bool)?
+    private var lockIsEnabled: Bool { isLockEnabled?() ?? AppLockSetting().isEnabled }
+    private var scheduleSurfacesBlocked: Bool {
+        cleanupPending || authorizationPrivacyRestricted?() == true
+    }
+    var authorizationPrivacyRestricted: (@MainActor () -> Bool)?
+    private var cleanupPending: Bool {
+        get { defaults.bool(forKey: Self.cleanupPendingKey) }
+        set { defaults.set(newValue, forKey: Self.cleanupPendingKey) }
+    }
+
+    private func publishSurfacePrivacy() {
+        publishSurfacePrivacy(restricted: lockIsEnabled || lockIsClosed)
+    }
+
+    private func publishSurfacePrivacy(restricted: Bool) {
+        PocketIntentPrivacy.publish(restricted: restricted || scheduleSurfacesBlocked, scheduleBlocked: scheduleSurfacesBlocked)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    func updateSurfacePrivacy(restricted: Bool) {
+        lockGeneration += 1
+        publishSurfacePrivacy(restricted: restricted)
+    }
 
     /// Mirrors `AppModel.isSignedIn` for background launches, which have no
     /// model. It is the coordinator's own key because `AppModel`'s `session`
@@ -49,6 +84,8 @@ final class PocketPlatformCoordinator: NSObject {
     }
 
     private static let signedInKey = "platform.sessionActive"
+    private static let authorizationKey = "platform.authorization"
+    private static let cleanupPendingKey = "platform.sessionCleanupPending"
     /// Set once a guest's device has been cleared of the last session's data, so later guest
     /// refreshes keep the announcement baseline and delivered alerts.
     private static let guestClearedKey = "platform.guestCleared"
@@ -79,8 +116,29 @@ final class PocketPlatformCoordinator: NSObject {
     var unlockGate: (@MainActor () async -> Bool)?
 
     /// Called by the app shell whenever the session changes or the app becomes active.
-    func sessionChanged(signedIn: Bool) async {
-        if signedIn != isSignedIn { sessionGeneration += 1 }
+    func sessionChanged(signedIn: Bool, authorization: String? = nil) async {
+        let next = signedIn ? (authorization.map { SHA256.hash(data: Data($0.utf8)).description } ?? "demo") : nil
+        let previous = defaults.string(forKey: Self.authorizationKey)
+        if signedIn != isSignedIn || next != previous {
+            sessionGeneration += 1
+            let epoch = sessionGeneration
+            if isSignedIn {
+                cleanupPending = true
+                publishSurfacePrivacy()
+                let cleaned: Bool = await serialized {
+                    guard self.sessionGeneration == epoch else { return false }
+                    do { try await self.clearSessionData(); return true }
+                    catch { return false }
+                }
+                guard sessionGeneration == epoch else { return }
+                if !cleaned { return }
+            }
+            defaults.set(next, forKey: Self.authorizationKey)
+            if signedIn {
+                defaults.set(UUID().uuidString, forKey: Self.snapshotAccountKey)
+                defaults.set(defaults.integer(forKey: Self.snapshotGenerationKey) + 1, forKey: Self.snapshotGenerationKey)
+            }
+        }
         isSignedIn = signedIn
         await refresh()
     }
@@ -146,6 +204,11 @@ final class PocketPlatformCoordinator: NSObject {
 
     private func performRefresh(deviceNow: Date) async {
         let generation = sessionGeneration
+        if cleanupPending {
+            do { try await clearSessionData() } catch { return }
+            guard generation == sessionGeneration else { return }
+        }
+        guard authorizationPrivacyRestricted?() != true else { return }
         guard isSignedIn else {
             // Nothing of the last session may stay. After that, a guest still gets the public
             // announcement reminder, as on Android: no session and no school data are involved.
@@ -162,16 +225,21 @@ final class PocketPlatformCoordinator: NSObject {
             if isGuest() { scheduleBackgroundRefresh() }
             return
         }
-        let isCurrent: @MainActor () -> Bool = { [unowned self] in generation == sessionGeneration && isSignedIn }
+        let isCurrent: @MainActor () -> Bool = { [unowned self] in
+            generation == sessionGeneration && isSignedIn && !scheduleSurfacesBlocked
+        }
         let shared = settings.shared(at: deviceNow)
         // As on Android, the quiet window only stops background grade and
         // announcement checks; the widget snapshot and course reminders continue.
         let paused = PocketPlatform.shared.isBackgroundPaused(nowMillis: deviceNow.epochMillis, settings: shared)
-        // One rule for every caller, foreground or background task: behind the app lock nothing of
-        // the student's is read, fetched or published. The device being unlocked changes nothing;
-        // what is already on the widget and in the scheduled reminders stays as it is.
+        // A closed App Lock may only use the already-authorized App Group snapshot.
         if !lockIsClosed {
-            await refreshPersonal(deviceNow: deviceNow, settings: shared, paused: paused, isCurrent: isCurrent)
+            let revision = lockGeneration
+            await refreshPersonal(deviceNow: deviceNow, settings: shared, paused: paused, surfaceIsCurrent: isCurrent) {
+                isCurrent() && revision == self.lockGeneration && !self.lockIsClosed && !Task.isCancelled
+            }
+        } else {
+            await syncCourseSurfaces(deviceNow: deviceNow, settings: shared, clearIfMissing: false, isCurrent: isCurrent)
         }
         // School announcements are public and need no account, so this check also runs behind the lock.
         await checkAnnouncements(deviceNow: deviceNow, settings: shared, paused: paused, isCurrent: isCurrent)
@@ -205,38 +273,65 @@ final class PocketPlatformCoordinator: NSObject {
     /// The part of a refresh that touches the student's own data: session restore, the widget
     /// snapshot, course reminders, the grade check and the Live Activity.
     private func refreshPersonal(
-        deviceNow: Date, settings shared: PlatformNotificationSettings, paused: Bool, isCurrent: @MainActor () -> Bool
+        deviceNow: Date, settings shared: PlatformNotificationSettings, paused: Bool,
+        surfaceIsCurrent: @MainActor () -> Bool, isCurrent: @MainActor () -> Bool
     ) async {
         await data.prepare()
         guard isCurrent(), !lockIsClosed else { return }
         let scheduleNow = PlatformClock.scheduleNow(deviceNow: deviceNow)
         let snapshot = data.scheduleSnapshot(scheduleNow: scheduleNow, deviceNow: deviceNow)
-        let (change, json) = snapshot.resolved(stored: store.loadData(), now: deviceNow)
+        let (change, _) = snapshot.resolved(stored: store.loadData(), now: deviceNow)
+        let freshSnapshotJSON: String?
         switch change {
         case let .save(json):
             publish(json)
+            freshSnapshotJSON = json
         case .clear:
             try? store.clear()
             WidgetCenter.shared.reloadAllTimelines()
+            freshSnapshotJSON = nil
         case .keep:
-            // The student's own unchanged timetable without current authority (written by an
-            // older version, or revoked mid-write) is vouched for again.
-            if case .available = snapshot, let json, store.loadAuthorized() == nil { publish(json) }
+            freshSnapshotJSON = nil
         }
-        // With the timetable unknown and nothing valid stored, the reminders already scheduled stay.
-        let plansFromSnapshot = snapshot != .unknown || json != nil
-        if plansFromSnapshot {
-            await notifications.syncCourseReminders(snapshotJSON: json, now: deviceNow, settings: shared, isCurrent: isCurrent)
-        }
+        await syncCourseSurfaces(
+            deviceNow: deviceNow, settings: shared, clearIfMissing: snapshot != .unknown,
+            freshSnapshotJSON: freshSnapshotJSON, isCurrent: surfaceIsCurrent
+        )
         // The check below reaches the network; a background task that ran out of time stops here.
-        if !paused, isCurrent(), !Task.isCancelled, !lockIsClosed {
+        if !paused, isCurrent() {
             let gradeAlert = await data.gradeNotification(at: deviceNow, settings: shared)
-            if isCurrent() { await notifications.deliver(gradeAlert) }
+            if isCurrent() {
+                await notifications.deliver(gradeAlert.map(gradeAlertForDelivery), isCurrent: isCurrent)
+            }
         }
-        guard isCurrent(), plansFromSnapshot else { return }
-        let glance = json.flatMap { ScheduleSnapshot.decode(Data($0.utf8)) }?.glance(at: deviceNow)
+    }
+
+    private func gradeAlertForDelivery(_ alert: PlannedNotification) -> PlannedNotification {
+        guard lockIsEnabled else { return alert }
+        return PlannedNotification(
+            identifier: alert.identifier, fireAtMillis: alert.fireAtMillis,
+            title: "成績資訊已更新", body: PocketIntentPrivacy.lockedReply, link: alert.link
+        )
+    }
+
+    private func syncCourseSurfaces(
+        deviceNow: Date, settings shared: PlatformNotificationSettings, clearIfMissing: Bool,
+        freshSnapshotJSON: String? = nil,
+        isCurrent: @MainActor () -> Bool
+    ) async {
+        guard isCurrent(), !Task.isCancelled else { return }
+        let authorized = store.loadAuthorizedProjection()
+        let locked = lockIsClosed
+        let json = (locked ? nil : freshSnapshotJSON) ?? authorized.flatMap { String(data: $0.data, encoding: .utf8) }
+        guard json != nil || (clearIfMissing && !locked) else { return }
+        await notifications.syncCourseReminders(
+            snapshotJSON: json, now: deviceNow, settings: shared, preservePending: locked, isCurrent: isCurrent
+        )
+        guard isCurrent(), !Task.isCancelled else { return }
+        let glance = authorized.flatMap { ScheduleSnapshot.decode($0.data) }?.glance(at: deviceNow)
         await LessonActivityController.sync(
-            glance: glance, enabled: settings.liveActivity && !notifications.isCoursePaused(at: deviceNow)
+            glance: glance, authority: authorized?.authority,
+            enabled: settings.liveActivity && !notifications.isCoursePaused(at: deviceNow)
         )
         // A sign-out or「暫停一日」while the activity was being started must not leave it running.
         if !isCurrent() || !settings.liveActivity || notifications.isCoursePaused(at: Date()) {
@@ -250,36 +345,41 @@ final class PocketPlatformCoordinator: NSObject {
     /// Everything else is still removed when the snapshot cannot be deleted, and that failure is
     /// thrown: privacy cleanup is never reported as done when the widget file is still there.
     func clearSessionData() async throws {
-        // Revoked first: the widget stops showing the lessons even if the file cannot be deleted.
-        try? store.revoke()
-        let snapshot = Result { try store.clear() }
-        var spotlight: Error?
-        do { try await PocketSpotlight.removeAll() } catch { spotlight = error }
-        WidgetCenter.shared.reloadAllTimelines()
+        cleanupPending = true
+        publishSurfacePrivacy()
+        var failures: [String] = []
+        let cleanupLog = Logger(subsystem: "com.clhs.pocket.ios", category: "DataCleanup")
+        func recordFailure(_ area: String, _ error: Error) {
+            failures.append(area)
+            cleanupLog.error("Cleanup failed for \(area, privacy: .public): \(String(reflecting: type(of: error)), privacy: .public) (code \((error as NSError).code, privacy: .public))")
+        }
+        do { try store.revoke() } catch { recordFailure("課表授權", error) }
+        do { try store.clear() } catch { recordFailure("小工具資料", error) }
+        do { try await removeSearchIndex() } catch { recordFailure("搜尋索引", error) }
         await notifications.removeEverything()
         await LessonActivityController.endAll()
         pendingLink = nil
         scheduleBackgroundRefresh()
-        let cleanupLog = Logger(subsystem: "com.clhs.pocket.ios", category: "DataCleanup")
-        if case .failure(let error) = snapshot {
-            cleanupLog.error("Widget snapshot cleanup failed: \(String(reflecting: type(of: error)), privacy: .public) (code \((error as NSError).code, privacy: .public))")
+        personalEventPrefill = nil
+        guard failures.isEmpty else {
+            throw PocketError(kind: .cleanupIncomplete, message: "未能清除：" + failures.joined(separator: "、"))
         }
-        if let spotlight {
-            cleanupLog.error("Spotlight cleanup failed: \(String(reflecting: type(of: spotlight)), privacy: .public) (code \((spotlight as NSError).code, privacy: .public))")
-        }
-        try snapshot.get()
-        if let spotlight { throw spotlight }
+        cleanupPending = false
+        publishSurfacePrivacy()
     }
 
     /// Delete-all: the session ends for the platform first, so nothing is republished, no
     /// background refresh is requested and no baseline is written back after the cleanup.
-    func endSessionAndClear() async throws {
-        if isSignedIn { sessionGeneration += 1 }
+    func endSessionAndClear(deleteAll: Bool = true) async throws {
+        sessionGeneration += 1
         isSignedIn = false
+        defaults.removeObject(forKey: Self.authorizationKey)
+        cleanupPending = true
+        publishSurfacePrivacy()
         let result: Result<Void, Error> = await serialized {
             let cleared: Result<Void, Error>
             do { cleared = .success(try await self.clearSessionData()) } catch { cleared = .failure(error) }
-            self.notifications.forgetAnnouncementBaseline()
+            if deleteAll { self.notifications.forgetAnnouncementBaseline() }
             return cleared
         }
         try result.get()
@@ -313,6 +413,7 @@ final class PocketPlatformCoordinator: NSObject {
 
     /// Sends a synthetic alert through the same planning and delivery path.
     func sendDemoAlert(_ alert: DemoAlert, after delay: TimeInterval = 5) async {
+        guard alert == .announcement || (!scheduleSurfacesBlocked && !lockIsClosed) else { return }
         let now = Date()
         let shared = settings.shared(at: now)
         var planned: PlannedNotification?
@@ -330,6 +431,7 @@ final class PocketPlatformCoordinator: NSObject {
             planned = reminders.first
         case .grade:
             planned = PocketPlatform.shared.demoGradeNotification(nowMillis: now.epochMillis, settings: shared)
+                .map(gradeAlertForDelivery)
         case .announcement:
             let latest = data.announcementHeadlines(at: PlatformClock.scheduleNow(deviceNow: now)) ?? []
             let seen = Array(latest.dropFirst().map(\.id))
@@ -404,8 +506,7 @@ final class PocketPlatformCoordinator: NSObject {
     }
 
     /// The Live Activity's 暫停一日 and the Control Center toggle. The intent already required an
-    /// unlocked device; signed out there is nothing to pause. Turning it off lets the next
-    /// refresh schedule today's reminders again (it keeps the app lock's rules).
+    /// unlocked device; signed out there is nothing to pause. Resume uses the authorized snapshot.
     func setCoursePause(_ paused: Bool, now: Date = Date()) async {
         guard isSignedIn else { return }
         if paused {
@@ -414,7 +515,18 @@ final class PocketPlatformCoordinator: NSObject {
         } else {
             guard notifications.isCoursePaused(at: now) else { return }
             notifications.coursePausedUntilMillis = 0
-            await refresh(deviceNow: now)
+            let generation = sessionGeneration
+            await serialized {
+                guard generation == self.sessionGeneration, self.isSignedIn, !self.scheduleSurfacesBlocked,
+                      let data = self.store.loadAuthorizedData(),
+                      let snapshot = ScheduleSnapshot.decode(data), snapshot.validUntil > now,
+                      let json = String(data: data, encoding: .utf8) else { return }
+                await self.notifications.syncCourseReminders(
+                    snapshotJSON: json, now: now, settings: self.settings.shared(at: now)
+                ) {
+                    generation == self.sessionGeneration && self.isSignedIn && !self.scheduleSurfacesBlocked
+                }
+            }
         }
     }
 }

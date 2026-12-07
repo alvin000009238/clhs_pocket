@@ -89,8 +89,8 @@ final class URLSessionTransport: NSObject, HttpTransport, URLSessionDataDelegate
     }
 
     func start(request: HttpRequest, callback: HttpCallback) -> HttpCall {
-        guard let url = URL(string: request.url), let scheme = url.scheme?.lowercased(),
-              scheme == "https" || scheme == "http", url.host != nil
+        guard let url = URL(string: request.url), url.scheme?.lowercased() == "https",
+              url.host != nil, url.user == nil, url.password == nil
         else {
             callback.onFailure(failure: HttpFailure(kind: .invalidRequest, message: "Invalid URL"))
             return FinishedCall()

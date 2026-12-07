@@ -122,13 +122,14 @@ final class PersonalCalendarStore {
 
     private(set) var events: [PersonalCalendarEvent] = []
     private(set) var readFailed = false
+    private var loaded = false
     /// Every legacy countdown id imported so far, stored with the events like Android's imported_countdown_ids.
     private(set) var importedCountdownIds: Set<String> = []
     @ObservationIgnored private let url: URL
 
-    init(url: URL) {
+    init(url: URL, loadImmediately: Bool = true) {
         self.url = url
-        reload()
+        if loadImmediately { reload() }
     }
 
     static func standardURL() -> URL {
@@ -140,6 +141,7 @@ final class PersonalCalendarStore {
     }
 
     func reload() {
+        loaded = true
         guard FileManager.default.fileExists(atPath: url.path) else {
             events = []
             importedCountdownIds = []
@@ -147,6 +149,7 @@ final class PersonalCalendarStore {
             return
         }
         do {
+            try Self.protect(url)
             let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
             let imported = Set(file.importedCountdownIds ?? [])
             guard file.version == Self.version,
@@ -165,7 +168,7 @@ final class PersonalCalendarStore {
     func event(id: String) -> PersonalCalendarEvent? { events.first { $0.id == id } }
 
     func save(_ event: PersonalCalendarEvent, isNew: Bool) throws {
-        guard !readFailed else { throw StoreError.unreadable }
+        guard loaded, !readFailed else { throw StoreError.unreadable }
         var event = event
         event.title = event.title.trimmingCharacters(in: .whitespacesAndNewlines)
         event.location = event.location.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -189,7 +192,7 @@ final class PersonalCalendarStore {
     /// restoring an old backup does not bring back events the student deleted.
     func importLegacyCountdowns(_ imports: [PersonalCalendarEvent]) throws {
         guard !imports.isEmpty else { return }
-        guard !readFailed else { throw StoreError.unreadable }
+        guard loaded, !readFailed else { throw StoreError.unreadable }
         guard imports.allSatisfy({ $0.isValid(titleLimit: .max) }) else { throw StoreError.invalid }
         var seen = Set<String>()
         let pending = imports.filter { seen.insert($0.id).inserted && !importedCountdownIds.contains($0.id) }
@@ -204,7 +207,7 @@ final class PersonalCalendarStore {
     }
 
     func delete(id: String) throws {
-        guard !readFailed else { throw StoreError.unreadable }
+        guard loaded, !readFailed else { throw StoreError.unreadable }
         let next = events.filter { $0.id != id }
         guard next.count != events.count else { return }
         try write(next, imported: importedCountdownIds)
@@ -219,6 +222,7 @@ final class PersonalCalendarStore {
         events = []
         importedCountdownIds = []
         readFailed = false
+        loaded = true
     }
 
     private func write(_ events: [PersonalCalendarEvent], imported: Set<String>) throws {
@@ -229,14 +233,19 @@ final class PersonalCalendarStore {
                             importedCountdownIds: imported.isEmpty ? nil : imported.sorted())
             let data = try encoder.encode(file)
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            var target = url
-            try target.setResourceValues(values)
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
+            try Self.protect(url)
         } catch {
             throw StoreError.io
         }
+    }
+
+    private static func protect(_ url: URL) throws {
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var target = url
+        try target.setResourceValues(values)
     }
 }
 

@@ -79,6 +79,8 @@ class SchoolRepository(
      * login, and the new session is never stored once it has been revoked.
      */
     suspend fun loginWithCookies(studentNo: String, cookies: Map<String, String>): AuthenticatedSession {
+        val previous = active.load().session
+        val sameStudent = previous?.studentNo == studentNo && vault.isAuthorized(previous)
         vault.revoke()
         setActive(null)
         val generation = vault.requestGeneration()
@@ -90,7 +92,7 @@ class SchoolRepository(
                     // A logout or another login that started after this one wins.
                     if (vault.requestGeneration() != generation) throw CancellationException("Session revoked")
                     client.clearSession()
-                    cache.clearSchoolData()
+                    if (sameStudent) vault.clearForReplacement(generation) else cache.clearSchoolData()
                     val verified = client.loginWithCookies(studentNo, cookies)
                     val session = vault.establishSession(verified, generation)
                     // The client holds the verified session without its authorization id; align both.

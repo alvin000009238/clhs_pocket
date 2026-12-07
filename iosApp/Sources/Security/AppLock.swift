@@ -82,6 +82,13 @@ struct SystemDeviceAuthenticator: DeviceAuthenticating {
 @MainActor
 @Observable
 final class AppLockController {
+    private(set) var generation: UInt64 = 0
+    @ObservationIgnored var invalidatePrivateWork: (@MainActor () -> Void)?
+
+    private func advanceGeneration() {
+        generation &+= 1
+        invalidatePrivateWork?()
+    }
     private(set) var isEnabled: Bool
     private(set) var isLocked: Bool
     private(set) var isAuthenticating = false
@@ -120,6 +127,8 @@ final class AppLockController {
     /// Call when the scene becomes active. Prompts at most once for each time the app locked.
     func sceneBecameActive() async {
         guard isLocked, promptsOnActivation else { return }
+        if let unlocking { await unlocking.value }
+        guard isLocked, promptsOnActivation else { return }
         promptsOnActivation = false
         await unlock()
     }
@@ -139,7 +148,10 @@ final class AppLockController {
         isAuthenticating = true
         defer { isAuthenticating = false }
         method = authenticator.method()
-        switch await authenticator.authenticate(reason: "解鎖壢中 Pocket 以查看你的校園資料") {
+        let attemptGeneration = generation
+        let outcome = await authenticator.authenticate(reason: "解鎖壢中 Pocket 以查看你的校園資料")
+        guard attemptGeneration == generation else { return }
+        switch outcome {
         case .success:
             isLocked = false
             message = nil
@@ -161,10 +173,13 @@ final class AppLockController {
         defer { isAuthenticating = false }
         method = authenticator.method()
         let reason = enabled ? "啟用 App 鎖定" : "關閉 App 鎖定"
-        guard await authenticator.authenticate(reason: reason) == .success else { return false }
+        let attemptGeneration = generation
+        guard await authenticator.authenticate(reason: reason) == .success,
+              attemptGeneration == generation else { return false }
         // Fail closed: without a stored answer the lock keeps its current state. Reporting it as
         // off while the Keychain still says on (or the reverse) would leave the two disagreeing.
         guard persist(enabled) else { return false }
+        advanceGeneration()
         isEnabled = enabled
         isLocked = false
         message = nil
@@ -172,16 +187,15 @@ final class AppLockController {
     }
 
     func scenePhaseChanged(to phase: ScenePhase) {
-        if phase == .background, isEnabled {
-            isLocked = true
-            promptsOnActivation = true
-            message = nil
-        }
+        guard phase == .background else { return }
+        if isEnabled { lockNow() }
+        else if isAuthenticating { advanceGeneration() }
     }
 
     /// Locks immediately, for example after logout or when a notification opens protected content.
     func lockNow() {
         guard isEnabled else { return }
+        advanceGeneration()
         isLocked = true
         promptsOnActivation = true
         message = nil

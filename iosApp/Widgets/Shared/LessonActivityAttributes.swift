@@ -22,6 +22,13 @@ struct LessonActivityAttributes: ActivityAttributes {
 
     /// Activities are keyed by school day so a stale one is never updated in place.
     var epochDay: Int64
+    var snapshotAccount: String? = nil
+    var snapshotGeneration: Int? = nil
+
+    func matches(_ authority: ScheduleSnapshotAuthority?) -> Bool {
+        guard let authority else { return false }
+        return snapshotAccount == authority.account && snapshotGeneration == authority.generation
+    }
 }
 
 extension LessonActivityAttributes.ContentState {

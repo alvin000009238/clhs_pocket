@@ -176,8 +176,9 @@ enum AnnouncementMarkup {
                 case "i", "em": result.append(.styled(.italic, children))
                 case "u", "ins": result.append(.styled(.underline, children))
                 case "a":
-                    if let href = tag.href.map(Entities.decode).flatMap({ URL(string: $0.trimmingCharacters(in: .whitespaces)) }),
-                       let scheme = href.scheme?.lowercased(), scheme == "https" || scheme == "http" {
+                    if let href = tag.href.map(Entities.decode).flatMap({
+                        AnnouncementFeed.externalWebURL($0.trimmingCharacters(in: .whitespaces))
+                    }) {
                         result.append(.link(href, children))
                     } else {
                         result.append(contentsOf: children)
