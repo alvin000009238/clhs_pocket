@@ -445,12 +445,11 @@ final class AppModel {
     init(
         defaults: UserDefaults = .standard, backend: @MainActor () throws -> PocketBackend = PocketBackend.live,
         privateExports: PrivateExports = PrivateExports(), schoolWebCookies: SchoolWebCookies = SchoolWebCookies(),
-        platformCoordinator: PocketPlatformCoordinator = .shared, usesDemoData: Bool = PocketLaunch.usesDemoData
+        platformCoordinator: PocketPlatformCoordinator? = nil, usesDemoData: Bool = PocketLaunch.usesDemoData
     ) {
         self.defaults = defaults
         self.privateExports = privateExports
         self.schoolWebCookies = schoolWebCookies
-        self.platformCoordinator = platformCoordinator
         // UI tests start every run from a clean install without touching launch-argument overrides.
         PocketLaunch.seal()
         let lockSetting = AppLockSetting(defaults: defaults)
@@ -458,6 +457,8 @@ final class AppModel {
             defaults.removePersistentDomain(forName: domain)
             lockSetting.set(false)
         }
+        let platformCoordinator = platformCoordinator ?? .shared
+        self.platformCoordinator = platformCoordinator
         pendingCleanup = defaults.string(forKey: Self.pendingCleanupKey)
         let calendarURL = PersonalCalendarStore.standardURL()
         if PocketLaunch.resetsLocalState { try? FileManager.default.removeItem(at: calendarURL) }
@@ -892,6 +893,9 @@ final class AppModel {
     func enterDemo() {
         if live == nil {
             session = .demo
+            hasCompletedOnboarding = true
+        } else if isMixedDemo {
+            guard !cleanupInProgress, !hasPendingCleanup, !lock.isLocked else { return }
             hasCompletedOnboarding = true
         } else {
             Task { await enterMixedDemo() }
