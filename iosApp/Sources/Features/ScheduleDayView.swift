@@ -1,0 +1,324 @@
+import PocketShared
+import SwiftUI
+
+/// Android's 單日 schedule: weekday chips above one page per weekday, swiped sideways, each a
+/// list of scheduled periods with time, teacher and room.
+struct ScheduleDayView: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let schedule: PocketSchedule
+    let clock: PocketClock
+    @Binding var selectedDay: Int32?
+    let onSelect: (PocketScheduleCell, PocketPeriod) -> Void
+
+    /// The weekday shown: the chosen one, else today, else the first school day.
+    private var shownDay: Int32? {
+        let days = schedule.days.map(\.dayOfWeek)
+        if let selectedDay, days.contains(selectedDay) { return selectedDay }
+        return schedule.days.first(where: \.isToday)?.dayOfWeek ?? days.first
+    }
+
+    var body: some View {
+        let cellsByDay = Dictionary(grouping: schedule.cells, by: \.dayOfWeek)
+        VStack(alignment: .leading, spacing: 12) {
+            dayChips(cellsByDay)
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(schedule.days, id: \.dayOfWeek) { day in
+                        ScheduleDayPage(
+                            day: day, periods: schedule.periods, cells: cellsByDay[day.dayOfWeek] ?? [],
+                            minuteOfDay: Int(clock.minuteOfDay), onSelect: onSelect
+                        )
+                            .containerRelativeFrame(.horizontal)
+                            .id(day.dayOfWeek)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollIndicators(.hidden)
+            .scrollPosition(id: Binding(get: { shownDay }, set: { if let day = $0 { selectedDay = day } }))
+            .accessibilityIdentifier("schedule-day-pages")
+        }
+        .frame(maxWidth: sizeClass == .regular ? 760 : .infinity)
+        .frame(maxWidth: .infinity)
+        .sensoryFeedback(.selection, trigger: selectedDay)
+    }
+
+    private func dayChips(_ cellsByDay: [Int32: [PocketScheduleCell]]) -> some View {
+        ViewThatFits(in: .horizontal) {
+            chipRow(cellsByDay)
+            ScrollView(.horizontal) {
+                chipRow(cellsByDay)
+                    .scrollTargetLayout()
+            }
+            .scrollPosition(id: Binding(get: { shownDay }, set: { _ in }))
+            .defaultScrollAnchor(.center, for: .alignment)
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private func chipRow(_ cellsByDay: [Int32: [PocketScheduleCell]]) -> some View {
+        HStack(spacing: 6) {
+            ForEach(schedule.days, id: \.dayOfWeek) { day in
+                let selected = day.dayOfWeek == shownDay
+                let changed = cellsByDay[day.dayOfWeek]?.contains { $0.change != .none } ?? false
+                Button {
+                    if reduceMotion { selectedDay = day.dayOfWeek } else {
+                        withAnimation(.snappy) { selectedDay = day.dayOfWeek }
+                    }
+                } label: {
+                    ScheduleDayChip(day: day, selected: selected, changed: changed, showsDate: schedule.scope == .currentWeek)
+                }
+                .buttonStyle(SchedulePressStyle())
+                .accessibilityLabel(chipLabel(day, changed: changed))
+                .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+                .accessibilityIdentifier("schedule-day-\(day.dayOfWeek)")
+            }
+        }
+    }
+
+    private func chipLabel(_ day: PocketScheduleDay, changed: Bool) -> String {
+        var parts = ["週\(day.label)"]
+        if schedule.scope == .currentWeek, !day.dateText.isEmpty { parts.append(day.dateText) }
+        if day.isToday { parts.append("今天") }
+        if changed { parts.append("有異動") }
+        return parts.joined(separator: "，")
+    }
+}
+
+private struct ScheduleDayChip: View {
+    let day: PocketScheduleDay
+    let selected: Bool
+    let changed: Bool
+    let showsDate: Bool
+    @ScaledMetric(relativeTo: .subheadline) private var minHeight: CGFloat = 56
+    @ScaledMetric(relativeTo: .subheadline) private var minWidth: CGFloat = 44
+
+    /// "11/18" → "18"; the weekday is above it.
+    private var dayNumber: String {
+        day.dateText.split(separator: "/").last.map(String.init) ?? day.dateText
+    }
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Text(day.label)
+                .font(.subheadline.weight(selected || day.isToday ? .bold : .medium))
+                .foregroundStyle(selected ? PocketColor.onPrimaryContainer : PocketColor.onSurfaceVariant)
+            if showsDate, !day.dateText.isEmpty {
+                Text(dayNumber)
+                    .font(.headline)
+                    .monospacedDigit()
+                    .foregroundStyle(selected ? PocketColor.onPrimaryContainer : PocketColor.onSurface)
+            }
+            Circle()
+                .fill(changed ? (selected ? PocketColor.onPrimaryContainer : PocketColor.tertiary) : .clear)
+                .frame(width: 5, height: 5)
+        }
+        .lineLimit(1)
+        .frame(minWidth: minWidth, maxWidth: .infinity, minHeight: minHeight)
+        .background(selected ? PocketColor.primaryContainer : PocketColor.surfaceLow, in: ScheduleShape.tile)
+        .overlay {
+            if day.isToday { ScheduleShape.tile.strokeBorder(PocketColor.primary, lineWidth: 1.5) }
+        }
+        .contentShape(ScheduleShape.tile)
+    }
+}
+
+/// One weekday: list consecutive lessons as separate periods, unlike the merged week board.
+private struct ScheduleDayPage: View {
+    let day: PocketScheduleDay
+    let periods: [PocketPeriod]
+    let cells: [PocketScheduleCell]
+    let minuteOfDay: Int
+    let onSelect: (PocketScheduleCell, PocketPeriod) -> Void
+
+    private struct Row: Identifiable {
+        let period: PocketPeriod
+        let cell: PocketScheduleCell
+        var id: Int32 { period.number }
+    }
+
+    private var rows: [Row] {
+        let periodByNumber = Dictionary(uniqueKeysWithValues: periods.map { ($0.number, $0) })
+        return cells.flatMap { cell in
+            (cell.period..<(cell.period + cell.span)).compactMap { number in
+                periodByNumber[number].map { Row(period: $0, cell: cell) }
+            }
+        }.sorted { $0.period.number < $1.period.number }
+    }
+
+    var body: some View {
+        let rows = rows
+        VStack(spacing: 4) {
+            if !rows.isEmpty {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    ScheduleDayRow(period: row.period, cell: row.cell,
+                                   minuteOfDay: day.isToday ? minuteOfDay : nil, onSelect: onSelect)
+                    if index + 1 < rows.count, row.period.number <= 4, rows[index + 1].period.number >= 5 {
+                        lunch
+                    }
+                }
+            } else {
+                VStack(spacing: 6) {
+                    Text("當日無課程").font(.headline)
+                    Text("可選擇其他日期查看課表").foregroundStyle(PocketColor.onSurfaceVariant)
+                }
+                .multilineTextAlignment(.center)
+                .padding(16)
+                .frame(maxWidth: .infinity, minHeight: 120)
+            }
+        }
+        .padding(ScheduleShape.inset)
+        .background(PocketColor.surfaceLow, in: ScheduleShape.panel)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("週\(day.label)")
+    }
+
+    private var lunch: some View {
+        HStack(spacing: 8) {
+            Rectangle().fill(PocketColor.outline).frame(height: 1)
+            Text("午休 12:00–13:00")
+                .font(.caption.weight(.medium))
+                .monospacedDigit()
+                .foregroundStyle(PocketColor.onSurfaceVariant)
+                .fixedSize()
+            Rectangle().fill(PocketColor.outline).frame(height: 1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+    }
+}
+
+private struct ScheduleDayRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let period: PocketPeriod
+    let cell: PocketScheduleCell
+    let minuteOfDay: Int?
+    let onSelect: (PocketScheduleCell, PocketPeriod) -> Void
+    @ScaledMetric(relativeTo: .body) private var timeWidth: CGFloat = 36
+
+    private var periodText: String {
+        "第 \(period.number) 節"
+    }
+
+    private var timeText: String {
+        [period.start, period.end].filter { !$0.isEmpty }.joined(separator: "–")
+    }
+
+    private var status: PocketCellStatus {
+        guard let minuteOfDay, cell.span > 1, cell.change != .cancelled else { return cell.status }
+        func minutes(_ time: String) -> Int? {
+            let parts = time.split(separator: ":")
+            guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]) else { return nil }
+            return hour * 60 + minute
+        }
+        guard let start = minutes(period.start), let end = minutes(period.end) else { return .normal }
+        if minuteOfDay >= end { return .ended }
+        return minuteOfDay >= start ? .current : .normal
+    }
+
+    var body: some View {
+        Button { onSelect(cell, period) } label: { content }
+            .buttonStyle(SchedulePressStyle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accessibilityText)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("schedule-day-row-\(cell.dayOfWeek)-\(period.number)")
+    }
+
+    @ViewBuilder
+    private var times: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 1))
+        layout {
+            Text("\(period.number)")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(PocketColor.onSurface)
+            // The row's trailing edge has the full time; at accessibility sizes it moves here.
+            if typeSize.isAccessibilitySize {
+                Text(timeText)
+                    .font(.caption)
+                    .foregroundStyle(PocketColor.onSurfaceVariant)
+            }
+        }
+        .monospacedDigit()
+        .frame(width: typeSize.isAccessibilitySize ? nil : timeWidth, alignment: .leading)
+    }
+
+    private var content: some View {
+        let isCurrent = status == .current
+        let isCancelled = cell.change == .cancelled
+        let isChanged = cell.change != .none
+        let dimmed = status == .ended
+        let fill = isChanged ? PocketColor.tertiaryContainer : isCurrent ? PocketColor.primaryContainer : ScheduleShape.lessonFill
+        let ink = isChanged ? PocketColor.onTertiaryContainer : isCurrent ? PocketColor.onPrimaryContainer : PocketColor.onSurface
+        let detail = [cell.teacher, cell.classroom].filter { !$0.isEmpty }.joined(separator: " · ")
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        return layout {
+            times
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    let titleLayout = typeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
+                    titleLayout {
+                        Text(cell.subject)
+                            .font(.body.weight(.semibold))
+                            .strikethrough(isCancelled)
+                            .foregroundStyle(ink)
+                        if isCurrent {
+                            Text("上課中")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(ink)
+                        }
+                    }
+                    if !detail.isEmpty {
+                        Text(detail)
+                            .font(.subheadline)
+                            .foregroundStyle(isChanged ? PocketColor.onTertiaryContainer : PocketColor.onSurfaceVariant)
+                    }
+                    if !cell.changeNote.isEmpty {
+                        Text(cell.changeNote)
+                            .font(.caption.weight(.medium))
+                        .foregroundStyle(PocketColor.onTertiaryContainer)
+                    }
+                }
+                .padding(.leading, 14)
+                .overlay(alignment: .leading) {
+                    Capsule()
+                        .fill(PocketColor.subject(light: cell.colorLight, dark: cell.colorDark))
+                        .frame(width: 4)
+                        .opacity(dimmed ? 0.45 : 1)
+                        .accessibilityHidden(true)
+                }
+                Spacer(minLength: 0)
+                if !typeSize.isAccessibilitySize {
+                    Text(timeText)
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(PocketColor.onSurfaceVariant)
+                        .fixedSize()
+                }
+            }
+        }
+        .opacity(dimmed ? 0.65 : 1)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(fill, in: ScheduleShape.tile)
+        .overlay {
+            if isCurrent { ScheduleShape.tile.strokeBorder(PocketColor.primary, lineWidth: 2) }
+        }
+        .contentShape(ScheduleShape.tile)
+    }
+
+    private var accessibilityText: String {
+        var parts = [periodText, timeText, cell.subject, cell.teacher, cell.classroom]
+        if status == .current { parts.append("上課中") }
+        if status == .ended { parts.append("已下課") }
+        if !cell.changeNote.isEmpty { parts.append(cell.changeNote) }
+        return parts.filter { !$0.isEmpty }.joined(separator: "，")
+    }
+}
