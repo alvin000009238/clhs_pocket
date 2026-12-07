@@ -29,8 +29,6 @@ protocol NotificationScheduling: Sendable {
     /// Pending course reminders with their fire dates, for "暫停一日".
     func pendingCourseReminders() async -> [(identifier: String, fireDate: Date)]
     func removePending(_ identifiers: [String]) async
-    func deliveredIdentifiers() async -> [String]
-    func removeDelivered(_ identifiers: [String]) async
     func removeAll() async
 }
 
@@ -74,14 +72,6 @@ struct SystemNotificationScheduler: NotificationScheduling {
 
     func removePending(_ identifiers: [String]) async {
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
-    }
-
-    func deliveredIdentifiers() async -> [String] {
-        await center.deliveredNotifications().map(\.request.identifier)
-    }
-
-    func removeDelivered(_ identifiers: [String]) async {
-        center.removeDeliveredNotifications(withIdentifiers: identifiers)
     }
 
     /// Registers the course category so reminders show "暫停一日".
@@ -171,10 +161,6 @@ final class NotificationCapabilityStore {
         defaults.removeObject(forKey: Self.key)
     }
 
-    func revokeAll(except identifier: String) {
-        entries = entries.filter { $0.value["id"] == identifier }
-    }
-
     var count: Int { entries.count }
 }
 
@@ -255,11 +241,14 @@ final class PocketNotificationCenter {
         snapshotJSON: String?,
         now: Date,
         settings: PlatformNotificationSettings,
+        preservePending: Bool = false,
         isCurrent: @MainActor () -> Bool = { true }
     ) async {
-        let stale = await scheduler.pendingIdentifiers().filter { $0.hasPrefix(ReminderPlanningKt.COURSE_REMINDER_PREFIX) }
-        await scheduler.removePending(stale)
-        capabilities.revoke(identifiers: stale)
+        let pending = await scheduler.pendingIdentifiers().filter { $0.hasPrefix(ReminderPlanningKt.COURSE_REMINDER_PREFIX) }
+        if !preservePending {
+            await scheduler.removePending(pending)
+            capabilities.revoke(identifiers: pending)
+        }
         guard await scheduler.isAuthorized(), isCurrent() else { return }
         let planned = PocketPlatform.shared.courseReminders(
             snapshotJson: snapshotJSON, nowMillis: now.epochMillis, settings: settings,
@@ -269,6 +258,7 @@ final class PocketNotificationCenter {
         var addedBefore: [(id: String, fireMillis: Int64)] = []
         for item in planned {
             guard isCurrent() else { break }
+            if preservePending, pending.contains(item.identifier) { continue }
             // "暫停一日" can arrive between two adds; the plan predates it.
             let fireMillis = item.fireAtMillis?.int64Value ?? 0
             guard fireMillis >= coursePausedUntilMillis, let request = request(for: item) else { continue }
@@ -329,15 +319,6 @@ final class PocketNotificationCenter {
         capabilities.revokeAll()
         defaults.removeObject(forKey: Self.coursePausedUntilKey)
         mirrorPause(nil)
-    }
-
-    func withdrawPrivateAlerts() async {
-        let announcement = ReminderPlanningKt.ANNOUNCEMENT_NOTIFICATION_ID
-        capabilities.revokeAll(except: announcement)
-        let pending = await scheduler.pendingIdentifiers()
-        await scheduler.removePending(pending.filter { $0 != announcement })
-        let delivered = await scheduler.deliveredIdentifiers()
-        await scheduler.removeDelivered(delivered.filter { $0 != announcement })
     }
 
     /// Delete-all: unlike a sign-out, no announcement baseline may remain either.

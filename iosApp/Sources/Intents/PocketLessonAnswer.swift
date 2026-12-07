@@ -10,9 +10,11 @@ struct PocketLessonAnswer: Equatable {
 
     static let locked = PocketLessonAnswer(text: PocketIntentPrivacy.lockedReply)
 
-    static func load(_ make: (ScheduleGlance) -> PocketLessonAnswer, at date: Date = .now) -> PocketLessonAnswer {
-        guard !PocketIntentPrivacy.isRestricted() else { return .locked }
-        return make(ScheduleSnapshotStore.shared.authorizedGlance(at: date))
+    static func load(_ make: (ScheduleGlance) -> PocketLessonAnswer, at date: Date = .now,
+                     store: ScheduleSnapshotStore = .shared, defaults: UserDefaults? = PocketIntentPrivacy.appGroupDefaults)
+        -> PocketLessonAnswer {
+        guard !PocketIntentPrivacy.isRestricted(defaults: defaults) else { return .locked }
+        return make(store.authorizedGlance(at: date))
     }
 
     static func nextLesson(_ glance: ScheduleGlance) -> PocketLessonAnswer {

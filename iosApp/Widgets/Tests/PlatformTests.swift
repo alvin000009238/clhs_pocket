@@ -26,18 +26,8 @@ private actor FakeScheduler: NotificationScheduling {
     func pendingCourseReminders() async -> [(identifier: String, fireDate: Date)] {
         pending.compactMap { request in request.fireDate.map { (request.identifier, $0) } }
     }
-    private var firingDuringRemoval: String?
-    func fireDuringRemoval(_ identifier: String) { firingDuringRemoval = identifier }
-    func removePending(_ identifiers: [String]) async {
-        if let firingDuringRemoval, identifiers.contains(firingDuringRemoval) {
-            delivered.append(firingDuringRemoval)
-            self.firingDuringRemoval = nil
-        }
-        pending.removeAll { identifiers.contains($0.identifier) }
-    }
+    func removePending(_ identifiers: [String]) async { pending.removeAll { identifiers.contains($0.identifier) } }
     func setDelivered(_ identifiers: [String]) { delivered = identifiers }
-    func deliveredIdentifiers() async -> [String] { delivered }
-    func removeDelivered(_ identifiers: [String]) async { delivered.removeAll { identifiers.contains($0) } }
     func removeAll() async {
         pending = []
         delivered = []
@@ -187,7 +177,7 @@ final class PlatformTests: XCTestCase {
         XCTAssertThrowsError(try ScheduleSnapshotStore(directory: nil).save(json: "{}", account: "a", generation: 1))
     }
 
-    func testSurfacePrivacyHidesEvenAnAuthorizedSnapshot() throws {
+    func testAppLockRedactsAnAuthorizedSnapshotButOnlyCleanupOrRevocationBlanksIt() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -195,11 +185,26 @@ final class PlatformTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: directory.lastPathComponent) }
         let store = ScheduleSnapshotStore(directory: directory)
         try store.save(json: demoJSON(at: lessonTime), account: "a", generation: 1)
-        XCTAssertNil(PocketIntentPrivacy.schedule(from: store, defaults: defaults))
-        PocketIntentPrivacy.publish(restricted: false, defaults: defaults)
-        XCTAssertNotNil(PocketIntentPrivacy.schedule(from: store, defaults: defaults))
         PocketIntentPrivacy.publish(restricted: true, defaults: defaults)
-        XCTAssertNil(PocketIntentPrivacy.schedule(from: store, defaults: defaults))
+        let projection = try XCTUnwrap(PocketIntentPrivacy.widgetSnapshot(from: store, defaults: defaults))
+        var glance = projection.snapshot.glance(at: lessonTime)
+        glance.current?.teacher = "測試教師"
+        func visible() -> ScheduleGlance {
+            PocketIntentPrivacy.widgetGlance(glance, authority: projection.authority, store: store, defaults: defaults)
+        }
+        XCTAssertEqual(visible().current?.subject, glance.current?.subject)
+        XCTAssertNotNil(visible().current)
+        XCTAssertNil(visible().current?.teacher)
+        XCTAssertNotNil(LessonActivityAttributes.ContentState(glance: visible()))
+        XCTAssertEqual(PocketLessonAnswer.load(PocketLessonAnswer.today, at: lessonTime, store: store, defaults: defaults).text, "開啟 App 查看")
+        PocketIntentPrivacy.publish(restricted: true, scheduleBlocked: true, defaults: defaults)
+        XCTAssertEqual(visible().state, .empty)
+        PocketIntentPrivacy.publish(restricted: false, defaults: defaults)
+        XCTAssertEqual(visible().current?.teacher, "測試教師")
+        try store.save(json: demoJSON(at: lessonTime), account: "b", generation: 2)
+        XCTAssertEqual(visible().state, .empty, "An old timeline cannot outlive its account authority")
+        try store.revoke()
+        XCTAssertNil(PocketIntentPrivacy.widgetSnapshot(from: store, defaults: defaults))
     }
 
     func testResumingCourseRemindersDoesNotLoadSchoolData() async throws {
@@ -920,43 +925,46 @@ final class PlatformTests: XCTestCase {
         XCTAssertTrue(pending.isEmpty, "an announced item is not repeated")
     }
 
-    func testWithdrawingPrivateAlertsKeepsPublicAnnouncementAndItsCapability() async throws {
+    func testLockedRefreshKeepsExistingAlertsAndSchedulesMissingCoursesFromTheSnapshot() async throws {
         let scheduler = FakeScheduler()
         let center = center(scheduler)
-        let old = AnnouncementHeadline(id: "old", title: "公告")
-        let new = AnnouncementHeadline(id: "new", title: "新公告")
-        await center.checkAnnouncements([old], now: lessonTime, settings: settings())
-        await center.checkAnnouncements([new, old], now: lessonTime, settings: settings())
+        let settings = PlatformSettings(defaults: defaults)
+        settings.notificationsEnabled = true
+        settings.announcements = false
+        settings.liveActivity = false
+        let coordinator = PocketPlatformCoordinator(defaults: defaults, settings: settings, notifications: center)
+        coordinator.isLockEnabled = { true }
+        coordinator.isLocked = { true }
+        coordinator.removeSearchIndex = {}
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        coordinator.store = ScheduleSnapshotStore(directory: directory)
+        await coordinator.sessionChanged(signedIn: true)
+        let json = try demoJSON(at: lessonTime)
+        try coordinator.store.save(json: json, account: "a", generation: 1)
+        let data = RecordingPlatformData()
+        coordinator.data = data
+        coordinator.updateSurfacePrivacy(restricted: true)
+        await scheduler.setDelivered(["grade-alert", "announcement-update"])
+
+        await coordinator.refresh(deviceNow: lessonTime)
         let scheduled = await scheduler.pending
-        let announcement = try XCTUnwrap(scheduled.first)
-        let legacy = "unknown-legacy-notification"
-        let token = center.capabilities.issue(for: legacy, link: .grades)
-        try await scheduler.add(.init(identifier: legacy, title: "private", body: "", fireDate: nil, capability: token))
-        await scheduler.setDelivered([legacy, announcement.identifier])
-
-        await center.withdrawPrivateAlerts()
-
-        let pending = await scheduler.pendingIdentifiers()
-        let delivered = await scheduler.deliveredIdentifiers()
-        XCTAssertEqual(pending, [announcement.identifier])
-        XCTAssertEqual(delivered, [announcement.identifier])
-        XCTAssertNotNil(center.capabilities.consume(announcement.capability))
-        XCTAssertNil(center.capabilities.consume(token))
-    }
-
-    func testWithdrawingPrivateAlertsAlsoRemovesAReminderThatFiresDuringPendingRemoval() async throws {
-        let scheduler = FakeScheduler()
-        let center = center(scheduler)
-        let reminder = "private-reminder"
-        try await scheduler.add(.init(identifier: reminder, title: "private", body: "", fireDate: lessonTime, capability: ""))
-        await scheduler.fireDuringRemoval(reminder)
-
-        await center.withdrawPrivateAlerts()
-
-        let pending = await scheduler.pendingIdentifiers()
-        let delivered = await scheduler.deliveredIdentifiers()
-        XCTAssertTrue(pending.isEmpty)
-        XCTAssertTrue(delivered.isEmpty)
+        let first = try XCTUnwrap(scheduled.first)
+        await scheduler.removePending([first.identifier])
+        await coordinator.refresh(deviceNow: lessonTime)
+        let refreshed = await scheduler.pending
+        XCTAssertEqual(Set(scheduled.map(\.identifier)), Set(refreshed.map(\.identifier)))
+        XCTAssertTrue(scheduled.dropFirst().allSatisfy { prior in
+            refreshed.contains { $0.identifier == prior.identifier && $0.capability == prior.capability }
+        })
+        let delivered = await scheduler.delivered
+        XCTAssertEqual(delivered, ["grade-alert", "announcement-update"])
+        XCTAssertTrue(data.calls.allSatisfy { $0 == "loadAnnouncements" || $0 == "headlines" },
+                      "Closed App Lock only permits public announcement checks")
+        try await coordinator.endSessionAndClear()
+        let afterLogout = await scheduler.delivered
+        XCTAssertTrue(afterLogout.isEmpty)
     }
 
     func testSignOutCleanupRevokesEverything() async throws {

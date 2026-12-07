@@ -120,6 +120,20 @@ struct ScheduleGlance: Equatable, Sendable {
     /// Lessons after the focused one on the same day.
     var following: [ScheduleSnapshot.Lesson] { agenda.filter { lesson in focus.map { lesson.id > $0.id } ?? false } }
 
+    func withoutTeachers() -> Self {
+        func redact(_ lesson: ScheduleSnapshot.Lesson) -> ScheduleSnapshot.Lesson {
+            var lesson = lesson
+            lesson.teacher = nil
+            return lesson
+        }
+        var glance = self
+        glance.current = current.map(redact)
+        glance.next = next.map(redact)
+        glance.today = today.map(redact)
+        glance.agenda = agenda.map(redact)
+        return glance
+    }
+
     static let weekdayLabels = ["週一", "週二", "週三", "週四", "週五", "週六", "週日"]
 
     /// "明天" or the weekday when the next lesson is not today.
@@ -240,10 +254,19 @@ struct ScheduleSnapshotStore: Sendable {
     }
 
     func loadAuthorizedData() -> Data? {
+        loadAuthorizedProjection()?.data
+    }
+
+    func loadAuthorizedSnapshot() -> (snapshot: ScheduleSnapshot, authority: ScheduleSnapshotAuthority)? {
+        guard let projection = loadAuthorizedProjection(), let snapshot = ScheduleSnapshot.decode(projection.data) else { return nil }
+        return (snapshot, projection.authority)
+    }
+
+    func loadAuthorizedProjection() -> (data: Data, authority: ScheduleSnapshotAuthority)? {
         do { try excludeExistingFilesFromBackup() } catch { return nil }
         guard let data = loadData(), let authority = loadAuthority(), !authority.revoked, !authority.account.isEmpty,
               authority.snapshotDigest == ScheduleSnapshotAuthority.digest(data) else { return nil }
-        return data
+        return (data, authority)
     }
 
     func excludeExistingFilesFromBackup() throws {

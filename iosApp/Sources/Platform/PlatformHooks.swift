@@ -44,10 +44,13 @@ private struct PocketPlatformHook: ViewModifier {
                 locked: model.lock.isLocked, cleanupPending: model.hasPendingCleanup, restored: model.live?.restoreSettled ?? true,
                 authorization: model.account?.session?.authorizationId
             )) {
-                // Nothing personal is loaded or published while the lock screen is up.
-                guard !model.lock.isLocked, !model.hasPendingCleanup else { return }
+                guard !model.hasPendingCleanup else { return }
                 guard scenePhase == .active else {
                     PocketPlatformCoordinator.shared.scheduleBackgroundRefresh()
+                    return
+                }
+                if model.lock.isLocked {
+                    await PocketPlatformCoordinator.shared.refresh()
                     return
                 }
                 // Before the stored session has been read, not being signed in is unknown, not a

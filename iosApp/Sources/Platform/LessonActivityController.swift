@@ -9,16 +9,17 @@ import Foundation
 /// waiting lesson becomes "上課中" at its start, a running one "已下課" at the bell.
 @MainActor
 enum LessonActivityController {
-    static func sync(glance: ScheduleGlance?, enabled: Bool) async {
+    static func sync(glance: ScheduleGlance?, authority: ScheduleSnapshotAuthority?, enabled: Bool) async {
         let state = enabled ? glance.flatMap(LessonActivityAttributes.ContentState.init(glance:)) : nil
-        guard let state, let day = glance?.entryDay, ActivityAuthorizationInfo().areActivitiesEnabled else {
+        guard let state, let authority, let day = glance?.entryDay, ActivityAuthorizationInfo().areActivitiesEnabled else {
             await endAll()
             return
         }
         let content = ActivityContent(state: state, staleDate: state.isInClass ? state.end : state.start)
         var current: Activity<LessonActivityAttributes>?
         for activity in Activity<LessonActivityAttributes>.activities {
-            if current == nil, activity.attributes.epochDay == day, activity.activityState == .active || activity.activityState == .stale {
+            if current == nil, activity.attributes.epochDay == day, activity.attributes.matches(authority),
+               activity.activityState == .active || activity.activityState == .stale {
                 current = activity
             } else {
                 await activity.end(nil, dismissalPolicy: .immediate)
@@ -31,7 +32,9 @@ enum LessonActivityController {
                 await current.update(content)
             }
         } else {
-            _ = try? Activity.request(attributes: LessonActivityAttributes(epochDay: day), content: content, pushType: nil)
+            _ = try? Activity.request(attributes: LessonActivityAttributes(
+                epochDay: day, snapshotAccount: authority.account, snapshotGeneration: authority.generation
+            ), content: content, pushType: nil)
         }
     }
 

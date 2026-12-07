@@ -49,12 +49,12 @@ private struct AnnouncementImageView: View {
     let image: PocketAnnouncementImage
 
     private var url: URL? {
-        AnnouncementFeed.httpsURL(image.url)
+        AnnouncementFeed.previewImageURL(image.url, canPreview: image.canPreview)
     }
 
     var body: some View {
         PocketCard(padding: 0) {
-            if let url, image.canPreview {
+            if let url {
                 AsyncImage(url: url) { phase in
                     switch phase {
                     case let .success(loaded):
@@ -65,23 +65,27 @@ private struct AnnouncementImageView: View {
                         .accessibilityLabel(image.description.isEmpty ? "公告圖片" : image.description)
                         .accessibilityHint("開啟原圖")
                     case .failure:
-                        note("圖片暫時無法載入")
+                        externalImage("圖片暫時無法載入")
                     default:
                         ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                     }
                 }
             } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    note("外部圖片未自動載入")
-                    if let link = AnnouncementFeed.httpsURL(image.url) {
-                        Button("開啟圖片") { openURL(link) }
-                            .buttonStyle(.bordered)
-                            .padding([.horizontal, .bottom], 20)
-                    }
-                }
+                externalImage("外部圖片未自動載入")
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func externalImage(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            note(message)
+            if let link = AnnouncementFeed.externalWebURL(image.url) {
+                Button("開啟圖片") { openURL(link) }
+                    .buttonStyle(.bordered)
+                    .padding([.horizontal, .bottom], 20)
+            }
+        }
     }
 
     private func note(_ text: String) -> some View {
@@ -160,7 +164,7 @@ struct AnnouncementDetailView: View {
                                 .padding(.vertical, 3)
                         }
                     }
-                    if let external = detail.externalUrl.flatMap(AnnouncementFeed.httpsURL) {
+                    if let external = detail.externalUrl.flatMap(AnnouncementFeed.externalWebURL) {
                         Button("開啟公告連結", systemImage: "arrow.up.right") { openURL(external) }
                             .buttonStyle(.bordered)
                             .tint(PocketColor.primary)
@@ -169,7 +173,7 @@ struct AnnouncementDetailView: View {
                     if detail.containsTables || richBody != nil || !detail.paragraphs.isEmpty {
                         Divider()
                     }
-                    if detail.containsTables, let original = AnnouncementFeed.httpsURL(detail.officialUrl) {
+                    if detail.containsTables, let original = AnnouncementFeed.externalWebURL(detail.officialUrl) {
                         Button { openURL(original) } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: "info.circle").accessibilityHidden(true)
@@ -222,7 +226,7 @@ struct AnnouncementDetailView: View {
                                     ForEach(Array(detail.attachments.enumerated()), id: \.offset) { index, file in
                                         if index > 0 { PocketRowDivider().padding(.leading, 60) }
                                         Button {
-                                            if let url = AnnouncementFeed.httpsURL(file.url) {
+                                            if let url = AnnouncementFeed.externalWebURL(file.url) {
                                                 openURL(url)
                                             } else {
                                                 attachmentNotice = true
@@ -326,7 +330,7 @@ struct AnnouncementDetailView: View {
                     .contentTransition(.symbolEffect(.replace))
                     .sensoryFeedback(.impact(weight: .light), trigger: saved)
                     .accessibilityIdentifier("announcement-bookmark")
-                    if let url = AnnouncementFeed.httpsURL(detail.officialUrl) {
+                    if let url = AnnouncementFeed.externalWebURL(detail.officialUrl) {
                         ShareLink(item: url, subject: Text(detail.title),
                                   preview: SharePreview(detail.title, image: Image("PocketLogo"))) {
                             Label("分享公告連結", systemImage: "square.and.arrow.up")
