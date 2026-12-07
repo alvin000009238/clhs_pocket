@@ -42,6 +42,7 @@ final class PocketPlatformCoordinator: NSObject {
     /// as locked whenever the lock is switched on: the app always starts locked.
     var lockIsClosed: Bool { isLocked?() ?? AppLockSetting().isEnabled }
     var isLockEnabled: (@MainActor () -> Bool)?
+    private var lockIsEnabled: Bool { isLockEnabled?() ?? AppLockSetting().isEnabled }
     private var scheduleSurfacesBlocked: Bool {
         cleanupPending || authorizationPrivacyRestricted?() == true
     }
@@ -52,7 +53,7 @@ final class PocketPlatformCoordinator: NSObject {
     }
 
     private func publishSurfacePrivacy() {
-        publishSurfacePrivacy(restricted: (isLockEnabled?() ?? false) || lockIsClosed)
+        publishSurfacePrivacy(restricted: lockIsEnabled || lockIsClosed)
     }
 
     private func publishSurfacePrivacy(restricted: Bool) {
@@ -294,8 +295,18 @@ final class PocketPlatformCoordinator: NSObject {
         // The check below reaches the network; a background task that ran out of time stops here.
         if !paused, isCurrent() {
             let gradeAlert = await data.gradeNotification(at: deviceNow, settings: shared)
-            if isCurrent() { await notifications.deliver(gradeAlert) }
+            if isCurrent() {
+                await notifications.deliver(gradeAlert.map(gradeAlertForDelivery), isCurrent: isCurrent)
+            }
         }
+    }
+
+    private func gradeAlertForDelivery(_ alert: PlannedNotification) -> PlannedNotification {
+        guard lockIsEnabled else { return alert }
+        return PlannedNotification(
+            identifier: alert.identifier, fireAtMillis: alert.fireAtMillis,
+            title: "成績資訊已更新", body: PocketIntentPrivacy.lockedReply, link: alert.link
+        )
     }
 
     private func syncCourseSurfaces(
@@ -408,6 +419,7 @@ final class PocketPlatformCoordinator: NSObject {
             planned = reminders.first
         case .grade:
             planned = PocketPlatform.shared.demoGradeNotification(nowMillis: now.epochMillis, settings: shared)
+                .map(gradeAlertForDelivery)
         case .announcement:
             let latest = data.announcementHeadlines(at: PlatformClock.scheduleNow(deviceNow: now)) ?? []
             let seen = Array(latest.dropFirst().map(\.id))

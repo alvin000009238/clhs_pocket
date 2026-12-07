@@ -52,6 +52,7 @@ private struct StubAuthenticator: DeviceAuthenticating {
 private final class RecordingPlatformData: PlatformDataProviding {
     var snapshot: PlatformSnapshot = .unknown
     var headlines: [AnnouncementHeadline]?
+    var gradeAlert: PlannedNotification?
     private(set) var calls: [String] = []
 
     func prepare() async { calls.append("prepare") }
@@ -66,7 +67,7 @@ private final class RecordingPlatformData: PlatformDataProviding {
     }
     func gradeNotification(at date: Date, settings: PlatformNotificationSettings) async -> PlannedNotification? {
         calls.append("grades")
-        return nil
+        return gradeAlert
     }
 }
 
@@ -923,6 +924,41 @@ final class PlatformTests: XCTestCase {
         await center.checkAnnouncements([new, old], now: lessonTime, settings: settings())
         pending = await scheduler.pending
         XCTAssertTrue(pending.isEmpty, "an announced item is not repeated")
+    }
+
+    func testGradeAlertsUseGenericCopyWhenAppLockIsEnabledEvenWhileUnlocked() async throws {
+        let scheduler = FakeScheduler()
+        let center = center(scheduler)
+        let settings = PlatformSettings(defaults: defaults)
+        settings.notificationsEnabled = true
+        settings.announcements = false
+        let coordinator = PocketPlatformCoordinator(defaults: defaults, settings: settings, notifications: center)
+        coordinator.isLocked = { false }
+        coordinator.isLockEnabled = { true }
+        coordinator.store = ScheduleSnapshotStore(directory: nil)
+        await coordinator.sessionChanged(signedIn: true)
+        let data = RecordingPlatformData()
+        let plan = PlannedNotification(
+            identifier: "grade-update", fireAtMillis: nil, title: "第一次段考資訊更新",
+            body: "數學、英文有新資訊", link: PocketDeepLink.grades.url.absoluteString
+        )
+        data.gradeAlert = plan
+        coordinator.data = data
+        await coordinator.refresh(deviceNow: lessonTime)
+
+        let lockedCopy = await scheduler.pending
+        let alert = try XCTUnwrap(lockedCopy.first)
+        XCTAssertEqual(alert.identifier, plan.identifier)
+        XCTAssertEqual(alert.title, "成績資訊已更新")
+        XCTAssertEqual(alert.body, "開啟 App 查看")
+        XCTAssertEqual(center.capabilities.consume(alert.capability), .grades)
+        XCTAssertNil(center.capabilities.consume(alert.capability))
+
+        coordinator.isLockEnabled = { false }
+        await coordinator.refresh(deviceNow: lessonTime)
+        let unlockedCopy = await scheduler.pending
+        XCTAssertEqual(unlockedCopy.first?.title, plan.title)
+        XCTAssertEqual(unlockedCopy.first?.body, plan.body)
     }
 
     func testLockedRefreshKeepsExistingAlertsAndSchedulesMissingCoursesFromTheSnapshot() async throws {

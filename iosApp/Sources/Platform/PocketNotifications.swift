@@ -283,8 +283,8 @@ final class PocketNotificationCenter {
     }
 
     @discardableResult
-    func deliver(_ planned: PlannedNotification?) async -> Bool {
-        guard let planned, await scheduler.isAuthorized(), let request = request(for: planned) else { return false }
+    func deliver(_ planned: PlannedNotification?, isCurrent: @MainActor () -> Bool = { true }) async -> Bool {
+        guard let planned, await scheduler.isAuthorized(), isCurrent(), let request = request(for: planned) else { return false }
         do {
             try await scheduler.add(request)
             return true
