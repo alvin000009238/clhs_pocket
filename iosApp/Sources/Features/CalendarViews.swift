@@ -821,7 +821,7 @@ struct CalendarItemSheet: View {
                 Text(failure ?? "")
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(item.source == .personal ? [.large] : [.medium, .large])
     }
 
     private func addCountdown() {
