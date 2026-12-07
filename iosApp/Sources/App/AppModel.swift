@@ -1154,16 +1154,21 @@ final class AppModel {
         let subjects = includeSubjects && session != nil && document.subjects != nil
         guard settingsRestore == nil else { throw PocketError(kind: .cancelled, message: "正在還原設定") }
         let restore = Task {
-            try await backend.call { try await $0.restoreSettingsJson(text: text, includeSubjects: subjects, session: session, token: $1) }
+            try validateAuthority()
+            let restored = try await backend.call {
+                try await $0.restoreSettingsJson(text: text, includeSubjects: subjects, session: session, token: $1)
+            }
+            // A successful shared commit is final. Mirror the device preferences before any
+            // cancellable reload; logout also waits for this task before touching either store.
+            applyRestoredSettings(restored)
+            if subjects { await account?.reloadSubjectOverrides() }
         }
         settingsRestore = restore
         defer { settingsRestore = nil }
         do { try await restore.value } catch { throw PocketError(error) }
-        try validateAuthority()
-        await account?.reloadSubjectOverrides()
-        try validateAuthority()
-        let restored = try await backend.call { try await $0.loadSettings(token: $1) }
-        try validateAuthority()
+    }
+
+    private func applyRestoredSettings(_ restored: PocketSettings) {
         appearance = switch restored.themeMode {
         case .light: .light
         case .dark: .dark

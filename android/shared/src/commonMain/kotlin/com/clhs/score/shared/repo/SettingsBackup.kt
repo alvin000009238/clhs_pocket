@@ -192,7 +192,7 @@ class SettingsBackupService(
     suspend fun restore(document: SettingsBackupDocument, includeSubjects: Boolean, expectedSession: AuthenticatedSession?) =
         restoreLock.withLock { restoreLocked(document, includeSubjects, expectedSession) }
 
-    private suspend fun restoreLocked(document: SettingsBackupDocument, includeSubjects: Boolean, expectedSession: AuthenticatedSession?) {
+    private suspend fun restoreLocked(document: SettingsBackupDocument, includeSubjects: Boolean, expectedSession: AuthenticatedSession?): PocketSettings {
         SettingsBackupCodec.validate(document)
         if (includeSubjects) {
             require(document.subjects != null && expectedSession != null) { "請先登入再匯入自訂科目" }
@@ -227,30 +227,30 @@ class SettingsBackupService(
             currentCoroutineContext().ensureActive()
             expectedSession?.let { vault.validateSession(it) }
             undo += { settings.save(previous) }
-            settings.save(
-                previous.copy(
-                    themeMode = document.settings.themeMode,
-                    dynamicColor = document.settings.dynamicColor,
-                    amoledBlack = document.settings.amoledBlack,
-                    startOnSchedule = document.settings.startOnSchedule,
-                    profileAvatarShapeIndex = document.settings.profileAvatarShapeIndex,
-                    notificationsEnabled = document.settings.notificationsEnabled,
-                    preferExactCourseAlarms = document.settings.preferExactCourseAlarms,
-                    developerEnabled = document.settings.developerEnabled,
-                    weatherSource = document.settings.weatherSource,
-                    backgroundPauseEnabled = document.settings.backgroundPauseEnabled,
-                    backgroundPauseStartMinute = document.settings.backgroundPauseStartMinute,
-                    backgroundPauseEndMinute = document.settings.backgroundPauseEndMinute,
-                    overview = document.overview,
-                    overviewLegacyOrder = document.overviewOrderVersion == 1,
-                    announcementReminderEnabled = document.announcements.enabled,
-                    announcementIntervalMinutes = document.announcements.intervalMinutes,
-                    announcementUnitIds = document.announcements.selectedUnitIds,
-                    remindBeforeClass = document.remindBeforeClass,
-                ),
+            val restored = previous.copy(
+                themeMode = document.settings.themeMode,
+                dynamicColor = document.settings.dynamicColor,
+                amoledBlack = document.settings.amoledBlack,
+                startOnSchedule = document.settings.startOnSchedule,
+                profileAvatarShapeIndex = document.settings.profileAvatarShapeIndex,
+                notificationsEnabled = document.settings.notificationsEnabled,
+                preferExactCourseAlarms = document.settings.preferExactCourseAlarms,
+                developerEnabled = document.settings.developerEnabled,
+                weatherSource = document.settings.weatherSource,
+                backgroundPauseEnabled = document.settings.backgroundPauseEnabled,
+                backgroundPauseStartMinute = document.settings.backgroundPauseStartMinute,
+                backgroundPauseEndMinute = document.settings.backgroundPauseEndMinute,
+                overview = document.overview,
+                overviewLegacyOrder = document.overviewOrderVersion == 1,
+                announcementReminderEnabled = document.announcements.enabled,
+                announcementIntervalMinutes = document.announcements.intervalMinutes,
+                announcementUnitIds = document.announcements.selectedUnitIds,
+                remindBeforeClass = document.remindBeforeClass,
             )
+            settings.save(restored)
             currentCoroutineContext().ensureActive()
             expectedSession?.let { vault.validateSession(it) }
+            return restored
         } catch (error: Exception) {
             var rollbackFailed = false
             withContext(NonCancellable) {

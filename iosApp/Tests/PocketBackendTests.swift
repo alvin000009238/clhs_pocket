@@ -775,12 +775,24 @@ final class PocketBackendTests: XCTestCase {
 
         _ = try await backend.call { try await $0.inspectSettingsJson(text: backup, token: $1) }
         let failure = await error {
-            try await backend.call { try await $0.restoreSettingsJson(text: backup, includeSubjects: false, session: nil, token: $1) }
+            _ = try await backend.call { try await $0.restoreSettingsJson(text: backup, includeSubjects: false, session: nil, token: $1) }
         }
         XCTAssertTrue(DataSettingsView.requiresSettingsReset(try XCTUnwrap(failure)))
 
         try await backend.call { try await $0.resetSettings(token: $1) }
-        try await backend.call { try await $0.restoreSettingsJson(text: backup, includeSubjects: false, session: nil, token: $1) }
+        _ = try await backend.call { try await $0.restoreSettingsJson(text: backup, includeSubjects: false, session: nil, token: $1) }
+    }
+
+    func testSettingsImportMirrorsTheCommittedPreferencesToIOS() async throws {
+        let backend = backend()
+        let (model, _) = try accountModel(backend: backend)
+        let backup = try await backend.call { try await $0.exportSettingsJson(session: nil, token: $1) }
+        let changed = backup.replacingOccurrences(of: "\"themeMode\": \"SYSTEM\"", with: "\"themeMode\": \"DARK\"")
+        model.appearance = .light
+        try await model.importSettings(changed, includeSubjects: false, authority: model.settingsRestoreAuthority)
+        let stored = try await backend.call { try await $0.loadSettings(token: $1) }
+        XCTAssertEqual(stored.themeMode, .dark)
+        XCTAssertEqual(model.appearance, .dark)
     }
 
     func testSettingsBackupRoundTripsThroughAFileAndRejectsForeignOrOversizedFiles() async throws {
@@ -796,7 +808,8 @@ final class PocketBackendTests: XCTestCase {
         XCTAssertNil(document.subjects)
         let changed = file.text.replacingOccurrences(of: "\"themeMode\": \"SYSTEM\"", with: "\"themeMode\": \"DARK\"")
         XCTAssertNotEqual(changed, file.text)
-        try await backend.call { try await $0.restoreSettingsJson(text: changed, includeSubjects: false, session: nil, token: $1) }
+        let committed = try await backend.call { try await $0.restoreSettingsJson(text: changed, includeSubjects: false, session: nil, token: $1) }
+        XCTAssertEqual(committed.themeMode, .dark)
         let applied = try await backend.call { try await $0.loadSettings(token: $1) }
         XCTAssertEqual(applied.themeMode, .dark)
 
