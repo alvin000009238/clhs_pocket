@@ -329,10 +329,6 @@ private struct DemoLoginForm: View {
                         .font(PocketFont.display(30, relativeTo: .title))
                         .foregroundStyle(PocketColor.onSurface)
                         .accessibilityAddTraits(.isHeader)
-                    Text("使用校務系統的學號與密碼。")
-                        .font(.body)
-                        .foregroundStyle(PocketColor.onSurfaceVariant)
-
                     PocketCard(padding: 0) {
                         VStack(spacing: 0) {
                             field("person.fill") {
@@ -376,6 +372,7 @@ private struct DemoLoginForm: View {
                         .background(PocketColor.primary, in: .capsule)
                     }
                     .disabled(isWorking)
+                    .buttonStyle(PersonalPressStyle())
                     .accessibilityIdentifier("login-submit")
 
                     Button {
@@ -389,7 +386,7 @@ private struct DemoLoginForm: View {
                     }
                     .accessibilityIdentifier("login-fill-demo")
 
-                    Text("此版本尚未連接校務系統，僅示範帳號可以登入；示範資料全為虛構。")
+                    Text("僅使用虛構示範資料，不會連線到校務系統。")
                         .font(.footnote)
                         .foregroundStyle(PocketColor.onSurfaceVariant)
                         .fixedSize(horizontal: false, vertical: true)
@@ -399,12 +396,15 @@ private struct DemoLoginForm: View {
                 .padding(24)
             }
             .background(PocketColor.background.ignoresSafeArea())
+            .scrollDismissesKeyboard(.interactively)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
+                        .disabled(isWorking)
                 }
             }
         }
+        .interactiveDismissDisabled(isWorking)
     }
 
     private func field(_ icon: String, @ViewBuilder content: () -> some View) -> some View {
@@ -421,6 +421,7 @@ private struct DemoLoginForm: View {
 
     private func submit() {
         guard !isWorking else { return }
+        focus = nil
         isWorking = true
         Task {
             message = await model.signIn(account: account, password: password)

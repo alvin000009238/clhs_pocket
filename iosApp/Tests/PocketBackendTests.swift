@@ -535,6 +535,31 @@ final class PocketBackendTests: XCTestCase {
         }
     }
 
+    func testSettingsBackupPreviewDistinguishesEmptySubjectListFromMissingSubjects() {
+        XCTAssertEqual(ImportPreviewView.subjectFooter(subjectCount: 0, canImportSubjects: true),
+                       "開啟此選項會清除目前登入帳號的所有自訂科目；關閉則保留。")
+        XCTAssertEqual(ImportPreviewView.subjectFooter(subjectCount: nil, canImportSubjects: true),
+                       "備份未包含自訂科目，現有設定會保留。")
+        XCTAssertEqual(ImportPreviewView.subjectFooter(subjectCount: 0, canImportSubjects: false),
+                       "尚未登入，這次保留現有自訂科目。")
+    }
+
+    func testSettingsRestoreWithCorruptDeviceSettingsRequiresResetBeforeRetry() async throws {
+        let backend = backend()
+        let backup = try await backend.call { try await $0.exportSettingsJson(session: nil, token: $1) }
+        let path = "\(FileStoreCompanion.shared.SETTINGS)/app-settings.json"
+        XCTAssertTrue(ProtectedFileStore(root: root).write(path: path, text: "{", modifiedAtEpochMillis: 0).succeeded)
+
+        _ = try await backend.call { try await $0.inspectSettingsJson(text: backup, token: $1) }
+        let failure = await error {
+            try await backend.call { try await $0.restoreSettingsJson(text: backup, includeSubjects: false, session: nil, token: $1) }
+        }
+        XCTAssertTrue(DataSettingsView.requiresSettingsReset(try XCTUnwrap(failure)))
+
+        try await backend.call { try await $0.resetSettings(token: $1) }
+        try await backend.call { try await $0.restoreSettingsJson(text: backup, includeSubjects: false, session: nil, token: $1) }
+    }
+
     func testSettingsBackupRoundTripsThroughAFileAndRejectsForeignOrOversizedFiles() async throws {
         let backend = backend()
         let exported = try await backend.call { try await $0.exportSettingsJson(session: nil, token: $1) }
