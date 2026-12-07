@@ -1295,7 +1295,15 @@ final class PocketShellUITests: XCTestCase {
         launch(onboarded: true, session: "demo")
         XCTAssertTrue(app.buttons["personal-button"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["personal-button"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["settings-通知"].waitForExistence(timeout: 5))
+        let notifications = app.buttons["settings-通知"]
+        XCTAssertTrue(notifications.waitForExistence(timeout: 5))
+        XCTAssertTrue(notifications.label.contains("接收 App 更新與公告推播"))
+        XCTAssertTrue(app.staticTexts["外觀"].exists)
+        XCTAssertTrue(app.staticTexts["啟動與導覽"].exists)
+        let pureBlack = app.switches["pure-black-toggle"]
+        if let appearance = ProcessInfo.processInfo.environment["APPEARANCE"], appearance != "system" {
+            XCTAssertEqual(pureBlack.isEnabled, appearance == "dark")
+        }
         capture("60-personal")
         app.swipeUp()
         capture("61-personal-lower")
@@ -1305,7 +1313,7 @@ final class PocketShellUITests: XCTestCase {
         capture("62-settings-notifications")
         app.navigationBars.buttons.firstMatch.tap()
 
-        open("settings-安靜時段")
+        open("settings-排程暫停時段")
         toggle("pause-enabled")
         XCTAssertTrue(app.staticTexts["開始"].waitForExistence(timeout: 5))
         capture("63-settings-pause")
@@ -1402,11 +1410,13 @@ final class PocketShellUITests: XCTestCase {
         let startOnSchedule = app.switches["start-on-schedule"]
         XCTAssertTrue(startOnSchedule.waitForExistence(timeout: 5))
         reveal(startOnSchedule)
+        XCTAssertTrue(startOnSchedule.label.contains("從主畫面開啟時直接顯示課表"))
         toggle("start-on-schedule")
         capture("70-personal-start-on-schedule")
         XCTAssertFalse(app.buttons["settings-開發者選項"].exists, "developer options stay hidden until unlocked")
         pickProfilePhoto()
 
+        XCTAssertTrue(app.buttons["settings-使用統計"].label.contains("各功能使用次數"))
         open("settings-使用統計")
         let opens = app.descendants(matching: .any)["usage-personal_open"]
         XCTAssertTrue(opens.waitForExistence(timeout: 5))

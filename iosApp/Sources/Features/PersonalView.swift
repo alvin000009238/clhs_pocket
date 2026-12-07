@@ -15,6 +15,8 @@ struct PersonalView: View {
     @State private var choosingPhoto = false
     @State private var photoError: String?
 
+    private var pureBlackAvailable: Bool { (model.appearance.colorScheme ?? colorScheme) == .dark }
+
     var body: some View {
         @Bindable var model = model
         NavigationStack {
@@ -22,57 +24,67 @@ struct PersonalView: View {
                 VStack(alignment: .leading, spacing: PocketMetrics.sectionSpacing) {
                     profileCard
 
-                    section("外觀與啟動") {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Picker("主題", selection: $model.appearance) {
-                                ForEach(PocketAppearance.allCases) { Text($0.title).tag($0) }
-                            }
-                            .modifier(PersonalThemePickerStyle())
-                            .accessibilityIdentifier("appearance-picker")
-                            .sensoryFeedback(.selection, trigger: model.appearance)
-                            Toggle(isOn: $model.pureBlack) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("AMOLED 純黑")
-                                    Text("深色模式使用純黑背景")
-                                        .font(.footnote)
-                                        .foregroundStyle(PocketColor.onSurfaceVariant)
+                    section("外觀") {
+                        VStack(spacing: 0) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                settingLabel("circle.lefthalf.filled", "主題")
+                                    .accessibilityHidden(true)
+                                if typeSize.isAccessibilitySize {
+                                    themePicker.pickerStyle(.menu)
+                                } else {
+                                    themePicker.pickerStyle(.segmented)
                                 }
                             }
-                            .disabled((model.appearance.colorScheme ?? colorScheme) != .dark)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .sensoryFeedback(.selection, trigger: model.appearance)
+                            Toggle(isOn: $model.pureBlack) {
+                                settingLabel("moon.fill", "AMOLED 純黑", subtitle: "深色模式使用純黑背景")
+                                    .opacity(pureBlackAvailable ? 1 : 0.38)
+                            }
+                            .modifier(PersonalSettingsRowInsets())
+                            .disabled(!pureBlackAvailable)
                             .accessibilityIdentifier("pure-black-toggle")
                             .sensoryFeedback(.selection, trigger: model.pureBlack)
-                            Toggle("啟動時開啟課表", isOn: $model.startOnSchedule)
-                                .accessibilityIdentifier("start-on-schedule")
-                                .sensoryFeedback(.selection, trigger: model.startOnSchedule)
                         }
                         .tint(PocketColor.primary)
-                        .padding(12)
+                    }
+
+                    section("啟動與導覽") {
+                        Toggle(isOn: $model.startOnSchedule) {
+                            settingLabel("calendar.day.timeline.left", "啟動時開啟課表", subtitle: "從主畫面開啟時直接顯示課表")
+                        }
+                        .modifier(PersonalSettingsRowInsets())
+                        .tint(PocketColor.primary)
+                        .accessibilityIdentifier("start-on-schedule")
+                        .sensoryFeedback(.selection, trigger: model.startOnSchedule)
                     }
 
                     section("通知與提醒") {
                         VStack(spacing: 0) {
-                            navRow("bell.badge", "通知", model.notificationsEnabled ? "已開啟" : "已關閉") { NotificationSettingsView() }
-                            navRow("moon.zzz", "安靜時段", model.pauseEnabled ? "\(SettingsFormat.time(model.pauseStart)) – \(SettingsFormat.time(model.pauseEnd))" : "未啟用") { BackgroundPauseView() }
+                            navRow("bell.badge", "通知", subtitle: "接收 App 更新與公告推播") { NotificationSettingsView() }
+                            navRow("clock", "排程暫停時段", subtitle: model.pauseEnabled ? "每天 \(SettingsFormat.time(model.pauseStart))–\(SettingsFormat.time(model.pauseEnd))" : "未啟用") { BackgroundPauseView() }
                         }
                     }
 
                     section("首頁資料") {
-                        navRow("cloud.sun", "天氣來源", SettingsFormat.weatherSources.first { $0.id == model.weatherSource }?.title ?? "") { WeatherSourceView() }
+                        navRow("cloud.sun", "天氣來源") { WeatherSourceView() }
                     }
 
                     section("資料與隱私") {
                         VStack(spacing: 0) {
-                            navRow("externaldrive", "資料管理", "") { DataSettingsView() }
-                            navRow("chart.bar", "使用統計", "") { UsageStatisticsView() }
-                            navRow("lock", "App 鎖定", model.appLockEnabled ? "已開啟" : "已關閉") { AppLockSettingsView() }
+                            navRow("externaldrive", "資料管理", subtitle: "設定、首頁配置與自訂科目") { DataSettingsView() }
+                            navRow("chart.bar", "使用統計", subtitle: "各功能使用次數") { UsageStatisticsView() }
+                            navRow("lock", "App 鎖定", subtitle: "開啟 App 時需要驗證") { AppLockSettingsView() }
                         }
                     }
 
                     section("關於") {
                         VStack(spacing: 0) {
-                            navRow("info.circle", "關於", "") { AboutView() }
+                            navRow("info.circle", "關於") { AboutView() }
                             if model.developerEnabled {
-                                navRow("hammer", "開發者選項", "") { DeveloperSettingsView() }
+                                navRow("hammer", "開發者選項") { DeveloperSettingsView() }
                             }
                         }
                     }
@@ -109,38 +121,44 @@ struct PersonalView: View {
         }
     }
 
-    private func navRow(_ icon: String, _ title: String, _ value: String, @ViewBuilder destination: @escaping () -> some View) -> some View {
+    private var themePicker: some View {
+        @Bindable var model = model
+        return Picker("主題", selection: $model.appearance) {
+            ForEach(PocketAppearance.allCases) { Text($0.title).tag($0) }
+        }
+        .accessibilityIdentifier("appearance-picker")
+    }
+
+    private func settingText(_ title: String, subtitle: String? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).foregroundStyle(PocketColor.onSurface)
+            if let subtitle {
+                Text(subtitle).font(.footnote).foregroundStyle(PocketColor.onSurfaceVariant)
+            }
+        }
+        .multilineTextAlignment(.leading)
+    }
+
+    private func settingLabel(_ icon: String, _ title: String, subtitle: String? = nil) -> some View {
+        HStack(spacing: 14) {
+            PocketIconTile(systemImage: icon, size: 40, semantic: true)
+            settingText(title, subtitle: subtitle)
+        }
+    }
+
+    private func navRow(_ icon: String, _ title: String, subtitle: String? = nil, @ViewBuilder destination: @escaping () -> some View) -> some View {
         NavigationLink {
             destination()
         } label: {
             HStack(spacing: 14) {
-                PocketIconTile(systemImage: icon, size: 40, semantic: true)
-                if typeSize.isAccessibilitySize {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title).foregroundStyle(PocketColor.onSurface)
-                        if !value.isEmpty {
-                            Text(value).font(.subheadline).monospacedDigit().foregroundStyle(PocketColor.onSurfaceVariant)
-                        }
-                    }
-                    Spacer(minLength: 8)
-                } else {
-                    Text(title).foregroundStyle(PocketColor.onSurface)
-                    Spacer(minLength: 8)
-                    if !value.isEmpty {
-                        Text(value)
-                            .monospacedDigit()
-                            .foregroundStyle(PocketColor.onSurfaceVariant)
-                            .multilineTextAlignment(.trailing)
-                    }
-                }
+                settingLabel(icon, title, subtitle: subtitle)
+                Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(PocketColor.outline)
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(minHeight: 60)
+            .modifier(PersonalSettingsRowInsets())
             .contentShape(.rect)
         }
         .buttonStyle(PersonalPressStyle())
@@ -333,15 +351,12 @@ struct PersonalView: View {
 
 }
 
-private struct PersonalThemePickerStyle: ViewModifier {
-    @Environment(\.dynamicTypeSize) private var typeSize
-
+private struct PersonalSettingsRowInsets: ViewModifier {
     func body(content: Content) -> some View {
-        if typeSize.isAccessibilitySize {
-            content.pickerStyle(.menu)
-        } else {
-            content.pickerStyle(.segmented)
-        }
+        content
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(minHeight: 60)
     }
 }
 
