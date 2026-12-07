@@ -334,9 +334,9 @@ final class PocketNotificationCenter {
     func withdrawPrivateAlerts() async {
         let announcement = ReminderPlanningKt.ANNOUNCEMENT_NOTIFICATION_ID
         capabilities.revokeAll(except: announcement)
-        async let pending = scheduler.pendingIdentifiers()
-        async let delivered = scheduler.deliveredIdentifiers()
+        let pending = await scheduler.pendingIdentifiers()
         await scheduler.removePending(pending.filter { $0 != announcement })
+        let delivered = await scheduler.deliveredIdentifiers()
         await scheduler.removeDelivered(delivered.filter { $0 != announcement })
     }
 

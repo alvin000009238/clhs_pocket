@@ -26,7 +26,15 @@ private actor FakeScheduler: NotificationScheduling {
     func pendingCourseReminders() async -> [(identifier: String, fireDate: Date)] {
         pending.compactMap { request in request.fireDate.map { (request.identifier, $0) } }
     }
-    func removePending(_ identifiers: [String]) async { pending.removeAll { identifiers.contains($0.identifier) } }
+    private var firingDuringRemoval: String?
+    func fireDuringRemoval(_ identifier: String) { firingDuringRemoval = identifier }
+    func removePending(_ identifiers: [String]) async {
+        if let firingDuringRemoval, identifiers.contains(firingDuringRemoval) {
+            delivered.append(firingDuringRemoval)
+            self.firingDuringRemoval = nil
+        }
+        pending.removeAll { identifiers.contains($0.identifier) }
+    }
     func setDelivered(_ identifiers: [String]) { delivered = identifiers }
     func deliveredIdentifiers() async -> [String] { delivered }
     func removeDelivered(_ identifiers: [String]) async { delivered.removeAll { identifiers.contains($0) } }
@@ -934,6 +942,21 @@ final class PlatformTests: XCTestCase {
         XCTAssertEqual(delivered, [announcement.identifier])
         XCTAssertNotNil(center.capabilities.consume(announcement.capability))
         XCTAssertNil(center.capabilities.consume(token))
+    }
+
+    func testWithdrawingPrivateAlertsAlsoRemovesAReminderThatFiresDuringPendingRemoval() async throws {
+        let scheduler = FakeScheduler()
+        let center = center(scheduler)
+        let reminder = "private-reminder"
+        try await scheduler.add(.init(identifier: reminder, title: "private", body: "", fireDate: lessonTime, capability: ""))
+        await scheduler.fireDuringRemoval(reminder)
+
+        await center.withdrawPrivateAlerts()
+
+        let pending = await scheduler.pendingIdentifiers()
+        let delivered = await scheduler.deliveredIdentifiers()
+        XCTAssertTrue(pending.isEmpty)
+        XCTAssertTrue(delivered.isEmpty)
     }
 
     func testSignOutCleanupRevokesEverything() async throws {
