@@ -31,6 +31,25 @@ struct SettingsForm<Content: View>: View {
     }
 }
 
+struct SettingsOptionLabel: View {
+    let icon: String
+    let title: String
+    var subtitle: String?
+
+    var body: some View {
+        HStack(spacing: 14) {
+            PocketIconTile(systemImage: icon, size: 40, semantic: true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).foregroundStyle(PocketColor.onSurface)
+                if let subtitle {
+                    Text(subtitle).font(.footnote).foregroundStyle(PocketColor.onSurfaceVariant)
+                }
+            }
+            .multilineTextAlignment(.leading)
+        }
+    }
+}
+
 enum PocketNotificationPermission {
     static func isDenied(demo: Bool) async -> Bool {
         #if DEBUG
@@ -168,6 +187,7 @@ struct NotificationSettingsView: View {
 
 struct BackgroundPauseView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var sameTimeRejected = false
 
     private func binding(_ keyPath: ReferenceWritableKeyPath<AppModel, Int>) -> Binding<Date> {
@@ -191,32 +211,48 @@ struct BackgroundPauseView: View {
         )
     }
 
+    @ViewBuilder
+    private func timePicker(_ title: String, icon: String, keyPath: ReferenceWritableKeyPath<AppModel, Int>) -> some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) {
+                SettingsOptionLabel(icon: icon, title: title)
+                    .accessibilityHidden(true)
+                DatePicker(title, selection: binding(keyPath), displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+            }
+        } else {
+            DatePicker(selection: binding(keyPath), displayedComponents: .hourAndMinute) {
+                SettingsOptionLabel(icon: icon, title: title)
+            }
+        }
+    }
+
     var body: some View {
         @Bindable var model = model
-        SettingsForm(title: "安靜時段") {
+        SettingsForm(title: "排程暫停時段") {
             Section {
-                Toggle("啟用安靜時段", isOn: Binding(
+                Toggle(isOn: Binding(
                     get: { model.pauseEnabled },
                     set: {
                         model.pauseEnabled = $0
                         model.platformSettingsChanged()
                     }
-                ))
-                    .accessibilityIdentifier("pause-enabled")
-                    .sensoryFeedback(.selection, trigger: model.pauseEnabled)
+                )) {
+                    SettingsOptionLabel(icon: "battery.100percent", title: "每天暫停背景檢查", subtitle: "讓背景資料檢查在休息時間暫停")
+                }
+                .accessibilityIdentifier("pause-enabled")
+                .sensoryFeedback(.selection, trigger: model.pauseEnabled)
             }
-            if model.pauseEnabled {
-                Section {
-                    DatePicker("開始", selection: binding(\.pauseStart), displayedComponents: .hourAndMinute)
-                    DatePicker("結束", selection: binding(\.pauseEnd), displayedComponents: .hourAndMinute)
-                } footer: {
-                    Text(
-                        sameTimeRejected ? "開始與結束不能是同一時間，已保留原本的設定。"
-                            : model.pauseEnd <= model.pauseStart ? "結束時間早於開始時間，視為跨到隔天。" : ""
-                    )
+            Section {
+                timePicker("開始時間", icon: "clock", keyPath: \.pauseStart)
+                timePicker("結束時間", icon: "alarm", keyPath: \.pauseEnd)
+            } footer: {
+                let range = "\(SettingsFormat.time(model.pauseStart))–\(SettingsFormat.time(model.pauseEnd))"
+                let overnight = model.pauseEnd < model.pauseStart ? "（隔天）" : ""
+                Text(sameTimeRejected ? "開始與結束不能是同一時間，已保留原本的設定。"
+                    : "每天 \(range)\(overnight)，暫停已啟用的成績與學校公告背景檢查，到時段結束後恢復。")
                     .foregroundStyle(sameTimeRejected ? PocketColor.negative : PocketColor.onSurfaceVariant)
                     .accessibilityIdentifier("pause-message")
-                }
             }
         }
     }
@@ -406,31 +442,55 @@ struct DataSettingsView: View {
     var body: some View {
         SettingsForm(title: "資料管理") {
             Section {
-                Button("匯出設定", systemImage: "square.and.arrow.up") {
-                    backupProgress = "正在準備備份…"
-                    Task {
-                        defer { backupProgress = nil }
-                        do {
-                            exported = PocketSettingsFile(text: try await model.exportSettings())
-                            exporting = true
-                        } catch {
-                            show(PocketError(error))
+                VStack(alignment: .leading, spacing: 12) {
+                    PocketIconTile(systemImage: "gearshape", size: 40, semantic: true)
+                    Text("設定、首頁與自訂科目").font(.title3.weight(.semibold))
+                    Text("保存目前配置，或從備份檔還原。")
+                        .font(.subheadline)
+                        .foregroundStyle(PocketColor.onSurfaceVariant)
+                    Button {
+                        backupProgress = "正在準備備份…"
+                        Task {
+                            defer { backupProgress = nil }
+                            do {
+                                exported = PocketSettingsFile(text: try await model.exportSettings())
+                                exporting = true
+                            } catch {
+                                show(PocketError(error))
+                            }
                         }
+                    } label: {
+                        Label("儲存備份", systemImage: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity, minHeight: 36)
                     }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("data-export")
+                    Button {
+                        importing = true
+                    } label: {
+                        Label("從檔案還原", systemImage: "square.and.arrow.down")
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("data-import")
                 }
-                .accessibilityIdentifier("data-export")
-                Button("匯入設定", systemImage: "square.and.arrow.down") { importing = true }
-                .accessibilityIdentifier("data-import")
-                Button("備份範圍", systemImage: "info.circle") { showingBackupScope = true }
-                    .accessibilityIdentifier("data-backup-scope")
+                .padding(.vertical, 12)
+                .tint(PocketColor.primary)
+            }
+            .disabled(busy)
+            Section {
+                Button {
+                    showingBackupScope = true
+                } label: {
+                    SettingsOptionLabel(icon: "info.circle", title: "備份範圍")
+                }
+                .accessibilityIdentifier("data-backup-scope")
                 NavigationLink {
                     SettingsJSONEditorView()
                 } label: {
-                    Label("進階：JSON 編輯", systemImage: "curlybraces")
+                    SettingsOptionLabel(icon: "curlybraces", title: "進階：JSON 編輯")
                 }
                 .accessibilityIdentifier("data-json")
-            } header: {
-                Text("設定備份")
             }
             .disabled(busy)
             if let backupProgress {
@@ -517,7 +577,7 @@ struct DataSettingsView: View {
             NavigationStack {
                 SettingsForm(title: "備份範圍") {
                     Section("包含") {
-                        Text("外觀、啟動與通知偏好、安靜時段、公告提醒、首頁配置，以及目前解鎖帳號的自訂科目。")
+                        Text("外觀、啟動與通知偏好、排程暫停時段、公告提醒、首頁配置，以及目前解鎖帳號的自訂科目。")
                     }
                     Section("不包含") {
                         Text("登入資料、授權碼、App 鎖定、系統權限、桌面小工具設定和個人行程。換裝置後需重新選擇倒數使用的個人行程。")
@@ -772,7 +832,7 @@ struct FontLicensesView: View {
     private static let fonts = [("Huninn 粉圓", "Huninn-OFL"), ("Outfit", "Outfit-OFL")]
 
     var body: some View {
-        SettingsForm(title: "開放原始碼授權") {
+        SettingsForm(title: "開源授權") {
             ForEach(Self.fonts, id: \.1) { name, file in
                 Section {
                     NavigationLink(name) { FontLicenseText(title: name, resource: file) }
@@ -839,7 +899,11 @@ struct AboutView: View {
                         .accessibilityIdentifier("about-developer-message")
                 }
                 Link(destination: Self.sourceCode) {
-                    LabeledContent("原始碼", value: "GitHub").foregroundStyle(PocketColor.onSurface)
+                    LabeledContent {
+                        Text("GitHub").foregroundStyle(PocketColor.onSurfaceVariant)
+                    } label: {
+                        SettingsOptionLabel(icon: "chevron.left.forwardslash.chevron.right", title: "原始碼")
+                    }
                 }
                 .accessibilityIdentifier("about-source")
                 Button {
@@ -851,14 +915,18 @@ struct AboutView: View {
                         feedbackMessage = "暫時無法取得回饋表單，請稍後再試"
                     }
                 } label: {
-                    LabeledContent("意見回饋", value: "Google 表單").foregroundStyle(PocketColor.onSurface)
+                    SettingsOptionLabel(icon: "hand.thumbsup", title: "意見回饋")
                 }
                 .accessibilityIdentifier("about-feedback")
                 if let feedbackMessage {
                     Text(feedbackMessage).font(.footnote).foregroundStyle(PocketColor.negative)
                 }
-                NavigationLink("開放原始碼授權") { FontLicensesView() }
-                    .accessibilityIdentifier("about-licenses")
+                NavigationLink {
+                    FontLicensesView()
+                } label: {
+                    SettingsOptionLabel(icon: "doc.text", title: "開源授權")
+                }
+                .accessibilityIdentifier("about-licenses")
             } footer: {
                 Text(model.live != nil ? "非學校官方 App。登入資訊只保存在這台裝置的鑰匙圈，登出後會一併清除。" : "非學校官方 App。示範資料皆為虛構。")
             }

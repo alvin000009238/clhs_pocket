@@ -147,9 +147,80 @@ struct DeveloperSettingsView: View {
     @State private var clearing = false
     @State private var confirmingClear = false
     @State private var report: String?
+    @State private var showingStorage = false
 
     var body: some View {
         SettingsForm(title: "開發者選項") {
+            Section {
+                Button {
+                    showingStorage = true
+                } label: {
+                    SettingsOptionLabel(icon: "chart.bar", title: "本機資料與儲存空間", subtitle: "查看各項資料大小，並只清除選取的本機資料。")
+                }
+                .accessibilityIdentifier("developer-storage")
+                Menu {
+                    ForEach(PocketPlatformCoordinator.DemoAlert.allCases) { alert in
+                        Button(alert.title) { Task { await PocketPlatformCoordinator.shared.sendDemoAlert(alert) } }
+                    }
+                } label: {
+                    SettingsOptionLabel(icon: "bell", title: "測試通知", subtitle: PlatformSettings.shared.notificationsEnabled ? "傳送模擬通知，確認裝置是否收到。" : "目前無法傳送測試通知")
+                }
+                .disabled(!PlatformSettings.shared.notificationsEnabled)
+                .accessibilityIdentifier("developer-test-alert")
+                Button {
+                    model.replayOnboarding()
+                } label: {
+                    SettingsOptionLabel(icon: "arrow.clockwise", title: "重跑 onboarding", subtitle: "重新進行 onboarding 流程。")
+                }
+            }
+
+            Section {
+                Button {
+                    report = diagnosticReport()
+                } label: {
+                    SettingsOptionLabel(icon: "flask", title: "錯誤診斷包", subtitle: "產生偵錯用診斷文字。")
+                }
+                .accessibilityIdentifier("developer-diagnostics")
+                if let report {
+                    Text(report)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("developer-report")
+                    Button("複製", systemImage: "doc.on.doc") { UIPasteboard.general.string = report }
+                    ShareLink(item: report) { Label("分享", systemImage: "square.and.arrow.up") }
+                }
+            } footer: {
+                Text("不含帳號、密碼、成績或公告內容。")
+            }
+
+            Section {
+                Button("關閉開發者選項", role: .destructive) {
+                    model.developerEnabled = false
+                    dismiss()
+                }
+                .accessibilityIdentifier("developer-disable")
+            }
+        }
+        .sheet(isPresented: $showingStorage) {
+            NavigationStack {
+                storageForm
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("完成") { showingStorage = false }
+                                .disabled(clearing)
+                        }
+                    }
+            }
+            .interactiveDismissDisabled(clearing)
+        }
+        .task {
+            let measured = await LocalDataCategory.measure()
+            if !Task.isCancelled, sizes.isEmpty { sizes = measured }
+        }
+    }
+
+    private var storageForm: some View {
+        SettingsForm(title: "本機資料與儲存空間") {
             Section {
                 ForEach(LocalDataCategory.allCases) { category in
                     Toggle(isOn: Binding(
@@ -186,51 +257,7 @@ struct DeveloperSettingsView: View {
                         .foregroundStyle(PocketColor.negative)
                         .accessibilityIdentifier("storage-error")
                 }
-            } header: {
-                Text("本機資料與儲存空間")
             }
-
-            Section {
-                Button("產生錯誤診斷包", systemImage: "stethoscope") { report = diagnosticReport() }
-                    .accessibilityIdentifier("developer-diagnostics")
-                if let report {
-                    Text(report)
-                        .font(.caption.monospaced())
-                        .textSelection(.enabled)
-                        .accessibilityIdentifier("developer-report")
-                    Button("複製", systemImage: "doc.on.doc") { UIPasteboard.general.string = report }
-                    ShareLink(item: report) { Label("分享", systemImage: "square.and.arrow.up") }
-                }
-            } header: {
-                Text("錯誤診斷包")
-            } footer: {
-                Text("不含帳號、密碼、成績或公告內容。")
-            }
-
-            Section("測試") {
-                Menu {
-                    ForEach(PocketPlatformCoordinator.DemoAlert.allCases) { alert in
-                        Button(alert.title) { Task { await PocketPlatformCoordinator.shared.sendDemoAlert(alert) } }
-                    }
-                } label: {
-                    Label("傳送測試通知", systemImage: "paperplane")
-                }
-                .disabled(!PlatformSettings.shared.notificationsEnabled)
-                .accessibilityIdentifier("developer-test-alert")
-                Button("重跑 onboarding", systemImage: "sparkles") { model.replayOnboarding() }
-            }
-
-            Section {
-                Button("關閉開發者選項", role: .destructive) {
-                    model.developerEnabled = false
-                    dismiss()
-                }
-                .accessibilityIdentifier("developer-disable")
-            }
-        }
-        .task {
-            let measured = await LocalDataCategory.measure()
-            if !Task.isCancelled, sizes.isEmpty { sizes = measured }
         }
     }
 

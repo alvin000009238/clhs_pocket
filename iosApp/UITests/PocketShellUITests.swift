@@ -1314,8 +1314,11 @@ final class PocketShellUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
 
         open("settings-排程暫停時段")
+        XCTAssertTrue(app.staticTexts["開始時間"].exists, "the pause window can be set while paused checks are disabled")
+        XCTAssertTrue(app.staticTexts["結束時間"].exists)
+        capture("63a-settings-pause-off")
         toggle("pause-enabled")
-        XCTAssertTrue(app.staticTexts["開始"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["開始時間"].waitForExistence(timeout: 5))
         capture("63-settings-pause")
         app.navigationBars.buttons.firstMatch.tap()
 
@@ -1353,7 +1356,9 @@ final class PocketShellUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
 
         open("settings-資料管理")
-        app.buttons["data-backup-scope"].tap()
+        XCTAssertTrue(app.staticTexts["設定、首頁與自訂科目"].exists)
+        capture("67e-settings-backup")
+        open("data-backup-scope")
         XCTAssertTrue(app.navigationBars["備份範圍"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "App 鎖定")).firstMatch.exists)
         capture("67d-settings-backup-scope")
@@ -1401,6 +1406,7 @@ final class PocketShellUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         for _ in 0..<3 where !app.staticTexts["訪客模式"].exists { app.swipeDown() }
         XCTAssertTrue(app.staticTexts["訪客模式"].waitForExistence(timeout: 5))
+        capture("68b-personal-guest")
         let login = app.buttons["personal-login"]
         XCTAssertEqual(app.buttons.matching(identifier: "personal-login").count, 1)
         reveal(login)
@@ -1410,6 +1416,23 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["login-submit"].tap()
         XCTAssertTrue(app.staticTexts["示範帳號 DEMO-000"].waitForExistence(timeout: 5))
         capture("69-personal-signed-in-again")
+    }
+
+    func testAppLockRowAtLargestAccessibilityTextSize() {
+        launch(onboarded: true, session: "demo", extra: [
+            "-appLockEnabled", "YES",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
+        ])
+        XCTAssertTrue(app.buttons["personal-button"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["personal-button"].firstMatch.tap()
+        capture("60-personal-axxxxl")
+
+        let appLock = app.buttons["settings-App 鎖定"]
+        reveal(appLock)
+        XCTAssertTrue(appLock.label.contains("開啟 App 時需要驗證"))
+        XCTAssertTrue(appLock.label.contains("已開啟"))
+        XCTAssertLessThan(appLock.frame.height, app.windows.firstMatch.frame.height / 2, "the status must not squeeze the copy into a narrow column")
+        capture("65b-personal-lock-enabled-axxxxl")
     }
 
     func testGeneralSettingsUsageAndDeveloperOptions() {
@@ -1443,6 +1466,8 @@ final class PocketShellUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
 
         open("settings-開發者選項")
+        capture("73a-settings-developer")
+        open("developer-storage")
         let cache = app.switches["storage-cache"]
         XCTAssertTrue(cache.waitForExistence(timeout: 5))
         for category in ["gradeCache", "scheduleCache", "session", "webData"] {
@@ -1461,6 +1486,7 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["storage-error"].exists, "every chosen area was cleared")
         capture("73b-settings-developer-cleared")
         XCTAssertTrue(app.buttons["settings-使用統計"].exists || app.switches["storage-cache"].exists, "clearing caches keeps the demo signed in")
+        app.navigationBars["本機資料與儲存空間"].buttons["完成"].tap()
         let diagnostics = app.buttons["developer-diagnostics"]
         reveal(diagnostics)
         diagnostics.tap()
