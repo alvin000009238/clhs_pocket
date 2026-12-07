@@ -10,8 +10,12 @@ import com.clhs.score.domain.overview.OverviewWidgetConfig
 import com.clhs.score.domain.overview.OverviewWidgetDefinitions
 import com.clhs.score.domain.overview.OverviewWidgetInstance
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -198,6 +202,8 @@ class SettingsBackupService(
         val previousSubjects = if (includeSubjects) cache.loadSubjectOverrides(requireNotNull(expectedSession).studentNo) else null
         val undo = ArrayList<suspend () -> Unit>()
         try {
+            currentCoroutineContext().ensureActive()
+            expectedSession?.let { vault.validateSession(it) }
             if (includeSubjects) {
                 val session = requireNotNull(expectedSession)
                 // The undo is registered before the write: a write that fails after replacing the file
@@ -218,6 +224,8 @@ class SettingsBackupService(
                 }
                 vault.validateSession(session)
             }
+            currentCoroutineContext().ensureActive()
+            expectedSession?.let { vault.validateSession(it) }
             undo += { settings.save(previous) }
             settings.save(
                 previous.copy(
@@ -241,14 +249,18 @@ class SettingsBackupService(
                     remindBeforeClass = document.remindBeforeClass,
                 ),
             )
+            currentCoroutineContext().ensureActive()
+            expectedSession?.let { vault.validateSession(it) }
         } catch (error: Exception) {
             var rollbackFailed = false
-            undo.asReversed().forEach { rollback ->
-                try {
-                    rollback()
-                } catch (failure: Exception) {
-                    rollbackFailed = true
-                    error.addSuppressed(failure)
+            withContext(NonCancellable) {
+                undo.asReversed().forEach { rollback ->
+                    try {
+                        rollback()
+                    } catch (failure: Exception) {
+                        rollbackFailed = true
+                        error.addSuppressed(failure)
+                    }
                 }
             }
             if (error is CancellationException && !rollbackFailed) throw error

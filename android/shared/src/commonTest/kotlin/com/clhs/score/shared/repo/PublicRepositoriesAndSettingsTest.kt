@@ -210,6 +210,11 @@ class PublicRepositoriesAndSettingsTest {
             rig.service.restoreJson(androidBackup, includeSubjects = true, expectedSession = session)
         }
         assertTrue(rig.cache.loadSubjectOverrides("DEMO-001").isEmpty())
+        val previous = rig.settings.load()
+        assertFailsWith<kotlinx.coroutines.CancellationException> {
+            rig.service.restoreJson(androidBackup, includeSubjects = false, expectedSession = session)
+        }
+        assertEquals(previous, rig.settings.load())
     }
 
     @Test

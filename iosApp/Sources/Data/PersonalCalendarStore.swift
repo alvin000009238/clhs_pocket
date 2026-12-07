@@ -126,9 +126,9 @@ final class PersonalCalendarStore {
     private(set) var importedCountdownIds: Set<String> = []
     @ObservationIgnored private let url: URL
 
-    init(url: URL) {
+    init(url: URL, loadImmediately: Bool = true) {
         self.url = url
-        reload()
+        if loadImmediately { reload() }
     }
 
     static func standardURL() -> URL {
@@ -147,6 +147,7 @@ final class PersonalCalendarStore {
             return
         }
         do {
+            try Self.protect(url)
             let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
             let imported = Set(file.importedCountdownIds ?? [])
             guard file.version == Self.version,
@@ -229,14 +230,19 @@ final class PersonalCalendarStore {
                             importedCountdownIds: imported.isEmpty ? nil : imported.sorted())
             let data = try encoder.encode(file)
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            var target = url
-            try target.setResourceValues(values)
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
+            try Self.protect(url)
         } catch {
             throw StoreError.io
         }
+    }
+
+    private static func protect(_ url: URL) throws {
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var target = url
+        try target.setResourceValues(values)
     }
 }
 

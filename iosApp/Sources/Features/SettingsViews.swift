@@ -700,8 +700,8 @@ struct DataSettingsView: View {
                 guard Self.requiresSettingsReset(error) else { return false }
                 show(error)
                 return true
-            }) { includeSubjects in
-                try await model.importSettings(pending.text, includeSubjects: includeSubjects)
+            }) { includeSubjects, authority in
+                try await model.importSettings(pending.text, includeSubjects: includeSubjects, authority: authority)
                 message = "已匯入設定。"
                 settingsDamaged = false
             }
@@ -775,8 +775,8 @@ struct SettingsJSONEditorView: View {
         }
         .task { await load() }
         .sheet(item: $pendingImport) { pending in
-            ImportPreviewView(pending: pending) { includeSubjects in
-                try await model.importSettings(pending.text, includeSubjects: includeSubjects)
+            ImportPreviewView(pending: pending) { includeSubjects, authority in
+                try await model.importSettings(pending.text, includeSubjects: includeSubjects, authority: authority)
                 await load()
                 message = "已套用設定。"
             }
@@ -827,7 +827,7 @@ struct ImportPreviewView: View {
     @Environment(\.dismiss) private var dismiss
     let pending: PendingImport
     var handleFailure: (PocketError) -> Bool = { _ in false }
-    let onConfirm: (Bool) async throws -> Void
+    let onConfirm: (Bool, AppModel.SettingsRestoreAuthority?) async throws -> Void
     @State private var includeSubjects = true
     @State private var restoring = false
     @State private var message: String?
@@ -872,12 +872,14 @@ struct ImportPreviewView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("確認還原") {
+                        let authority = model.settingsRestoreAuthority
+                        let applySubjects = includeSubjects && canApplySubjects
                         restoring = true
                         message = nil
                         Task {
                             defer { restoring = false }
                             do {
-                                try await onConfirm(includeSubjects && canApplySubjects)
+                                try await onConfirm(applySubjects, authority)
                                 dismiss()
                             } catch {
                                 let failure = PocketError(error)

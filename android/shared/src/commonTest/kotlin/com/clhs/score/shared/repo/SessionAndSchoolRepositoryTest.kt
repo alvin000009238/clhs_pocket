@@ -8,6 +8,7 @@ import com.clhs.score.shared.net.FakeHttpTransport
 import com.clhs.score.shared.net.HttpRequest
 import com.clhs.score.shared.net.HttpResponse
 import com.clhs.score.shared.net.SchoolFixtures
+import com.clhs.score.shared.net.header
 import com.clhs.score.shared.net.response
 import com.clhs.score.shared.net.schoolClient
 import kotlinx.coroutines.CancellationException
@@ -38,7 +39,12 @@ class SessionAndSchoolRepositoryTest {
     )
 
     private fun TestScope.rig(handler: (HttpRequest) -> HttpResponse = { response(SchoolFixtures.gradeJson) }): Rig {
-        val transport = FakeHttpTransport(handler)
+        val transport = FakeHttpTransport { request ->
+            if (request.url.endsWith("/ICampus/Home/Index2")) {
+                val student = if (request.header("Cookie")?.contains("ASP.NET_SessionId=two") == true) "DEMO-002" else "DEMO-001"
+                response("""const userInfo = JSON.parse('{"No":"$student"}')""")
+            } else handler(request)
+        }
         val vault = SessionVault(secure, files)
         val cache = PrivateCache(files) { 5_000L }
         return Rig(SchoolRepository(schoolClient(transport), vault, cache), vault, cache, transport)

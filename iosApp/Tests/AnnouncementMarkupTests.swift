@@ -28,6 +28,12 @@ final class AnnouncementMarkupTests: XCTestCase {
         XCTAssertTrue(body.runs.allSatisfy { $0.link == nil })
     }
 
+    func testCleartextLinksRemainPlainText() throws {
+        let body = try XCTUnwrap(AnnouncementMarkup.attributed(html: "<p><a href='http://example.org/'>公告</a></p>"))
+        XCTAssertEqual(String(body.characters), "公告")
+        XCTAssertTrue(body.runs.allSatisfy { $0.link == nil })
+    }
+
     func testListItemsStayTogetherAndParagraphsAreSeparated() throws {
         let html = "<p>注意事項：</p><ul><li>攜帶學生證</li><li>穿著<strong>制服</strong></li></ul>第二行<br>第三行"
         let body = try XCTUnwrap(AnnouncementMarkup.attributed(html: html))

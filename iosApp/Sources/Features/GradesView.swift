@@ -728,7 +728,7 @@ private struct GradeExportSheet: View {
                     if working {
                         ProgressView()
                     } else {
-                        Button("匯出") { Task { await export() } }
+                        Button("匯出") { _ = model.privateExports.run { await export(generation: $0) } }
                             .disabled(selection.isEmpty || file != nil)
                             .accessibilityIdentifier("export-confirm")
                     }
@@ -741,15 +741,19 @@ private struct GradeExportSheet: View {
     }
 
     private func removeFile() {
-        if let file { try? FileManager.default.removeItem(at: file) }
+        if let file {
+            do { try model.privateExports.remove(file) }
+            catch { model.accountError = "無法刪除成績匯出檔，請再試一次。" }
+        }
         file = nil
     }
 
-    private func export() async {
+    private func export(generation: Int) async {
         working = true
         defer { working = false }
         let keys = terms.flatMap { $0.exams.map(\.value) }.filter(selection.contains)
         if let live = model.account { await live.loadReports(examValues: keys) }
+        guard !Task.isCancelled, !model.lock.isLocked else { return }
         let missing = PocketGradeExport.shared.missing(examValues: keys)
         guard missing.count < keys.count else {
             message = "所選考試的成績尚未載入，請稍後再試。"
@@ -758,10 +762,11 @@ private struct GradeExportSheet: View {
         let format = DateFormatter()
         format.dateFormat = "yyyyMMdd_HHmmss"
         removeFile()
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("成績_\(format.string(from: .now)).csv")
         do {
-            try Data(PocketGradeExport.shared.csv(examValues: keys).utf8).write(to: url, options: [.atomic, .completeFileProtection])
-            file = url
+            file = try model.privateExports.write(
+                "成績_\(format.string(from: .now)).csv", generation: generation,
+                data: Data(PocketGradeExport.shared.csv(examValues: keys).utf8)
+            )
             message = missing.isEmpty ? "已匯出 \(keys.count) 次考試。" : "已匯出 \(keys.count - missing.count) 次考試，\(missing.count) 次尚未載入。"
         } catch {
             message = "無法建立匯出檔案，請再試一次。"

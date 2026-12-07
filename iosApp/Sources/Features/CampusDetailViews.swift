@@ -49,7 +49,7 @@ private struct AnnouncementImageView: View {
     let image: PocketAnnouncementImage
 
     private var url: URL? {
-        URL(string: image.url).flatMap { $0.scheme == "https" ? $0 : nil }
+        AnnouncementFeed.httpsURL(image.url)
     }
 
     var body: some View {
@@ -73,7 +73,7 @@ private struct AnnouncementImageView: View {
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     note("外部圖片未自動載入")
-                    if let link = URL(string: image.url), link.scheme == "https" || link.scheme == "http" {
+                    if let link = AnnouncementFeed.httpsURL(image.url) {
                         Button("開啟圖片") { openURL(link) }
                             .buttonStyle(.bordered)
                             .padding([.horizontal, .bottom], 20)
@@ -136,9 +136,6 @@ struct AnnouncementDetailView: View {
             // A bookmark summary without its body is not read yet either.
             .onChange(of: detail != nil && detail?.isSummaryOnly != true, initial: true) { _, loaded in
                 if loaded { model.markAnnouncementRead(id) }
-                if loaded, let title = detail?.title, let entry = PocketSpotlight.announcementEntry(id: id, title: title) {
-                    PocketSpotlight.add(entry)
-                }
             }
     }
 
@@ -163,7 +160,7 @@ struct AnnouncementDetailView: View {
                                 .padding(.vertical, 3)
                         }
                     }
-                    if let external = detail.externalUrl.flatMap(URL.init(string:)) {
+                    if let external = detail.externalUrl.flatMap(AnnouncementFeed.httpsURL) {
                         Button("開啟公告連結", systemImage: "arrow.up.right") { openURL(external) }
                             .buttonStyle(.bordered)
                             .tint(PocketColor.primary)
@@ -172,7 +169,7 @@ struct AnnouncementDetailView: View {
                     if detail.containsTables || richBody != nil || !detail.paragraphs.isEmpty {
                         Divider()
                     }
-                    if detail.containsTables, let original = URL(string: detail.officialUrl) {
+                    if detail.containsTables, let original = AnnouncementFeed.httpsURL(detail.officialUrl) {
                         Button { openURL(original) } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: "info.circle").accessibilityHidden(true)
@@ -225,7 +222,7 @@ struct AnnouncementDetailView: View {
                                     ForEach(Array(detail.attachments.enumerated()), id: \.offset) { index, file in
                                         if index > 0 { PocketRowDivider().padding(.leading, 60) }
                                         Button {
-                                            if let url = URL(string: file.url), url.scheme == "https" || url.scheme == "http" {
+                                            if let url = AnnouncementFeed.httpsURL(file.url) {
                                                 openURL(url)
                                             } else {
                                                 attachmentNotice = true
@@ -329,7 +326,7 @@ struct AnnouncementDetailView: View {
                     .contentTransition(.symbolEffect(.replace))
                     .sensoryFeedback(.impact(weight: .light), trigger: saved)
                     .accessibilityIdentifier("announcement-bookmark")
-                    if let url = URL(string: detail.officialUrl) {
+                    if let url = AnnouncementFeed.httpsURL(detail.officialUrl) {
                         ShareLink(item: url, subject: Text(detail.title),
                                   preview: SharePreview(detail.title, image: Image("PocketLogo"))) {
                             Label("分享公告連結", systemImage: "square.and.arrow.up")
@@ -397,8 +394,8 @@ struct StudentRecordsView: View {
         return ScrollView {
             if records.semesters.isEmpty {
                 PocketPendingView(
-                    isLoading: model.live?.isLoadingPrivate ?? false, title: "紀錄尚未載入", message: model.live?.lastError
-                ) { Task { await model.refreshLiveData(force: true) } }
+                    isLoading: loadingRecords, title: "紀錄尚未載入", message: recordsError
+                ) { Task { await loadRecords() } }
                 .pocketPage()
             } else {
             VStack(alignment: .leading, spacing: PocketMetrics.sectionSpacing) {
@@ -469,7 +466,7 @@ struct StudentRecordsView: View {
         .accessibilityAction(named: Text("重新整理")) {
             Task { await refreshRecords() }
         }
-        .task(id: "\(semester)-\(records.semesters.count)") { await loadRecords() }
+        .task(id: "\(semester)-\(model.lock.generation)") { await loadRecords() }
         .sensoryFeedback(.selection, trigger: semester)
         .sensoryFeedback(.selection, trigger: filter)
         .sheet(isPresented: $showsCategories) {

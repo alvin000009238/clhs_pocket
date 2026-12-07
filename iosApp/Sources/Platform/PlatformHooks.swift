@@ -25,12 +25,11 @@ private struct PocketPlatformHook: ViewModifier {
                 guard let text = activity.userInfo?[PocketSpotlight.linkKey] as? String, let url = URL(string: text) else { return }
                 PocketPlatformCoordinator.shared.handle(url: url)
             }
-            // Siri and Shortcuts answer only while App Lock is off.
-            .onChange(of: model.lock.isEnabled, initial: true) { _, enabled in
-                PocketIntentPrivacy.publish(restricted: enabled)
+            .onChange(of: model.lock.generation, initial: true) { _, _ in
+                PocketPlatformCoordinator.shared.updateSurfacePrivacy(restricted: model.lock.isEnabled || model.lock.isLocked || model.hasPendingCleanup)
             }
             .task(id: SpotlightTrigger(visible: scenePhase == .active && !model.lock.isLocked, calendar: model.calendarItems)) {
-                guard scenePhase == .active, !model.lock.isLocked else { return }
+                guard scenePhase == .active, !model.lock.isLocked, !model.hasPendingCleanup else { return }
                 PocketSpotlight.replace(.screens, with: PocketSpotlight.screens)
                 PocketSpotlight.replace(.calendar, with: PocketSpotlight.calendarEntries(model.calendarItems, now: model.now))
             }
@@ -42,10 +41,11 @@ private struct PocketPlatformHook: ViewModifier {
             .onChange(of: model.lock.isLocked) { PocketPlatformCoordinator.shared.flushPendingLink() }
             .task(id: RefreshTrigger(
                 active: scenePhase == .active, signedIn: model.isSignedIn, schedule: model.live?.scheduleRevision ?? 0,
-                locked: model.lock.isLocked, restored: model.live?.restoreSettled ?? true
+                locked: model.lock.isLocked, cleanupPending: model.hasPendingCleanup, restored: model.live?.restoreSettled ?? true,
+                authorization: model.account?.session?.authorizationId
             )) {
                 // Nothing personal is loaded or published while the lock screen is up.
-                guard !model.lock.isLocked else { return }
+                guard !model.lock.isLocked, !model.hasPendingCleanup else { return }
                 guard scenePhase == .active else {
                     PocketPlatformCoordinator.shared.scheduleBackgroundRefresh()
                     return
@@ -53,7 +53,9 @@ private struct PocketPlatformHook: ViewModifier {
                 // Before the stored session has been read, not being signed in is unknown, not a
                 // sign-out: clearing now would drop delivered alerts and an active「暫停一日」.
                 guard model.isSignedIn || (model.live?.restoreSettled ?? true) else { return }
-                await PocketPlatformCoordinator.shared.sessionChanged(signedIn: model.isSignedIn)
+                await PocketPlatformCoordinator.shared.sessionChanged(
+                    signedIn: model.isSignedIn, authorization: model.account?.session?.authorizationId
+                )
             }
     }
 
@@ -62,7 +64,9 @@ private struct PocketPlatformHook: ViewModifier {
         let signedIn: Bool
         let schedule: Int
         let locked: Bool
+        let cleanupPending: Bool
         let restored: Bool
+        let authorization: String?
     }
 }
 

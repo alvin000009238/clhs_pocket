@@ -317,6 +317,11 @@ final class PocketNotificationCenter {
         mirrorPause(nil)
     }
 
+    func withdrawPrivateAlerts() async {
+        await scheduler.removeAll()
+        capabilities.revokeAll()
+    }
+
     /// Delete-all: unlike a sign-out, no announcement baseline may remain either.
     func forgetAnnouncementBaseline() {
         defaults.removeObject(forKey: Self.seenAnnouncementsKey)

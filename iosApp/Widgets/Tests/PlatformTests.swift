@@ -78,6 +78,10 @@ final class PlatformTests: XCTestCase {
     override func setUp() async throws {
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)
+        let coordinator = PocketPlatformCoordinator.shared
+        let removeSearchIndex = coordinator.removeSearchIndex
+        coordinator.removeSearchIndex = {}
+        addTeardownBlock { @MainActor in coordinator.removeSearchIndex = removeSearchIndex }
     }
 
     private func settings(enabled: Bool = true, pause: Bool = false) -> PlatformNotificationSettings {
@@ -159,11 +163,80 @@ final class PlatformTests: XCTestCase {
         try store.save(json: demoJSON(at: lessonTime), account: "a", generation: 1)
         XCTAssertNotNil(store.load())
         XCTAssertNotNil(store.loadAuthorized())
+        for name in [PocketPlatformID.snapshotFile, PocketPlatformID.snapshotAuthorityFile] {
+            let file = directory.appendingPathComponent(name)
+            XCTAssertEqual(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        }
         try store.clear()
         XCTAssertNil(store.loadData())
         XCTAssertNil(store.loadAuthority(), "the authority goes with the snapshot")
         XCTAssertNoThrow(try store.clear())
         XCTAssertThrowsError(try ScheduleSnapshotStore(directory: nil).save(json: "{}", account: "a", generation: 1))
+    }
+
+    func testSurfacePrivacyHidesEvenAnAuthorizedSnapshot() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: directory.lastPathComponent))
+        defer { defaults.removePersistentDomain(forName: directory.lastPathComponent) }
+        let store = ScheduleSnapshotStore(directory: directory)
+        try store.save(json: demoJSON(at: lessonTime), account: "a", generation: 1)
+        XCTAssertNil(PocketIntentPrivacy.schedule(from: store, defaults: defaults))
+        PocketIntentPrivacy.publish(restricted: false, defaults: defaults)
+        XCTAssertNotNil(PocketIntentPrivacy.schedule(from: store, defaults: defaults))
+        PocketIntentPrivacy.publish(restricted: true, defaults: defaults)
+        XCTAssertNil(PocketIntentPrivacy.schedule(from: store, defaults: defaults))
+    }
+
+    func testResumingCourseRemindersDoesNotLoadSchoolData() async throws {
+        let coordinator = PocketPlatformCoordinator.shared
+        let savedStore = coordinator.store, savedData = coordinator.data, savedLocked = coordinator.isLocked
+        let wasSignedIn = coordinator.isSignedIn
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        coordinator.store = ScheduleSnapshotStore(directory: directory)
+        coordinator.isLocked = { false }
+        coordinator.data = UnavailablePlatformData()
+        await coordinator.sessionChanged(signedIn: true)
+        try coordinator.store.save(json: demoJSON(at: lessonTime), account: "a", generation: 1)
+        let data = RecordingPlatformData()
+        coordinator.data = data
+        let previousPause = coordinator.notifications.coursePausedUntilMillis
+        addTeardownBlock { @MainActor in
+            coordinator.data = UnavailablePlatformData()
+            await coordinator.sessionChanged(signedIn: wasSignedIn)
+            coordinator.notifications.coursePausedUntilMillis = previousPause
+            coordinator.store = savedStore
+            coordinator.data = savedData
+            coordinator.isLocked = savedLocked
+            try? FileManager.default.removeItem(at: directory)
+        }
+        coordinator.notifications.coursePausedUntilMillis = lessonTime.addingTimeInterval(600).epochMillis
+        await coordinator.setCoursePause(false, now: lessonTime)
+        XCTAssertTrue(data.calls.isEmpty)
+        XCTAssertEqual(coordinator.notifications.coursePausedUntilMillis, 0)
+    }
+
+    func testNewAuthorizationDoesNotVouchForPreviousSnapshotWithoutGuestTransition() async throws {
+        let coordinator = PocketPlatformCoordinator.shared
+        let savedStore = coordinator.store, savedData = coordinator.data
+        let wasSignedIn = coordinator.isSignedIn
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        coordinator.store = ScheduleSnapshotStore(directory: directory)
+        coordinator.data = UnavailablePlatformData()
+        addTeardownBlock { @MainActor in
+            await coordinator.sessionChanged(signedIn: wasSignedIn)
+            coordinator.store = savedStore
+            coordinator.data = savedData
+            try? FileManager.default.removeItem(at: directory)
+        }
+        await coordinator.sessionChanged(signedIn: true, authorization: "first")
+        try coordinator.store.save(json: demoJSON(at: lessonTime), account: "a", generation: 1)
+        await coordinator.sessionChanged(signedIn: true, authorization: "second")
+        XCTAssertTrue(coordinator.isSignedIn)
+        XCTAssertNil(coordinator.store.loadAuthorized())
     }
 
     /// The widget shows lessons only while the app's authority vouches for the very snapshot on disk.
@@ -399,8 +472,8 @@ final class PlatformTests: XCTestCase {
         await coordinator.sessionChanged(signedIn: false)
         XCTAssertEqual(UserDefaults.standard.stringArray(forKey: seenKey), ["a"], "sign-out keeps the public baseline")
 
-        try coordinator.store.save(json: demoJSON(at: lessonTime), account: "a", generation: 1)
         await coordinator.sessionChanged(signedIn: true)
+        try coordinator.store.save(json: demoJSON(at: lessonTime), account: "a", generation: 1)
 
         // A read-only directory stands for a snapshot file the system refuses to remove.
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)

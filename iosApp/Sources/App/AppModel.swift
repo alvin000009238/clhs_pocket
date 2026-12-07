@@ -102,6 +102,18 @@ final class AppModel {
     let lock: AppLockController
     /// Personal calendar events, kept on this device only.
     let personalCalendar: PersonalCalendarStore
+    let privateExports: PrivateExports
+    let schoolWebCookies: SchoolWebCookies
+    private let platformCoordinator: PocketPlatformCoordinator
+    private var personalCalendarLoaded = false
+    private var cleanupInProgress = false
+    @ObservationIgnored private var privateDataGeneration: UInt64 = 0
+    @ObservationIgnored private var settingsRestore: Task<Void, Error>?
+    private static let pendingCleanupKey = "privacy.pendingCleanup"
+    private var pendingCleanup: String? {
+        didSet { defaults.set(pendingCleanup, forKey: Self.pendingCleanupKey) }
+    }
+    var hasPendingCleanup: Bool { pendingCleanup != nil }
     /// Message of an account action that failed (for example an incomplete logout cleanup).
     var accountError: String?
 
@@ -116,9 +128,9 @@ final class AppModel {
     /// The school account's data, or nil while the demo is showing. The demo can be entered from
     /// the welcome screen with a real session still stored; it must never read or write that
     /// account's store, so account-scoped state goes through this instead of `live`.
-    var account: LiveDataController? { usesLiveData ? live : nil }
+    var account: LiveDataController? { usesLiveData && !hasPendingCleanup ? live : nil }
     let services = PocketAppServices()
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
     private let fixedClock: PocketClock?
 
     private var storedClock: PocketClock
@@ -428,17 +440,26 @@ final class AppModel {
 
     var notificationsEnabled: Bool { get { platform.notificationsEnabled } set { platform.notificationsEnabled = newValue } }
 
-    init() {
+    init(
+        defaults: UserDefaults = .standard, backend: @MainActor () throws -> PocketBackend = PocketBackend.live,
+        privateExports: PrivateExports = PrivateExports(), schoolWebCookies: SchoolWebCookies = SchoolWebCookies(),
+        platformCoordinator: PocketPlatformCoordinator = .shared, usesDemoData: Bool = PocketLaunch.usesDemoData
+    ) {
+        self.defaults = defaults
+        self.privateExports = privateExports
+        self.schoolWebCookies = schoolWebCookies
+        self.platformCoordinator = platformCoordinator
         // UI tests start every run from a clean install without touching launch-argument overrides.
         PocketLaunch.seal()
-        let lockSetting = AppLockSetting()
+        let lockSetting = AppLockSetting(defaults: defaults)
         if PocketLaunch.resetsLocalState, let domain = Bundle.main.bundleIdentifier {
             defaults.removePersistentDomain(forName: domain)
             lockSetting.set(false)
         }
+        pendingCleanup = defaults.string(forKey: Self.pendingCleanupKey)
         let calendarURL = PersonalCalendarStore.standardURL()
         if PocketLaunch.resetsLocalState { try? FileManager.default.removeItem(at: calendarURL) }
-        personalCalendar = PersonalCalendarStore(url: calendarURL)
+        personalCalendar = PersonalCalendarStore(url: calendarURL, loadImmediately: false)
         hasCompletedOnboarding = defaults.bool(forKey: Key.onboarding)
         let scope = defaults.string(forKey: Key.alertScope) ?? UUID().uuidString
         defaults.set(scope, forKey: Key.alertScope)
@@ -467,46 +488,75 @@ final class AppModel {
         lock = AppLockController(
             isEnabled: lockEnabled, authenticator: PocketLaunch.authenticator(), persist: { lockSetting.set($0) }
         )
-        PocketPlatformCoordinator.shared.unlockGate = AppLockRouteGate(lock: lock).pass
-        PocketPlatformCoordinator.shared.isLocked = { [lock] in lock.isLocked }
+        platformCoordinator.unlockGate = AppLockRouteGate(lock: lock).pass
+        platformCoordinator.isLocked = { [lock] in lock.isLocked }
+        platformCoordinator.isLockEnabled = { [lock] in lock.isEnabled }
         var storageFailure: String?
-        if PocketLaunch.usesDemoData {
+        if usesDemoData {
             live = nil
         } else {
             do {
-                live = LiveDataController(backend: try PocketBackend.live())
+                live = LiveDataController(backend: try backend())
             } catch {
                 // Not a reason to show the demo as if it were the student's data without a word.
                 live = nil
                 storageFailure = "無法開啟 App 的儲存空間，目前只能顯示示範資料。請重新啟動 App；若仍發生，請確認裝置儲存空間。"
             }
         }
+        platformCoordinator.authorizationPrivacyRestricted = { [weak self] in
+            guard let self else { return false }
+            return self.hasPendingCleanup || self.isMixedDemo
+        }
+        platformCoordinator.updateSurfacePrivacy(restricted: lock.isEnabled)
+        lock.invalidatePrivateWork = { [weak self] in
+            self?.privateDataGeneration &+= 1
+            self?.settingsRestore?.cancel()
+        }
         syncSource()
         if defaults.string(forKey: Key.dashboard) == nil { dashboardLayout = PocketDashboard.shared.defaultLayout() }
         syncWidgetLayout()
         if usesLiveData { unreadAnnouncementIds = [] }
         if let live {
+            live.privacyGeneration = { [weak self] in
+                guard let self, self.usesLiveData, !self.lock.isLocked, !self.hasPendingCleanup else { return nil }
+                return self.privateDataGeneration
+            }
+            live.onSessionExpired = { [weak self] in self?.startExpirationCleanup() }
             live.scheduleChoice = .init(
                 yearValue: defaults.string(forKey: Key.scheduleYear) ?? "", classValue: defaults.string(forKey: Key.scheduleClass) ?? ""
             )
-            PocketPlatformCoordinator.shared.data = LivePlatformData(live: live) { [weak self] in self?.usesLiveData ?? false }
+            platformCoordinator.data = LivePlatformData(live: live) { [weak self] in self?.usesLiveData ?? false }
         } else if storageFailure == nil {
-            PocketPlatformCoordinator.shared.data = DemoPlatformData()
+            platformCoordinator.data = DemoPlatformData()
         }
         // With storage unavailable the widget and reminders keep what they have; no demo lessons.
         accountError = storageFailure
         usage.record(.appOpen)
         usage.record(UsageMetric(tab: selectedTab))
-        if PocketLaunch.demoPersonalEvents || PocketLaunch.demoHomeReadFailures {
-            if personalCalendar.events.isEmpty { seedDemoPersonalEvents() }
-            if PocketLaunch.demoHomeReadFailures, let id = personalCalendar.events.first?.id {
-                let dashboard = PocketDashboard.shared
-                if !dashboard.hasCountdown(layout: dashboardLayout, eventId: id) {
-                    dashboardLayout = dashboard.addPersonalCountdown(layout: dashboardLayout, eventId: id)
-                }
+    }
+
+    func prepareUnlockedData() async {
+        guard !lock.isLocked, !cleanupInProgress else { return }
+        let generation = lock.generation
+        if hasPendingCleanup, !(await retryPendingCleanup()) { return }
+        guard !lock.isLocked, lock.generation == generation, !Task.isCancelled else { return }
+        if !personalCalendarLoaded {
+            personalCalendar.reload()
+            personalCalendarLoaded = !personalCalendar.readFailed
+            if personalCalendarLoaded { migrateLegacyCountdowns() }
+            if PocketLaunch.demoPersonalEvents || PocketLaunch.demoHomeReadFailures { prepareDemoEvents() }
+        }
+        await refreshLiveData()
+    }
+
+    private func prepareDemoEvents() {
+        if personalCalendar.events.isEmpty { seedDemoPersonalEvents() }
+        if PocketLaunch.demoHomeReadFailures, let id = personalCalendar.events.first?.id {
+            let dashboard = PocketDashboard.shared
+            if !dashboard.hasCountdown(layout: dashboardLayout, eventId: id) {
+                dashboardLayout = dashboard.addPersonalCountdown(layout: dashboardLayout, eventId: id)
             }
         }
-        migrateLegacyCountdowns()
     }
 
     var sharedWeatherSource: WeatherSource { weatherSource == "cwa" ? .cwa : .openMeteo }
@@ -514,7 +564,7 @@ final class AppModel {
     /// Launch and every return to the foreground: restore the session once, then refresh.
     func refreshLiveData(force: Bool = false) async {
         // Nothing is fetched for the school account while the demo is showing.
-        guard usesLiveData, let live else { return }
+        guard usesLiveData, let live, !lock.isLocked, !hasPendingCleanup else { return }
         if restored {
             await live.refreshPrivate(force: force)
         } else {
@@ -547,11 +597,30 @@ final class AppModel {
     }
 
     /// Completes a login from the school web view. Returns the message to show on failure.
-    func signIn(studentNo: String, cookies: [String: String]) async -> String? {
+    func signIn(studentNo: String, cookies: [HTTPCookie]) async -> String? {
         guard let live else { return "示範模式無法登入校務系統" }
+        guard !lock.isLocked, !cleanupInProgress else { return "請先解鎖並完成資料清理。" }
+        let generation = lock.generation
         do {
+            await cancelSettingsRestore()
+            if hasPendingCleanup, !(await retryPendingCleanup()) {
+                return "資料清理未完成，請再試一次。"
+            }
+            if isMixedDemo { try await clearSession() }
+            if live.session != nil { try await clearSession() }
+            guard !lock.isLocked, lock.generation == generation else { return "請先解鎖 App。" }
             forgetScheduleChoice()
-            try await live.login(studentNo: studentNo, cookies: cookies)
+            try await live.login(studentNo: studentNo, cookies: SchoolWebPolicy.schoolCookies(from: cookies))
+            guard let authorization = live.session?.authorizationId else { return "登入已取消" }
+            guard !lock.isLocked, lock.generation == generation else {
+                try await clearSession()
+                return "登入已取消"
+            }
+            do { try schoolWebCookies.save(cookies, authorization: authorization) }
+            catch {
+                try await clearSession()
+                return "無法安全儲存校務登入資料，請重新登入。"
+            }
             session = .guest
             hasCompletedOnboarding = true
             return nil
@@ -590,7 +659,7 @@ final class AppModel {
             throw PocketError(kind: .storage, message: "無法存取資料儲存空間")
         }
     }
-    var isSignedIn: Bool { session == .demo || live?.session != nil }
+    var isSignedIn: Bool { !hasPendingCleanup && (session == .demo || live?.session != nil) }
     @ObservationIgnored private var restored = false
     /// True while delete-all puts the preferences back; their side effects stay off.
     @ObservationIgnored private var resettingPreferences = false
@@ -786,11 +855,39 @@ final class AppModel {
     }
 
     func enterDemo() {
-        session = .demo
-        hasCompletedOnboarding = true
+        if live == nil {
+            session = .demo
+            hasCompletedOnboarding = true
+        } else {
+            Task { await enterMixedDemo() }
+        }
+    }
+
+    private var isMixedDemo: Bool { session == .demo && live != nil }
+
+    func enterMixedDemo() async {
+        guard !cleanupInProgress, !hasPendingCleanup, !lock.isLocked, !isMixedDemo else { return }
+        let generation = lock.generation
+        markCleanupPending("demo")
+        do {
+            try await clearSession()
+            guard !hasPendingCleanup, !lock.isLocked, lock.generation == generation else { return }
+            platformCoordinator.updateSurfacePrivacy(restricted: true)
+            session = .demo
+            hasCompletedOnboarding = true
+        } catch { }
     }
 
     func continueAsGuest() {
+        if session == .demo {
+            Task {
+                do {
+                    try await clearSession()
+                    hasCompletedOnboarding = true
+                } catch { }
+            }
+            return
+        }
         session = .guest
         hasCompletedOnboarding = true
     }
@@ -806,23 +903,82 @@ final class AppModel {
         Task { try? await clearSession() }
     }
 
+    private func markCleanupPending(_ kind: String) {
+        privateDataGeneration &+= 1
+        pendingCleanup = kind
+        platformCoordinator.updateSurfacePrivacy(restricted: true)
+    }
+
+    private func startExpirationCleanup() -> Task<Void, Never> {
+        if pendingCleanup != "deleteAll" {
+            markCleanupPending("logout")
+        }
+        return Task {
+            try? await clearSession()
+        }
+    }
+
     /// Signs out like 登出 and waits for the account cleanup, so a failure reaches the caller too.
     func clearSession() async throws(PocketError) {
+        guard !cleanupInProgress else { throw PocketError(kind: .cleanupIncomplete, message: "正在清理資料") }
+        if pendingCleanup == "deleteAll" {
+            guard await deleteAllData() else {
+                throw PocketError(kind: .cleanupIncomplete, message: accountError ?? "資料清理未完成")
+            }
+            return
+        }
+        let pending = pendingCleanup
         let wasDemo = session == .demo
+        let keepSchoolAccount = pending == "demo" || (isMixedDemo && pending != "logout")
+        let cleanupKind = keepSchoolAccount ? "demo" : "logout"
+        cleanupInProgress = true
+        defer { cleanupInProgress = false }
+        markCleanupPending(cleanupKind)
         // Leaving the demo keeps the school account's timetable choice; the demo's own choice
         // goes with the session change.
-        if !wasDemo { forgetScheduleChoice() }
+        if !wasDemo, !keepSchoolAccount { forgetScheduleChoice() }
         demoProfilePhoto = nil
         session = .guest
         paths = [:]
         renewAlertScope(persist: true)
-        guard !wasDemo, let live else { return }
-        do {
-            try await live.logout()
-        } catch {
-            let failure = PocketError(error)
+        await cancelSettingsRestore()
+        async let platformCleanup: String? = cleanupFailure("小工具與通知") {
+            try await self.platformCoordinator.endSessionAndClear(deleteAll: false)
+        }
+        async let exportsCleanup: String? = cleanupFailure("匯出檔案") { try await self.privateExports.clear() }
+        var failures: [String] = []
+        if !keepSchoolAccount, let live, let failure = await cleanupFailure("校務帳號與快取", { try await live.logout() }) {
+            failures.append(failure)
+        }
+        failures += await [platformCleanup, exportsCleanup].compactMap { $0 }
+        if !keepSchoolAccount, let failure = await cleanupFailure("校務網頁登入資料", { try self.schoolWebCookies.clear() }) {
+            failures.append(failure)
+        }
+        guard failures.isEmpty else {
+            let failure = PocketError(kind: .cleanupIncomplete, message: failures.joined(separator: "、"))
             accountError = Self.cleanupMessage(failure)
             throw failure
+        }
+        if pendingCleanup == cleanupKind {
+            pendingCleanup = nil
+            platformCoordinator.updateSurfacePrivacy(restricted: lock.isEnabled)
+        } else if hasPendingCleanup {
+            cleanupInProgress = false
+            try await clearSession()
+        }
+    }
+
+    private func cleanupFailure(_ area: String, _ operation: @MainActor () async throws -> Void) async -> String? {
+        do { try await operation(); return nil }
+        catch { return "未能清除\(area)" }
+    }
+
+    private func retryPendingCleanup() async -> Bool {
+        switch pendingCleanup {
+        case "deleteAll": return await deleteAllData()
+        case "logout", "demo":
+            do { try await clearSession(); return true } catch { return false }
+        default: return true
         }
     }
 
@@ -967,15 +1123,47 @@ final class AppModel {
     /// Custom subject names can only be restored into a signed-in school account.
     var canImportSubjects: Bool { usesLiveData && live?.session != nil }
 
-    func importSettings(_ text: String, includeSubjects: Bool) async throws(PocketError) {
+    struct SettingsRestoreAuthority: Equatable {
+        let generation: UInt64
+        let authorization: String?
+        let session: PocketSession
+    }
+
+    var settingsRestoreAuthority: SettingsRestoreAuthority? {
+        guard !lock.isLocked, !hasPendingCleanup else { return nil }
+        return SettingsRestoreAuthority(generation: lock.generation, authorization: account?.session?.authorizationId, session: session)
+    }
+
+    private func cancelSettingsRestore() async {
+        settingsRestore?.cancel()
+        _ = await settingsRestore?.result
+    }
+
+    func importSettings(_ text: String, includeSubjects: Bool, authority: SettingsRestoreAuthority?) async throws(PocketError) {
         guard let backend = transferBackend else { throw PocketError(kind: .storage, message: "無法存取設定儲存空間") }
-        let document = try await backend.call { try await $0.inspectSettingsJson(text: text, token: $1) }
         let session = usesLiveData ? live?.session : nil
+        func validateAuthority() throws(PocketError) {
+            guard let authority, settingsRestoreAuthority == authority, !Task.isCancelled else {
+                throw PocketError(kind: .cancelled, message: "帳號或鎖定狀態已變更，請重新確認還原。")
+            }
+        }
+        try validateAuthority()
+        let document = try await backend.call { try await $0.inspectSettingsJson(text: text, token: $1) }
+        try validateAuthority()
         // A guest backup has no subject list; restoring it into an account keeps the account's names.
         let subjects = includeSubjects && session != nil && document.subjects != nil
-        try await backend.call { try await $0.restoreSettingsJson(text: text, includeSubjects: subjects, session: session, token: $1) }
+        guard settingsRestore == nil else { throw PocketError(kind: .cancelled, message: "正在還原設定") }
+        let restore = Task {
+            try await backend.call { try await $0.restoreSettingsJson(text: text, includeSubjects: subjects, session: session, token: $1) }
+        }
+        settingsRestore = restore
+        defer { settingsRestore = nil }
+        do { try await restore.value } catch { throw PocketError(error) }
+        try validateAuthority()
         await account?.reloadSubjectOverrides()
+        try validateAuthority()
         let restored = try await backend.call { try await $0.loadSettings(token: $1) }
+        try validateAuthority()
         appearance = switch restored.themeMode {
         case .light: .light
         case .dark: .dark
@@ -1008,6 +1196,18 @@ final class AppModel {
     /// surfaced through `accountError`. Preferences and scheduled alerts are reset either way.
     @discardableResult
     func deleteAllData() async -> Bool {
+        guard !cleanupInProgress else { return false }
+        cleanupInProgress = true
+        defer { cleanupInProgress = false }
+        markCleanupPending("deleteAll")
+        await cancelSettingsRestore()
+        async let platformCleanup: String? = cleanupFailure("小工具、通知與搜尋索引") {
+            PlatformSettings.shared.reset()
+            try await self.platformCoordinator.endSessionAndClear()
+        }
+        async let exportsCleanup: String? = cleanupFailure("匯出檔案") {
+            try await self.privateExports.clear()
+        }
         var succeeded = true
         do {
             if let live {
@@ -1025,7 +1225,7 @@ final class AppModel {
         do {
             try personalCalendar.clear()
         } catch {
-            if succeeded { accountError = "無法刪除個人行程，請再試一次。" }
+            accountError = [accountError, "無法刪除個人行程，請再試一次。"].compactMap { $0 }.joined(separator: "\n")
             succeeded = false
         }
         // Returning the preferences to their defaults must not write anything back: no read-state
@@ -1055,12 +1255,17 @@ final class AppModel {
         resettingPreferences = false
         // Pending reminders, the widget snapshot and Live Activities go with the data, and the
         // notification preferences return to off so a later sign-in schedules nothing by itself.
-        PlatformSettings.shared.reset()
-        do {
-            try await PocketPlatformCoordinator.shared.endSessionAndClear()
-        } catch {
-            accountError = "小工具的課表資料未能刪除。請再試一次。"
+        let platformFailures = await [platformCleanup, exportsCleanup].compactMap { $0 }
+        let cookieFailure = await cleanupFailure("校務網頁登入資料") { try self.schoolWebCookies.clear() }
+        let systemCacheFailure = await cleanupFailure("系統快取") { try LocalDataCategory.clearSystemCaches() }
+        let remainingFailures = platformFailures + [cookieFailure, systemCacheFailure].compactMap { $0 }
+        if !remainingFailures.isEmpty {
+            accountError = ([accountError].compactMap { $0 } + remainingFailures).joined(separator: "。")
             succeeded = false
+        }
+        if succeeded {
+            pendingCleanup = nil
+            platformCoordinator.updateSurfacePrivacy(restricted: lock.isEnabled)
         }
         return succeeded
     }

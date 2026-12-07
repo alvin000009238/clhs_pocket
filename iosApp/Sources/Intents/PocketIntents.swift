@@ -5,6 +5,7 @@ import SwiftUI
 // other intent just opens the app, where the lock and the sign-in gate still apply.
 
 struct NextLessonIntent: AppIntent {
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
     static let title: LocalizedStringResource = "下一節課"
     static let description = IntentDescription("從課表回答下一節是什麼課。")
 
@@ -16,6 +17,7 @@ struct NextLessonIntent: AppIntent {
 }
 
 struct TodayScheduleIntent: AppIntent {
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
     static let title: LocalizedStringResource = "今天的課表"
     static let description = IntentDescription("列出今天的課。")
 

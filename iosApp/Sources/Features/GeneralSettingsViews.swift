@@ -285,7 +285,7 @@ struct DeveloperSettingsView: View {
         }
         if chosen.contains(.session) {
             // Leaving the demo comes first; the school account kept behind it is then signed out too.
-            for _ in 0..<2 where model.isSignedIn {
+            for _ in 0..<2 where model.isSignedIn || model.hasPendingCleanup {
                 do { try await model.clearSession() } catch { failures.append(error.message); break }
             }
         }

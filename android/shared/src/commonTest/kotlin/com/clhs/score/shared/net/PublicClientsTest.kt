@@ -164,6 +164,7 @@ class PublicClientsTest {
     fun unsafeUrlsAndUnavailableDetailsAreRejected() {
         assertNull(PublicAnnouncementParser.safeWebUrl("javascript:alert(1)"))
         assertNull(PublicAnnouncementParser.safeWebUrl("file:///etc/passwd"))
+        assertNull(PublicAnnouncementParser.safeWebUrl("http://example.org/"))
         assertNull(PublicAnnouncementParser.safeWebUrl("https://user@example.org/"))
         assertEquals("https://www.clhs.tyc.edu.tw/a/b", PublicAnnouncementParser.safeWebUrl("/a/b"))
         assertFailsWith<PublicDataException> { PublicAnnouncementParser.parseDetail("""[{"rcode":404}]""", "1") }
