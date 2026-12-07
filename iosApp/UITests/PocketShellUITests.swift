@@ -494,6 +494,12 @@ final class PocketShellUITests: XCTestCase {
         let shareAction = app.descendants(matching: .any).matching(
             NSPredicate(format: "label IN %@", ["Copy", "Copy Image", "拷貝", "AirDrop", "Save Image", "儲存影像"])
         ).firstMatch
+        if !shareAction.exists {
+            let more = app.descendants(matching: .any).matching(
+                NSPredicate(format: "label IN %@", ["View More", "查看更多"])
+            ).firstMatch
+            if more.waitForExistence(timeout: 5) { more.tap() }
+        }
         XCTAssertTrue(shareAction.waitForExistence(timeout: 10), "the system share sheet offers actions for the exported image")
     }
 
