@@ -254,7 +254,7 @@ struct HomeView: View {
     private func editControls(_ widget: PocketWidget, widgets: [PocketWidget]) -> some View {
         ZStack(alignment: .topLeading) {
                 ZStack {
-                    WidgetView(widget: widget, columns: columns)
+                    WidgetView(widget: widget, columns: columns, editing: true)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                         .modifier(HomeCardJiggle(enabled: !reduceMotion && drag?.id != widget.id))
@@ -748,8 +748,10 @@ struct DashboardGrid: Layout {
 private struct WidgetView: View {
     @Environment(AppModel.self) private var model
     @State private var demoSchedule = PocketLaunch.demoHomeSchedule
+    @State private var demoReadFailed = PocketLaunch.demoHomeReadFailures
     let widget: PocketWidget
     let columns: Int
+    var editing = false
 
     private var isWide: Bool { widget.columns >= 4 }
     private var isShort: Bool { widget.rows == 1 }
@@ -777,7 +779,24 @@ private struct WidgetView: View {
                     MetricPlaceholder(title: widget.title, failure: "暫時無法取得車位資訊", short: isShort)
                 }
             case "countdown":
-                CountdownCard(countdown: widget.countdown, wide: isWide, short: isShort)
+                if (model.personalCalendar.readFailed || demoReadFailed), model.isPersonalCountdown(widget.id) {
+                    HomeSurface(shape: HomeShape.metric, fill: PocketColor.surfaceLow, padding: 12) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("個人行程暫時無法讀取")
+                                .font(.footnote)
+                                .foregroundStyle(PocketColor.onSurfaceVariant)
+                            if !editing {
+                                Button("重試") {
+                                    model.personalCalendar.reload()
+                                    demoReadFailed = false
+                                }
+                                .accessibilityIdentifier("home-retry-personal-event")
+                            }
+                        }
+                    }
+                } else {
+                    CountdownCard(countdown: widget.countdown, wide: isWide, short: isShort)
+                }
             case "alerts":
                 HomeSection(title: widget.title) {
                     if widget.needsSignIn {
@@ -814,6 +833,15 @@ private struct WidgetView: View {
                 }
             case "announcements":
                 HomeSection(title: widget.title) {
+                    if model.account?.bookmarksReadFailed == true || demoReadFailed {
+                        if !editing {
+                            Button("收藏讀取失敗，重試") {
+                                model.account?.syncBookmarks(model.bookmarkedAnnouncementIds)
+                                demoReadFailed = false
+                            }
+                            .accessibilityIdentifier("home-retry-favorites")
+                        }
+                    }
                     if widget.announcements.isEmpty, model.live?.isLoadingPublic == true {
                         HomeListSkeleton(label: "正在載入公告")
                     } else if widget.announcements.isEmpty {
@@ -830,6 +858,7 @@ private struct WidgetView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("widget-\(widget.type)")
     }
 
@@ -858,7 +887,6 @@ private struct WidgetView: View {
                             Task { await live.loadSchedule(classValue: choice.classValue, yearValue: choice.yearValue) }
                         }
                         demoSchedule = nil
-        .accessibilityElement(children: .contain)
                     }
                     .labelStyle(.iconOnly)
                     .frame(minWidth: 44, minHeight: 44)

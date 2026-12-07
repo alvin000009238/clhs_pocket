@@ -281,6 +281,21 @@ final class PocketBackendTests: XCTestCase {
         XCTAssertNotNil(controller.lastError)
     }
 
+    func testRetryingBookmarkReadClearsTheFailureAfterStorageRecovers() async throws {
+        let file = root.appendingPathComponent("settings/announcement-bookmarks.json")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data([0xff]).write(to: file)
+        let controller = LiveDataController(backend: backend())
+        controller.syncBookmarks([])
+        await controller.bookmarksSettled()
+        XCTAssertTrue(controller.bookmarksReadFailed)
+
+        try FileManager.default.removeItem(at: file)
+        controller.syncBookmarks([])
+        await controller.bookmarksSettled()
+        XCTAssertFalse(controller.bookmarksReadFailed)
+    }
+
     func testDeleteAllStopsPublicRequestsStillOnTheWireFromWritingAnythingBack() async throws {
         let list = #"[{"pageNum":0,"totalPages":1},{"newsId":"n1","title":"校慶公告","time":"2026/11/18","attr_name":"一般","name":"教務處","top":"0","content_type":"content"}]"#
         // The first announcement request is held back until the test lets it answer.

@@ -43,6 +43,7 @@ final class LiveDataController {
     private(set) var isLoadingPrivate = false
     private(set) var calendarPending = true
     private(set) var calendarError: String?
+    private(set) var bookmarksReadFailed = false
     /// Whose data `refreshPrivate` is loading, so a new account never waits behind the previous one.
     @ObservationIgnored private var loadingAuthorization: String?
     @ObservationIgnored private var accountWork: Task<Void, Never>?
@@ -96,8 +97,10 @@ final class LiveDataController {
             await earlier?.value
             guard isCurrentPublic(epoch) else { return }
             let live = PocketLive.shared
+            var readFailed = true
             do {
                 var stored = try await backend.call { try await $0.bookmarkedAnnouncements(token: $1) }
+                readFailed = false
                 let known = Set(stored.map(\.id))
                 let listed = live.listedAnnouncements
                 let changes = stored.filter { !ids.contains($0.id) } + listed.filter { ids.contains($0.id) && !known.contains($0.id) }
@@ -105,12 +108,18 @@ final class LiveDataController {
                     guard isCurrentPublic(epoch) else { return }
                     _ = try await backend.call { try await $0.toggleAnnouncementBookmark(announcement: item, token: $1) }
                 }
-                if !changes.isEmpty { stored = try await backend.call { try await $0.bookmarkedAnnouncements(token: $1) } }
+                if !changes.isEmpty {
+                    readFailed = true
+                    stored = try await backend.call { try await $0.bookmarkedAnnouncements(token: $1) }
+                    readFailed = false
+                }
                 guard isCurrentPublic(epoch) else { return }
                 live.savedAnnouncements = stored
             } catch {
                 // The bookmark itself is kept by the app; only the offline copy is missing.
             }
+            guard isCurrentPublic(epoch) else { return }
+            bookmarksReadFailed = readFailed
             publish()
         }
     }
@@ -288,6 +297,7 @@ final class LiveDataController {
     private func revokePublicWork() async {
         publicEpoch += 1
         bookmarkIds = []
+        bookmarksReadFailed = false
         let pending = [publicWork, announcementWork, bookmarkSync].compactMap { $0 }
         publicWork = nil
         announcementWork = nil

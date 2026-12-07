@@ -495,7 +495,15 @@ final class AppModel {
         accountError = storageFailure
         usage.record(.appOpen)
         usage.record(UsageMetric(tab: selectedTab))
-        if PocketLaunch.demoPersonalEvents, personalCalendar.events.isEmpty { seedDemoPersonalEvents() }
+        if PocketLaunch.demoPersonalEvents || PocketLaunch.demoHomeReadFailures {
+            if personalCalendar.events.isEmpty { seedDemoPersonalEvents() }
+            if PocketLaunch.demoHomeReadFailures, let id = personalCalendar.events.first?.id {
+                let dashboard = PocketDashboard.shared
+                if !dashboard.hasCountdown(layout: dashboardLayout, eventId: id) {
+                    dashboardLayout = dashboard.addPersonalCountdown(layout: dashboardLayout, eventId: id)
+                }
+            }
+        }
         migrateLegacyCountdowns()
     }
 
@@ -600,6 +608,11 @@ final class AppModel {
         nextWeekRequestedFor = week
         let choice = live.scheduleChoice
         Task { await live.loadSchedule(classValue: choice.classValue, yearValue: choice.yearValue) }
+    }
+
+    func isPersonalCountdown(_ id: String) -> Bool {
+        PocketDashboard.shared.instances(layout: dashboardDraft ?? dashboardLayout)
+            .first(where: { $0.id == id })?.config() is OverviewWidgetConfigPersonalEvent
     }
 
     func widgets(columns: Int) -> [PocketWidget] {

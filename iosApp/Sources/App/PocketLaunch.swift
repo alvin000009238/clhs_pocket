@@ -23,6 +23,7 @@ enum PocketLaunch {
     /// Demo personal calendar events for screenshots and UI tests.
     static var demoPersonalEvents: Bool { usesDemoData && defaults.bool(forKey: "demoPersonalEvents") }
     static var demoHomeSchedule: String? { usesDemoData ? defaults.string(forKey: "demoHomeSchedule") : nil }
+    static var demoHomeReadFailures: Bool { usesDemoData && defaults.bool(forKey: "demoHomeReadFailures") }
     /// `-dataMode demo`: deterministic fixtures instead of the school and public services.
     static var usesDemoData: Bool { defaults.string(forKey: "dataMode") == "demo" }
     /// `-demoClock 2026-11-18T10:35` pins time.
@@ -44,6 +45,7 @@ enum PocketLaunch {
     static var usesDemoData: Bool { false }
     static var demoPersonalEvents: Bool { false }
     static var demoHomeSchedule: String? { nil }
+    static var demoHomeReadFailures: Bool { false }
     static var demoClock: String? { nil }
     static var initialTab: String? { nil }
     static func authenticator() -> DeviceAuthenticating { SystemDeviceAuthenticator() }
