@@ -198,27 +198,26 @@ struct HomeView: View {
         case .began:
             guard let frame = widgetFrames[widget.id],
                   let index = widgets.firstIndex(where: { $0.id == widget.id }) else { return }
-            let slots = widgets.compactMap { widgetFrames[$0.id]?.center }
-            guard slots.count == widgets.count else { return }
             drag = HomeWidgetDrag(
-                id: widget.id, slots: slots, index: index, initialScroll: scrollOffset,
+                id: widget.id, order: widgets.map(\.id), index: index,
                 start: frame.center, startPointer: pointer, pointer: pointer, windowPoint: windowPoint
             )
-        case .changed:
+        case .changed, .ended:
             guard drag?.id == widget.id else { return }
             drag?.pointer = pointer
             drag?.windowPoint = windowPoint
             reorderDraggedWidget()
-        case .ended, .cancelled, .failed:
+            if state == .ended { drag = nil }
+        case .cancelled, .failed:
             if drag?.id == widget.id { drag = nil }
         default: break
         }
     }
 
     private func reorderDraggedWidget() {
-        guard let activeDrag = drag,
-              let target = activeDrag.target(at: scrollOffset) else { return }
-        drag?.index = target
+        guard var activeDrag = drag,
+              let target = activeDrag.reorder(in: widgetFrames, scrollOffset: scrollOffset) else { return }
+        drag = activeDrag
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
             model.editDashboard { $0.move(layout: $1, id: activeDrag.id, index: Int32(target)) }
         }
@@ -463,25 +462,35 @@ private struct HomeScrollAnchor: UIViewRepresentable {
     func updateUIView(_ view: UIView, context: Context) {}
 }
 
-private struct HomeWidgetDrag {
+struct HomeWidgetDrag {
     let id: String
-    let slots: [CGPoint]
+    var order: [String]
     var index: Int
-    let initialScroll: CGFloat
     let start: CGPoint
     let startPointer: CGPoint
     var pointer: CGPoint
     var windowPoint: CGPoint
 
+    var lastMove: CGPoint?
     var center: CGPoint {
         CGPoint(x: start.x + pointer.x - startPointer.x, y: start.y + pointer.y - startPointer.y)
     }
 
-    func target(at scrollOffset: CGFloat) -> Int? {
-        let y = center.y + scrollOffset - initialScroll
-        func distance(_ slot: CGPoint) -> CGFloat { hypot(center.x - slot.x, y - slot.y) }
-        guard let nearest = slots.indices.min(by: { distance(slots[$0]) < distance(slots[$1]) }),
-              nearest != index, distance(slots[nearest]) + 16 < distance(slots[index]) else { return nil }
+    mutating func reorder(in frames: [String: CGRect], scrollOffset: CGFloat) -> Int? {
+        let center = center
+        let contentCenter = CGPoint(x: center.x, y: center.y + scrollOffset)
+        if let lastMove, hypot(lastMove.x - contentCenter.x, lastMove.y - contentCenter.y) < 16 { return nil }
+        guard let currentFrame = frames[id] else { return nil }
+        func distance(_ frame: CGRect) -> CGFloat { hypot(center.x - frame.midX, center.y - frame.midY) }
+        let candidates = order.enumerated().compactMap { index, id in
+            frames[id].map { (index: index, distance: distance($0)) }
+        }
+        guard let target = candidates.min(by: { $0.distance < $1.distance }),
+              target.index != index, target.distance + 16 < distance(currentFrame) else { return nil }
+        let nearest = target.index
+        order.insert(order.remove(at: index), at: nearest)
+        index = nearest
+        lastMove = contentCenter
         return nearest
     }
 }
