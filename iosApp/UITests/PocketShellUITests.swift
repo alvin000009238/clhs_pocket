@@ -525,6 +525,31 @@ final class PocketShellUITests: XCTestCase {
         capture("26-home-reordered")
     }
 
+    func testHomeEditingDragScrollsAtTheBottomEdge() {
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+        defer { XCUIDevice.shared.orientation = .portrait }
+        launch(onboarded: true, session: "demo")
+        let greeting = app.descendants(matching: .any)["home-greeting"].firstMatch
+        XCTAssertTrue(greeting.waitForExistence(timeout: 15))
+        reveal(greeting)
+        greeting.press(forDuration: 0.9)
+        XCTAssertTrue(app.buttons["home-edit-done"].waitForExistence(timeout: 5))
+        let cards = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'home-edit-widget-'")
+        )
+        let schedule = cards["home-edit-widget-schedule"].firstMatch
+        let announcements = cards["home-edit-widget-announcements"].firstMatch
+        XCTAssertTrue(schedule.waitForExistence(timeout: 5))
+        reveal(schedule)
+        let initialGreetingY = greeting.frame.midY
+        let edge = app.scrollViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.97))
+        schedule.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.8, thenDragTo: edge, withVelocity: .fast, thenHoldForDuration: 2.5)
+        XCTAssertTrue(waitUntil { greeting.frame.midY < initialGreetingY - 40 }, "holding at the edge scrolls the grid")
+        XCTAssertGreaterThan(schedule.frame.midY, announcements.frame.midY, "the widget moves past neighbours while held at the edge")
+        capture("home-edge-reordered")
+    }
+
     /// Xcode's accessibility audit on the four root screens: every element needs a description
     /// VoiceOver can read, and controls need a usable hit region.
     func testRootScreensPassTheAccessibilityAudit() throws {

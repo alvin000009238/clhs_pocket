@@ -12,6 +12,10 @@ struct HomeView: View {
     @State private var editing: PocketWidget?
     @State private var isEditingInPlace = false
     @State private var dropTarget: String?
+    @State private var widgetFrames: [String: CGRect] = [:]
+    @State private var drag: HomeWidgetDrag?
+    @State private var scrollOffset: CGFloat = 0
+    @State private var scrollAnchor = HomeScrollAnchor.Reference()
     @State private var refreshes = 0
     @State private var dateHeaderVisible = true
     @State private var homeScroll = ScrollPosition(edge: .top)
@@ -52,28 +56,11 @@ struct HomeView: View {
                 }
                 DashboardGrid(columns: columns) {
                     ForEach(widgets) { widget in
-                        dashboardCard(widget, widgets: widgets)
-                            .overlay {
-                                if dropTarget == widget.id {
-                                    RoundedRectangle(cornerRadius: HomeShape.radius, style: .continuous)
-                                        .strokeBorder(PocketColor.primary, lineWidth: 3)
-                                }
-                            }
-                            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: HomeShape.radius, style: .continuous))
-                            .dashboardPlacement(widget)
-                            .dropDestination(for: String.self) { ids, _ in
-                                // The drop ends the drag even if no exit callback follows it.
-                                dropTarget = nil
-                                guard let id = ids.first, id != widget.id,
-                                      widgets.contains(where: { $0.id == id }),
-                                      let target = widgets.firstIndex(where: { $0.id == widget.id }) else { return false }
-                                withAnimation(reduceMotion ? nil : .snappy) {
-                                    model.editDashboard { $0.move(layout: $1, id: id, index: Int32(target)) }
-                                }
-                                return true
-                            } isTargeted: { targeted in
-                                if targeted { dropTarget = widget.id } else if dropTarget == widget.id { dropTarget = nil }
-                            }
+                        if isEditingInPlace {
+                            editableCard(widget, widgets: widgets)
+                        } else {
+                            restingCard(widget, widgets: widgets)
+                        }
                     }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -81,8 +68,23 @@ struct HomeView: View {
             }
             .animation(reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.3), value: showsAlerts)
             .pocketPage()
+            .background { HomeScrollAnchor(reference: scrollAnchor).allowsHitTesting(false) }
         }
+        .coordinateSpace(.named("home-viewport"))
         .scrollPosition($homeScroll)
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            geometry.contentOffset.y + geometry.contentInsets.top
+        } action: { _, offset in
+            scrollOffset = offset
+            reorderDraggedWidget()
+        }
+        .task(id: drag?.id) {
+            guard drag != nil else { return }
+            await scrollWhileDragging()
+        }
+        .onChange(of: isEditingInPlace) { _, editing in
+            if !editing { drag = nil }
+        }
         .onChange(of: model.homeReselection) {
             withAnimation(reduceMotion ? nil : .smooth) { homeScroll.scrollTo(edge: .top) }
         }
@@ -138,14 +140,113 @@ struct HomeView: View {
         }
     }
 
+    private func restingCard(_ widget: PocketWidget, widgets: [PocketWidget]) -> some View {
+        WidgetView(widget: widget, columns: columns)
+            .contextMenu { menu(for: widget) }
+            .draggable(widget.id)
+            .overlay {
+                if dropTarget == widget.id {
+                    RoundedRectangle(cornerRadius: HomeShape.radius, style: .continuous)
+                        .strokeBorder(PocketColor.primary, lineWidth: 3)
+                }
+            }
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: HomeShape.radius, style: .continuous))
+            .dashboardPlacement(widget)
+            .dropDestination(for: String.self) { ids, _ in
+                dropTarget = nil
+                guard let id = ids.first, id != widget.id,
+                      let moving = widgets.first(where: { $0.id == id }),
+                      let target = widgets.firstIndex(where: { $0.id == widget.id }) else { return false }
+                move(moving, to: target)
+                return true
+            } isTargeted: { targeted in
+                if targeted { dropTarget = widget.id } else if dropTarget == widget.id { dropTarget = nil }
+            }
+    }
+
+    private func editableCard(_ widget: PocketWidget, widgets: [PocketWidget]) -> some View {
+        let activeDrag = drag.flatMap { $0.id == widget.id ? $0 : nil }
+        let frame = widgetFrames[widget.id] ?? .zero
+        return ZStack {
+            editControls(widget, widgets: widgets)
+                .offset(
+                    x: activeDrag.map { $0.center.x - frame.midX } ?? 0,
+                    y: activeDrag.map { $0.center.y - frame.midY } ?? 0
+                )
+        }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("home-viewport")) } action: {
+                widgetFrames[widget.id] = $0
+            }
+            .zIndex(activeDrag == nil ? 0 : 1)
+            .dashboardPlacement(widget)
+    }
+
+    private func handleDrag(_ state: UIGestureRecognizer.State, at pointer: CGPoint, windowPoint: CGPoint, widget: PocketWidget, widgets: [PocketWidget]) {
+        switch state {
+        case .began:
+            guard let frame = widgetFrames[widget.id],
+                  let index = widgets.firstIndex(where: { $0.id == widget.id }) else { return }
+            let slots = widgets.compactMap { widgetFrames[$0.id]?.center }
+            guard slots.count == widgets.count else { return }
+            drag = HomeWidgetDrag(
+                id: widget.id, slots: slots, index: index, initialScroll: scrollOffset,
+                start: frame.center, startPointer: pointer, pointer: pointer, windowPoint: windowPoint
+            )
+        case .changed:
+            guard drag?.id == widget.id else { return }
+            drag?.pointer = pointer
+            drag?.windowPoint = windowPoint
+            reorderDraggedWidget()
+        case .ended, .cancelled, .failed:
+            if drag?.id == widget.id { drag = nil }
+        default: break
+        }
+    }
+
+    private func reorderDraggedWidget() {
+        guard let activeDrag = drag,
+              let target = activeDrag.target(at: scrollOffset) else { return }
+        drag?.index = target
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
+            model.editDashboard { $0.move(layout: $1, id: activeDrag.id, index: Int32(target)) }
+        }
+    }
+
+    private func scrollWhileDragging() async {
+        let clock = ContinuousClock()
+        var previous = clock.now
+        while !Task.isCancelled, let drag {
+            let now = clock.now
+            let elapsed = previous.duration(to: now).components
+            previous = now
+            let seconds = min(0.05, Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18)
+            if let scroll = scrollAnchor.scrollView, let window = scroll.window {
+                let edge: CGFloat = 64
+                let point = scroll.convert(drag.windowPoint, from: window)
+                let viewport = scroll.bounds.inset(by: scroll.adjustedContentInset)
+                let topPressure = max(0, viewport.minY + edge - point.y)
+                let bottomPressure = max(0, point.y - viewport.maxY + edge)
+                let pressure = max(-1, min(1, (bottomPressure - topPressure) / edge))
+                let top = -scroll.adjustedContentInset.top
+                let bottom = max(top, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+                let offset = max(top, min(bottom, scroll.contentOffset.y + pressure * 640 * seconds))
+                if pressure != 0, offset != scroll.contentOffset.y {
+                    scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: offset), animated: false)
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+    }
+
     @ViewBuilder
-    private func dashboardCard(_ widget: PocketWidget, widgets: [PocketWidget]) -> some View {
-        if isEditingInPlace {
-            ZStack(alignment: .topLeading) {
-                WidgetView(widget: widget, columns: columns)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                    .modifier(HomeCardJiggle(enabled: !reduceMotion))
+    private func editControls(_ widget: PocketWidget, widgets: [PocketWidget]) -> some View {
+        ZStack(alignment: .topLeading) {
+                ZStack {
+                    WidgetView(widget: widget, columns: columns)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .modifier(HomeCardJiggle(enabled: !reduceMotion && drag?.id != widget.id))
+                }
                     .overlay {
                         Color.clear
                             .contentShape(Rectangle())
@@ -162,7 +263,9 @@ struct HomeView: View {
                                     }
                                 }
                             }
-                            .draggable(widget.id)
+                            .gesture(HomeWidgetPress { state, point, windowPoint in
+                                handleDrag(state, at: point, windowPoint: windowPoint, widget: widget, widgets: widgets)
+                            })
                     }
                 Button {
                     withAnimation(reduceMotion ? nil : .snappy) {
@@ -180,11 +283,6 @@ struct HomeView: View {
                 .accessibilityLabel("移除\(widget.title)")
                 .accessibilityIdentifier("home-remove-widget-\(widget.type)")
                 .offset(x: -8, y: -16)
-            }
-        } else {
-            WidgetView(widget: widget, columns: columns)
-                .contextMenu { menu(for: widget) }
-                .draggable(widget.id)
         }
     }
 
@@ -324,6 +422,75 @@ struct HomeView: View {
         model.live?.isLoadingPublic == true || model.live?.isLoadingPrivate == true
     }
 
+}
+
+private struct HomeScrollAnchor: UIViewRepresentable {
+    @MainActor
+    final class Reference {
+        weak var view: UIView?
+
+        var scrollView: UIScrollView? {
+            var ancestor = view?.superview
+            while let candidate = ancestor {
+                if let scroll = candidate as? UIScrollView { return scroll }
+                ancestor = candidate.superview
+            }
+            return nil
+        }
+    }
+
+    let reference: Reference
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        reference.view = view
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {}
+}
+
+private struct HomeWidgetDrag {
+    let id: String
+    let slots: [CGPoint]
+    var index: Int
+    let initialScroll: CGFloat
+    let start: CGPoint
+    let startPointer: CGPoint
+    var pointer: CGPoint
+    var windowPoint: CGPoint
+
+    var center: CGPoint {
+        CGPoint(x: start.x + pointer.x - startPointer.x, y: start.y + pointer.y - startPointer.y)
+    }
+
+    func target(at scrollOffset: CGFloat) -> Int? {
+        let y = center.y + scrollOffset - initialScroll
+        func distance(_ slot: CGPoint) -> CGFloat { hypot(center.x - slot.x, y - slot.y) }
+        guard let nearest = slots.indices.min(by: { distance(slots[$0]) < distance(slots[$1]) }),
+              nearest != index, distance(slots[nearest]) + 16 < distance(slots[index]) else { return nil }
+        return nearest
+    }
+}
+
+private extension CGRect {
+    var center: CGPoint { CGPoint(x: midX, y: midY) }
+}
+
+private struct HomeWidgetPress: UIGestureRecognizerRepresentable {
+    let handle: (UIGestureRecognizer.State, CGPoint, CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let recognizer = UILongPressGestureRecognizer()
+        recognizer.minimumPressDuration = 0.45
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        handle(recognizer.state, context.converter.location(in: .named("home-viewport")),
+               recognizer.location(in: recognizer.view?.window))
+    }
 }
 
 private struct HomeCardJiggle: ViewModifier {
