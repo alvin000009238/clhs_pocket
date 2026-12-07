@@ -191,14 +191,19 @@ final class AnnouncementFeed {
     /// Debounced, like typing into the Android search field.
     func search(_ text: String, debounce: Duration = .milliseconds(400)) {
         let query = PocketAnnouncementFeed.shared.normalizedQuery(query: text)
-        guard query != searchQuery else { return }
         searchTask?.cancel()
+        guard query != searchQuery else { return }
         searchTask = Task {
             try? await Task.sleep(for: debounce)
             guard !Task.isCancelled else { return }
-            searchQuery = query
-            await reload(showsRefreshing: false)
+            searchTask = nil
+            await searchImmediately(query)
         }
+    }
+
+    func searchImmediately(_ query: String) async {
+        searchQuery = query
+        await reload(showsRefreshing: false)
     }
 
     func setFilters(unitId: String, categoryId: String) async {
@@ -227,11 +232,15 @@ final class AnnouncementFeed {
         loadMoreError = nil
         do {
             let page = try await loader.page(pageIndex + 1, keyword: searchQuery, unitId: unitId, categoryId: categoryId)
-            guard current == generation, let page else { isLoadingMore = false; return }
+            guard current == generation, !Task.isCancelled else {
+                if current == generation { isLoadingMore = false }
+                return
+            }
+            guard let page else { isLoadingMore = false; return }
             apply(page, appending: true)
         } catch {
-            guard current == generation, !(error is CancellationError) else { isLoadingMore = false; return }
-            loadMoreError = Self.loadMoreFailure
+            guard current == generation else { return }
+            if !(error is CancellationError), !Task.isCancelled { loadMoreError = Self.loadMoreFailure }
         }
         isLoadingMore = false
     }

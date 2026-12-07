@@ -1142,6 +1142,46 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["找不到符合「\(query)」的行程"].waitForExistence(timeout: 5))
     }
 
+    func testCampusSearchSourcesAndClear() {
+        launch(onboarded: true, session: "demo")
+        tab("校園").tap()
+        app.buttons["campus-search"].tap()
+        let suggestion = app.buttons["quick-期末考"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+        capture("campus-search-empty")
+        suggestion.tap()
+        let event = app.buttons["event-demo-e5"]
+        XCTAssertTrue(event.waitForExistence(timeout: 5))
+        XCTAssertFalse(suggestion.exists)
+        capture("campus-search-all")
+
+        let sources = app.segmentedControls["campus-search-source"]
+        XCTAssertTrue(sources.exists)
+        sources.buttons["公告"].tap()
+        XCTAssertTrue(app.staticTexts["學校公告"].exists)
+        XCTAssertFalse(event.exists)
+        sources.buttons["行事曆"].tap()
+        XCTAssertTrue(event.exists)
+        XCTAssertFalse(app.staticTexts["學校公告"].exists)
+        capture("campus-search-calendar")
+        app.buttons["清除搜尋"].tap()
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+        XCTAssertFalse(sources.exists)
+    }
+
+    func testCalendarMonthPagingSelectsFirstOfMonthAndThenToday() {
+        launch(onboarded: true, session: "demo")
+        tab("校園").tap()
+        open("campus-行事曆")
+        let next = app.buttons["calendar-next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        next.tap()
+        XCTAssertEqual(app.buttons["calendar-add"].label, "於 12月1日新增")
+        capture("calendar-next-month")
+        app.buttons["calendar-previous"].tap()
+        XCTAssertEqual(app.buttons["calendar-add"].label, "於 11月18日新增")
+    }
+
     func testPersonalCalendarEventsAndCampusPin() {
         launch(onboarded: true, session: "demo", extra: ["-demoPersonalEvents", "YES"])
         func starting(_ text: String) -> XCUIElement {
@@ -1205,7 +1245,7 @@ final class PocketShellUITests: XCTestCase {
         capture("89-calendar-month")
         app.buttons["calendar-next"].tap()
         XCTAssertTrue(waitUntil { title.label == "2026 年 12 月" }, title.label)
-        XCTAssertTrue(app.buttons["day-2026-12-18"].isSelected)
+        XCTAssertTrue(app.buttons["day-2026-12-01"].isSelected)
         app.buttons["calendar-today"].tap()
         XCTAssertTrue(waitUntil { title.label == "2026 年 11 月" }, title.label)
         XCTAssertFalse(app.buttons["calendar-today"].exists)

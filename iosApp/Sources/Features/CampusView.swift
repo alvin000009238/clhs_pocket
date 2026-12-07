@@ -5,6 +5,7 @@ struct CampusView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingSchoolSystem = false
     @State private var pageWidth: CGFloat = 0
 
@@ -85,9 +86,11 @@ struct CampusView: View {
         }
     }
 
-    private func announcementShortcut(unread: Int, unreadText: String) -> CampusShortcut {
+    private func announcementShortcut(unread: Int, unreadText: String) -> some View {
         CampusShortcut(title: "公告", detail: unread > 0 ? "\(unreadText) 則未讀" : "學校最新消息",
-                       systemImage: "megaphone", route: .announcements, showsDot: unread > 0)
+                       systemImage: "megaphone", route: .announcements, showsDot: unread > 0,
+                       unreadCount: min(unread, 100))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: unread)
     }
 
     private var calendarShortcut: CampusShortcut {
@@ -286,6 +289,7 @@ private struct CampusShortcut: View {
     let systemImage: String
     let route: PocketRoute
     var showsDot = false
+    var unreadCount = 0
     @ScaledMetric(relativeTo: .title3) private var iconSize: CGFloat = 56
     @ScaledMetric(relativeTo: .title3) private var dotSize: CGFloat = 12
 
@@ -310,6 +314,7 @@ private struct CampusShortcut: View {
                     Text(detail)
                         .font(.subheadline)
                         .foregroundStyle(PocketColor.onSurfaceVariant)
+                        .contentTransition(.numericText(value: Double(unreadCount)))
                 }
             }
             .padding(16)
@@ -324,117 +329,42 @@ private struct CampusShortcut: View {
     }
 }
 
-struct AnnouncementRows: View {
-    let announcements: [PocketAnnouncement]
+struct SearchEventRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicType
+    let event: PocketEventRow
+    let query: String
+    let action: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(announcements.enumerated()), id: \.element.id) { index, item in
-                if index > 0 { PocketRowDivider().padding(.leading, 12) }
-                NavigationLink(value: PocketRoute.announcement(item.id)) {
-                HStack(alignment: .top, spacing: 10) {
-                    Circle()
-                        .fill(item.isUnread ? PocketColor.primary : .clear)
-                        .frame(width: 8, height: 8)
-                        .padding(.top, 7)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.title)
-                            .font(.body.weight(item.isUnread ? .semibold : .regular))
-                            .foregroundStyle(PocketColor.onSurface)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                        Text("\(item.unit) · \(item.shortDateText)")
-                            .font(.footnote)
-                            .monospacedDigit()
-                            .foregroundStyle(PocketColor.onSurfaceVariant)
-                    }
-                    Spacer(minLength: 8)
-                    if item.isBookmarked {
-                        Image(systemName: "bookmark.fill")
-                            .font(.footnote)
-                            .foregroundStyle(PocketColor.primary)
-                            .padding(.top, 4)
-                            .accessibilityLabel("已收藏")
-                    }
-                    if item.isPinned {
-                        Image(systemName: "pin.fill")
-                            .font(.footnote)
-                            .foregroundStyle(PocketColor.tertiary)
-                            .padding(.top, 4)
-                            .accessibilityLabel("置頂")
-                    }
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(spacing: 0) {
+                    Text(event.monthText).font(.caption2.weight(.semibold))
+                    Text(event.dayText).font(.title3.weight(.semibold)).monospacedDigit()
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 12)
-                .contentShape(.rect)
+                .foregroundStyle(PocketColor.onPrimaryContainer)
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                .frame(width: 48, height: 48)
+                .background(PocketColor.primaryContainer, in: .rect(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(campusSearchTitle(event.title, query: query))
+                        .font(.body)
+                        .foregroundStyle(PocketColor.onSurface)
+                        .lineLimit(dynamicType.isAccessibilitySize ? nil : 3)
+                    Text(event.subtitle)
+                        .font(.footnote)
+                        .monospacedDigit()
+                        .foregroundStyle(PocketColor.onSurfaceVariant)
                 }
-                .buttonStyle(.plain)
-                .pocketHover(radius: PocketMetrics.innerRadius)
-                .accessibilityElement(children: .combine)
-                .accessibilityValue(item.isUnread ? "未讀" : "")
-                .accessibilityIdentifier("announcement-\(item.id)")
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(12)
+            .background(PocketColor.surfaceLow, in: .rect(cornerRadius: 20))
+            .contentShape(.rect(cornerRadius: 20))
         }
-    }
-}
-
-struct EventRows: View {
-    let events: [PocketEventRow]
-    /// When set, each row opens the event.
-    var onSelect: ((String) -> Void)? = nil
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(events.enumerated()), id: \.element.id) { index, event in
-                if index > 0 { PocketRowDivider().padding(.leading, 72) }
-                HStack(spacing: 14) {
-                    VStack(spacing: 0) {
-                        Text(event.monthText)
-                            .font(.caption2.weight(.semibold))
-                        Text(event.dayText)
-                            .font(PocketFont.display(20, relativeTo: .title3))
-                            .monospacedDigit()
-                    }
-                    .foregroundStyle(event.isOngoing ? PocketColor.onPrimary : PocketColor.onPrimaryContainer)
-                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                    .frame(width: 46, height: 46)
-                    .background(
-                        event.isOngoing ? PocketColor.primary : PocketColor.primaryContainer,
-                        in: .rect(cornerRadius: 14, style: .continuous)
-                    )
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(event.title)
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(PocketColor.onSurface)
-                        Text(event.subtitle)
-                            .font(.footnote)
-                            .monospacedDigit()
-                            .foregroundStyle(event.isOngoing ? PocketColor.primary : PocketColor.onSurfaceVariant)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .contentShape(.rect)
-                .accessibilityElement(children: .combine)
-                .modifier(EventRowTap(id: event.id, onSelect: onSelect))
-            }
-        }
-    }
-}
-
-private struct EventRowTap: ViewModifier {
-    let id: String
-    let onSelect: ((String) -> Void)?
-
-    func body(content: Content) -> some View {
-        if let onSelect {
-            Button { onSelect(id) } label: { content }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("event-\(id)")
-        } else {
-            content
-        }
+        .buttonStyle(.plain)
+        .pocketHover(radius: 20)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("event-\(event.id)")
     }
 }

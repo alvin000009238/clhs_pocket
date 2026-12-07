@@ -476,7 +476,8 @@ struct AnnouncementListView: View {
                     model.push(.announcement(item.id, source: .feed))
                 }
             } label: {
-                AnnouncementCardRow(item: item, showsCategory: filter != .all || feed.searchQuery.isEmpty)
+                AnnouncementCardRow(item: item, showsCategory: filter != .all || feed.searchQuery.isEmpty,
+                                    query: filter == .all ? feed.searchQuery : "")
                     .overlay {
                         if isSelected {
                             RoundedRectangle(cornerRadius: PocketMetrics.cardRadius)
@@ -655,8 +656,10 @@ struct AnnouncementListView: View {
 /// mark when saved, the iOS counterpart of Android's `AnnouncementCard`. Actions live in swipe actions,
 /// the context menu and the VoiceOver actions those provide.
 struct AnnouncementCardRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicType
     let item: PocketAnnouncement
     var showsCategory = true
+    var query = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -680,10 +683,10 @@ struct AnnouncementCardRow: View {
                         .accessibilityLabel("已收藏")
                 }
             }
-            Text(item.title)
+            Text(campusSearchTitle(item.title, query: query))
                 .font(.headline)
                 .foregroundStyle(PocketColor.onSurface)
-                .lineLimit(3)
+                .lineLimit(dynamicType.isAccessibilitySize ? nil : 3)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if !item.unit.isEmpty {
@@ -699,6 +702,21 @@ struct AnnouncementCardRow: View {
         .background(PocketColor.surfaceLow, in: .rect(cornerRadius: 20, style: .continuous))
         .contentShape(.rect(cornerRadius: 20, style: .continuous))
     }
+}
+
+func campusSearchTitle(_ title: String, query: String) -> AttributedString {
+    var result = AttributedString(title)
+    for term in query.split(whereSeparator: \.isWhitespace) {
+        var remaining = title.startIndex..<title.endIndex
+        while let match = title.range(of: term, options: .caseInsensitive, range: remaining) {
+            if let start = AttributedString.Index(match.lowerBound, within: result),
+               let end = AttributedString.Index(match.upperBound, within: result) {
+                result[start..<end].inlinePresentationIntent = .stronglyEmphasized
+            }
+            remaining = match.upperBound..<title.endIndex
+        }
+    }
+    return result
 }
 
 struct AnnouncementBadge: View {
@@ -888,146 +906,227 @@ struct AnnouncementFilterSheet: View {
 
 struct CampusSearchView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicType
+    @FocusState private var searchFocused: Bool
     @State private var query = ""
-    @State private var announcements: [PocketAnnouncement] = []
-    @State private var searching = false
-    @State private var failed = false
+    @State private var didFocus = false
+    @State private var source: Source = .all
+    @State private var request: AnnouncementRequest?
     @State private var selectedEvent: PocketEventDetail?
-    @State private var found: [SchoolAnnouncement] = []
-    @State private var nextPage: Int?
-    @State private var loadingMore = false
+
+    private enum Source: String, CaseIterable {
+        case all = "全部"
+        case calendar = "行事曆"
+        case announcements = "公告"
+    }
+
+    private struct AnnouncementRequest {
+        let query: String
+        let feed: AnnouncementFeed
+    }
 
     private static let quickTerms = ["期中考", "期末考", "校慶", "補考"]
+    private var trimmed: String { PocketAnnouncementFeed.shared.normalizedQuery(query: query) }
 
     var body: some View {
-        let trimmed = PocketAnnouncementFeed.shared.normalizedQuery(query: query)
-        let events = trimmed.isEmpty ? [] : PocketAnnouncementFeed.shared.searchEvents(clock: model.clock, query: trimmed)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("快速搜尋")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(PocketColor.onSurfaceVariant)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(Self.quickTerms, id: \.self) { term in
-                                Button(term) { query = term }
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(PocketColor.onSurface)
-                                    .padding(.horizontal, 16)
-                                    .frame(minHeight: 40)
-                                    .background(PocketColor.surfaceLow, in: .capsule)
-                                    .buttonStyle(.plain)
-                                    .accessibilityIdentifier("quick-\(term)")
-                            }
-                        }
+        VStack(spacing: 8) {
+            searchField
+            if !trimmed.isEmpty {
+                Group {
+                    if dynamicType.isAccessibilitySize {
+                        sourcePicker.pickerStyle(.menu)
+                    } else {
+                        sourcePicker.pickerStyle(.segmented)
                     }
-                    .scrollClipDisabled()
                 }
-                if trimmed.isEmpty {
-                    ContentUnavailableView("搜尋公告與行事曆", systemImage: "magnifyingglass", description: Text("搜尋學校公告與尚未結束的行程"))
-                        .padding(.top, 24)
-                } else {
-                    PocketSectionHeader(title: "學校公告") { EmptyView() }
-                    PocketCard(padding: 8) {
-                        if searching {
-                            HStack(spacing: 10) { ProgressView(); Text("正在搜尋") }
-                                .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                        } else if failed {
-                            HStack {
-                                Text("暫時無法搜尋公告").foregroundStyle(PocketColor.onSurfaceVariant)
-                                Spacer()
-                                Button("再試一次") { Task { await search(trimmed) } }
-                            }
-                            .padding(12)
-                        } else if announcements.isEmpty {
-                            emptyRow("沒有符合的公告")
-                        } else {
-                            AnnouncementRows(announcements: announcements)
-                            if nextPage != nil {
-                                Button(loadingMore ? "載入中…" : "載入更多公告") { Task { await loadMore(trimmed) } }
-                                    .disabled(loadingMore)
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                                    .accessibilityIdentifier("search-load-more")
-                            }
-                        }
-                    }
-                    PocketSectionHeader(title: "行事曆") { EmptyView() }
-                    PocketCard(padding: 8) {
-                        if events.isEmpty {
-                            emptyRow("沒有符合的行程")
-                        } else {
-                            EventRows(events: events) { id in
-                                selectedEvent = PocketAnnouncementFeed.shared.eventDetail(clock: model.clock, id: id)
-                            }
-                        }
-                    }
-                    Text("重複活動請至 Google 行事曆查看。")
-                        .font(.footnote)
-                        .foregroundStyle(PocketColor.onSurfaceVariant)
-                }
+                .accessibilityIdentifier("campus-search-source")
+                .frame(maxWidth: PocketMetrics.regularContentWidth)
+                .padding(.horizontal, PocketMetrics.screenPadding)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .pocketPage()
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        Color.clear.frame(height: 0).accessibilityHidden(true).id("campus-search-top")
+                        if trimmed.isEmpty {
+                            heading("快速搜尋")
+                            BadgeFlowLayout(spacing: 8) {
+                                ForEach(Self.quickTerms, id: \.self) { term in
+                                    Button {
+                                        query = term
+                                        searchFocused = false
+                                    } label: {
+                                        Text(term).padding(.horizontal, 4).frame(minHeight: 36)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .buttonBorderShape(.capsule)
+                                    .accessibilityIdentifier("quick-\(term)")
+                                }
+                            }
+                            status("搜尋學校公告與尚未結束的行程")
+                        } else {
+                            if source != .announcements { calendarResults }
+                            if source != .calendar { announcementResults }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .pocketPage()
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: trimmed) { proxy.scrollTo("campus-search-top", anchor: .top) }
+                .onChange(of: source) { proxy.scrollTo("campus-search-top", anchor: .top) }
+            }
         }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜尋公告、行事曆…")
         .navigationTitle("校園搜尋")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
+        .sensoryFeedback(.selection, trigger: source)
+        .task {
+            if !didFocus {
+                searchFocused = true
+                didFocus = true
+            }
+        }
         .task(id: trimmed) {
-            try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
-            await search(trimmed)
+            let text = trimmed
+            guard !text.isEmpty else { request = nil; return }
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            let feed = AnnouncementFeed(loader: model.makeAnnouncementLoader())
+            request = .init(query: text, feed: feed)
+            await feed.searchImmediately(text)
+            if !Task.isCancelled { await model.syncUnread() }
         }
         .sheet(item: $selectedEvent) { CalendarEventSheet(detail: $0) }
     }
 
-    private func emptyRow(_ text: String) -> some View {
-        Text(text)
-            .font(.subheadline)
-            .foregroundStyle(PocketColor.onSurfaceVariant)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-    }
-
-    private func search(_ text: String) async {
-        nextPage = nil
-        found = []
-        guard !text.isEmpty else { announcements = []; return }
-        searching = true
-        failed = false
-        defer { searching = false }
-        do {
-            let loader = model.makeAnnouncementLoader()
-            let page = try await loader.page(0, keyword: text, unitId: "-1", categoryId: "-1")
-            guard !Task.isCancelled, let page else { return }
-            // Known announcements are what a bookmark can be saved from.
-            loader.remember(page.announcements)
-            show(page)
-        } catch {
-            if !(error is CancellationError) { failed = true }
+    private var sourcePicker: some View {
+        Picker("搜尋來源", selection: $source) {
+            ForEach(Source.allCases, id: \.self) { source in
+                Text(source.rawValue).tag(source)
+            }
         }
     }
 
-    /// The school pages its search results; later pages are loaded on request, as in the list.
-    private func loadMore(_ text: String) async {
-        guard let index = nextPage, !loadingMore else { return }
-        loadingMore = true
-        defer { loadingMore = false }
-        let loader = model.makeAnnouncementLoader()
-        // A failed page keeps the button, so it can be tried again.
-        guard let page = try? await loader.page(index, keyword: text, unitId: "-1", categoryId: "-1"),
-              !Task.isCancelled, text == PocketAnnouncementFeed.shared.normalizedQuery(query: query) else { return }
-        loader.remember(page.announcements)
-        show(page)
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(PocketColor.onSurfaceVariant)
+                .accessibilityHidden(true)
+            TextField("搜尋公告、行事曆…", text: $query)
+                .accessibilityLabel("搜尋公告與行事曆")
+                .accessibilityIdentifier("campus-search-field")
+                .focused($searchFocused)
+                .submitLabel(.search)
+                .onSubmit { searchFocused = false }
+                .onChange(of: query) { _, text in
+                    let capped = PocketAnnouncementFeed.shared.normalizedQuery(query: text)
+                    if text.trimmingCharacters(in: .whitespacesAndNewlines).count > capped.count {
+                        query = capped
+                    }
+                }
+                .frame(minHeight: 44)
+            if !query.isEmpty {
+                Button("清除搜尋", systemImage: "xmark.circle.fill") {
+                    query = ""
+                    searchFocused = true
+                }
+                .labelStyle(.iconOnly)
+                .frame(minWidth: 44, minHeight: 44)
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 14)
+        .background(PocketColor.surfaceLow, in: .capsule)
+        .frame(maxWidth: PocketMetrics.regularContentWidth)
+        .padding(.horizontal, PocketMetrics.screenPadding)
     }
 
-    private func show(_ page: SchoolAnnouncementPage) {
-        let known = Set(found.map(\.id))
-        found += page.announcements.filter { !known.contains($0.id) }
-        nextPage = page.pageIndex + 1 < page.totalPages ? Int(page.pageIndex) + 1 : nil
-        announcements = PocketAnnouncementFeed.shared.rows(
-            items: found, unreadIds: model.unreadAnnouncementIds, bookmarkedIds: model.bookmarkedAnnouncementIds
-        )
+    @ViewBuilder
+    private var calendarResults: some View {
+        let events = PocketAnnouncementFeed.shared.searchEvents(clock: model.clock, query: trimmed)
+        heading("行事曆")
+        if let error = model.live?.calendarError, model.usesLiveData {
+            retry(error) { await model.refreshPublicData() }
+        }
+        if !events.isEmpty {
+            ForEach(events, id: \.id) { event in
+                SearchEventRow(event: event, query: trimmed) {
+                    searchFocused = false
+                    selectedEvent = PocketAnnouncementFeed.shared.eventDetail(clock: model.clock, id: event.id)
+                }
+            }
+        } else if model.isCalendarLoading {
+            loading("正在載入行事曆")
+        } else if !model.usesLiveData || model.live?.calendarError == nil {
+            status("沒有符合的行程")
+        }
+    }
+
+    @ViewBuilder
+    private var announcementResults: some View {
+        heading("學校公告")
+        if let request, request.query == trimmed {
+            let feed = request.feed
+            let mappedRows = PocketAnnouncementFeed.shared.rows(
+                items: feed.items, unreadIds: model.unreadAnnouncementIds, bookmarkedIds: model.bookmarkedAnnouncementIds
+            )
+            let rows = AnnouncementFeed.ordered(mappedRows, unreadIds: model.unreadAnnouncementIds)
+            ForEach(rows, id: \.id) { item in
+                Button {
+                    searchFocused = false
+                    if let external = AnnouncementFeed.externalLink(id: item.id, loaded: feed.items, saved: []) {
+                        openURL(external) { accepted in if accepted { model.markAnnouncementRead(item.id) } }
+                    } else {
+                        model.push(.announcement(item.id))
+                    }
+                } label: {
+                    AnnouncementCardRow(item: item, showsCategory: false, query: request.query)
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("announcement-\(item.id)")
+            }
+            if feed.isInitialLoading {
+                loading("正在搜尋公告")
+            } else if let error = feed.errorMessage ?? feed.noticeMessage {
+                retry(error) { await feed.refresh() }
+            } else if rows.isEmpty {
+                status("沒有符合的公告")
+            }
+            if let error = feed.loadMoreError {
+                retry(error) { await loadMore(feed, retrying: true) }
+            } else if feed.hasMore && !rows.isEmpty {
+                loading("正在載入更多公告")
+                    .task(id: feed.pageIndex) { await loadMore(feed) }
+            }
+        } else {
+            loading("正在搜尋公告")
+        }
+    }
+
+    private func heading(_ text: String) -> some View {
+        Text(text).font(.headline).accessibilityAddTraits(.isHeader)
+    }
+
+    private func status(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline)
+            .foregroundStyle(PocketColor.onSurfaceVariant)
+    }
+
+    private func loading(_ text: String) -> some View {
+        ProgressView(text).font(.subheadline)
+    }
+
+    private func retry(_ text: String, action: @escaping () async -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            status(text)
+            Button("重試") { Task { await action() } }.buttonStyle(.bordered)
+        }
+    }
+
+    private func loadMore(_ feed: AnnouncementFeed, retrying: Bool = false) async {
+        await feed.loadMore(retrying: retrying)
+        if !Task.isCancelled { await model.syncUnread() }
     }
 }
 

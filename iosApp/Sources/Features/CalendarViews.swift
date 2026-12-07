@@ -22,6 +22,7 @@ struct CalendarListView: View {
     @State private var editor: PersonalEventEditor.Request?
     @State private var jumping = false
     @State private var agendaTarget: Date?
+    @State private var visibleAgendaDay: Date?
     /// Android's collapsible month panel: collapsed shows only the selected week above the day.
     @State private var monthCollapsed = false
     @State private var refreshing = false
@@ -52,13 +53,15 @@ struct CalendarListView: View {
         if scrollAgenda { agendaTarget = selected }
     }
 
-    /// Pages the month and keeps the selected day number inside it.
     private func step(_ delta: Int) {
         guard let next = SchoolCalendar.calendar.date(byAdding: .month, value: delta, to: month) else { return }
-        let parts = SchoolCalendar.components(next)
-        let days = SchoolCalendar.calendar.range(of: .day, in: .month, for: next)?.count ?? 28
-        let day = min(SchoolCalendar.components(selectedDay).day, days)
-        select(SchoolCalendar.date(year: parts.year, month: parts.month, day: day))
+        withAnimation(reduceMotion ? nil : .snappy) { select(next == monthStart(today) ? today : next) }
+    }
+
+    private func stepDay(_ delta: Int) {
+        withAnimation(reduceMotion ? nil : .snappy) {
+            select(SchoolCalendar.adding(days: delta, to: selectedDay))
+        }
     }
 
     var body: some View {
@@ -132,6 +135,9 @@ struct CalendarListView: View {
         .sensoryFeedback(.selection, trigger: selected)
         .sensoryFeedback(.selection, trigger: mode)
         .sensoryFeedback(.impact(weight: .light), trigger: monthCollapsed)
+        .onChange(of: mode) { _, mode in
+            if mode == 1 { select(today) }
+        }
     }
 
     private func refresh() async {
@@ -174,9 +180,10 @@ struct CalendarListView: View {
     }
 
     private var addButton: some View {
-        let parts = SchoolCalendar.components(selectedDay)
+        let day = mode == 1 ? (visibleAgendaDay ?? selectedDay) : selectedDay
+        let parts = SchoolCalendar.components(day)
         return Button("於 \(parts.month)月\(parts.day)日新增", systemImage: "plus") {
-            editor = .init(event: nil, day: selectedDay)
+            editor = .init(event: nil, day: day)
         }
         .labelStyle(.iconOnly)
         .accessibilityIdentifier("calendar-add")
@@ -216,11 +223,11 @@ struct CalendarListView: View {
                     }
                 }
                 .contentShape(.rect)
-                .gesture(
+                .simultaneousGesture(
                     DragGesture(minimumDistance: 30).onEnded { value in
                         guard abs(value.translation.width) > abs(value.translation.height) * 1.5,
                               abs(value.translation.width) > 50 else { return }
-                        withAnimation(reduceMotion ? nil : .snappy) { step(value.translation.width < 0 ? 1 : -1) }
+                        step(value.translation.width < 0 ? 1 : -1)
                     }
                 )
             }
@@ -237,11 +244,15 @@ struct CalendarListView: View {
                 Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).accessibilityHidden(true)
             }
             .foregroundStyle(PocketColor.onSurface)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityHint("選擇日期")
         .accessibilityAddTraits(.isHeader)
+        .accessibilityAction(named: Text("上個月")) { step(-1) }
+        .accessibilityAction(named: Text("下個月")) { step(1) }
         .accessibilityIdentifier("calendar-title")
 
         let controls = HStack(spacing: 8) {
@@ -344,10 +355,17 @@ struct CalendarListView: View {
                     .foregroundStyle(PocketColor.onSurface)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("calendar-day-header")
+                    .accessibilityAction(named: Text("前一天")) { stepDay(-1) }
+                    .accessibilityAction(named: Text("後一天")) { stepDay(1) }
+                    .accessibilityActions {
+                        if collapsible {
+                            Button(monthCollapsed ? "顯示整月" : "展開當日行程") { setCollapsed(!monthCollapsed) }
+                        }
+                    }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Group {
-                    Button("前一天", systemImage: "chevron.left") { select(SchoolCalendar.adding(days: -1, to: selectedDay)) }
-                    Button("後一天", systemImage: "chevron.right") { select(SchoolCalendar.adding(days: 1, to: selectedDay)) }
+                    Button("前一天", systemImage: "chevron.left") { stepDay(-1) }
+                    Button("後一天", systemImage: "chevron.right") { stepDay(1) }
                     if collapsible {
                         Button(monthCollapsed ? "顯示整月" : "展開當日行程",
                                systemImage: monthCollapsed ? "chevron.down" : "chevron.up") { setCollapsed(!monthCollapsed) }
@@ -361,10 +379,15 @@ struct CalendarListView: View {
             }
             .padding(.leading, 4)
             .contentShape(.rect)
-            .gesture(collapsible ? DragGesture(minimumDistance: 16).onEnded { value in
-                guard abs(value.translation.height) > abs(value.translation.width) else { return }
-                setCollapsed(value.translation.height < 0)
-            } : nil)
+            .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { value in
+                let x = value.translation.width
+                let y = value.translation.height
+                if abs(x) > 1.5 * abs(y), abs(x) > 45 {
+                    stepDay(x < 0 ? 1 : -1)
+                } else if collapsible, abs(y) > 1.5 * abs(x), abs(y) > 30 {
+                    setCollapsed(y < 0)
+                }
+            })
             if isLoadingEvents, dayItems.isEmpty {
                 CalendarEventSkeleton()
             } else {
@@ -463,9 +486,10 @@ struct CalendarListView: View {
                                 }
                             }
                         }
-                        .id(SchoolCalendar.key(entry.day))
+                        .id(entry.day)
                     }
                 }
+                .scrollTargetLayout()
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
                 .padding(.bottom, 24)
@@ -473,19 +497,20 @@ struct CalendarListView: View {
             .accessibilityRotor("有行程的日子") {
                 ForEach(days.filter { !$0.items.isEmpty }, id: \.day) { entry in
                     AccessibilityRotorEntry(Text(CalendarAgenda.header(entry.day)), id: entry.day, in: agendaRotor) {
-                        proxy.scrollTo(SchoolCalendar.key(entry.day), anchor: .top)
+                        proxy.scrollTo(entry.day, anchor: .top)
                     }
                 }
             }
             .accessibilityIdentifier("calendar-agenda")
+            .scrollPosition(id: selectsDay ? .constant(nil) : $visibleAgendaDay, anchor: .top)
             .onAppear {
                 if let first = days.first(where: { $0.day >= selectedDay }) {
-                    proxy.scrollTo(SchoolCalendar.key(first.day), anchor: .top)
+                    proxy.scrollTo(first.day, anchor: .top)
                 }
             }
             .onChange(of: agendaTarget) { _, target in
                 guard let target else { return }
-                let key = days.first { $0.day >= target }.map { SchoolCalendar.key($0.day) }
+                let key = days.first { $0.day >= target }?.day
                 if let key { withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo(key, anchor: .top) } }
             }
         }
@@ -835,6 +860,7 @@ struct PersonalEventEditor: View {
             Form {
                 Section {
                     TextField("行程名稱", text: limited(\.title, max(PersonalCalendarEvent.titleLimit, request.event?.title.count ?? 0)))
+                        .submitLabel(.done)
                         .accessibilityIdentifier("editor-title")
                 }
                 Section {
@@ -860,6 +886,7 @@ struct PersonalEventEditor: View {
             .environment(\.timeZone, SchoolCalendar.timeZone)
             .environment(\.calendar, SchoolCalendar.calendar)
             .navigationTitle(request.event == nil ? "新增行程" : "編輯行程")
+            .scrollDismissesKeyboard(.interactively)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
