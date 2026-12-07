@@ -351,13 +351,14 @@ final class LiveDataController {
     /// student stays in memory, in the Keychain or in the cache.
     func login(studentNo: String, cookies: [String: String]) async throws(PocketError) {
         guard let generation = privacyGeneration() else { throw PocketError(kind: .cancelled, message: "登入已取消") }
-        let switching = session != nil
-        if switching { endSessionInMemory() }
+        let switching = session.map { $0.studentNo != studentNo } ?? false
+        if session != nil { endSessionInMemory() }
         accountEpoch += 1
         let epoch = accountEpoch
         let result: Result<AuthenticatedSession, PocketError> = await serialized { [backend] in
             do {
-                // The shared core signs out and signs in as one locked step.
+                // Only switching students requires a full sign-out; the same student's
+                // login rotates the authorization without deleting local account settings.
                 return .success(try await switching
                     ? backend.switchAccount(studentNo: studentNo, cookies: cookies)
                     : backend.login(studentNo: studentNo, cookies: cookies))

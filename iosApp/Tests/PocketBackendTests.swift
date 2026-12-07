@@ -712,6 +712,41 @@ final class PocketBackendTests: XCTestCase {
         XCTAssertNil(KeychainStore(service: service).read(key: "school.session.v1").text)
     }
 
+    func testSameStudentReauthenticationPreservesLocalDataButClearsOldProjections() async throws {
+        let backend = backend()
+        let (model, platform) = try accountModel(backend: backend)
+        func signIn(_ value: String) async throws {
+            let cookie = try XCTUnwrap(HTTPCookie(properties: [
+                .name: "ASP.NET_SessionId", .value: value, .domain: SchoolWebPolicy.host, .path: "/",
+            ]))
+            let failure = await model.signIn(studentNo: "DEMO-001", cookies: [cookie])
+            XCTAssertNil(failure)
+        }
+        try await signIn("web")
+        let before = try XCTUnwrap(model.account?.session)
+        let photo = Data("test photo".utf8).base64EncodedString()
+        try await backend.call { try await $0.saveProfilePhoto(session: before, base64: photo, token: $1) }
+        try await backend.call {
+            try await $0.saveSimulatorCredits(session: before, yearValue: "115-1", examValue: "1", settingsJson: "[]", token: $1)
+        }
+        let export = try model.privateExports.write("old.csv", data: Data())
+        try platform.store.save(json: "{}", account: "demo", generation: 1)
+
+        try await signIn("renewed")
+        let after = try XCTUnwrap(model.account?.session)
+        XCTAssertNotEqual(after.authorizationId, before.authorizationId)
+        let storedPhoto = try await backend.call { try await $0.profilePhoto(session: after, token: $1) }
+        let credits = try await backend.call {
+            try await $0.simulatorCredits(session: after, yearValue: "115-1", examValue: "1", token: $1)
+        }
+        XCTAssertEqual(storedPhoto, photo)
+        XCTAssertEqual(credits, "[]")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: export.path))
+        XCTAssertNil(platform.store.loadAuthority())
+        XCTAssertTrue(model.schoolWebCookies.load(authorization: before.authorizationId).isEmpty)
+        XCTAssertEqual(model.schoolWebCookies.load(authorization: after.authorizationId).map(\.value), ["renewed"])
+    }
+
     func testProfilePhotoIsStoredForTheAccountAndRemovedByLogout() async throws {
         let backend = backend()
         let session = try await backend.login(studentNo: "DEMO-001", cookies: ["ASP.NET_SessionId": "web"])

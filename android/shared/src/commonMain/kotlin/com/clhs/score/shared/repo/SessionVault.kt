@@ -116,6 +116,12 @@ class SessionVault(private val secure: SecureStore, private val files: FileStore
         deleteStoredSession()
     }
 
+    /** Remove the old credential without changing the generation reserved for its replacement. */
+    internal suspend fun clearForReplacement(expectedGeneration: Long) = storageMutex.withLock {
+        if (requestGeneration() != expectedGeneration) throw CancellationException("Session revoked")
+        deleteStoredSession()
+    }
+
     suspend fun hasPendingCleanup(): Boolean = storageMutex.withLock { hasTombstone() }
 
     private fun deleteStoredSession() {

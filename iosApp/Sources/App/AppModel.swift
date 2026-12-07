@@ -607,9 +607,14 @@ final class AppModel {
                 return "資料清理未完成，請再試一次。"
             }
             if isMixedDemo { try await clearSession() }
-            if live.session != nil { try await clearSession() }
+            let reauthenticating = live.session?.studentNo == studentNo
+            if reauthenticating {
+                try await clearReauthenticationProjections()
+            } else if live.session != nil {
+                try await clearSession()
+            }
             guard !lock.isLocked, lock.generation == generation else { return "請先解鎖 App。" }
-            forgetScheduleChoice()
+            if !reauthenticating { forgetScheduleChoice() }
             try await live.login(studentNo: studentNo, cookies: SchoolWebPolicy.schoolCookies(from: cookies))
             guard let authorization = live.session?.authorizationId else { return "登入已取消" }
             guard !lock.isLocked, lock.generation == generation else {
@@ -973,11 +978,41 @@ final class AppModel {
         catch { return "未能清除\(area)" }
     }
 
+    private func clearReauthenticationProjections() async throws(PocketError) {
+        guard !cleanupInProgress else { throw PocketError(kind: .cleanupIncomplete, message: "正在清理資料") }
+        cleanupInProgress = true
+        defer { cleanupInProgress = false }
+        markCleanupPending("reauth")
+        async let platformFailure = cleanupFailure("小工具與通知") {
+            try await self.platformCoordinator.endSessionAndClear(deleteAll: false)
+        }
+        async let exportsFailure = cleanupFailure("匯出檔案") { try await self.privateExports.clear() }
+        let webFailure = await cleanupFailure("校務網頁登入資料") {
+            if let live = self.live { try await live.clearLocalData([.webData]) }
+        }
+        let cookieFailure = await cleanupFailure("校務網頁 Cookie") { try self.schoolWebCookies.clear() }
+        let failures = await [platformFailure, exportsFailure, webFailure, cookieFailure].compactMap { $0 }
+        guard failures.isEmpty else {
+            let error = PocketError(kind: .cleanupIncomplete, message: "未能清除：" + failures.joined(separator: "、"))
+            accountError = Self.cleanupMessage(error)
+            throw error
+        }
+        guard pendingCleanup == "reauth" else {
+            cleanupInProgress = false
+            try await clearSession()
+            throw PocketError(kind: .cancelled, message: "登入已取消")
+        }
+        pendingCleanup = nil
+        accountError = nil
+    }
+
     private func retryPendingCleanup() async -> Bool {
         switch pendingCleanup {
         case "deleteAll": return await deleteAllData()
         case "logout", "demo":
             do { try await clearSession(); return true } catch { return false }
+        case "reauth":
+            do { try await clearReauthenticationProjections(); return true } catch { return false }
         default: return true
         }
     }
