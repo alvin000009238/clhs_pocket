@@ -511,6 +511,21 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(waitUntil { !personal.exists })
     }
 
+    func testHomeRecentEventsShowsSchoolRowsAndCanRetryPersonalEvents() {
+        launch(onboarded: true, session: "demo", extra: ["-demoHomeReadFailures", "YES"])
+        let recent = app.descendants(matching: .any)["widget-calendar"].firstMatch
+        let status = recent.staticTexts["暫時無法讀取個人行程"]
+        let retry = recent.buttons["home-retry-recent-events"]
+        XCTAssertTrue(status.waitForExistence(timeout: 15))
+        XCTAssertTrue(recent.buttons.matching(NSPredicate(format: "label CONTAINS %@", "高二校外教學")).firstMatch.exists)
+        reveal(retry)
+        capture("home-retry-recent-events")
+        retry.tap()
+        XCTAssertTrue(waitUntil { !status.exists && !retry.exists })
+        XCTAssertFalse(app.buttons["home-retry-personal-event"].exists)
+        XCTAssertTrue(app.buttons["home-retry-favorites"].exists)
+    }
+
     func testHomeWidgetsReorderByDragging() {
         launch(onboarded: true, session: "demo")
         let widgets = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "widget-"))

@@ -18,6 +18,7 @@ struct HomeView: View {
     @State private var scrollAnchor = HomeScrollAnchor.Reference()
     @State private var refreshes = 0
     @State private var dateHeaderVisible = true
+    @State private var demoPersonalReadFailed = PocketLaunch.demoHomeReadFailures
     @State private var homeScroll = ScrollPosition(idType: String.self, edge: .top)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -153,7 +154,7 @@ struct HomeView: View {
     }
 
     private func restingCard(_ widget: PocketWidget, widgets: [PocketWidget]) -> some View {
-        WidgetView(widget: widget, columns: columns)
+        WidgetView(widget: widget, columns: columns, demoPersonalReadFailed: $demoPersonalReadFailed)
             .contextMenu { menu(for: widget) }
             .draggable(widget.id)
             .overlay {
@@ -253,7 +254,7 @@ struct HomeView: View {
     private func editControls(_ widget: PocketWidget, widgets: [PocketWidget]) -> some View {
         ZStack(alignment: .topLeading) {
                 ZStack {
-                    WidgetView(widget: widget, columns: columns, editing: true)
+                    WidgetView(widget: widget, columns: columns, demoPersonalReadFailed: $demoPersonalReadFailed, editing: true)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                         .modifier(HomeCardJiggle(enabled: !reduceMotion && drag?.id != widget.id))
@@ -470,8 +471,8 @@ struct HomeWidgetDrag {
     let startPointer: CGPoint
     var pointer: CGPoint
     var windowPoint: CGPoint
-
     var lastMove: CGPoint?
+
     var center: CGPoint {
         CGPoint(x: start.x + pointer.x - startPointer.x, y: start.y + pointer.y - startPointer.y)
     }
@@ -757,10 +758,18 @@ struct DashboardGrid: Layout {
 private struct WidgetView: View {
     @Environment(AppModel.self) private var model
     @State private var demoSchedule = PocketLaunch.demoHomeSchedule
-    @State private var demoReadFailed = PocketLaunch.demoHomeReadFailures
+    @State private var demoBookmarksReadFailed = PocketLaunch.demoHomeReadFailures
     let widget: PocketWidget
     let columns: Int
+    @Binding var demoPersonalReadFailed: Bool
     var editing = false
+
+    private var personalReadFailed: Bool { model.personalCalendar.readFailed || demoPersonalReadFailed }
+
+    private func retryPersonalEvents() {
+        model.personalCalendar.reload()
+        demoPersonalReadFailed = false
+    }
 
     private var isWide: Bool { widget.columns >= 4 }
     private var isShort: Bool { widget.rows == 1 }
@@ -788,17 +797,14 @@ private struct WidgetView: View {
                     MetricPlaceholder(title: widget.title, failure: "暫時無法取得車位資訊", short: isShort)
                 }
             case "countdown":
-                if (model.personalCalendar.readFailed || demoReadFailed), model.isPersonalCountdown(widget.id) {
+                if personalReadFailed, model.isPersonalCountdown(widget.id) {
                     HomeSurface(shape: HomeShape.metric, fill: PocketColor.surfaceLow, padding: 12) {
                         VStack(alignment: .leading, spacing: 0) {
                             Text("個人行程暫時無法讀取")
                                 .font(.footnote)
                                 .foregroundStyle(PocketColor.onSurfaceVariant)
                             if !editing {
-                                Button("重試") {
-                                    model.personalCalendar.reload()
-                                    demoReadFailed = false
-                                }
+                                Button("重試", action: retryPersonalEvents)
                                 .accessibilityIdentifier("home-retry-personal-event")
                             }
                         }
@@ -822,9 +828,11 @@ private struct WidgetView: View {
                     }
                 } trailing: { EmptyView() }
             case "calendar":
-                let events = HomeCalendarRows.rows(widget: widget, model: model)
+                let events = personalReadFailed ? widget.events : HomeCalendarRows.rows(widget: widget, model: model)
                 HomeSection(title: widget.title) {
-                    if events.isEmpty, model.isCalendarLoading {
+                    if events.isEmpty, personalReadFailed {
+                        EmptyView()
+                    } else if events.isEmpty, model.isCalendarLoading {
                         HomeListSkeleton(label: "正在載入行程")
                     } else if events.isEmpty {
                         EmptyLine(text: "近期沒有行程")
@@ -834,19 +842,28 @@ private struct WidgetView: View {
                                 .background(PocketColor.surfaceLow, in: HomeShape.segment(index, of: events.count))
                         }
                     }
+                    if personalReadFailed {
+                        EmptyLine(text: "暫時無法讀取個人行程")
+                        if !editing {
+                            Button("重試", action: retryPersonalEvents)
+                                .frame(minHeight: 44)
+                                .accessibilityIdentifier("home-retry-recent-events")
+                        }
+                    }
                 } trailing: {
                     HStack(spacing: 12) {
                         HomeAddEventButton()
+                            .disabled(personalReadFailed)
                         PocketMoreLink(value: PocketRoute.calendar)
                     }
                 }
             case "announcements":
                 HomeSection(title: widget.title) {
-                    if model.account?.bookmarksReadFailed == true || demoReadFailed {
+                    if model.account?.bookmarksReadFailed == true || demoBookmarksReadFailed {
                         if !editing {
                             Button("收藏讀取失敗，重試") {
                                 model.account?.syncBookmarks(model.bookmarkedAnnouncementIds)
-                                demoReadFailed = false
+                                demoBookmarksReadFailed = false
                             }
                             .accessibilityIdentifier("home-retry-favorites")
                         }
