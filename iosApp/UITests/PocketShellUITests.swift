@@ -827,6 +827,7 @@ final class PocketShellUITests: XCTestCase {
         // A trailing swipe bookmarks a row without opening it.
         let swiped = announcementRow("announcement-45049")
         XCTAssertTrue(swiped.exists)
+        reveal(swiped)
         let swipeBookmark = app.buttons["收藏公告"].firstMatch
         // The swipe action can report a zero frame while it settles; swipe again until it can be tapped.
         for _ in 0..<3 where !(swipeBookmark.exists && swipeBookmark.isHittable) {
@@ -1023,6 +1024,9 @@ final class PocketShellUITests: XCTestCase {
         capture("calendar-agenda")
         add.tap()
         XCTAssertTrue(app.textFields["editor-title"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["日期與時間"].exists)
+        XCTAssertTrue(app.staticTexts["行程細節"].exists)
+        capture("calendar-editor")
     }
 
     private func leaveAnnouncements() {
@@ -1130,7 +1134,9 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
         search.typeText("段考")
-        XCTAssertTrue(app.buttons["event-demo-e3"].waitForExistence(timeout: 5))
+        let calendarResult = app.buttons["event-demo-e3"]
+        XCTAssertTrue(calendarResult.waitForExistence(timeout: 5))
+        XCTAssertTrue(calendarResult.label.contains("2026年"), calendarResult.label)
         capture("81-calendar-search")
     }
 
@@ -1152,10 +1158,12 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["campus-search"].tap()
         let suggestion = app.buttons["quick-期末考"]
         XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["搜尋學校公告與尚未結束的行程"].exists)
         capture("campus-search-empty")
         suggestion.tap()
         let event = app.buttons["event-demo-e5"]
         XCTAssertTrue(event.waitForExistence(timeout: 5))
+        XCTAssertTrue(event.label.contains("2027年1月8日"), event.label)
         XCTAssertFalse(suggestion.exists)
         capture("campus-search-all")
 
@@ -1172,12 +1180,13 @@ final class PocketShellUITests: XCTestCase {
                 sources.buttons[label].tap()
             }
         }
-        selectSource("公告")
-        XCTAssertTrue(app.staticTexts["學校公告"].exists)
+        selectSource("學校公告")
+        let announcementHeading = app.staticTexts["campus-search-announcements-heading"]
+        XCTAssertTrue(announcementHeading.exists)
         XCTAssertFalse(event.exists)
         selectSource("行事曆")
         XCTAssertTrue(event.exists)
-        XCTAssertFalse(app.staticTexts["學校公告"].exists)
+        XCTAssertFalse(announcementHeading.exists)
         capture("campus-search-calendar")
         app.buttons["清除搜尋"].tap()
         XCTAssertTrue(suggestion.waitForExistence(timeout: 5))

@@ -499,8 +499,7 @@ struct AnnouncementListView: View {
                     model.push(.announcement(item.id, source: .feed))
                 }
             } label: {
-                AnnouncementCardRow(item: item, showsCategory: filter != .all || feed.searchQuery.isEmpty,
-                                    query: filter == .all ? feed.searchQuery : "")
+                AnnouncementCardRow(item: item, query: filter == .all ? feed.searchQuery : "")
                     .overlay {
                         if isSelected {
                             RoundedRectangle(cornerRadius: PocketMetrics.cardRadius)
@@ -681,7 +680,6 @@ struct AnnouncementListView: View {
 struct AnnouncementCardRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicType
     let item: PocketAnnouncement
-    var showsCategory = true
     var query = ""
 
     var body: some View {
@@ -690,8 +688,8 @@ struct AnnouncementCardRow: View {
                 BadgeFlowLayout(spacing: 6) {
                     if item.isUnread { AnnouncementBadge(text: "未讀", style: .unread) }
                     if item.isPinned { AnnouncementBadge(text: "置頂", style: .emphasized) }
-                    if showsCategory, !item.category.isEmpty { AnnouncementBadge(text: item.category) }
-                    Text(item.dateText)
+                    if query.isEmpty, !item.category.isEmpty { AnnouncementBadge(text: item.category) }
+                    Text(query.isEmpty || item.unit.isEmpty ? item.dateText : "\(item.dateText) · \(item.unit)")
                         .font(.footnote)
                         .monospacedDigit()
                         .foregroundStyle(PocketColor.onSurfaceVariant)
@@ -707,12 +705,12 @@ struct AnnouncementCardRow: View {
                 }
             }
             Text(campusSearchTitle(item.title, query: query))
-                .font(.headline)
+                .font(query.isEmpty ? .headline : .body)
                 .foregroundStyle(PocketColor.onSurface)
                 .lineLimit(dynamicType.isAccessibilitySize ? nil : 3)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if !item.unit.isEmpty {
+            if query.isEmpty, !item.unit.isEmpty {
                 Text(item.unit)
                     .font(.footnote)
                     .foregroundStyle(PocketColor.onSurfaceVariant)
@@ -941,7 +939,7 @@ struct CampusSearchView: View {
     private enum Source: String, CaseIterable {
         case all = "全部"
         case calendar = "行事曆"
-        case announcements = "公告"
+        case announcements = "學校公告"
     }
 
     private struct AnnouncementRequest {
@@ -1065,32 +1063,39 @@ struct CampusSearchView: View {
 
     @ViewBuilder
     private var calendarResults: some View {
-        let events = PocketAnnouncementFeed.shared.searchEvents(clock: model.clock, query: trimmed)
+        let now = model.now
+        let events = model.calendarItems.filter { event in
+            event.source == .school && event.end > now &&
+                PocketAnnouncementFeed.shared.matchesEveryTerm(query: trimmed, fields: [event.title, event.location ?? ""])
+        }.sorted { $0.start < $1.start }
         heading("行事曆")
-        if let error = model.live?.calendarError, model.usesLiveData {
+        if model.isCalendarLoading {
+            loading("正在載入行事曆")
+        } else if let error = model.live?.calendarError, model.usesLiveData {
             retry(error) { await model.refreshPublicData() }
+        } else if events.isEmpty {
+            status("沒有符合的行程")
         }
-        if !events.isEmpty {
-            ForEach(events, id: \.id) { event in
+        if model.usesLiveData, model.live?.calendarHasSkippedRecurringEvents == true {
+            status("重複活動請至 Google 行事曆查看。")
+        }
+        if !model.isCalendarLoading {
+            ForEach(events) { event in
                 SearchEventRow(event: event, query: trimmed) {
                     searchFocused = false
-                    selectedEvent = PocketAnnouncementFeed.shared.eventDetail(clock: model.clock, id: event.id)
+                    selectedEvent = PocketAnnouncementFeed.shared.eventDetail(clock: model.clock, id: event.sourceId)
                 }
             }
-        } else if model.isCalendarLoading {
-            loading("正在載入行事曆")
-        } else if !model.usesLiveData || model.live?.calendarError == nil {
-            status("沒有符合的行程")
         }
     }
 
     @ViewBuilder
     private var announcementResults: some View {
-        heading("學校公告")
+        heading("學校公告").accessibilityIdentifier("campus-search-announcements-heading")
         if let request, request.query == trimmed {
             let feed = request.feed
             let mappedRows = PocketAnnouncementFeed.shared.rows(
-                items: feed.items, unreadIds: model.unreadAnnouncementIds, bookmarkedIds: model.bookmarkedAnnouncementIds
+                items: feed.items, unreadIds: model.unreadAnnouncementIds, bookmarkedIds: []
             )
             let rows = AnnouncementFeed.ordered(mappedRows, unreadIds: model.unreadAnnouncementIds)
             ForEach(rows, id: \.id) { item in
@@ -1102,7 +1107,7 @@ struct CampusSearchView: View {
                         model.push(.announcement(item.id))
                     }
                 } label: {
-                    AnnouncementCardRow(item: item, showsCategory: false, query: request.query)
+                    AnnouncementCardRow(item: item, query: request.query)
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
@@ -1110,11 +1115,12 @@ struct CampusSearchView: View {
             }
             if feed.isInitialLoading {
                 loading("正在搜尋公告")
-            } else if let error = feed.errorMessage ?? feed.noticeMessage {
+            } else if let error = feed.errorMessage {
                 retry(error) { await feed.refresh() }
             } else if rows.isEmpty {
                 status("沒有符合的公告")
             }
+            if let notice = feed.noticeMessage { status(notice) }
             if let error = feed.loadMoreError {
                 retry(error) { await loadMore(feed, retrying: true) }
             } else if feed.hasMore && !rows.isEmpty {
@@ -1142,8 +1148,8 @@ struct CampusSearchView: View {
 
     private func retry(_ text: String, action: @escaping () async -> Void) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            status(text)
-            Button("重試") { Task { await action() } }.buttonStyle(.bordered)
+            Text(text).font(.subheadline).foregroundStyle(PocketColor.negative)
+            Button("再試一次") { Task { await action() } }.buttonStyle(.bordered)
         }
     }
 

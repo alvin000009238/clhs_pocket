@@ -640,6 +640,7 @@ struct CalendarEventSkeleton: View {
 }
 
 struct CalendarItemRows: View {
+    @Environment(\.dynamicTypeSize) private var dynamicType
     let items: [CalendarItem]
     /// The agenda day the rows are shown under; nil in search, which shows each event's own days.
     let day: Date?
@@ -649,7 +650,7 @@ struct CalendarItemRows: View {
     var body: some View {
         VStack(spacing: 2) {
             if items.isEmpty {
-                Text("沒有行程")
+                Text("這天沒有行程")
                     .font(.subheadline)
                     .foregroundStyle(PocketColor.onSurfaceVariant)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -677,27 +678,47 @@ struct CalendarItemRows: View {
     }
 
     private func row(_ item: CalendarItem) -> some View {
-        let supporting = day.map { CalendarAgenda.supporting(item, on: $0) }
-            ?? ([CalendarAgenda.shortDate(item.firstDay, year: true), CalendarAgenda.supporting(item, on: item.firstDay)]
-                .joined(separator: " · "))
-        return HStack(spacing: 12) {
-            Capsule()
-                .fill(accent(item.source))
-                .frame(width: 4)
-                .frame(minHeight: 36)
+        let schedule = CalendarAgenda.schedule(item, on: day ?? item.firstDay)
+        let usesTimeColumn = day == nil && !dynamicType.isAccessibilitySize
+        let crossesDays = item.firstDay != item.lastDay || (!item.isAllDay && !SchoolCalendar.calendar.isDate(item.start, inSameDayAs: item.end))
+        return HStack(alignment: .top, spacing: 10) {
+            if day != nil {
+                Group {
+                    if item.isAllDay {
+                        Image(systemName: "calendar")
+                    } else {
+                        Capsule().fill(accent(item.source)).frame(width: 3, height: 17)
+                    }
+                }
+                .foregroundStyle(accent(item.source))
+                .frame(width: 18, height: 24)
                 .accessibilityHidden(true)
+            } else if usesTimeColumn {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.isAllDay ? "全天" : SchoolCalendar.time(item.start))
+                        .font(.subheadline.weight(.medium))
+                    if !item.isAllDay && !crossesDays && item.end > item.start {
+                        Text(SchoolCalendar.time(item.end)).font(.caption)
+                    }
+                }
+                .monospacedDigit()
+                .foregroundStyle(PocketColor.onSurfaceVariant)
+                .frame(minWidth: 48, alignment: .leading)
+            }
             VStack(alignment: .leading, spacing: 3) {
+                if day == nil {
+                    Text(CalendarAgenda.shortDate(item.firstDay, year: true))
+                        .font(.caption).foregroundStyle(PocketColor.onSurfaceVariant)
+                }
                 Text(item.title)
                     .font(.body.weight(.medium))
                     .foregroundStyle(PocketColor.onSurface)
                     .multilineTextAlignment(.leading)
-                HStack(spacing: 6) {
-                    Text(item.source.label)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(accent(item.source))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(accent(item.source).opacity(0.12), in: .capsule)
+                let supporting = [
+                    day != nil || !usesTimeColumn || crossesDays ? schedule : nil,
+                    item.location,
+                ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                if !supporting.isEmpty {
                     Text(supporting)
                         .font(.footnote)
                         .monospacedDigit()
@@ -709,7 +730,7 @@ struct CalendarItemRows: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PocketColor.surfaceLow, in: .rect(cornerRadius: 16, style: .continuous))
+        .background(day == nil || item.isAllDay ? PocketColor.surfaceLow : Color.clear, in: .rect(cornerRadius: 16, style: .continuous))
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
@@ -759,7 +780,11 @@ struct CalendarItemSheet: View {
                             Text(item.note).textSelection(.enabled)
                         }
                     }
-                    LabeledContent("來源", value: item.source == .school ? "學校行事曆" : "個人行程")
+                    Text(item.source.label)
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(PocketColor.surfaceLow, in: .capsule)
                 }
                 Section {
                     Button(isAdded ? "已加入首頁倒數元件" : "加入首頁倒數元件", systemImage: isAdded ? "checkmark.circle.fill" : "timer") {
@@ -858,8 +883,8 @@ struct PersonalEventEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("行程名稱", text: limited(\.title, max(PersonalCalendarEvent.titleLimit, request.event?.title.count ?? 0)))
+                Section("行程名稱") {
+                    TextField("行程名稱", text: limited(\.title, max(PersonalCalendarEvent.titleLimit, request.event?.title.count ?? 0)), prompt: Text(""))
                         .submitLabel(.done)
                         .accessibilityIdentifier("editor-title")
                 }
@@ -870,17 +895,25 @@ struct PersonalEventEditor: View {
                         .accessibilityIdentifier("editor-start")
                     DatePicker("結束", selection: $draft.end, displayedComponents: draft.allDay ? .date : [.date, .hourAndMinute])
                         .accessibilityIdentifier("editor-end")
+                } header: {
+                    Text("日期與時間")
                 } footer: {
                     if let rangeError {
                         Text(rangeError).foregroundStyle(PocketColor.negative).accessibilityIdentifier("editor-error")
                     }
                 }
-                Section {
-                    TextField("地點（選填）", text: limited(\.location, PersonalCalendarEvent.locationLimit))
-                        .accessibilityIdentifier("editor-location")
-                    TextField("備註（選填）", text: limited(\.note, PersonalCalendarEvent.noteLimit), axis: .vertical)
-                        .lineLimit(3...8)
-                        .accessibilityIdentifier("editor-note")
+                Section("行程細節") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("地點（選填）").font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
+                        TextField("地點（選填）", text: limited(\.location, PersonalCalendarEvent.locationLimit), prompt: Text(""))
+                            .accessibilityIdentifier("editor-location")
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("備註（選填）").font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
+                        TextField("備註（選填）", text: limited(\.note, PersonalCalendarEvent.noteLimit), prompt: Text(""), axis: .vertical)
+                            .lineLimit(3...8)
+                            .accessibilityIdentifier("editor-note")
+                    }
                 }
             }
             .environment(\.timeZone, SchoolCalendar.timeZone)

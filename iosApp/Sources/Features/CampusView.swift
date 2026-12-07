@@ -331,30 +331,37 @@ private struct CampusShortcut: View {
 
 struct SearchEventRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicType
-    let event: PocketEventRow
+    let event: CalendarItem
     let query: String
     let action: () -> Void
 
     var body: some View {
+        let date = SchoolCalendar.components(event.start)
+        let shortWeekday = SchoolCalendar.calendar.shortWeekdaySymbols[date.weekday - 1]
+        let weekday = SchoolCalendar.calendar.weekdaySymbols[date.weekday - 1]
+        let fullDate = "\(date.year)年\(date.month)月\(date.day)日 \(weekday)"
         Button(action: action) {
-            HStack(alignment: .top, spacing: 12) {
+            HStack(spacing: 12) {
                 VStack(spacing: 0) {
-                    Text(event.monthText).font(.caption2.weight(.semibold))
-                    Text(event.dayText).font(.title3.weight(.semibold)).monospacedDigit()
+                    Text(String(format: "%02d/%02d", date.month, date.day))
+                        .font(.subheadline.weight(.semibold)).monospacedDigit()
+                    Text(shortWeekday).font(.caption2)
                 }
                 .foregroundStyle(PocketColor.onPrimaryContainer)
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                .frame(width: 48, height: 48)
+                .padding(.horizontal, 8)
+                .frame(minWidth: 64, minHeight: 48)
                 .background(PocketColor.primaryContainer, in: .rect(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(campusSearchTitle(event.title, query: query))
                         .font(.body)
                         .foregroundStyle(PocketColor.onSurface)
                         .lineLimit(dynamicType.isAccessibilitySize ? nil : 3)
-                    Text(event.subtitle)
-                        .font(.footnote)
-                        .monospacedDigit()
-                        .foregroundStyle(PocketColor.onSurfaceVariant)
+                    if let location = event.location, !location.isEmpty {
+                        Text(campusSearchTitle(location, query: query))
+                            .font(.footnote)
+                            .foregroundStyle(PocketColor.onSurfaceVariant)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -365,6 +372,7 @@ struct SearchEventRow: View {
         .buttonStyle(.plain)
         .pocketHover(radius: 20)
         .accessibilityElement(children: .combine)
+        .accessibilityLabel([fullDate, event.title, event.location ?? ""].filter { !$0.isEmpty }.joined(separator: "，"))
         .accessibilityIdentifier("event-\(event.id)")
     }
 }
