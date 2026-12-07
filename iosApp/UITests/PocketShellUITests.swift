@@ -61,19 +61,23 @@ final class PocketShellUITests: XCTestCase {
         launch(onboarded: false, session: "demo")
         let next = app.buttons["onboarding-next"]
         XCTAssertTrue(next.waitForExistence(timeout: 10))
+        capture("01-onboarding-welcome")
         next.tap()
         let dark = app.buttons["onboarding-appearance-dark"]
         XCTAssertTrue(dark.waitForExistence(timeout: 5))
+        capture("01b-onboarding-appearance")
         dark.tap()
         next.tap()
         let allow = app.buttons["onboarding-notifications-allow"]
         XCTAssertTrue(allow.waitForExistence(timeout: 5))
+        capture("01c-onboarding-notifications-dark")
         allow.tap()
         let proceed = app.buttons["onboarding-notifications-continue"]
         XCTAssertTrue(proceed.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["已開啟通知"].exists)
         proceed.tap()
         XCTAssertTrue(app.buttons["onboarding-login"].waitForExistence(timeout: 5))
+        capture("01d-onboarding-account-dark")
         app.buttons["上一步"].tap()
         XCTAssertTrue(proceed.waitForExistence(timeout: 5))
         app.buttons["上一步"].tap()
@@ -82,7 +86,15 @@ final class PocketShellUITests: XCTestCase {
     }
 
     func testHomeClockDocksWhileScrolling() {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCUIDevice.shared.orientation = .landscapeLeft
+        }
+        defer { XCUIDevice.shared.orientation = .portrait }
         launch(onboarded: true, session: "demo")
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let window = app.windows.firstMatch
+            XCTAssertTrue(waitUntil { window.frame.width > window.frame.height })
+        }
         let compactClock = app.staticTexts["home-compact-clock"]
         let home = app.scrollViews.firstMatch
         XCTAssertTrue(app.buttons["home-edit"].waitForExistence(timeout: 10))

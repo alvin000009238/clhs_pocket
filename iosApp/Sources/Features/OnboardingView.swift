@@ -21,7 +21,7 @@ struct OnboardingView: View {
     }
 
     var body: some View {
-        ZStack {
+        GeometryReader { viewport in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     content
@@ -34,6 +34,7 @@ struct OnboardingView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 24)
+                .frame(minHeight: step == .welcome && verticalSizeClass != .compact ? viewport.size.height : 0)
             }
             .scrollBounceBehavior(.basedOnSize)
             .id(step)
@@ -63,7 +64,9 @@ struct OnboardingView: View {
             } label: {
                 Image(systemName: "chevron.left")
                     .font(.body.weight(.semibold))
+                    .foregroundStyle(PocketColor.onSurface)
                     .frame(width: 44, height: 44)
+                    .background(PocketColor.surfaceLow, in: .circle)
             }
             .opacity(step == .welcome ? 0 : 1)
             .disabled(step == .welcome || requestingNotifications)
@@ -96,8 +99,12 @@ struct OnboardingView: View {
             VStack(spacing: 20) {
                 Image("PocketLogo")
                     .resizable()
+                    .renderingMode(.template)
                     .scaledToFit()
+                    .foregroundStyle(PocketColor.onPrimaryContainer)
+                    .frame(width: 56, height: 56)
                     .frame(width: 88, height: 88)
+                    .background(PocketColor.primaryContainer, in: .rect(cornerRadius: 28))
                     .accessibilityHidden(true)
                 title("壢中 Pocket", "校園生活需要的資訊，都在這裡。", alignment: .center)
                 BadgeFlowLayout(spacing: 8) {
@@ -144,7 +151,7 @@ struct OnboardingView: View {
             }
             .padding(.top, 28)
         case .notifications:
-            stepHeader("需要時提醒你", "可在進入 App 後選擇要啟用的提醒。", icon: "bell.badge.fill")
+            stepHeader("需要時提醒你", "以下功能皆需於進入 App 後自行啟用。", icon: "bell.badge.fill")
             VStack(spacing: 12) {
                 feature("clock.fill", "上課提醒", "下一堂課開始前提醒教室與科目。")
                 feature("chart.line.uptrend.xyaxis", "成績更新", "當有新成績公布時通知你。")
