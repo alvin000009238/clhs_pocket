@@ -41,6 +41,11 @@ struct HomeView: View {
                     .accessibilityAction(named: Text("編輯首頁")) { beginInPlaceEdit() }
                     .accessibilityIdentifier("home-greeting")
                     .onScrollVisibilityChange(threshold: 0.1) { dateHeaderVisible = $0 }
+                if isEditingInPlace, !widgets.isEmpty {
+                    Text("長按拖曳排列，從小工具選單調整大小")
+                        .font(.footnote)
+                        .foregroundStyle(PocketColor.onSurfaceVariant)
+                }
                 if isEditingInPlace, widgets.isEmpty {
                     Button("新增小工具", systemImage: "plus") { openAdvancedEditor() }
                         .buttonStyle(.bordered)
@@ -407,22 +412,28 @@ private struct GuestHeroCard: View {
     var compact = false
 
     var body: some View {
-        HomeSurface(shape: HomeShape.hero, fill: PocketColor.primaryContainer, padding: compact ? 16 : 24) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("登入後顯示今日課程")
-                    .font(PocketFont.display(compact ? 20 : 24, relativeTo: .title2))
-                    .foregroundStyle(PocketColor.onPrimaryContainer)
+        HomeSurface(shape: HomeShape.hero, fill: PocketColor.surfaceLow, padding: compact ? 16 : 20) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    PocketIconTile(systemImage: "calendar", size: 40, semantic: true)
+                    Text("今日課表")
+                        .font(.headline)
+                        .foregroundStyle(PocketColor.onSurface)
+                }
+                Text("登入後查看現在與下一節課，掌握今天的課程。")
+                    .font(.subheadline)
+                    .foregroundStyle(PocketColor.onSurfaceVariant)
                 Button {
                     model.requestLogin()
                 } label: {
-                    Text(model.loginActionTitle)
+                    Text(model.live == nil ? model.loginActionTitle : "使用學校帳號登入")
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 18)
+                        .frame(maxWidth: .infinity)
                         .frame(minHeight: 44)
                         .foregroundStyle(PocketColor.onPrimary)
                         .background(PocketColor.primary, in: .capsule)
                 }
-                .padding(.top, 8)
             }
         }
     }

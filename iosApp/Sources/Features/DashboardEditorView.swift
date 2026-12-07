@@ -28,6 +28,8 @@ struct DashboardEditorView: View {
                     }
                 } header: {
                     Text("首頁上的小工具")
+                } footer: {
+                    Text("拖曳把手調整小工具順序")
                 }
 
                 Section("新增小工具") {

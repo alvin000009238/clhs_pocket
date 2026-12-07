@@ -95,7 +95,7 @@ final class PocketShellUITests: XCTestCase {
 
     func testGuestFirstShellAndFourIndependentStacks() {
         launch(onboarded: false, session: "guest")
-        XCTAssertTrue(app.staticTexts["把校園生活放進口袋。"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["校園生活需要的資訊，都在這裡。"].waitForExistence(timeout: 10))
         capture("01-onboarding-welcome")
         app.buttons["onboarding-next"].tap()
         XCTAssertTrue(app.buttons["onboarding-appearance-dark"].waitForExistence(timeout: 5))
@@ -116,7 +116,7 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["取消"].tap()
 
         app.buttons["onboarding-guest"].tap()
-        XCTAssertTrue(app.staticTexts["登入後顯示今日課程"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["登入後查看現在與下一節課，掌握今天的課程。"].waitForExistence(timeout: 5))
         capture("02-home-guest")
         captureLandscapeOnPad("02-home-guest-landscape")
 
@@ -1631,6 +1631,7 @@ final class PocketShellUITests: XCTestCase {
         launch(onboarded: true, session: "demo", lockAuth: "manual", extra: ["-appLockEnabled", "YES"])
         let unlock = app.buttons["lock-unlock"]
         XCTAssertTrue(unlock.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["已鎖定"].exists)
         XCTAssertFalse(app.buttons["home-edit"].isHittable)
         capture("80-lock-screen")
         // `-lockAuth manual` cancels every prompt during the first seconds after launch, so keep

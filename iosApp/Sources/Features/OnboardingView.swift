@@ -99,15 +99,18 @@ struct OnboardingView: View {
                     .scaledToFit()
                     .frame(width: 88, height: 88)
                     .accessibilityHidden(true)
-                title("壢中 Pocket", "把校園生活放進口袋。", alignment: .center)
-                Text("課表・成績・公告・行事曆・天氣")
-                    .font(.subheadline)
-                    .foregroundStyle(PocketColor.onSurfaceVariant)
-                    .multilineTextAlignment(.center)
+                title("壢中 Pocket", "校園生活需要的資訊，都在這裡。", alignment: .center)
+                BadgeFlowLayout(spacing: 8) {
+                    highlight("課表", icon: "calendar")
+                    highlight("成績", icon: "chart.bar.fill")
+                    highlight("公告", icon: "megaphone.fill")
+                    highlight("行事曆", icon: "calendar.badge.clock")
+                    highlight("天氣", icon: "cloud.sun.fill")
+                }
             }
             .frame(maxWidth: .infinity)
         case .appearance:
-            title("選擇外觀", "可在「個人」中調整。")
+            stepHeader("選擇外觀", "可在日後隨時調整。", icon: "circle.lefthalf.filled")
             VStack(spacing: 12) {
                 ForEach(PocketAppearance.allCases) { option in
                     Button {
@@ -141,7 +144,7 @@ struct OnboardingView: View {
             }
             .padding(.top, 28)
         case .notifications:
-            title("需要時提醒你", "通知只在這台裝置上產生，內容不會離開手機。")
+            stepHeader("需要時提醒你", "可在進入 App 後選擇要啟用的提醒。", icon: "bell.badge.fill")
             VStack(spacing: 12) {
                 feature("clock.fill", "上課提醒", "下一堂課開始前提醒教室與科目。")
                 feature("chart.line.uptrend.xyaxis", "成績更新", "當有新成績公布時通知你。")
@@ -149,14 +152,17 @@ struct OnboardingView: View {
                 if notificationsAllowed {
                     Label("已開啟通知", systemImage: "checkmark.circle.fill")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(PocketColor.primary)
+                        .foregroundStyle(PocketColor.onPrimaryContainer)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(PocketColor.primaryContainer, in: .capsule)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .padding(.top, 28)
         case .account:
-            title("連結校務帳號", "登入後可查看課表、成績與出缺勤。")
-            feature("lock.fill", "帳號只留在裝置", "登入資訊直接提交至學校校務系統，不會上傳到第三方伺服器。")
+            stepHeader("連結校務帳號", "登入後可查看課表、成績與出缺勤。", icon: "person.crop.circle")
+            feature("lock.fill", "帳號只留在裝置", "登入資訊直接提交至學校校務系統，不會上傳到任何第三方伺服器。")
                 .padding(.top, 24)
         }
     }
@@ -218,6 +224,28 @@ struct OnboardingView: View {
         notificationSettingsRequired = status == .denied
         notificationsAllowed = status == .authorized || status == .provisional || status == .ephemeral
         if notificationsAllowed { model.notificationsEnabled = true }
+    }
+
+    private func highlight(_ label: String, icon: String) -> some View {
+        Label {
+            Text(label)
+        } icon: {
+            Image(systemName: icon)
+                .foregroundStyle(PocketColor.primary)
+                .accessibilityHidden(true)
+        }
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(PocketColor.onSurfaceVariant)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(PocketColor.surfaceLow, in: .capsule)
+    }
+
+    private func stepHeader(_ heading: String, _ subtitle: String, icon: String) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            PocketIconTile(systemImage: icon, size: 64)
+            title(heading, subtitle)
+        }
     }
 
     private func title(_ title: String, _ subtitle: String, alignment: HorizontalAlignment = .leading) -> some View {

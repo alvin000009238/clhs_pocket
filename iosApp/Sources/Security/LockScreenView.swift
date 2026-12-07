@@ -32,12 +32,18 @@ struct LockScreenView: View {
                 .frame(width: 88, height: 88)
                 .background(PocketColor.primaryContainer, in: .rect(cornerRadius: PocketMetrics.cardRadius))
                 .accessibilityHidden(true)
-            Text("壢中 Pocket 已鎖定")
+            Text("已鎖定")
                 .font(PocketFont.pageTitle)
                 .foregroundStyle(PocketColor.onSurface)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($titleFocused)
+            Text(lock.method == .passcode || lock.method == .unavailable
+                ? "請使用裝置密碼解鎖。"
+                : "請使用 \(lock.method.title) 或裝置密碼解鎖。")
+                .font(.callout)
+                .foregroundStyle(PocketColor.onSurfaceVariant)
+                .multilineTextAlignment(.center)
             if let message = lock.message {
                 Text(message)
                     .font(.callout)
