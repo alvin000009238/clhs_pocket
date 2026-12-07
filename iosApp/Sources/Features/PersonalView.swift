@@ -109,6 +109,10 @@ struct PersonalView: View {
         .preferredColorScheme(model.appearance.colorScheme)
         .environment(\.pocketPureBlack, model.pureBlack)
         .onAppear { model.usage.record(.personalOpen) }
+        .task(id: model.lock.generation) {
+            guard !model.lock.isLocked else { return }
+            await model.account?.loadProfile()
+        }
         .sheet(isPresented: $showingLogin) {
             LoginView()
         }

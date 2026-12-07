@@ -1,5 +1,6 @@
 @preconcurrency import PocketShared
 import SwiftUI
+import Security
 import WebKit
 import XCTest
 @testable import CLHSPocket
@@ -116,6 +117,44 @@ final class AppLockSettingTests: XCTestCase {
 
 @MainActor
 final class AppLockControllerTests: XCTestCase {
+    func testPrivateExportsRejectLateWritesAfterCleanup() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let exports = PrivateExports(directory: directory)
+        let file = try exports.write("demo.pdf", data: Data("demo".utf8))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        #if !targetEnvironment(simulator)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.protectionKey] as? FileProtectionType, .complete)
+        #endif
+        XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+
+        let starting = expectation(description: "export started")
+        _ = exports.run { generation in
+            starting.fulfill()
+            do { try await Task.sleep(for: .seconds(30)) } catch { }
+            do {
+                _ = try exports.write("late.csv", generation: generation, data: Data())
+                XCTFail("a cancelled export recreated a file")
+            } catch is CancellationError {
+            } catch {
+                XCTFail("unexpected export error: \(error)")
+            }
+        }
+        await fulfillment(of: [starting], timeout: 2)
+        try await exports.clear()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+    }
+    func testAuthenticationCompletionAfterBackgroundCannotUnlock() async {
+        let authenticator = FakeAuthenticator()
+        authenticator.delay = .milliseconds(100)
+        let lock = AppLockController(isEnabled: true, authenticator: authenticator)
+        let attempt = Task { await lock.unlock() }
+        while !lock.isAuthenticating { await Task.yield() }
+        lock.scenePhaseChanged(to: .background)
+        await attempt.value
+        XCTAssertTrue(lock.isLocked)
+        await lock.sceneBecameActive()
+        XCTAssertFalse(lock.isLocked)
+    }
     /// A notification tap and the automatic prompt can ask at the same moment.
     func testConcurrentUnlockCallersShareOnePromptAndItsResult() async {
         let authenticator = FakeAuthenticator()
@@ -248,6 +287,52 @@ final class AppLockControllerTests: XCTestCase {
 }
 
 final class SchoolWebPolicyTests: XCTestCase {
+    @MainActor
+    func testWebDataCleanerDeletesStoredCookiesAndReportsKeychainFailure() async throws {
+        let keychain = KeychainStore(service: UUID().uuidString)
+        let cookies = SchoolWebCookies(keychain: keychain)
+        defer { try? cookies.clear() }
+        let cookie = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "session", .value: "demo", .domain: "shcloud2.k12ea.gov.tw", .path: "/",
+        ]))
+        try cookies.save([cookie], authorization: "demo")
+        XCTAssertEqual(cookies.load(authorization: "demo").count, 1)
+        let cleaner = SchoolWebDataCleaner(cookies: cookies)
+        let cleared: Bool = await withCheckedContinuation { continuation in
+            cleaner.clear { continuation.resume(returning: $0.boolValue) }
+        }
+        XCTAssertTrue(cleared)
+        XCTAssertTrue(cookies.load(authorization: "demo").isEmpty)
+
+        let failing = SchoolWebDataCleaner(cookies: SchoolWebCookies(keychain: KeychainStore(
+            operations: KeychainOperations(delete: { _ in errSecInteractionNotAllowed })
+        )))
+        let failure: Bool = await withCheckedContinuation { continuation in
+            failing.clear { continuation.resume(returning: $0.boolValue) }
+        }
+        XCTAssertFalse(failure)
+    }
+    @MainActor
+    func testWebViewTeardownDisablesLateInjectionAndWaitsForCookieRemoval() async throws {
+        let coordinator = SchoolWebCoordinator(page: .constant(SchoolWebPageState()), onLogin: nil, onAuthenticationExpired: nil)
+        let view = coordinator.makeWebView(installLoginHook: false)
+        let store = view.configuration.websiteDataStore.httpCookieStore
+        let cookie = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "demo", .value: "demo", .path: "/CLHSTYC", .domain: SchoolWebPolicy.host,
+            .secure: "TRUE", HTTPCookiePropertyKey(rawValue: "HttpOnly"): "TRUE",
+        ]))
+        let scoped = try XCTUnwrap(SchoolWebPolicy.scopedCookies([cookie]).first)
+        XCTAssertEqual(scoped.path, "/CLHSTYC")
+        XCTAssertTrue(scoped.isSecure)
+        XCTAssertEqual(scoped.isHTTPOnly, cookie.isHTTPOnly)
+        await store.setCookie(scoped)
+        coordinator.tearDown(view)
+        XCTAssertFalse(coordinator.isCurrent)
+        let cleared = await SchoolWebCoordinator.clearActiveViews()
+        XCTAssertTrue(cleared)
+        let remaining = await store.allCookies()
+        XCTAssertTrue(remaining.isEmpty)
+    }
     func testOnlyHttpsSchoolHostOnTheDefaultPortIsTrusted() {
         let trusted = [
             "https://shcloud2.k12ea.gov.tw/CLHSTYC/Auth/Auth/CloudLogin",

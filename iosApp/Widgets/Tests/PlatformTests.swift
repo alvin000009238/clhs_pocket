@@ -5,6 +5,7 @@ import XCTest
 private actor FakeScheduler: NotificationScheduling {
     var authorized = true
     var pending: [PocketNotificationRequest] = []
+    var delivered: [String] = []
     var removedAll = false
 
     func setAuthorized(_ value: Bool) { authorized = value }
@@ -26,8 +27,10 @@ private actor FakeScheduler: NotificationScheduling {
         pending.compactMap { request in request.fireDate.map { (request.identifier, $0) } }
     }
     func removePending(_ identifiers: [String]) async { pending.removeAll { identifiers.contains($0.identifier) } }
+    func setDelivered(_ identifiers: [String]) { delivered = identifiers }
     func removeAll() async {
         pending = []
+        delivered = []
         removedAll = true
     }
 }
@@ -49,6 +52,7 @@ private struct StubAuthenticator: DeviceAuthenticating {
 private final class RecordingPlatformData: PlatformDataProviding {
     var snapshot: PlatformSnapshot = .unknown
     var headlines: [AnnouncementHeadline]?
+    var gradeAlert: PlannedNotification?
     private(set) var calls: [String] = []
 
     func prepare() async { calls.append("prepare") }
@@ -63,7 +67,7 @@ private final class RecordingPlatformData: PlatformDataProviding {
     }
     func gradeNotification(at date: Date, settings: PlatformNotificationSettings) async -> PlannedNotification? {
         calls.append("grades")
-        return nil
+        return gradeAlert
     }
 }
 
@@ -78,6 +82,10 @@ final class PlatformTests: XCTestCase {
     override func setUp() async throws {
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)
+        let coordinator = PocketPlatformCoordinator.shared
+        let removeSearchIndex = coordinator.removeSearchIndex
+        coordinator.removeSearchIndex = {}
+        addTeardownBlock { @MainActor in coordinator.removeSearchIndex = removeSearchIndex }
     }
 
     private func settings(enabled: Bool = true, pause: Bool = false) -> PlatformNotificationSettings {
@@ -159,11 +167,95 @@ final class PlatformTests: XCTestCase {
         try store.save(json: demoJSON(at: lessonTime), account: "a", generation: 1)
         XCTAssertNotNil(store.load())
         XCTAssertNotNil(store.loadAuthorized())
+        for name in [PocketPlatformID.snapshotFile, PocketPlatformID.snapshotAuthorityFile] {
+            let file = directory.appendingPathComponent(name)
+            XCTAssertEqual(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        }
         try store.clear()
         XCTAssertNil(store.loadData())
         XCTAssertNil(store.loadAuthority(), "the authority goes with the snapshot")
         XCTAssertNoThrow(try store.clear())
         XCTAssertThrowsError(try ScheduleSnapshotStore(directory: nil).save(json: "{}", account: "a", generation: 1))
+    }
+
+    func testAppLockRedactsAnAuthorizedSnapshotButOnlyCleanupOrRevocationBlanksIt() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: directory.lastPathComponent))
+        defer { defaults.removePersistentDomain(forName: directory.lastPathComponent) }
+        let store = ScheduleSnapshotStore(directory: directory)
+        try store.save(json: demoJSON(at: lessonTime), account: "a", generation: 1)
+        PocketIntentPrivacy.publish(restricted: true, defaults: defaults)
+        let projection = try XCTUnwrap(PocketIntentPrivacy.widgetSnapshot(from: store, defaults: defaults))
+        var glance = projection.snapshot.glance(at: lessonTime)
+        glance.current?.teacher = "測試教師"
+        func visible() -> ScheduleGlance {
+            PocketIntentPrivacy.widgetGlance(glance, authority: projection.authority, store: store, defaults: defaults)
+        }
+        XCTAssertEqual(visible().current?.subject, glance.current?.subject)
+        XCTAssertNotNil(visible().current)
+        XCTAssertNil(visible().current?.teacher)
+        XCTAssertNotNil(LessonActivityAttributes.ContentState(glance: visible()))
+        XCTAssertEqual(PocketLessonAnswer.load(PocketLessonAnswer.today, at: lessonTime, store: store, defaults: defaults).text, "開啟 App 查看")
+        PocketIntentPrivacy.publish(restricted: true, scheduleBlocked: true, defaults: defaults)
+        XCTAssertEqual(visible().state, .empty)
+        PocketIntentPrivacy.publish(restricted: false, defaults: defaults)
+        XCTAssertEqual(visible().current?.teacher, "測試教師")
+        try store.save(json: demoJSON(at: lessonTime), account: "b", generation: 2)
+        XCTAssertEqual(visible().state, .empty, "An old timeline cannot outlive its account authority")
+        try store.revoke()
+        XCTAssertNil(PocketIntentPrivacy.widgetSnapshot(from: store, defaults: defaults))
+    }
+
+    func testResumingCourseRemindersDoesNotLoadSchoolData() async throws {
+        let coordinator = PocketPlatformCoordinator.shared
+        let savedStore = coordinator.store, savedData = coordinator.data, savedLocked = coordinator.isLocked
+        let wasSignedIn = coordinator.isSignedIn
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        coordinator.store = ScheduleSnapshotStore(directory: directory)
+        coordinator.isLocked = { false }
+        coordinator.data = UnavailablePlatformData()
+        await coordinator.sessionChanged(signedIn: true)
+        try coordinator.store.save(json: demoJSON(at: lessonTime), account: "a", generation: 1)
+        let data = RecordingPlatformData()
+        coordinator.data = data
+        let previousPause = coordinator.notifications.coursePausedUntilMillis
+        addTeardownBlock { @MainActor in
+            coordinator.data = UnavailablePlatformData()
+            await coordinator.sessionChanged(signedIn: wasSignedIn)
+            coordinator.notifications.coursePausedUntilMillis = previousPause
+            coordinator.store = savedStore
+            coordinator.data = savedData
+            coordinator.isLocked = savedLocked
+            try? FileManager.default.removeItem(at: directory)
+        }
+        coordinator.notifications.coursePausedUntilMillis = lessonTime.addingTimeInterval(600).epochMillis
+        await coordinator.setCoursePause(false, now: lessonTime)
+        XCTAssertTrue(data.calls.isEmpty)
+        XCTAssertEqual(coordinator.notifications.coursePausedUntilMillis, 0)
+    }
+
+    func testNewAuthorizationDoesNotVouchForPreviousSnapshotWithoutGuestTransition() async throws {
+        let coordinator = PocketPlatformCoordinator.shared
+        let savedStore = coordinator.store, savedData = coordinator.data
+        let wasSignedIn = coordinator.isSignedIn
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        coordinator.store = ScheduleSnapshotStore(directory: directory)
+        coordinator.data = UnavailablePlatformData()
+        addTeardownBlock { @MainActor in
+            await coordinator.sessionChanged(signedIn: wasSignedIn)
+            coordinator.store = savedStore
+            coordinator.data = savedData
+            try? FileManager.default.removeItem(at: directory)
+        }
+        await coordinator.sessionChanged(signedIn: true, authorization: "first")
+        try coordinator.store.save(json: demoJSON(at: lessonTime), account: "a", generation: 1)
+        await coordinator.sessionChanged(signedIn: true, authorization: "second")
+        XCTAssertTrue(coordinator.isSignedIn)
+        XCTAssertNil(coordinator.store.loadAuthorized())
     }
 
     /// The widget shows lessons only while the app's authority vouches for the very snapshot on disk.
@@ -399,8 +491,8 @@ final class PlatformTests: XCTestCase {
         await coordinator.sessionChanged(signedIn: false)
         XCTAssertEqual(UserDefaults.standard.stringArray(forKey: seenKey), ["a"], "sign-out keeps the public baseline")
 
-        try coordinator.store.save(json: demoJSON(at: lessonTime), account: "a", generation: 1)
         await coordinator.sessionChanged(signedIn: true)
+        try coordinator.store.save(json: demoJSON(at: lessonTime), account: "a", generation: 1)
 
         // A read-only directory stands for a snapshot file the system refuses to remove.
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
@@ -832,6 +924,107 @@ final class PlatformTests: XCTestCase {
         await center.checkAnnouncements([new, old], now: lessonTime, settings: settings())
         pending = await scheduler.pending
         XCTAssertTrue(pending.isEmpty, "an announced item is not repeated")
+    }
+
+    func testGradeAlertsUseGenericCopyWhenAppLockIsEnabledEvenWhileUnlocked() async throws {
+        let scheduler = FakeScheduler()
+        let center = center(scheduler)
+        let settings = PlatformSettings(defaults: defaults)
+        settings.notificationsEnabled = true
+        settings.announcements = false
+        let coordinator = PocketPlatformCoordinator(defaults: defaults, settings: settings, notifications: center)
+        coordinator.isLocked = { false }
+        coordinator.isLockEnabled = { true }
+        coordinator.store = ScheduleSnapshotStore(directory: nil)
+        await coordinator.sessionChanged(signedIn: true)
+        let data = RecordingPlatformData()
+        let plan = PlannedNotification(
+            identifier: "grade-update", fireAtMillis: nil, title: "第一次段考資訊更新",
+            body: "數學、英文有新資訊", link: PocketDeepLink.grades.url.absoluteString
+        )
+        data.gradeAlert = plan
+        coordinator.data = data
+        await coordinator.refresh(deviceNow: lessonTime)
+
+        let lockedCopy = await scheduler.pending
+        let alert = try XCTUnwrap(lockedCopy.first)
+        XCTAssertEqual(alert.identifier, plan.identifier)
+        XCTAssertEqual(alert.title, "成績資訊已更新")
+        XCTAssertEqual(alert.body, "開啟 App 查看")
+        XCTAssertEqual(center.capabilities.consume(alert.capability), .grades)
+        XCTAssertNil(center.capabilities.consume(alert.capability))
+
+        coordinator.isLockEnabled = { false }
+        await coordinator.refresh(deviceNow: lessonTime)
+        let unlockedCopy = await scheduler.pending
+        XCTAssertEqual(unlockedCopy.first?.title, plan.title)
+        XCTAssertEqual(unlockedCopy.first?.body, plan.body)
+    }
+
+    func testUnlockedRefreshSchedulesCourseRemindersWhenTheAppGroupContainerIsUnavailable() async throws {
+        let scheduler = FakeScheduler()
+        let settings = PlatformSettings(defaults: defaults)
+        settings.notificationsEnabled = true
+        settings.announcements = false
+        settings.liveActivity = false
+        let coordinator = PocketPlatformCoordinator(defaults: defaults, settings: settings, notifications: center(scheduler))
+        coordinator.isLocked = { false }
+        coordinator.store = ScheduleSnapshotStore(directory: nil)
+        await coordinator.sessionChanged(signedIn: true)
+        let data = RecordingPlatformData()
+        data.snapshot = .available(try demoJSON(at: lessonTime))
+        coordinator.data = data
+        let previous = ReminderPlanningKt.COURSE_REMINDER_PREFIX + "previous"
+        try await scheduler.add(.init(identifier: previous, title: "", body: "", fireDate: lessonTime, capability: ""))
+
+        await coordinator.refresh(deviceNow: lessonTime)
+
+        XCTAssertNil(coordinator.store.loadAuthorizedData())
+        let scheduled = await scheduler.pendingIdentifiers()
+        XCTAssertFalse(scheduled.contains(previous))
+        XCTAssertTrue(scheduled.contains { $0.hasPrefix(ReminderPlanningKt.COURSE_REMINDER_PREFIX) })
+    }
+
+    func testLockedRefreshKeepsExistingAlertsAndSchedulesMissingCoursesFromTheSnapshot() async throws {
+        let scheduler = FakeScheduler()
+        let center = center(scheduler)
+        let settings = PlatformSettings(defaults: defaults)
+        settings.notificationsEnabled = true
+        settings.announcements = false
+        settings.liveActivity = false
+        let coordinator = PocketPlatformCoordinator(defaults: defaults, settings: settings, notifications: center)
+        coordinator.isLockEnabled = { true }
+        coordinator.isLocked = { true }
+        coordinator.removeSearchIndex = {}
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        coordinator.store = ScheduleSnapshotStore(directory: directory)
+        await coordinator.sessionChanged(signedIn: true)
+        let json = try demoJSON(at: lessonTime)
+        try coordinator.store.save(json: json, account: "a", generation: 1)
+        let data = RecordingPlatformData()
+        coordinator.data = data
+        coordinator.updateSurfacePrivacy(restricted: true)
+        await scheduler.setDelivered(["grade-alert", "announcement-update"])
+
+        await coordinator.refresh(deviceNow: lessonTime)
+        let scheduled = await scheduler.pending
+        let first = try XCTUnwrap(scheduled.first)
+        await scheduler.removePending([first.identifier])
+        await coordinator.refresh(deviceNow: lessonTime)
+        let refreshed = await scheduler.pending
+        XCTAssertEqual(Set(scheduled.map(\.identifier)), Set(refreshed.map(\.identifier)))
+        XCTAssertTrue(scheduled.dropFirst().allSatisfy { prior in
+            refreshed.contains { $0.identifier == prior.identifier && $0.capability == prior.capability }
+        })
+        let delivered = await scheduler.delivered
+        XCTAssertEqual(delivered, ["grade-alert", "announcement-update"])
+        XCTAssertTrue(data.calls.allSatisfy { $0 == "loadAnnouncements" || $0 == "headlines" },
+                      "Closed App Lock only permits public announcement checks")
+        try await coordinator.endSessionAndClear()
+        let afterLogout = await scheduler.delivered
+        XCTAssertTrue(afterLogout.isEmpty)
     }
 
     func testSignOutCleanupRevokesEverything() async throws {

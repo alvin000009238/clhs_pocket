@@ -173,19 +173,29 @@ private struct SchoolSystemScreen: View {
     @State private var showingLogin = false
 
     var body: some View {
-        let session = model.live?.session
+        let session = model.account?.session
         VStack(spacing: 0) {
             SchoolWebHeader(page: page, onClose: { dismiss() }) { reloadToken += 1 }
             ZStack(alignment: .top) {
                 if let session {
                     if !model.lock.isLocked {
-                        SchoolSiteWebView(cookies: session.cookies, page: $page, reloadToken: reloadToken) {
-                            // The school sent the student back to its login page: let the
-                            // existing expiry path end the session, as Android does.
-                            dismiss()
-                            Task { await model.live?.refreshPrivate(force: true) }
+                        let cookies = model.schoolWebCookies.load(authorization: session.authorizationId)
+                        if cookies.isEmpty {
+                            ContentUnavailableView {
+                                Label("請重新登入以開啟校務網頁", systemImage: "lock")
+                            } actions: {
+                                Button("登入校務帳號") { showingLogin = true }
+                            }
+                        } else {
+                            SchoolSiteWebView(cookies: cookies, page: $page, reloadToken: reloadToken) {
+                                // The school sent the student back to its login page: let the
+                                // existing expiry path end the session, as Android does.
+                                dismiss()
+                                Task { await model.live?.refreshPrivate(force: true) }
+                            }
+                            .id(session.authorizationId)
+                            .ignoresSafeArea(.container, edges: .bottom)
                         }
-                        .ignoresSafeArea(.container, edges: .bottom)
                     }
                     if page.loadFailed {
                         SchoolWebLoadFailure { reloadToken += 1 }

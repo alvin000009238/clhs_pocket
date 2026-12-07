@@ -23,7 +23,8 @@ final class SystemIntegrationTests: XCTestCase {
     }
 
     func testEveryListedExamTravelsInALink() {
-        let keys = AppModel().dataSource.gradeTerms().flatMap { $0.exams.map(\.value) }
+        let keys = AppModel(platformCoordinator: PocketPlatformCoordinator(), usesDemoData: true)
+            .dataSource.gradeTerms().flatMap { $0.exams.map(\.value) }
         XCTAssertFalse(keys.isEmpty)
         for key in keys {
             XCTAssertEqual(PocketDeepLink.grades(exam: key), .exam(key))
@@ -54,7 +55,7 @@ final class SystemIntegrationTests: XCTestCase {
     }
 
     func testOpeningIdentifiedLinks() {
-        let model = AppModel()
+        let model = AppModel(platformCoordinator: PocketPlatformCoordinator(), usesDemoData: true)
         model.hasCompletedOnboarding = true
         model.open(.announcement("45072"))
         XCTAssertEqual(model.selectedTab, .campus)
@@ -85,9 +86,32 @@ final class SystemIntegrationTests: XCTestCase {
         XCTAssertFalse(PocketIntentPrivacy.isRestricted(defaults: defaults))
         PocketIntentPrivacy.publish(restricted: true, defaults: defaults)
         XCTAssertTrue(PocketIntentPrivacy.isRestricted(defaults: defaults))
+        PocketIntentPrivacy.publish(restricted: false, locked: true, defaults: defaults)
+        XCTAssertTrue(PocketIntentPrivacy.isRestricted(defaults: defaults))
 
         XCTAssertEqual(PocketLessonAnswer.nextLesson(ScheduleGlance(state: .empty, date: .now)).text, "開啟 App 查看")
         XCTAssertEqual(PocketLessonAnswer.today(ScheduleGlance(state: .expired, date: .now)).text, "開啟 App 查看")
+    }
+
+    @MainActor
+    func testSpotlightClearInvalidatesPendingReplacements() async throws {
+        let mutations = SpotlightMutations()
+        let starting = expectation(description: "replacement started")
+        var release: CheckedContinuation<Void, Never>?
+        var indexed = false
+        var deleted = false
+        mutations.replace { isCurrent in
+            await withCheckedContinuation {
+                release = $0
+                starting.fulfill()
+            }
+            if isCurrent() { indexed = true }
+        }
+        await fulfillment(of: [starting], timeout: 2)
+        Task { @MainActor in release?.resume() }
+        try await mutations.clear { deleted = true }
+        XCTAssertFalse(indexed)
+        XCTAssertTrue(deleted)
     }
 
     func testNextLessonAnswersFromTheSnapshot() {

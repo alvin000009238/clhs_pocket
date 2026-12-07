@@ -29,6 +29,7 @@ struct ScheduleWidgetView: View {
                     .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             }
         }
+        .privacySensitive()
     }
 
     /// The summary, plus the lessons the medium and large layouts list after it.

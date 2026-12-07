@@ -5,11 +5,20 @@ import WidgetKit
 struct LessonLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: LessonActivityAttributes.self) { context in
-            LessonLockScreenView(state: context.state, phase: context.state.phase(isStale: context.isStale))
-                .activityBackgroundTint(PocketColor.primaryContainer)
-                .activitySystemActionForegroundColor(PocketColor.onPrimaryContainer)
-                .widgetURL(PocketPlatformID.scheduleLink)
+            if Self.canShow(context.attributes) {
+                LessonLockScreenView(state: context.state, phase: context.state.phase(isStale: context.isStale))
+                    .privacySensitive()
+                    .activityBackgroundTint(PocketColor.primaryContainer)
+                    .activitySystemActionForegroundColor(PocketColor.onPrimaryContainer)
+                    .widgetURL(PocketPlatformID.scheduleLink)
+            } else {
+                EmptyView()
+            }
         } dynamicIsland: { context in
+            guard Self.canShow(context.attributes) else {
+                return DynamicIsland { DynamicIslandExpandedRegion(.center) { EmptyView() } }
+                    compactLeading: { EmptyView() } compactTrailing: { EmptyView() } minimal: { EmptyView() }
+            }
             let state = context.state
             let phase = state.phase(isStale: context.isStale)
             let tint = PocketColor.subject(light: state.colorDark, dark: state.colorDark)
@@ -34,6 +43,7 @@ struct LessonLiveActivity: Widget {
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                     }
+                    .privacySensitive()
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 6) {
@@ -48,6 +58,7 @@ struct LessonLiveActivity: Widget {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .privacySensitive()
                         // The expanded island has a fixed height, so its buttons are shorter.
                         LessonActivityActions(foreground: .white, fill: .white.opacity(0.14), height: 28)
                     }
@@ -70,6 +81,11 @@ struct LessonLiveActivity: Widget {
             .widgetURL(PocketPlatformID.scheduleLink)
             .keylineTint(tint)
         }
+    }
+
+    private static func canShow(_ attributes: LessonActivityAttributes) -> Bool {
+        guard PocketIntentPrivacy.allowsSchedule() else { return false }
+        return attributes.matches(ScheduleSnapshotStore.shared.loadAuthorizedProjection()?.authority)
     }
 }
 

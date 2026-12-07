@@ -136,14 +136,30 @@ final class AnnouncementFeed {
     static func externalLink(id: String, loaded: [SchoolAnnouncement], saved: [SchoolAnnouncement]) -> URL? {
         guard let source = loaded.first(where: { $0.id == id }) ?? saved.first(where: { $0.id == id }),
               source.contentType.caseInsensitiveCompare("url") == .orderedSame,
-              let url = source.externalUrl.flatMap(URL.init(string:)),
-              url.scheme == "https" || url.scheme == "http" else { return nil }
+              let url = source.externalUrl.flatMap(externalWebURL) else { return nil }
         return url
+    }
+
+    nonisolated static func externalWebURL(_ text: String) -> URL? {
+        guard let url = URL(string: text), let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              let host = url.host, !host.isEmpty, url.user == nil, url.password == nil else { return nil }
+        return url
+    }
+
+    nonisolated static func previewImageURL(_ text: String, canPreview: Bool) -> URL? {
+        guard let url = externalWebURL(text) else { return nil }
+        if url.scheme?.lowercased() == "https" { return canPreview ? url : nil }
+        guard url.host?.lowercased() == "www.clhs.tyc.edu.tw", url.port == nil || url.port == 80,
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        components.scheme = "https"
+        components.port = nil
+        return components.url
     }
 
     /// The school's page for an announcement, or the page a link announcement points to.
     static func browserURL(id: String, externalUrl: String?) -> URL? {
-        if let external = externalUrl.flatMap(URL.init(string:)), external.scheme == "https" || external.scheme == "http" {
+        if let external = externalUrl.flatMap(externalWebURL) {
             return external
         }
         var components = URLComponents(string: PocketAnnouncementFeed.shared.SCHOOL_WEBSITE_URL + "ischool/public/news_view/show.php")

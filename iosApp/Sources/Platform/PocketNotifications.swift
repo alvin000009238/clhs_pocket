@@ -241,11 +241,14 @@ final class PocketNotificationCenter {
         snapshotJSON: String?,
         now: Date,
         settings: PlatformNotificationSettings,
+        preservePending: Bool = false,
         isCurrent: @MainActor () -> Bool = { true }
     ) async {
-        let stale = await scheduler.pendingIdentifiers().filter { $0.hasPrefix(ReminderPlanningKt.COURSE_REMINDER_PREFIX) }
-        await scheduler.removePending(stale)
-        capabilities.revoke(identifiers: stale)
+        let pending = await scheduler.pendingIdentifiers().filter { $0.hasPrefix(ReminderPlanningKt.COURSE_REMINDER_PREFIX) }
+        if !preservePending {
+            await scheduler.removePending(pending)
+            capabilities.revoke(identifiers: pending)
+        }
         guard await scheduler.isAuthorized(), isCurrent() else { return }
         let planned = PocketPlatform.shared.courseReminders(
             snapshotJson: snapshotJSON, nowMillis: now.epochMillis, settings: settings,
@@ -255,6 +258,7 @@ final class PocketNotificationCenter {
         var addedBefore: [(id: String, fireMillis: Int64)] = []
         for item in planned {
             guard isCurrent() else { break }
+            if preservePending, pending.contains(item.identifier) { continue }
             // "暫停一日" can arrive between two adds; the plan predates it.
             let fireMillis = item.fireAtMillis?.int64Value ?? 0
             guard fireMillis >= coursePausedUntilMillis, let request = request(for: item) else { continue }
@@ -279,8 +283,8 @@ final class PocketNotificationCenter {
     }
 
     @discardableResult
-    func deliver(_ planned: PlannedNotification?) async -> Bool {
-        guard let planned, await scheduler.isAuthorized(), let request = request(for: planned) else { return false }
+    func deliver(_ planned: PlannedNotification?, isCurrent: @MainActor () -> Bool = { true }) async -> Bool {
+        guard let planned, await scheduler.isAuthorized(), isCurrent(), let request = request(for: planned) else { return false }
         do {
             try await scheduler.add(request)
             return true

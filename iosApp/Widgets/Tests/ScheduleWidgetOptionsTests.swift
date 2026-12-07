@@ -106,8 +106,8 @@ final class ScheduleWidgetOptionsTests: XCTestCase {
     }
 
     func testIntentPauseNeedsASession() async {
-        let coordinator = PocketPlatformCoordinator.shared
-        let wasSignedIn = coordinator.isSignedIn
+        let coordinator = PocketPlatformCoordinator(defaults: defaults)
+        coordinator.removeSearchIndex = {}
 
         await coordinator.sessionChanged(signedIn: false)
         coordinator.notifications.coursePausedUntilMillis = 0
@@ -118,6 +118,6 @@ final class ScheduleWidgetOptionsTests: XCTestCase {
         await coordinator.setCoursePause(true, now: lessonTime)
         XCTAssertTrue(coordinator.notifications.isCoursePaused(at: lessonTime))
         coordinator.notifications.coursePausedUntilMillis = 0
-        await coordinator.sessionChanged(signedIn: wasSignedIn)
+        await coordinator.sessionChanged(signedIn: false)
     }
 }

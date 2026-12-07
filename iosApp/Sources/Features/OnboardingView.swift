@@ -386,7 +386,9 @@ struct LoginView: View {
     var onSignedIn: () -> Void = {}
 
     var body: some View {
-        if model.live != nil {
+        if model.lock.isLocked {
+            Color.clear
+        } else if model.live != nil {
             SchoolLoginSheet(onSignedIn: onSignedIn)
         } else {
             DemoLoginForm(onSignedIn: onSignedIn)

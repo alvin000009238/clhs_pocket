@@ -144,6 +144,9 @@ final class URLSessionTransportTests: XCTestCase {
         XCTAssertFalse(offline?.message.contains("secret-path") ?? true, "failure text must not echo the URL")
 
         XCTAssertEqual(run(request("file:///etc/hosts")).failure?.kind, .invalidRequest)
+        let dispatched = StubURLProtocol.requests.count
+        XCTAssertEqual(run(request("http://shcloud2.k12ea.gov.tw/")).failure?.kind, .invalidRequest)
+        XCTAssertEqual(StubURLProtocol.requests.count, dispatched)
         XCTAssertEqual(run(request("not a url")).failure?.kind, .invalidRequest)
     }
 

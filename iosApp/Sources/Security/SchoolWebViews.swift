@@ -41,26 +41,30 @@ enum SchoolWebPolicy {
         return !isMainFrame && url?.absoluteString.lowercased() == "about:blank"
     }
 
-    /// Content rules for both web views: nothing loads over plain HTTP, and requests to other
-    /// sites carry no cookies.
     static let contentRules = """
     [
-      {"trigger": {"url-filter": "^http://"}, "action": {"type": "block"}},
-      {"trigger": {"url-filter": ".*", "load-type": ["third-party"]}, "action": {"type": "block-cookies"}}
+      {"trigger": {"url-filter": "^https?://"}, "action": {"type": "block"}},
+      {"trigger": {"url-filter": "^https://shcloud2[.]k12ea[.]gov[.]tw(:443)?/"}, "action": {"type": "ignore-previous-rules"}}
     ]
     """
 
     /// Cookies handed to the shared core: only those the school host would receive over HTTPS.
     static func schoolCookies(from cookies: [HTTPCookie]) -> [String: String] {
         var result: [String: String] = [:]
-        for cookie in cookies where !cookie.name.isEmpty {
+        for cookie in scopedCookies(cookies) {
+            result[cookie.name] = cookie.value
+        }
+        return result
+    }
+
+    static func scopedCookies(_ cookies: [HTTPCookie]) -> [HTTPCookie] {
+        cookies.filter { cookie in
             let domain = cookie.domain.lowercased()
             let matches = domain.hasPrefix(".")
                 ? host == String(domain.dropFirst()) || host.hasSuffix(domain)
                 : host == domain
-            if matches { result[cookie.name] = cookie.value }
+            return matches && !cookie.name.isEmpty && (cookie.expiresDate.map { $0 > Date() } ?? true)
         }
-        return result
     }
 
     /// The student number reported by the login page; rejects anything that is not a plain identifier.
@@ -112,6 +116,43 @@ enum SchoolWebPolicy {
     """
 }
 
+struct SchoolWebCookies {
+    private static let key = "school.webCookies.v1"
+    private let keychain: KeychainStore
+
+    init(keychain: KeychainStore = KeychainStore()) {
+        self.keychain = keychain
+    }
+
+    func save(_ cookies: [HTTPCookie], authorization: String) throws {
+        let records = SchoolWebPolicy.scopedCookies(cookies).compactMap { cookie -> [String: Any]? in
+            cookie.properties.map { properties in
+                var record = Dictionary(uniqueKeysWithValues: properties.map { ($0.key.rawValue, ($0.value as? URL)?.absoluteString ?? $0.value) })
+                if cookie.isHTTPOnly { record["HttpOnly"] = "TRUE" }
+                return record
+            }
+        }
+        let data = try PropertyListSerialization.data(
+            fromPropertyList: ["authorization": authorization, "cookies": records], format: .binary, options: 0
+        )
+        guard keychain.write(key: Self.key, value: data.base64EncodedString()).succeeded else { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    func load(authorization: String) -> [HTTPCookie] {
+        guard let text = keychain.read(key: Self.key).text, let data = Data(base64Encoded: text),
+              let payload = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              payload["authorization"] as? String == authorization,
+              let records = payload["cookies"] as? [[String: Any]] else { return [] }
+        return SchoolWebPolicy.scopedCookies(records.compactMap {
+            HTTPCookie(properties: Dictionary(uniqueKeysWithValues: $0.map { (HTTPCookiePropertyKey(rawValue: $0.key), $0.value) }))
+        })
+    }
+
+    func clear() throws {
+        guard keychain.delete(key: Self.key).succeeded else { throw CocoaError(.fileWriteUnknown) }
+    }
+}
+
 /// Page state the surrounding SwiftUI chrome shows.
 struct SchoolWebPageState: Equatable {
     var title = ""
@@ -135,7 +176,7 @@ struct SchoolLoginWebView: UIViewRepresentable {
     /// Incremented by the parent when verifying a reported login failed, so the student can sign
     /// in again on the same page.
     var loginResetToken = 0
-    let onLogin: @MainActor (_ studentNo: String, _ cookies: [String: String]) -> Void
+    let onLogin: @MainActor (_ studentNo: String, _ cookies: [HTTPCookie]) -> Void
 
     func makeCoordinator() -> SchoolWebCoordinator {
         SchoolWebCoordinator(page: $page, onLogin: onLogin, onAuthenticationExpired: nil)
@@ -164,7 +205,7 @@ struct SchoolLoginWebView: UIViewRepresentable {
 /// The school site for the signed-in student. It is given only the unlocked in-memory session and
 /// reports when the school sends the student back to the login page.
 struct SchoolSiteWebView: UIViewRepresentable {
-    let cookies: [String: String]
+    let cookies: [HTTPCookie]
     @Binding var page: SchoolWebPageState
     var reloadToken = 0
     let onAuthenticationExpired: @MainActor () -> Void
@@ -176,19 +217,18 @@ struct SchoolSiteWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let webView = context.coordinator.makeWebView(installLoginHook: false)
         let store = webView.configuration.websiteDataStore.httpCookieStore
-        let cookies = cookies.compactMap { name, value in
-            HTTPCookie(properties: [
-                .name: name, .value: value, .domain: SchoolWebPolicy.host, .path: "/", .secure: "TRUE",
-            ])
-        }
+        let cookies = SchoolWebPolicy.scopedCookies(cookies)
         let coordinator = context.coordinator
-        coordinator.loadTask = Task { @MainActor in
-            guard await coordinator.installContentRules(in: webView) else { return }
+        coordinator.prepareCookies = {
             for cookie in cookies {
+                guard !Task.isCancelled, coordinator.isCurrent else { return }
                 await store.setCookie(cookie)
             }
-            // The view may have been torn down while the cookies were being stored.
-            guard !Task.isCancelled else { return }
+        }
+        coordinator.loadTask = Task { @MainActor in
+            guard await coordinator.installContentRules(in: webView) else { return }
+            await coordinator.prepareCookies?()
+            guard !Task.isCancelled, coordinator.isCurrent else { return }
             webView.load(URLRequest(url: SchoolWebPolicy.homeURL, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData))
         }
         return webView
@@ -206,9 +246,14 @@ struct SchoolSiteWebView: UIViewRepresentable {
 @MainActor
 final class SchoolWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     private static let messageName = "pocketLogin"
+    private static var active: [ObjectIdentifier: (SchoolWebCoordinator, WKWebView)] = [:]
+    private static var cleanup: [ObjectIdentifier: Task<Bool, Never>] = [:]
+    private static var dirtyStores: [ObjectIdentifier: WKWebsiteDataStore] = [:]
+    private(set) var isCurrent = true
+    var prepareCookies: (@MainActor () async -> Void)?
 
     private let page: Binding<SchoolWebPageState>
-    private let onLogin: (@MainActor (String, [String: String]) -> Void)?
+    private let onLogin: (@MainActor (String, [HTTPCookie]) -> Void)?
     private let onAuthenticationExpired: (@MainActor () -> Void)?
     private var observations: [NSKeyValueObservation] = []
     private var loginHandled = false
@@ -222,7 +267,7 @@ final class SchoolWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, 
 
     init(
         page: Binding<SchoolWebPageState>,
-        onLogin: (@MainActor (String, [String: String]) -> Void)?,
+        onLogin: (@MainActor (String, [HTTPCookie]) -> Void)?,
         onAuthenticationExpired: (@MainActor () -> Void)?
     ) {
         self.page = page
@@ -244,6 +289,7 @@ final class SchoolWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, 
             configuration.userContentController.add(WeakMessageHandler(self), name: Self.messageName)
         }
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        Self.active[ObjectIdentifier(self)] = (self, webView)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsLinkPreview = false
@@ -267,6 +313,7 @@ final class SchoolWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, 
         let list = try? await WKContentRuleListStore.default().compileContentRuleList(
             forIdentifier: "school-web", encodedContentRuleList: SchoolWebPolicy.contentRules
         )
+        guard isCurrent, !Task.isCancelled else { return false }
         guard let list else {
             page.wrappedValue.loadFailed = true
             return false
@@ -284,13 +331,17 @@ final class SchoolWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, 
     }
 
     func reloadIfNeeded(_ webView: WKWebView, token: Int) {
-        guard token != reloadToken else { return }
+        guard isCurrent, token != reloadToken else { return }
         reloadToken = token
         guard rulesInstalled else {
             page.wrappedValue.loadFailed = false
-            loadTask?.cancel()
+            let previous = loadTask
+            previous?.cancel()
             loadTask = Task { @MainActor in
+                await previous?.value
                 guard await installContentRules(in: webView), !Task.isCancelled else { return }
+                await prepareCookies?()
+                guard isCurrent, !Task.isCancelled else { return }
                 webView.load(URLRequest(url: onLogin == nil ? SchoolWebPolicy.homeURL : SchoolWebPolicy.loginURL))
             }
             return
@@ -304,12 +355,18 @@ final class SchoolWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, 
 
     /// Stops the page and removes everything the school site stored in this web view.
     func tearDown(_ webView: WKWebView) {
+        guard isCurrent else { return }
+        isCurrent = false
+        let id = ObjectIdentifier(self)
+        Self.active.removeValue(forKey: id)
         observations = []
         // WebKit raises an exception when a dialog's completion handler is never called.
         pendingDialogs.forEach { $0.answer(false) }
         pendingDialogs = []
-        loadTask?.cancel()
+        let loading = loadTask
+        loading?.cancel()
         loadTask = nil
+        prepareCookies = nil
         webView.stopLoading()
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
@@ -317,7 +374,37 @@ final class SchoolWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, 
         webView.configuration.userContentController.removeAllUserScripts()
         webView.configuration.userContentController.removeAllContentRuleLists()
         let store = webView.configuration.websiteDataStore
-        store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
+        Self.cleanup[id] = Task {
+            await loading?.value
+            let removed = await Self.clear(store)
+            Self.cleanup.removeValue(forKey: id)
+            if !removed { Self.dirtyStores[id] = store }
+            return removed
+        }
+    }
+
+    static func clear(_ store: WKWebsiteDataStore) async -> Bool {
+        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        await store.removeData(ofTypes: types, modifiedSince: .distantPast)
+        let records = await store.dataRecords(ofTypes: types)
+        let cookies = await store.httpCookieStore.allCookies()
+        return records.isEmpty && cookies.isEmpty
+    }
+
+    static func clearActiveViews() async -> Bool {
+        let pending = dirtyStores
+        for (coordinator, view) in Array(active.values) {
+            coordinator.tearDown(view)
+        }
+        var success = true
+        for task in Array(cleanup.values) {
+            if !(await task.value) { success = false }
+        }
+        for (id, store) in pending {
+            if await clear(store) { dirtyStores.removeValue(forKey: id) }
+            else { success = false }
+        }
+        return success
     }
 
     // Navigation
@@ -327,7 +414,7 @@ final class SchoolWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, 
         decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
     ) {
         let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
-        guard navigationAction.targetFrame != nil,
+        guard isCurrent, navigationAction.targetFrame != nil,
               SchoolWebPolicy.allowsNavigation(to: navigationAction.request.url, isMainFrame: isMainFrame)
         else {
             decisionHandler(.cancel)
@@ -341,7 +428,8 @@ final class SchoolWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, 
         decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void
     ) {
         // Downloads and non-renderable responses are not part of the login or the site view.
-        decisionHandler(navigationResponse.canShowMIMEType ? .allow : .cancel)
+        let trusted = SchoolWebPolicy.allowsNavigation(to: navigationResponse.response.url, isMainFrame: navigationResponse.isForMainFrame)
+        decisionHandler(isCurrent && trusted && navigationResponse.canShowMIMEType ? .allow : .cancel)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -368,7 +456,7 @@ final class SchoolWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, 
     // Login result
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == Self.messageName, !loginHandled, let onLogin,
+        guard isCurrent, message.name == Self.messageName, !loginHandled, let onLogin,
               message.frameInfo.isMainFrame,
               message.frameInfo.securityOrigin.protocol == "https",
               message.frameInfo.securityOrigin.host.lowercased() == SchoolWebPolicy.host,
@@ -379,11 +467,13 @@ final class SchoolWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, 
         // check is an XHR, so no navigation would ever allow a second attempt after a failed
         // verification; the parent's `loginResetToken` or the short window below does.
         loginHandled = true
+        let attempt = loginResetToken
         webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
             Task { @MainActor in
-                onLogin(studentNo, SchoolWebPolicy.schoolCookies(from: cookies))
+                guard self?.isCurrent == true, self?.loginResetToken == attempt else { return }
+                onLogin(studentNo, SchoolWebPolicy.scopedCookies(cookies))
                 try? await Task.sleep(for: .seconds(2))
-                self?.loginHandled = false
+                if self?.loginResetToken == attempt { self?.loginHandled = false }
             }
         }
     }
@@ -478,15 +568,20 @@ private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
 /// non-persistent and cleared when they close); this also empties the default store and the shared
 /// cookie storage so that no school cookie can survive anywhere in the app's web state.
 final class SchoolWebDataCleaner: NSObject, WebDataCleaner, @unchecked Sendable {
+    private let cookies: SchoolWebCookies
+
+    init(cookies: SchoolWebCookies = SchoolWebCookies()) {
+        self.cookies = cookies
+    }
+
     func clear(completion: @escaping (KotlinBoolean) -> Void) {
         nonisolated(unsafe) let completion = completion
-        DispatchQueue.main.async {
+        Task { @MainActor in
             HTTPCookieStorage.shared.removeCookies(since: .distantPast)
-            WKWebsiteDataStore.default().removeData(
-                ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast
-            ) {
-                completion(true)
-            }
+            let active = await SchoolWebCoordinator.clearActiveViews()
+            let persistent = await SchoolWebCoordinator.clear(.default())
+            let keychainCleared = (try? cookies.clear()) != nil
+            completion(KotlinBoolean(bool: active && persistent && keychainCleared && (HTTPCookieStorage.shared.cookies ?? []).isEmpty))
         }
     }
 }
@@ -499,7 +594,7 @@ struct SchoolLoginScreen: View {
     let errorMessage: String?
     /// Bumped by the parent after a failed verification, so the page can be used to sign in again.
     var loginResetToken = 0
-    let onLogin: @MainActor (_ studentNo: String, _ cookies: [String: String]) -> Void
+    let onLogin: @MainActor (_ studentNo: String, _ cookies: [HTTPCookie]) -> Void
     let onClose: () -> Void
     let onDismissError: () -> Void
 
