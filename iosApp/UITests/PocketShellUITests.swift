@@ -129,6 +129,8 @@ final class PocketShellUITests: XCTestCase {
     }
 
     func testOnboardingRestoresAppearanceScrollAtAccessibilitySize() {
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+        defer { XCUIDevice.shared.orientation = .portrait }
         launch(onboarded: false, session: "demo", extra: [
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL",
             "-platform.notificationsEnabled", "NO",
