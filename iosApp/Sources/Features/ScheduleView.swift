@@ -77,9 +77,13 @@ struct ScheduleView: View {
     }
 
     private var currentSchedule: PocketSchedule {
+        schedule(scope: showsSemester ? .semester : .currentWeek, offset: weekOffset)
+    }
+
+    private func schedule(scope: PocketScheduleScope, offset: Int) -> PocketSchedule {
         PocketScheduleStore.shared.chosenSchedule(
-            scope: showsSemester ? .semester : .currentWeek, clock: model.clock, yearValue: yearValue,
-            classValue: classValue, weekOffset: Int32(weekOffset), overrides: model.scheduleOverrides
+            scope: scope, clock: model.clock, yearValue: yearValue,
+            classValue: classValue, weekOffset: Int32(offset), overrides: model.scheduleOverrides
         )
     }
 
@@ -154,9 +158,11 @@ struct ScheduleView: View {
         .task(id: "\(yearValue)|\(classValue)|\(reloadToken)") {
             // Each switch cancels the previous load; only the current one may clear the flag.
             loadingClass = false
-            guard weekOffset == 0, let live = model.account else { return }
-            // Opening the tab again does not refetch a timetable that is already here.
-            if reloadToken == 0, currentSchedule.isAvailable { return }
+            guard let live = model.account else { return }
+            // The class load owns both baselines, even when looking at another week.
+            if reloadToken == 0,
+               self.schedule(scope: .currentWeek, offset: 0).isAvailable,
+               self.schedule(scope: .semester, offset: 0).isAvailable { return }
             loadingClass = true
             await live.loadSchedule(classValue: classValue, yearValue: yearValue)
             if !Task.isCancelled { loadingClass = false }

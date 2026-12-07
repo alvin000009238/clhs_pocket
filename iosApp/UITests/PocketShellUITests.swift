@@ -742,7 +742,6 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["schedule-range"].label.contains("11/23"))
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "上課中")).firstMatch.exists)
         capture("42-schedule-next-week")
-        app.staticTexts["schedule-range"].tap()
 
         app.buttons["schedule-menu"].tap()
         XCTAssertTrue(app.buttons["分享課表圖片"].waitForExistence(timeout: 5))
@@ -756,6 +755,15 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["高二 31 班"].tap()
         XCTAssertTrue(classTitle("高二 31 班").waitForExistence(timeout: 5))
         capture("43b-schedule-other-class")
+        XCTAssertTrue(app.staticTexts["schedule-range"].label.contains("11/23"))
+        let scope = app.segmentedControls["schedule-scope"]
+        scope.buttons["學期"].tap()
+        XCTAssertTrue(waitUntil { self.app.staticTexts["schedule-range"].label.contains("學年度") })
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "數學")).firstMatch.exists)
+        scope.buttons["本週"].tap()
+        app.staticTexts["schedule-range"].tap()
+        XCTAssertTrue(waitUntil { self.app.staticTexts["schedule-range"].label.contains("11/16") })
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "上課中")).firstMatch.exists)
         app.buttons["schedule-menu"].tap()
         app.buttons["我的課表"].tap()
         XCTAssertTrue(classTitle("高二 30 班").waitForExistence(timeout: 5))
