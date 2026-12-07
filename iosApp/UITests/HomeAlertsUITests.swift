@@ -114,8 +114,15 @@ final class HomeAlertsUITests: XCTestCase {
         let count = cards.count
         guard count > 2 else { XCTFail("Need at least three demo alerts"); return }
         let card = cards.element(boundBy: 1)
-        let start = card.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.6))
-        let end = start.withOffset(CGVector(dx: -card.frame.width * 0.58, dy: -40))
+        let list = panel.scrollViews.firstMatch
+        let window = app.windows.firstMatch
+        let visible = card.frame.intersection(list.frame).intersection(window.frame)
+        guard visible.height >= 44 else { XCTFail("The second alert is not reachable"); return }
+        let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(
+            CGVector(dx: visible.minX - window.frame.minX + visible.width * 0.15,
+                     dy: visible.midY - window.frame.minY)
+        )
+        let end = start.withOffset(CGVector(dx: visible.width * 0.58, dy: -40))
         start.press(forDuration: 0.05, thenDragTo: end)
         XCTAssertTrue(bell.waitForExistence(timeout: 3))
         XCTAssertEqual(bell.label, "有 1 則通知已隱藏")

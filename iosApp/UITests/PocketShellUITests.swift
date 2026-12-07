@@ -404,15 +404,20 @@ final class PocketShellUITests: XCTestCase {
         capture("22b-widget-settings-youbike")
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(editorRow(String(stationName.prefix(4))).exists, "the editor row summarises the chosen station")
-        for _ in 0..<3 where !app.buttons["dashboard-row-2"].isHittable { app.swipeDown() }
-
         // Point the first countdown at a personal event.
-        app.buttons["dashboard-row-2"].tap()
+        let countdown = app.buttons["dashboard-row-2"]
+        let editorList = app.collectionViews.containing(.button, identifier: "dashboard-row-3").firstMatch
+        for _ in 0..<8 where !countdown.isHittable || countdown.frame.midY <= app.navigationBars.firstMatch.frame.maxY {
+            editorList.swipeDown(velocity: .slow)
+        }
+        XCTAssertTrue(countdown.isHittable)
+        XCTAssertGreaterThan(countdown.frame.midY, app.navigationBars.firstMatch.frame.maxY)
+        countdown.tap()
         XCTAssertTrue(app.segmentedControls["countdown-source"].waitForExistence(timeout: 5))
         app.segmentedControls["countdown-source"].buttons["個人"].tap()
         let personal = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "英文檢定報名截止")).firstMatch
-        XCTAssertTrue(personal.waitForExistence(timeout: 5))
         reveal(personal)
+        XCTAssertTrue(personal.isHittable)
         personal.tap()
         capture("23-widget-settings-countdown")
         app.navigationBars.buttons.firstMatch.tap()
@@ -563,7 +568,13 @@ final class PocketShellUITests: XCTestCase {
 
     func testHomeWidgetsReorderByDragging() {
         launch(onboarded: true, session: "demo")
-        let widgets = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "widget-"))
+        let greeting = app.descendants(matching: .any)["home-greeting"].firstMatch
+        XCTAssertTrue(greeting.waitForExistence(timeout: 15))
+        reveal(greeting)
+        greeting.press(forDuration: 0.9)
+        XCTAssertTrue(app.buttons["home-edit-done"].waitForExistence(timeout: 5))
+        let prefix = "home-edit-widget-"
+        let widgets = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix))
         // A freshly booted simulator can take well over ten seconds to bring the app up.
         XCTAssertTrue(widgets.firstMatch.waitForExistence(timeout: 40))
         // Widget identifiers in reading order, from one snapshot of the hierarchy. Resolving every match
@@ -574,7 +585,7 @@ final class PocketShellUITests: XCTestCase {
             var found: [(frame: CGRect, id: String)] = []
             var pending = [root]
             while let node = pending.popLast() {
-                if node.identifier.hasPrefix("widget-") { found.append((node.frame, node.identifier)) }
+                if node.identifier.hasPrefix(prefix) { found.append((node.frame, node.identifier)) }
                 pending.append(contentsOf: node.children)
             }
             return found
@@ -585,14 +596,6 @@ final class PocketShellUITests: XCTestCase {
             var result: [String]?
             XCTAssertTrue(waitUntil(timeout: 20) { result = snapshotOrder(); return result != nil }, "the home screen can be read")
             return result ?? []
-        }
-        // The course and grade alerts push the widgets down; hide them so enough widgets are in reach.
-        let stack = app.buttons["home-alerts-stack"]
-        if stack.waitForExistence(timeout: 5) {
-            if stack.label == "顯示較少" { stack.tap() }
-            let front = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'home-alert-'")).firstMatch
-            if front.waitForExistence(timeout: 3) { front.swipeRight() }
-            XCTAssertTrue(app.buttons["home-alerts-bell"].waitForExistence(timeout: 5), "the alerts can be hidden")
         }
         // Wait for the home screen to settle, so a widget that finishes loading is not taken for a move.
         var before = order()
@@ -608,40 +611,26 @@ final class PocketShellUITests: XCTestCase {
         // elements), so each is used once.
         let screen = app.windows.firstMatch.frame
         let clear = (screen.minY + 150)...(screen.maxY - 170)
-        var seen = Set<String>()
-        let reachable = widgets.allElementsBoundByIndex
-            .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
-            .filter { clear.contains($0.frame.midY) && $0.isHittable && seen.insert($0.identifier).inserted }
-        XCTAssertGreaterThanOrEqual(reachable.count, 2)
+        func reachableWidgets() -> [XCUIElement] {
+            var seen = Set<String>()
+            return widgets.allElementsBoundByIndex
+                .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+                .filter { clear.contains($0.frame.midY) && $0.isHittable && seen.insert($0.identifier).inserted }
+        }
+        var reachable = reachableWidgets()
+        let viewport = app.scrollViews.firstMatch
+        for _ in 0..<12 where reachable.count < 2 {
+            viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.71))
+                .press(forDuration: 0.1, thenDragTo: viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.42)),
+                       withVelocity: .slow, thenHoldForDuration: 0.4)
+            reachable = reachableWidgets()
+        }
+        guard reachable.count >= 2 else { XCTFail("Two widget centres must be reachable for a drag"); return }
         let moved = reachable[reachable.count - 2].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let target = reachable[reachable.count - 1].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        // On a freshly booted simulator the first drag has been seen to change nothing, and on a slow
-        // runner the long press has opened the widget's context menu instead of lifting it, which
-        // also keeps the app from being read. A person would close the menu and drag again; the flow
-        // does the same with a shorter press each time, keeps a screenshot of every attempt, and still
-        // requires that a drag ends up changing the order.
-        let menu = app.buttons["小工具設定"]
-        var attempts = 0
-        var menuOnly = 0
-        for press in [1.5, 1.0, 0.7] {
-            if let now = snapshotOrder(), now != before { break }
-            attempts += 1
-            _ = app.wait(for: .runningForeground, timeout: 5)
-            moved.press(forDuration: press, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 1.0)
-            capture("26-drag-attempt-\(attempts)-dropped")
-            if menu.waitForExistence(timeout: 2) || snapshotOrder() == nil {
-                menuOnly += 1
-                // Tapping the dimmed area away from the menu closes it. The status bar does not: it
-                // belongs to the system, not the menu.
-                let away = menu.exists && menu.frame.midY < screen.midY ? 0.8 : 0.2
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: away)).tap()
-                _ = waitUntil(timeout: 15) { !menu.exists && snapshotOrder() != nil }
-                continue
-            }
-            // The drop animates; on a slow machine the new layout can take a few seconds to settle.
-            _ = waitUntil(timeout: 10) { snapshotOrder().map { $0 != before } ?? false }
-        }
-        XCTAssertLessThan(menuOnly, attempts, "every drag attempt opened the widget's context menu instead of moving the widget")
+        moved.press(forDuration: 0.8, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 1)
+        XCTAssertTrue(waitUntil(timeout: 10) { snapshotOrder().map { $0 != before } ?? false },
+                      "dragging a widget onto another must change the order")
         let after = order()
         XCTAssertEqual(Set(after), Set(before))
         XCTAssertNotEqual(after, before, "dragging a widget onto another must change the order")
@@ -667,7 +656,7 @@ final class PocketShellUITests: XCTestCase {
         let initialGreetingY = greeting.frame.midY
         let edge = app.scrollViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.97))
         schedule.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.8, thenDragTo: edge, withVelocity: .fast, thenHoldForDuration: 2.5)
+            .press(forDuration: 0.8, thenDragTo: edge, withVelocity: .fast, thenHoldForDuration: 5)
         XCTAssertTrue(waitUntil { greeting.frame.midY < initialGreetingY - 40 }, "holding at the edge scrolls the grid")
         XCTAssertGreaterThan(schedule.frame.midY, announcements.frame.midY, "the widget moves past neighbours while held at the edge")
         capture("home-edge-reordered")
@@ -711,6 +700,7 @@ final class PocketShellUITests: XCTestCase {
         let menu = app.buttons["schedule-menu"].firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 10))
         menu.tap()
+        openScheduleMenuGroup("schedule-image-actions")
         let save = app.buttons["schedule-save-photo"].firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 5))
         save.tap()
@@ -727,6 +717,7 @@ final class PocketShellUITests: XCTestCase {
         capture("44-schedule-saved-to-photos")
         app.alerts.buttons["好"].tap()
         menu.tap()
+        openScheduleMenuGroup("schedule-image-actions")
         app.buttons["分享課表圖片"].tap()
         capture("44b-schedule-share")
         let shareAction = app.descendants(matching: .any).matching(
@@ -1077,8 +1068,16 @@ final class PocketShellUITests: XCTestCase {
         capture("42-schedule-next-week")
 
         app.buttons["schedule-menu"].tap()
+        let imageActions = app.buttons["schedule-image-actions"]
+        let groupedMenu = imageActions.exists
+        openScheduleMenuGroup("schedule-image-actions")
         XCTAssertTrue(app.buttons["分享課表圖片"].waitForExistence(timeout: 5))
         capture("43-schedule-menu")
+        if groupedMenu {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78)).tap()
+            app.buttons["schedule-menu"].tap()
+            openScheduleMenuGroup("schedule-class-actions")
+        }
 
         // The demo can show another class and come back to the student's own timetable.
         // The class title is followed by the term, e.g.「高二 31 班 · 115 學年度 第 1 學期」.
@@ -1098,6 +1097,7 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(waitUntil { self.app.staticTexts["schedule-range"].label.contains("11/16") })
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "上課中")).firstMatch.exists)
         app.buttons["schedule-menu"].tap()
+        openScheduleMenuGroup("schedule-class-actions")
         app.buttons["我的課表"].tap()
         XCTAssertTrue(classTitle("高二 30 班").waitForExistence(timeout: 5))
         XCTAssertFalse(classTitle("高二 31 班").exists)
@@ -1837,12 +1837,22 @@ final class PocketShellUITests: XCTestCase {
 
         // The agenda and search include personal events.
         app.buttons["calendar-mode-agenda"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["calendar-agenda"].waitForExistence(timeout: 5))
-        // The agenda opens at the selected day (11/26); at accessibility sizes the 11/19 row sits above the screen.
-        let agendaRow = starting("社團成果發表彩排")
-        let agenda = app.descendants(matching: .any)["calendar-agenda"]
-        for _ in 0..<8 where !(agendaRow.exists && agendaRow.isHittable) { agenda.swipeDown(velocity: .slow) }
-        XCTAssertTrue(agendaRow.waitForExistence(timeout: 5))
+        let agenda = app.scrollViews["calendar-agenda"]
+        XCTAssertTrue(agenda.waitForExistence(timeout: 5))
+        let dayPane = app.scrollViews["calendar-day-pane"]
+        if dayPane.exists {
+            let eventDay = agenda.buttons["agenda-day-2026-11-19"]
+            for _ in 0..<6 where !eventDay.isHittable { agenda.swipeUp() }
+            XCTAssertTrue(eventDay.isHittable)
+            eventDay.tap()
+            XCTAssertTrue(dayPane.buttons.matching(NSPredicate(format: "label CONTAINS %@", "社團成果發表彩排")).firstMatch.waitForExistence(timeout: 5))
+        } else {
+            app.buttons["calendar-menu"].tap()
+            app.buttons["回到今天"].tap()
+            let agendaRow = agenda.buttons.matching(NSPredicate(format: "label CONTAINS %@", "社團成果發表彩排")).firstMatch
+            for _ in 0..<6 where !agendaRow.isHittable { agenda.swipeUp(velocity: .slow) }
+            XCTAssertTrue(agendaRow.isHittable)
+        }
         capture("93-calendar-agenda")
         let search = app.searchFields.firstMatch
         for _ in 0..<6 where !search.exists { app.windows.firstMatch.swipeDown() }
@@ -1870,7 +1880,21 @@ final class PocketShellUITests: XCTestCase {
         app.swipeUp()
         capture("61-personal-lower")
 
-        open("settings-通知")
+        let personalList = app.scrollViews.containing(.button, identifier: "settings-通知").firstMatch
+        let personalBar = app.navigationBars["個人"]
+        for _ in 0..<8 {
+            let rowY = notifications.frame.midY
+            if rowY < personalBar.frame.maxY {
+                personalList.swipeDown(velocity: .slow)
+            } else if !notifications.isHittable || rowY > personalList.frame.maxY - 44 {
+                personalList.swipeUp(velocity: .slow)
+            } else {
+                break
+            }
+        }
+        XCTAssertTrue(notifications.isHittable)
+        notifications.tap()
+        XCTAssertTrue(app.navigationBars["通知"].waitForExistence(timeout: 5))
         toggle("notifications-master")
         capture("62-settings-notifications")
         app.navigationBars.buttons.firstMatch.tap()
@@ -1944,11 +1968,25 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["json-message"].label, "已套用設定。")
         editor.tap()
         editor.typeText("}}")
-        reveal(apply)
+        XCTAssertTrue((editor.value as? String)?.contains("}}") == true)
+        let doneEditing = app.buttons["完成"].firstMatch
+        XCTAssertTrue(doneEditing.waitForExistence(timeout: 5))
+        doneEditing.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        let jsonForm = app.collectionViews.firstMatch
+        XCTAssertTrue(jsonForm.waitForExistence(timeout: 5))
+        for _ in 0..<6 {
+            let bar = app.navigationBars["JSON 編輯"]
+            if apply.isHittable, apply.frame.midY > bar.frame.maxY,
+               apply.frame.midY < jsonForm.frame.maxY - 30 { break }
+            jsonForm.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.82))
+                .press(forDuration: 0.05, thenDragTo: jsonForm.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.36)))
+        }
+        XCTAssertTrue(apply.isHittable)
         apply.tap()
         let invalid = app.staticTexts["json-message"]
-        XCTAssertTrue(invalid.waitForExistence(timeout: 5))
-        XCTAssertTrue(NSPredicate(format: "label != %@", "已套用設定。").evaluate(with: invalid), "broken JSON is rejected, not applied")
+        XCTAssertTrue(invalid.wait(for: \.label, toEqual: "這不是壢中 Pocket 的設定備份。", timeout: 5),
+                      "broken JSON is rejected, not applied")
         XCTAssertFalse(app.buttons["import-confirm"].exists)
         capture("67c-settings-json-invalid")
         let reset = app.buttons["json-reset"]
@@ -2012,8 +2050,12 @@ final class PocketShellUITests: XCTestCase {
 
         XCTAssertTrue(app.buttons["settings-使用統計"].label.contains("各功能使用次數"))
         open("settings-使用統計")
-        let opens = app.descendants(matching: .any)["usage-personal_open"]
-        XCTAssertTrue(opens.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["使用統計"].waitForExistence(timeout: 5))
+        let usage = app.collectionViews.firstMatch
+        let opens = usage.descendants(matching: .any)["usage-personal_open"].firstMatch
+        XCTAssertTrue(usage.waitForExistence(timeout: 5))
+        for _ in 0..<8 where !opens.isHittable { usage.swipeUp() }
+        XCTAssertTrue(opens.isHittable)
         XCTAssertTrue(opens.label.contains("1 次") || (opens.value as? String)?.contains("1 次") == true, "opening 個人 is counted")
         capture("71-settings-usage")
         app.navigationBars.buttons.firstMatch.tap()
@@ -2106,19 +2148,29 @@ final class PocketShellUITests: XCTestCase {
         row.tap()
     }
 
+    private func openScheduleMenuGroup(_ identifier: String) {
+        let group = app.buttons[identifier].firstMatch
+        if group.exists { group.tap() }
+    }
+
     /// Picks the first library photo for the avatar, then removes it again.
     private func pickProfilePhoto() {
         let avatar = app.buttons["profile-photo"].firstMatch
         XCTAssertTrue(avatar.waitForExistence(timeout: 5))
         // 個人 is a sheet: swiping down while it is already scrolled to the top dismisses it,
         // so only scroll back up while the avatar is out of reach.
-        for _ in 0..<4 where !avatar.isHittable { app.scrollViews.firstMatch.swipeDown(velocity: .slow) }
+        for _ in 0..<6 where !avatar.isHittable || avatar.frame.midY <= app.navigationBars["個人"].frame.maxY {
+            app.scrollViews.firstMatch.swipeDown(velocity: .slow)
+        }
         XCTAssertTrue(avatar.isHittable, "the avatar is on screen")
+        XCTAssertGreaterThan(avatar.frame.midY, app.navigationBars["個人"].frame.maxY)
         XCTAssertEqual(avatar.label, "設定大頭貼")
         avatar.tap()
+        XCTAssertTrue(app.navigationBars["Photos"].waitForExistence(timeout: 40), "the photo picker opens")
+        let privacyNotice = app.buttons.matching(NSPredicate(format: "label == %@", "Close")).firstMatch
+        if privacyNotice.exists { privacyNotice.tap() }
         let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
-        // On a fresh simulator the picker first indexes the photo library, which can take over 15 s on CI.
-        XCTAssertTrue(photo.waitForExistence(timeout: 40), "the photo picker opens")
+        XCTAssertTrue(photo.waitForExistence(timeout: 40), "the seeded library photo is available")
         capture("70a-personal-photo-picker")
         // The picker runs out of process, so its cells report as not hittable; tap where the cell is.
         photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
