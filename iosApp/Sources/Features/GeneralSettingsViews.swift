@@ -1,4 +1,3 @@
-import OSLog
 import PocketShared
 import SwiftUI
 import UIKit
@@ -108,21 +107,21 @@ enum LocalDataCategory: String, CaseIterable, Identifiable {
     }
 
     /// Empties the system cache and temporary directories. Throws when anything is left behind.
+    @MainActor
     static func clearSystemCaches() throws(PocketError) {
         URLCache.shared.removeAllCachedResponses()
         let manager = FileManager.default
         try clearCacheContents(in: [caches, manager.temporaryDirectory].compactMap { $0 })
     }
 
-    static func clearCacheContents(
+    @MainActor static func clearCacheContents(
         in directories: [URL],
         remove: (URL) throws -> Void = FileManager.default.removeItem(at:)
     ) throws(PocketError) {
-        let log = Logger(subsystem: "com.clhs.pocket.ios", category: "DataCleanup")
         var failed = 0
         func recordFailure(_ error: Error) {
             failed += 1
-            log.error("System cache cleanup failed: \(String(reflecting: type(of: error)), privacy: .public) (code \((error as NSError).code, privacy: .public))")
+            DataCleanupDiagnostics.record("系統快取檔案", error)
         }
         for directory in directories {
             let items: [URL]

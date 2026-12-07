@@ -52,6 +52,7 @@ final class KeychainStoreTests: XCTestCase {
     }
 }
 
+@MainActor
 final class SystemCacheCleanupTests: XCTestCase {
     func testCacheEntriesRemovedAfterEnumerationAreNotFailures() throws {
         let directory = temporaryDirectory()

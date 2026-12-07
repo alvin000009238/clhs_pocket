@@ -1,7 +1,6 @@
 import BackgroundTasks
 import CryptoKit
 import Foundation
-import OSLog
 import PocketShared
 import UIKit
 @preconcurrency import UserNotifications
@@ -409,10 +408,9 @@ final class PocketPlatformCoordinator: NSObject {
         cleanupPending = true
         publishSurfacePrivacy()
         var failures: [String] = []
-        let cleanupLog = Logger(subsystem: "com.clhs.pocket.ios", category: "DataCleanup")
         func recordFailure(_ area: String, _ error: Error) {
             failures.append(area)
-            cleanupLog.error("Cleanup failed for \(area, privacy: .public): \(String(reflecting: type(of: error)), privacy: .public) (code \((error as NSError).code, privacy: .public))")
+            DataCleanupDiagnostics.record(area, error)
         }
         do { try store.revoke() } catch { recordFailure("課表授權", error) }
         do { try store.clear() } catch { recordFailure("小工具資料", error) }

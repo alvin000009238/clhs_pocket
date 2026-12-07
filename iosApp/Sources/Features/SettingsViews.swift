@@ -582,6 +582,9 @@ struct DataSettingsView: View {
             if let shown = message {
                 Section {
                     Text(shown).font(.subheadline).accessibilityIdentifier("data-message")
+                        #if DEBUG
+                        .accessibilityValue(model.deleteAllDiagnostics)
+                        #endif
                     if settingsDamaged {
                         Button("重設設定", systemImage: "arrow.counterclockwise", role: .destructive) {
                             backupProgress = "正在重設設定…"

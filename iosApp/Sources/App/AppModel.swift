@@ -3,6 +3,22 @@ import OSLog
 import PocketShared
 import SwiftUI
 
+@MainActor
+final class DataCleanupDiagnostics {
+    #if DEBUG
+    @TaskLocal static var current: DataCleanupDiagnostics?
+    private(set) var failures: [String] = []
+    #endif
+
+    static func record(_ category: String, _ error: Error) {
+        let detail = "\(category): \(String(reflecting: type(of: error))) (code \((error as NSError).code))"
+        Logger(subsystem: "com.clhs.pocket.ios", category: "DataCleanup").error("\(detail, privacy: .public)")
+        #if DEBUG
+        current?.failures.append(detail)
+        #endif
+    }
+}
+
 enum PocketTab: String, CaseIterable, Hashable {
     case home, schedule, grades, campus
 
@@ -1010,9 +1026,7 @@ final class AppModel {
     private func cleanupFailure(_ area: String, _ operation: @MainActor () async throws -> Void) async -> String? {
         do { try await operation(); return nil }
         catch {
-            Logger(subsystem: "com.clhs.pocket.ios", category: "DataCleanup").error(
-                "Cleanup failed for \(area, privacy: .public): \(String(reflecting: type(of: error)), privacy: .public) (code \((error as NSError).code, privacy: .public))"
-            )
+            DataCleanupDiagnostics.record(area, error)
             return "未能清除\(area)"
         }
     }
@@ -1271,15 +1285,29 @@ final class AppModel {
         platformSettingsChanged()
     }
 
+    #if DEBUG
+    private(set) var deleteAllDiagnostics = ""
+    #endif
+
     /// Signs out and restores every device-local preference to its default.
     /// Returns false when part of the stored data could not be removed; the failure is also
     /// surfaced through `accountError`. Preferences and scheduled alerts are reset either way.
     @discardableResult
     func deleteAllData() async -> Bool {
-        let cleanupLog = Logger(subsystem: "com.clhs.pocket.ios", category: "DataCleanup")
         guard !cleanupInProgress else { return false }
         cleanupInProgress = true
         defer { cleanupInProgress = false }
+        #if DEBUG
+        let diagnostics = DataCleanupDiagnostics()
+        let succeeded = await DataCleanupDiagnostics.$current.withValue(diagnostics) { await performDeleteAllData() }
+        deleteAllDiagnostics = diagnostics.failures.joined(separator: "; ")
+        return succeeded
+        #else
+        return await performDeleteAllData()
+        #endif
+    }
+
+    private func performDeleteAllData() async -> Bool {
         markCleanupPending("deleteAll")
         await cancelSettingsRestore()
         async let platformCleanup: String? = cleanupFailure("小工具、通知與搜尋索引") {
@@ -1301,14 +1329,14 @@ final class AppModel {
             }
         } catch {
             let failure = PocketError(error)
-            cleanupLog.error("Backend cleanup failed: \(String(describing: failure.kind), privacy: .public) [\(failure.cleanupFailures.sorted().joined(separator: ", "), privacy: .public)]")
+            DataCleanupDiagnostics.record("Backend \(failure.kind) [\(failure.cleanupFailures.sorted().joined(separator: ", "))]", error)
             accountError = Self.cleanupMessage(failure)
             succeeded = false
         }
         do {
             try personalCalendar.clear()
         } catch {
-            cleanupLog.error("Personal calendar cleanup failed: \(String(reflecting: type(of: error)), privacy: .public)")
+            DataCleanupDiagnostics.record("個人行程", error)
             accountError = [accountError, "無法刪除個人行程，請再試一次。"].compactMap { $0 }.joined(separator: "\n")
             succeeded = false
         }

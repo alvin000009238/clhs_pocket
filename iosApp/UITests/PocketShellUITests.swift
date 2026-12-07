@@ -2042,7 +2042,7 @@ final class PocketShellUITests: XCTestCase {
         let deleted = app.staticTexts["data-message"]
         for _ in 0..<6 where !deleted.exists { app.swipeDown(velocity: .slow) }
         XCTAssertTrue(deleted.waitForExistence(timeout: 30))
-        XCTAssertEqual(deleted.label, "已刪除資料並登出。")
+        XCTAssertEqual(deleted.label, "已刪除資料並登出。", deleted.value as? String ?? "")
         app.navigationBars.buttons.firstMatch.tap()
         for _ in 0..<3 where !app.staticTexts["訪客模式"].exists { app.swipeDown() }
         XCTAssertTrue(app.staticTexts["訪客模式"].waitForExistence(timeout: 5))
