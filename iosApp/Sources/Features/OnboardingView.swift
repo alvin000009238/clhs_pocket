@@ -15,6 +15,7 @@ struct OnboardingView: View {
     @State private var requestingNotifications = false
     @State private var systemAllowsNotifications = false
     @State private var notificationSettingsRequired = false
+    @State private var awaitingNotificationSettingsReturn = false
 
     private var notificationsAllowed: Bool {
         model.notificationsEnabled && (model.live == nil || systemAllowsNotifications)
@@ -54,7 +55,14 @@ struct OnboardingView: View {
         .sensoryFeedback(.selection, trigger: model.appearance)
         .task(id: scenePhase == .active && step == .notifications) {
             guard scenePhase == .active, step == .notifications else { return }
+            let returningFromSettings = awaitingNotificationSettingsReturn
             await readNotificationSettings()
+            guard !Task.isCancelled, returningFromSettings, awaitingNotificationSettingsReturn else { return }
+            awaitingNotificationSettingsReturn = false
+            if systemAllowsNotifications && !model.notificationsEnabled {
+                model.notificationsEnabled = true
+                model.platformSettingsChanged()
+            }
         }
         .sheet(isPresented: $showingLogin) {
             LoginView { model.hasCompletedOnboarding = true }
@@ -192,7 +200,10 @@ struct OnboardingView: View {
                     primary(notificationSettingsRequired ? "前往系統設定" : "開啟通知", id: "onboarding-notifications-allow") {
                         if notificationSettingsRequired {
                             if let settings = URL(string: UIApplication.openNotificationSettingsURLString) {
-                                openURL(settings)
+                                awaitingNotificationSettingsReturn = true
+                                openURL(settings) { accepted in
+                                    if !accepted { awaitingNotificationSettingsReturn = false }
+                                }
                             }
                         } else {
                             requestingNotifications = true
@@ -222,6 +233,7 @@ struct OnboardingView: View {
     }
 
     private func go(to next: Step) {
+        if next != .notifications { awaitingNotificationSettingsReturn = false }
         movingForward = next.rawValue > step.rawValue
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) { step = next }
     }
