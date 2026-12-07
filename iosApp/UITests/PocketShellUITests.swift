@@ -2203,14 +2203,14 @@ final class PocketShellUITests: XCTestCase {
             let cell = app.cells.matching(NSPredicate(format: "label == %@", title)).firstMatch
             var tabItem: XCUIElement?
             XCTAssertTrue(waitUntil(timeout: 10) {
-                if cell.isHittable {
-                    tabItem = cell
-                    return true
-                }
                 if let button = buttons.allElementsBoundByIndex.first(where: {
-                    $0.isHittable && $0.frame.midY < self.app.windows.firstMatch.frame.minY + 100
+                    $0.frame.midY < self.app.windows.firstMatch.frame.minY + 100 && $0.isHittable
                 }) {
                     tabItem = button
+                    return true
+                }
+                if cell.exists && cell.isHittable {
+                    tabItem = cell
                     return true
                 }
                 return false
