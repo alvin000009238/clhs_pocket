@@ -911,10 +911,19 @@ final class PocketShellUITests: XCTestCase {
         // Search last: an active search replaces the tab bar on iPad. Go back with the page's own back
         // button: on this scrolled page the minimised tab bar may only expand instead of popping.
         app.navigationBars["獎懲紀錄"].buttons.firstMatch.tap()
-        XCTAssertTrue(app.buttons["campus-公告"].waitForExistence(timeout: 5))
-        app.buttons["campus-公告"].tap()
-        let search = app.searchFields.firstMatch
+        let announcements = app.buttons["campus-公告"]
+        XCTAssertTrue(announcements.waitForExistence(timeout: 5))
+        capture("59c-campus-returned-from-records")
+        // The hub preserves its scroll position. At AX sizes the shortcut can be above the viewport.
+        for _ in 0..<6 where !announcements.isHittable { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(announcements.isHittable, "Scroll the campus hub back to the announcement shortcut before tapping it.")
+        announcements.tap()
+        let search = app.searchFields["搜尋公告"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
+        let reopenedRow = app.buttons["announcement-45055"]
+        XCTAssertTrue(waitUntil(timeout: 5) { reopenedRow.exists && reopenedRow.isHittable },
+                      "Reopening announcements after records should display the populated list before searching.")
+        capture("59d-announcements-reopened-after-records")
         search.tap()
         search.typeText("獎助")
         XCTAssertTrue(app.buttons["announcement-45040"].waitForExistence(timeout: 5))
