@@ -215,7 +215,7 @@ final class DuoTourUITests: XCTestCase {
             capture("63-" + step)
             XCTAssertTrue(app.buttons["simulator-reset"].isEnabled, "the simulated scores were lost at \(step)")
             XCTAssertEqual(app.sliders["simulator-slider-0"].value as? String, adjusted)
-            XCTAssertTrue(app.staticTexts["模擬加權平均"].exists, "the simulator left the navigation stack at \(step)")
+            XCTAssertTrue(app.staticTexts["模擬平均"].exists, "the simulator left the navigation stack at \(step)")
         }
     }
 

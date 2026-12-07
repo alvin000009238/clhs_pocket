@@ -89,7 +89,7 @@ class PocketGradesTest {
     }
 
     @Test
-    fun simulatorStartsFromOfficialAverageAndRespondsToEdits() {
+    fun simulatorComparesOriginalAndAdjustedScoresForTheSameSubjects() {
         val simulator = assertNotNull(PocketGrades.simulator(exam))
         val initial = simulator.state()
         assertFalse(initial.hasChanges)
@@ -100,11 +100,51 @@ class PocketGradesTest {
         assertEquals(1, raised.deltaSign)
         assertTrue(raised.rows.first { it.name == row.name }.isAdjusted)
         simulator.setIncluded(row.name, false)
-        assertEquals(initial.totalCredits - row.credits, simulator.state().totalCredits)
+        val excluded = simulator.state()
+        assertEquals(initial.totalCredits - row.credits, excluded.totalCredits)
+        assertEquals(excluded.averageText, excluded.originalAverageText)
+        assertEquals(excluded.totalText, excluded.originalTotalText)
+        assertEquals(0, excluded.deltaSign)
+        simulator.setIncluded(row.name, true)
+        assertEquals(raised, simulator.state())
+        simulator.setIncluded(row.name, false)
         simulator.setCredits(row.name, 9)
         assertEquals(4, simulator.state().rows.first { it.name == row.name }.credits)
         simulator.reset()
         assertEquals(initial, simulator.state())
+    }
+
+    @Test
+    fun simulatorTotalsKeepExactDecimalsAndStripTrailingZeros() {
+        val report = FakeData.reportFor("114_1", "114_1_E1")
+        val subject = report.subjects.first().copy(score = 82.875, scoreDisplay = "82.875")
+        val simulator = PocketSimulator(report.copy(subjects = listOf(subject)))
+        val name = simulator.state().rows.single().name
+        simulator.setCredits(name, 2)
+        val initial = simulator.state()
+        assertEquals("165.75", initial.originalTotalText)
+        assertEquals("165.75", initial.totalText)
+
+        simulator.setScore(name, 83.125)
+        val adjusted = simulator.state()
+        assertEquals("165.75", adjusted.originalTotalText)
+        assertEquals("166.25", adjusted.totalText)
+
+        simulator.setScore(name, 83.5)
+        assertEquals("167", simulator.state().totalText)
+    }
+
+    @Test
+    fun classAverageQuickPickRoundsHalfUpFromTheOriginalAverage() {
+        val report = FakeData.reportFor("114_1", "114_1_E1")
+        val subject = report.subjects.first()
+        val simulator = PocketSimulator(report.copy(subjects = listOf(subject.copy(
+            score = 42.0, scoreDisplay = "42", classAverage = 57.5, classAverageDisplay = "57.50",
+        ))))
+        val row = simulator.state().rows.single()
+        assertEquals(58, row.classAverageQuickPick)
+        simulator.setScore(row.name, 58.0)
+        assertEquals(null, simulator.state().rows.single().classAverageQuickPick)
     }
 
     @Test
@@ -113,6 +153,9 @@ class PocketGradesTest {
         simulator.state().rows.forEach { simulator.setIncluded(it.name, false) }
         val empty = simulator.state()
         assertEquals("--", empty.averageText)
+        assertEquals("--", empty.totalText)
+        assertEquals("--", empty.originalAverageText)
+        assertEquals("--", empty.originalTotalText)
         assertEquals(0, empty.deltaSign)
         assertEquals("", empty.deltaText)
     }

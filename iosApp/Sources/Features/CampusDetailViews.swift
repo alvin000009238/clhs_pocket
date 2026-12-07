@@ -354,10 +354,13 @@ struct StudentRecordsView: View {
     enum Kind { case attendance, merits }
 
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let kind: Kind
     @State private var semester = 0
     @State private var loadingRecords = false
+    @State private var recordRequest = 0
     @State private var recordsError: String?
+    @State private var refreshing = false
     @State private var filter = "全部"
     @State private var showsCategories = false
     @State private var historyExpanded = false
@@ -400,6 +403,7 @@ struct StudentRecordsView: View {
             } else {
             VStack(alignment: .leading, spacing: PocketMetrics.sectionSpacing) {
                 semesterMenu(records)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                 if !records.isLoaded {
                     PocketPendingView(isLoading: loadingRecords, title: "這個學期的紀錄尚未載入", message: recordsError ?? model.live?.lastError) {
@@ -421,32 +425,37 @@ struct StudentRecordsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                PocketColumns {
-                    VStack(alignment: .leading, spacing: PocketMetrics.cardSpacing) {
-                        summary(records)
-                        historySection
-                    }
-                } trailing: {
+                if kind == .attendance { summary(records) }
+                if kind == .merits { meritSummary(records) }
+                LazyVStack(alignment: .leading, spacing: PocketMetrics.cardSpacing) {
                     VStack(alignment: .leading, spacing: 8) {
                         PocketSectionHeader(title: "近期紀錄") { EmptyView() }
-                        if records.rows.isEmpty {
-                            PocketCard {
-                                Label(records.emptyText, systemImage: "checkmark.circle")
-                                    .font(.subheadline)
-                                    .foregroundStyle(PocketColor.onSurfaceVariant)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        } else {
-                            PocketCard(padding: 8) {
-                                VStack(spacing: 0) {
-                                    ForEach(Array(records.rows.enumerated()), id: \.element.id) { index, row in
-                                        if index > 0 { PocketRowDivider().padding(.leading, 12) }
-                                        RecordRow(row: row)
-                                    }
+                        if kind == .attendance, records.rows.isEmpty {
+                            Text("所選學期沒有缺曠紀錄")
+                                .font(.subheadline)
+                                .foregroundStyle(PocketColor.onSurfaceVariant)
+                        }
+                    }
+                    if kind == .merits {
+                        ForEach(meritRows(records.rows)) { item in
+                            RecordRow(row: item.row, isAttendance: false)
+                        }
+                    } else {
+                        let groups = Dictionary(grouping: records.rows, by: \.dateText)
+                        ForEach(RecordDateOrder.newestFirst(groups.keys.sorted(), date: { $0 }), id: \.self) { date in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(date.isEmpty ? "日期未提供" : date)
+                                    .font(.subheadline.weight(.semibold))
+                                    .monospacedDigit()
+                                    .accessibilityAddTraits(.isHeader)
+                                Divider()
+                                ForEach(groups[date] ?? [], id: \.id) { row in
+                                    RecordRow(row: row, isAttendance: true)
                                 }
                             }
                         }
                     }
+                    historySection
                 }
                 }
                 Text("校務資料非即時更新，請以學校正式紀錄為準。")
@@ -456,13 +465,13 @@ struct StudentRecordsView: View {
             .pocketPage()
             }
         }
-        .refreshable {
-            await model.refreshLiveData(force: true)
-            await loadRecords()
-            if historyExpanded { await loadHistory(force: true) }
+        .refreshable { await refreshRecords() }
+        .accessibilityAction(named: Text("重新整理")) {
+            Task { await refreshRecords() }
         }
         .task(id: "\(semester)-\(records.semesters.count)") { await loadRecords() }
-        .onChange(of: semester) { filter = "全部" }
+        .sensoryFeedback(.selection, trigger: semester)
+        .sensoryFeedback(.selection, trigger: filter)
         .sheet(isPresented: $showsCategories) {
             NavigationStack {
                 List {
@@ -486,10 +495,42 @@ struct StudentRecordsView: View {
         }
     }
 
+    private func refreshRecords() async {
+        guard !refreshing, !loadingRecords else { return }
+        refreshing = true
+        defer { refreshing = false }
+        let requestedSemester = semester
+        await model.refreshLiveData(force: true)
+        guard !Task.isCancelled, semester == requestedSemester else { return }
+        await loadRecords()
+        if historyExpanded { await loadHistory(force: true) }
+        guard !Task.isCancelled, semester == requestedSemester else { return }
+        PocketVoiceOver.announce(recordsError ?? historyError ?? "已更新")
+    }
+
+    private struct MeritItem: Identifiable {
+        let id: [String]
+        let row: PocketRecordRow
+    }
+
+    private func meritRows(_ rows: [PocketRecordRow]) -> [MeritItem] {
+        var counts: [[String]: Int] = [:]
+        return RecordDateOrder.newestFirst(rows, date: \.dateText).map { row in
+            let fields = [row.dateText, row.category, row.countText, row.detail, row.group, row.yearTerm, row.checkDate, row.cleanDate]
+            let occurrence = counts[fields, default: 0]
+            counts[fields] = occurrence + 1
+            return MeritItem(id: fields + [String(occurrence)], row: row)
+        }
+    }
+
     private func semesterMenu(_ records: PocketRecords) -> some View {
         Menu {
             ForEach(Array(records.semesters.enumerated()), id: \.offset) { index, label in
                 Button {
+                    guard semester != index else { return }
+                    recordsError = nil
+                    loadingRecords = model.usesLiveData
+                    filter = "全部"
                     semester = index
                 } label: {
                     if index == Int(records.semesterIndex) { Label(label, systemImage: "checkmark") } else { Text(label) }
@@ -534,19 +575,9 @@ struct StudentRecordsView: View {
                         .accessibilityIdentifier("records-categories")
                     }
                 }
-                if kind == .merits {
-                    Text("依校方分類查看獎懲紀錄")
-                        .font(.subheadline)
-                        .foregroundStyle(PocketColor.onSurfaceVariant)
-                    Picker("分類", selection: $filter) {
-                        ForEach(PocketCampusStore.shared.meritFilters(), id: \.self) { Text($0).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("records-filter")
-                }
-                let counts = kind == .attendance ? records.highlights : records.summary
+                let counts = records.highlights
                 if counts.isEmpty {
-                    Text(kind == .attendance ? "所選學期沒有缺曠統計" : "所選學期沒有獎懲紀錄")
+                    Text(records.summary.isEmpty ? "所選學期沒有缺曠統計" : "查看全部分類，核對校方統計數量")
                         .font(.subheadline)
                         .foregroundStyle(PocketColor.onSurfaceVariant)
                 } else {
@@ -572,19 +603,39 @@ struct StudentRecordsView: View {
         }
     }
 
+    private func meritSummary(_ records: PocketRecords) -> some View {
+        PocketCard(fill: PocketColor.primaryContainer) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("學期摘要")
+                    .font(PocketFont.cardTitle)
+                    .accessibilityAddTraits(.isHeader)
+                Text("依校方分類查看獎懲紀錄")
+                    .font(.subheadline)
+                Picker("分類", selection: $filter) {
+                    ForEach(PocketCampusStore.shared.meritFilters(), id: \.self) { Text($0).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("records-filter")
+                if records.rows.isEmpty {
+                    Text(records.summary.isEmpty ? "所選學期沒有獎懲紀錄" : records.emptyText)
+                        .font(.subheadline)
+                }
+            }
+            .foregroundStyle(PocketColor.onPrimaryContainer)
+        }
+    }
+
     /// Android's 查看歷年統計: collapsed at first, loaded on first open.
     private var historySection: some View {
         let history = kind == .attendance ? PocketCampusStore.shared.attendanceHistory() : PocketCampusStore.shared.meritHistory()
         return PocketCard {
             VStack(alignment: .leading, spacing: 12) {
                 Button {
-                    historyExpanded.toggle()
+                    withAnimation(reduceMotion ? nil : .snappy) { historyExpanded.toggle() }
                     if historyExpanded, history == nil { Task { await loadHistory(force: false) } }
                 } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "chart.bar")
-                            .foregroundStyle(PocketColor.primary)
-                            .accessibilityHidden(true)
+                        PocketIconTile(systemImage: "chart.bar", semantic: true)
                         Text("查看歷年統計")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(PocketColor.onSurface)
@@ -631,8 +682,13 @@ struct StudentRecordsView: View {
 
     private func loadRecords() async {
         guard model.usesLiveData, let live = model.live else { return }
+        let requestedSemester = semester
+        recordRequest += 1
+        let request = recordRequest
         loadingRecords = true
-        recordsError = await live.loadRecords(semesterIndex: semester)
+        let error = await live.loadRecords(semesterIndex: requestedSemester)
+        guard !Task.isCancelled, request == recordRequest, requestedSemester == semester else { return }
+        recordsError = error
         loadingRecords = false
     }
 
@@ -655,22 +711,26 @@ private struct TrailingIconLabelStyle: LabelStyle {
 
 /// Category column fixed, six halves scrolling sideways, as Android's table.
 private struct RecordHistoryTable: View {
+    @ScaledMetric(relativeTo: .subheadline) private var categoryWidth = 84.0
+    @ScaledMetric(relativeTo: .subheadline) private var valueWidth = 60.0
+    @ScaledMetric(relativeTo: .subheadline) private var headerHeight = 36.0
+    @ScaledMetric(relativeTo: .subheadline) private var rowHeight = 44.0
     let history: PocketRecordHistory
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
-                cell("類別", header: true).frame(width: 72, alignment: .leading)
+                cell("類別", header: true).frame(width: categoryWidth, alignment: .leading)
                 ForEach(history.rows, id: \.category) { row in
                     Divider()
-                    cell(row.category, header: false).frame(width: 72, alignment: .leading)
+                    cell(row.category, header: false).frame(width: categoryWidth, alignment: .leading)
                 }
             }
             .accessibilityHidden(true)
             ScrollView(.horizontal) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 0) {
-                        ForEach(history.terms, id: \.self) { cell($0, header: true).frame(width: 56) }
+                        ForEach(history.terms, id: \.self) { cell($0, header: true).frame(width: valueWidth) }
                     }
                     .accessibilityHidden(true)
                     ForEach(history.rows, id: \.category) { row in
@@ -678,7 +738,7 @@ private struct RecordHistoryTable: View {
                         HStack(spacing: 0) {
                             ForEach(Array(row.cells.enumerated()), id: \.offset) { index, value in
                                 cell(value, header: false)
-                                    .frame(width: 56)
+                                    .frame(width: valueWidth)
                                     .monospacedDigit()
                                     .accessibilityLabel(row.descriptions[index])
                             }
@@ -687,6 +747,7 @@ private struct RecordHistoryTable: View {
                 }
             }
             .scrollIndicators(.visible)
+            .defaultScrollAnchor(.leading, for: .alignment)
         }
         .accessibilityIdentifier("records-history-table")
     }
@@ -695,51 +756,57 @@ private struct RecordHistoryTable: View {
         Text(text)
             .font(header ? .caption.weight(.semibold) : .subheadline)
             .foregroundStyle(header ? PocketColor.onSurfaceVariant : PocketColor.onSurface)
-            .frame(minHeight: header ? 36 : 44)
+            .lineLimit(2)
+            .frame(height: header ? headerHeight : rowHeight)
     }
 }
 
 private struct RecordRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     let row: PocketRecordRow
+    let isAttendance: Bool
     @State private var expanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    PocketChip(
-                        text: row.category,
-                        foreground: row.isConcern ? PocketColor.negative : PocketColor.onPrimaryContainer,
-                        background: row.isConcern ? PocketColor.negative.opacity(0.12) : PocketColor.primaryContainer
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                layout {
+                    Label(
+                        isAttendance ? row.category : "\(row.category) \(row.countText)",
+                        systemImage: "circle.fill"
                     )
-                    Text(row.countText)
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(PocketColor.onSurface)
-                    Spacer(minLength: 8)
-                    Text(row.dateText)
-                        .font(.footnote)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .layoutPriority(1)
-                        .foregroundStyle(PocketColor.onSurfaceVariant)
-                }
-                Text(row.detail)
-                    .font(.body)
+                    .labelStyle(RecordMarkerLabelStyle())
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(PocketColor.onSurface)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !row.note.isEmpty {
-                    Label(row.note, systemImage: "checkmark.circle.fill")
+                    if isAttendance {
+                        if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                        Text("節數 \(row.countText.replacingOccurrences(of: " 節", with: ""))")
+                            .font(.footnote)
+                            .monospacedDigit()
+                            .foregroundStyle(PocketColor.onSurfaceVariant)
+                    }
+                }
+                if !row.detail.isEmpty {
+                    Text(row.detail)
+                        .font(isAttendance ? .subheadline : .body)
+                        .foregroundStyle(isAttendance ? PocketColor.onSurfaceVariant : PocketColor.onSurface)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !isAttendance, !row.dateText.isEmpty {
+                    Text("發生日期：\(row.dateText)")
                         .font(.footnote)
                         .monospacedDigit()
-                        .foregroundStyle(PocketColor.positive)
+                        .foregroundStyle(PocketColor.onSurfaceVariant)
                 }
             }
             .accessibilityElement(children: .combine)
-            if !row.group.isEmpty {
+            if !isAttendance {
                 Button {
-                    withAnimation(.snappy) { expanded.toggle() }
+                    withAnimation(reduceMotion ? nil : .snappy) { expanded.toggle() }
                 } label: {
                     Label(expanded ? "收合核定資訊" : "查看核定資訊", systemImage: expanded ? "chevron.up" : "chevron.down")
                         .labelStyle(TrailingIconLabelStyle())
@@ -750,7 +817,7 @@ private struct RecordRow: View {
                 .accessibilityIdentifier("record-approval-\(row.id)")
                 if expanded {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("校方分類：\(row.group)")
+                        Text("校方分類：\(row.group.isEmpty ? "未分類" : row.group)")
                         if !row.yearTerm.isEmpty { Text("學期：\(row.yearTerm)") }
                         if !row.checkDate.isEmpty { Text("核定日期：\(row.checkDate)") }
                         if !row.cleanDate.isEmpty { Text("銷過日期：\(row.cleanDate)") }
@@ -761,8 +828,21 @@ private struct RecordRow: View {
                     .accessibilityElement(children: .combine)
                 }
             }
+            Divider()
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 12)
+    }
+}
+
+private struct RecordMarkerLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 12) {
+            configuration.icon
+                .font(.system(size: 10))
+                .foregroundStyle(PocketColor.primary)
+                .accessibilityHidden(true)
+            configuration.title
+        }
     }
 }

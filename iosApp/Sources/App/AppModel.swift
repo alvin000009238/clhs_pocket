@@ -130,6 +130,7 @@ final class AppModel {
     }
     var selectedTab: PocketTab
     var paths: [PocketTab: [PocketRoute]] = [:]
+    private(set) var gradesRootReselection = 0
     var showingPersonal = false
 
     var hasCompletedOnboarding: Bool {
@@ -650,6 +651,9 @@ final class AppModel {
     /// Selecting the active tab again returns its own stack to the root.
     func select(_ tab: PocketTab) {
         if tab == selectedTab {
+            if tab == .grades, paths[tab, default: []].isEmpty {
+                gradesRootReselection += 1
+            }
             paths[tab] = []
         } else {
             selectedTab = tab
