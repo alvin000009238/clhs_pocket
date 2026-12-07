@@ -9,12 +9,14 @@ private final class FlakyLoader: AnnouncementPageLoading {
     var cached: SchoolAnnouncementPage?
     private(set) var requests: [(page: Int, keyword: String, unit: String, category: String)] = []
     private(set) var remembered: [SchoolAnnouncement] = []
+    var inFlightSearch: ((String) async throws -> Void)?
     let clock = PocketClock(year: 2026, month: 11, day: 18, dayOfWeek: 3, minuteOfDay: 10 * 60 + 35)
 
     func cachedFirstPage() async -> SchoolAnnouncementPage? { cached }
 
     func page(_ index: Int, keyword: String, unitId: String, categoryId: String) async throws -> SchoolAnnouncementPage? {
         requests.append((index, keyword, unitId, categoryId))
+        if !keyword.isEmpty { try await inFlightSearch?(keyword) }
         if failNext {
             failNext = false
             throw URLError(.notConnectedToInternet)
@@ -309,6 +311,32 @@ final class AnnouncementFeedTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertFalse(feed.hasFilters)
         XCTAssertEqual(feed.searchQuery, "")
+    }
+
+    func testNewSearchAndDismissalCancelInFlightRequests() async {
+        let loader = FlakyLoader()
+        let feed = AnnouncementFeed(loader: loader)
+        let firstStarted = expectation(description: "first search started")
+        let secondStarted = expectation(description: "second search started")
+        let firstCancelled = expectation(description: "typing cancelled the first search")
+        let secondCancelled = expectation(description: "dismissal cancelled the second search")
+        loader.inFlightSearch = { keyword in
+            let first = keyword == "第一次"
+            (first ? firstStarted : secondStarted).fulfill()
+            do {
+                try await Task.sleep(for: .seconds(10))
+            } catch is CancellationError {
+                (first ? firstCancelled : secondCancelled).fulfill()
+                throw CancellationError()
+            }
+        }
+        defer { feed.cancelSearch() }
+        feed.search("第一次", debounce: .zero)
+        await fulfillment(of: [firstStarted], timeout: 2)
+        feed.search("第二次", debounce: .zero)
+        await fulfillment(of: [firstCancelled, secondStarted], timeout: 2)
+        feed.cancelSearch()
+        await fulfillment(of: [secondCancelled], timeout: 2)
     }
 
     func testCachedFirstPageShowsBeforeTheSchoolAnswers() async {

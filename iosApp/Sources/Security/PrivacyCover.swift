@@ -40,18 +40,27 @@ final class PrivacyShield {
     private let state = State()
     private var window: UIWindow?
     private weak var scene: UIWindowScene?
-    private var resignObserver: NSObjectProtocol?
+    private let resignObserver: ResignObservation
     /// Cover personal content in the app switcher even when the app lock is off.
     var coversWhenInactive = true
 
     init(lock: AppLockController) {
         self.lock = lock
+        resignObserver = ResignObservation()
         // SwiftUI reports the scene phase a run loop later, which can be after iOS has taken the
         // app-switcher snapshot. UIKit's notification arrives first, so the cover goes up here.
-        resignObserver = NotificationCenter.default.addObserver(
+        resignObserver.token = NotificationCenter.default.addObserver(
             forName: UIApplication.willResignActiveNotification, object: nil, queue: nil
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.coverNow() }
+        }
+    }
+
+    private final class ResignObservation {
+        var token: NSObjectProtocol?
+
+        deinit {
+            if let token { NotificationCenter.default.removeObserver(token) }
         }
     }
 

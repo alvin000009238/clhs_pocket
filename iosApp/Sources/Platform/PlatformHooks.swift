@@ -29,8 +29,8 @@ private struct PocketPlatformHook: ViewModifier {
             .onChange(of: model.lock.isEnabled, initial: true) { _, enabled in
                 PocketIntentPrivacy.publish(restricted: enabled)
             }
-            .task(id: SpotlightTrigger(visible: scenePhase == .active && !model.lock.isLocked, calendar: model.calendarItems)) {
-                guard scenePhase == .active, !model.lock.isLocked else { return }
+            .task(id: model.didFinishStartup && scenePhase == .active && !model.lock.isLocked ? model.calendarItems : nil) {
+                guard model.didFinishStartup, scenePhase == .active, !model.lock.isLocked else { return }
                 PocketSpotlight.replace(.screens, with: PocketSpotlight.screens)
                 PocketSpotlight.replace(.calendar, with: PocketSpotlight.calendarEntries(model.calendarItems, now: model.now))
             }
@@ -41,11 +41,11 @@ private struct PocketPlatformHook: ViewModifier {
             // the timetable the snapshot is built from arrives or changes.
             .onChange(of: model.lock.isLocked) { PocketPlatformCoordinator.shared.flushPendingLink() }
             .task(id: RefreshTrigger(
-                active: scenePhase == .active, signedIn: model.isSignedIn, schedule: model.live?.scheduleRevision ?? 0,
+                ready: model.didFinishStartup, active: scenePhase == .active, signedIn: model.isSignedIn, schedule: model.live?.scheduleRevision ?? 0,
                 locked: model.lock.isLocked, restored: model.live?.restoreSettled ?? true
             )) {
                 // Nothing personal is loaded or published while the lock screen is up.
-                guard !model.lock.isLocked else { return }
+                guard model.didFinishStartup, !model.lock.isLocked else { return }
                 guard scenePhase == .active else {
                     PocketPlatformCoordinator.shared.scheduleBackgroundRefresh()
                     return
@@ -58,15 +58,11 @@ private struct PocketPlatformHook: ViewModifier {
     }
 
     private struct RefreshTrigger: Equatable {
+        let ready: Bool
         let active: Bool
         let signedIn: Bool
         let schedule: Int
         let locked: Bool
         let restored: Bool
     }
-}
-
-private struct SpotlightTrigger: Equatable {
-    let visible: Bool
-    let calendar: [CalendarItem]
 }

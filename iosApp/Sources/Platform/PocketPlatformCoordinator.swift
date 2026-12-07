@@ -5,6 +5,26 @@ import UIKit
 @preconcurrency import UserNotifications
 import WidgetKit
 
+@MainActor
+struct BackgroundRefreshScheduler {
+    var hasPendingRequest: () async -> Bool
+    var submit: (Date) throws -> Void
+    var cancel: () -> Void
+
+    static let system = Self(
+        hasPendingRequest: {
+            let pending = await BGTaskScheduler.shared.pendingTaskRequests()
+            return pending.contains { $0.identifier == PocketPlatformID.refreshTask }
+        },
+        submit: { earliestBeginDate in
+            let request = BGAppRefreshTaskRequest(identifier: PocketPlatformID.refreshTask)
+            request.earliestBeginDate = earliestBeginDate
+            try BGTaskScheduler.shared.submit(request)
+        },
+        cancel: { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: PocketPlatformID.refreshTask) }
+    )
+}
+
 /// Owns everything that leaves the app process: the widget snapshot, local
 /// notifications, the Live Activity and best-effort background refresh.
 @MainActor
@@ -15,7 +35,14 @@ final class PocketPlatformCoordinator: NSObject {
     let settings = PlatformSettings.shared
     let notifications = PocketNotificationCenter(pauseMirror: CoursePause.defaults)
     var store = ScheduleSnapshotStore.shared
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
+    private let backgroundScheduler: BackgroundRefreshScheduler
+
+    init(defaults: UserDefaults = .standard, backgroundScheduler: BackgroundRefreshScheduler = .system) {
+        self.defaults = defaults
+        self.backgroundScheduler = backgroundScheduler
+        super.init()
+    }
 
     /// Set by the app shell; taps that arrive before it exists are held here.
     var openLink: ((PocketDeepLink) -> Void)? {
@@ -62,8 +89,15 @@ final class PocketPlatformCoordinator: NSObject {
         return account
     }
 
-    private func publish(_ json: String) {
-        try? store.save(json: json, account: snapshotAccount, generation: defaults.integer(forKey: Self.snapshotGenerationKey))
+    private func publish(_ json: String, stored: Data?) {
+        let account = snapshotAccount
+        let generation = defaults.integer(forKey: Self.snapshotGenerationKey)
+        if let stored, let authority = store.loadAuthority(), !authority.revoked,
+           authority.account == account, authority.generation == generation,
+           authority.snapshotDigest == ScheduleSnapshotAuthority.digest(stored),
+           let previous = ScheduleSnapshot.decode(stored), let next = ScheduleSnapshot.decode(Data(json.utf8)),
+           previous.hasSameTimeline(as: next) { return }
+        try? store.save(json: json, account: account, generation: generation)
         WidgetCenter.shared.reloadAllTimelines()
     }
 
@@ -86,39 +120,66 @@ final class PocketPlatformCoordinator: NSObject {
 
     // MARK: Launch
 
+    private static var registeredBackgroundRefresh = false
+    private var backgroundSubmission: Task<Void, Never>?
+    private var lastBackgroundAttempt: Date?
+
     /// Must run before the app finishes launching (BGTaskScheduler requirement).
     func didFinishLaunching() {
         UNUserNotificationCenter.current().delegate = self
         CoursePauseHandler.apply = { paused in await PocketPlatformCoordinator.shared.setCoursePause(paused) }
         CoursePauseHandler.openSchedule = { PocketPlatformCoordinator.shared.handle(url: PocketPlatformID.scheduleLink) }
         SystemNotificationScheduler.registerCategories()
+        guard !Self.registeredBackgroundRefresh else { return }
+        Self.registeredBackgroundRefresh = true
         // The handler is main-actor code, so it is delivered on the main queue: iOS would otherwise
         // call it on a background queue, where Swift 6 aborts a main-actor closure. The expiration
         // handler runs on a queue of the system's choosing and is therefore `@Sendable`.
         BGTaskScheduler.shared.register(forTaskWithIdentifier: PocketPlatformID.refreshTask, using: .main) { task in
             guard let task = task as? BGAppRefreshTask else { return }
             let work = Task { @MainActor in
-                // Ask for the next run first: a refresh that runs out of time must not end the chain.
-                PocketPlatformCoordinator.shared.scheduleBackgroundRefresh()
-                await PocketPlatformCoordinator.shared.refresh()
+                await PocketPlatformCoordinator.shared.runBackgroundRefresh()
                 task.setTaskCompleted(success: !Task.isCancelled)
             }
             task.expirationHandler = { @Sendable in work.cancel() }
         }
     }
 
+    func runBackgroundRefresh() async {
+        // A pending-request lookup from before delivery may still see the request we are running.
+        backgroundSubmission?.cancel()
+        backgroundSubmission = nil
+        lastBackgroundAttempt = nil
+        // Ask for the next run before refreshing: even a pass with no work must not end the chain.
+        await scheduleBackgroundRefresh()?.value
+        await refresh()
+    }
+
     /// Asks iOS for another refresh. The system decides if and when it runs.
-    func scheduleBackgroundRefresh() {
+    @discardableResult
+    func scheduleBackgroundRefresh() -> Task<Void, Never>? {
         // Reminders, the widget and the grade check belong to a signed-in student. A guest is only
         // woken for the public announcement reminder, as on Android.
         let shared = settings.shared(at: .now)
         guard isSignedIn || (shared.notificationsEnabled && shared.announcements) else {
-            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: PocketPlatformID.refreshTask)
-            return
+            backgroundSubmission?.cancel()
+            backgroundSubmission = nil
+            lastBackgroundAttempt = nil
+            backgroundScheduler.cancel()
+            return nil
         }
-        let request = BGAppRefreshTaskRequest(identifier: PocketPlatformID.refreshTask)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 30 * 60)
-        try? BGTaskScheduler.shared.submit(request)
+        if let backgroundSubmission { return backgroundSubmission }
+        guard lastBackgroundAttempt.map({ Date().timeIntervalSince($0) >= 60 }) ?? true else { return nil }
+        let submission = Task {
+            defer { if !Task.isCancelled { backgroundSubmission = nil } }
+            let hasPendingRequest = await backgroundScheduler.hasPendingRequest()
+            guard !Task.isCancelled else { return }
+            lastBackgroundAttempt = .now
+            guard !hasPendingRequest else { return }
+            try? backgroundScheduler.submit(Date(timeIntervalSinceNow: 30 * 60))
+        }
+        backgroundSubmission = submission
+        return submission
     }
 
     // MARK: Refresh
@@ -210,17 +271,18 @@ final class PocketPlatformCoordinator: NSObject {
         guard isCurrent(), !lockIsClosed else { return }
         let scheduleNow = PlatformClock.scheduleNow(deviceNow: deviceNow)
         let snapshot = data.scheduleSnapshot(scheduleNow: scheduleNow, deviceNow: deviceNow)
-        let (change, json) = snapshot.resolved(stored: store.loadData(), now: deviceNow)
+        let stored = store.loadData()
+        let (change, json) = snapshot.resolved(stored: stored, now: deviceNow)
         switch change {
         case let .save(json):
-            publish(json)
+            publish(json, stored: stored)
         case .clear:
-            try? store.clear()
-            WidgetCenter.shared.reloadAllTimelines()
-        case .keep:
-            // The student's own unchanged timetable without current authority (written by an
-            // older version, or revoked mid-write) is vouched for again.
-            if case .available = snapshot, let json, store.loadAuthorized() == nil { publish(json) }
+            do {
+                if try store.clear() { WidgetCenter.shared.reloadAllTimelines() }
+            } catch {
+                WidgetCenter.shared.reloadAllTimelines()
+            }
+        case .keep: break
         }
         // With the timetable unknown and nothing valid stored, the reminders already scheduled stay.
         let plansFromSnapshot = snapshot != .unknown || json != nil
