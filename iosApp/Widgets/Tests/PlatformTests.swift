@@ -961,6 +961,30 @@ final class PlatformTests: XCTestCase {
         XCTAssertEqual(unlockedCopy.first?.body, plan.body)
     }
 
+    func testUnlockedRefreshSchedulesCourseRemindersWhenTheAppGroupContainerIsUnavailable() async throws {
+        let scheduler = FakeScheduler()
+        let settings = PlatformSettings(defaults: defaults)
+        settings.notificationsEnabled = true
+        settings.announcements = false
+        settings.liveActivity = false
+        let coordinator = PocketPlatformCoordinator(defaults: defaults, settings: settings, notifications: center(scheduler))
+        coordinator.isLocked = { false }
+        coordinator.store = ScheduleSnapshotStore(directory: nil)
+        await coordinator.sessionChanged(signedIn: true)
+        let data = RecordingPlatformData()
+        data.snapshot = .available(try demoJSON(at: lessonTime))
+        coordinator.data = data
+        let previous = ReminderPlanningKt.COURSE_REMINDER_PREFIX + "previous"
+        try await scheduler.add(.init(identifier: previous, title: "", body: "", fireDate: lessonTime, capability: ""))
+
+        await coordinator.refresh(deviceNow: lessonTime)
+
+        XCTAssertNil(coordinator.store.loadAuthorizedData())
+        let scheduled = await scheduler.pendingIdentifiers()
+        XCTAssertFalse(scheduled.contains(previous))
+        XCTAssertTrue(scheduled.contains { $0.hasPrefix(ReminderPlanningKt.COURSE_REMINDER_PREFIX) })
+    }
+
     func testLockedRefreshKeepsExistingAlertsAndSchedulesMissingCoursesFromTheSnapshot() async throws {
         let scheduler = FakeScheduler()
         let center = center(scheduler)

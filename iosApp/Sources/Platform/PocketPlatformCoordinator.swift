@@ -279,19 +279,23 @@ final class PocketPlatformCoordinator: NSObject {
         guard isCurrent(), !lockIsClosed else { return }
         let scheduleNow = PlatformClock.scheduleNow(deviceNow: deviceNow)
         let snapshot = data.scheduleSnapshot(scheduleNow: scheduleNow, deviceNow: deviceNow)
-        let (change, json) = snapshot.resolved(stored: store.loadData(), now: deviceNow)
+        let (change, _) = snapshot.resolved(stored: store.loadData(), now: deviceNow)
+        let freshSnapshotJSON: String?
         switch change {
         case let .save(json):
             publish(json)
+            freshSnapshotJSON = json
         case .clear:
             try? store.clear()
             WidgetCenter.shared.reloadAllTimelines()
+            freshSnapshotJSON = nil
         case .keep:
-            // The student's own unchanged timetable without current authority (written by an
-            // older version, or revoked mid-write) is vouched for again.
-            if case .available = snapshot, let json, store.loadAuthorized() == nil { publish(json) }
+            freshSnapshotJSON = nil
         }
-        await syncCourseSurfaces(deviceNow: deviceNow, settings: shared, clearIfMissing: snapshot != .unknown, isCurrent: surfaceIsCurrent)
+        await syncCourseSurfaces(
+            deviceNow: deviceNow, settings: shared, clearIfMissing: snapshot != .unknown,
+            freshSnapshotJSON: freshSnapshotJSON, isCurrent: surfaceIsCurrent
+        )
         // The check below reaches the network; a background task that ran out of time stops here.
         if !paused, isCurrent() {
             let gradeAlert = await data.gradeNotification(at: deviceNow, settings: shared)
@@ -311,14 +315,16 @@ final class PocketPlatformCoordinator: NSObject {
 
     private func syncCourseSurfaces(
         deviceNow: Date, settings shared: PlatformNotificationSettings, clearIfMissing: Bool,
+        freshSnapshotJSON: String? = nil,
         isCurrent: @MainActor () -> Bool
     ) async {
         guard isCurrent(), !Task.isCancelled else { return }
         let authorized = store.loadAuthorizedProjection()
-        guard authorized != nil || clearIfMissing else { return }
-        let json = authorized.flatMap { String(data: $0.data, encoding: .utf8) }
+        let locked = lockIsClosed
+        let json = (locked ? nil : freshSnapshotJSON) ?? authorized.flatMap { String(data: $0.data, encoding: .utf8) }
+        guard json != nil || (clearIfMissing && !locked) else { return }
         await notifications.syncCourseReminders(
-            snapshotJSON: json, now: deviceNow, settings: shared, preservePending: lockIsClosed, isCurrent: isCurrent
+            snapshotJSON: json, now: deviceNow, settings: shared, preservePending: locked, isCurrent: isCurrent
         )
         guard isCurrent(), !Task.isCancelled else { return }
         let glance = authorized.flatMap { ScheduleSnapshot.decode($0.data) }?.glance(at: deviceNow)
