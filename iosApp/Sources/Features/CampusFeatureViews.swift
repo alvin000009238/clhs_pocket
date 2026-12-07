@@ -1185,7 +1185,7 @@ struct CalendarEventSheet: View {
                 }
                 Section {
                     Button(added ? "已加入首頁倒數" : "加入首頁倒數", systemImage: added ? "checkmark.circle.fill" : "timer") {
-                        model.editDashboard { _, layout in
+                        model.addDashboardWidget { _, layout in
                             PocketAnnouncementFeed.shared.addEventCountdown(layout: layout, eventId: detail.id, clock: model.clock)
                         }
                         added = true

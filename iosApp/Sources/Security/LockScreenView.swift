@@ -3,61 +3,80 @@ import SwiftUI
 /// Full-screen lock shown instead of app content while the app lock is engaged.
 struct LockScreenView: View {
     let lock: AppLockController
+    @AccessibilityFocusState private var titleFocused: Bool
 
     var body: some View {
         ZStack {
             PocketColor.background.ignoresSafeArea()
-            VStack(spacing: 0) {
-                Spacer(minLength: 24)
-                VStack(spacing: 20) {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 34, weight: .semibold))
-                        .foregroundStyle(PocketColor.onPrimaryContainer)
-                        .frame(width: 88, height: 88)
-                        .background(PocketColor.primaryContainer, in: Circle())
-                        .accessibilityHidden(true)
-                    Text("壢中 Pocket 已鎖定")
-                        .font(PocketFont.pageTitle)
-                        .foregroundStyle(PocketColor.onSurface)
-                        .multilineTextAlignment(.center)
-                    if let message = lock.message {
-                        Label(message, systemImage: "exclamationmark.circle.fill")
-                            .font(.callout)
-                            .foregroundStyle(PocketColor.negative)
-                            .multilineTextAlignment(.leading)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(PocketColor.surfaceLow, in: RoundedRectangle(cornerRadius: PocketMetrics.innerRadius))
-                            .accessibilityIdentifier("lock-message")
-                    }
+            ViewThatFits(in: .vertical) {
+                controls
+                ScrollView {
+                    controls
+                        .frame(maxWidth: .infinity)
                 }
-                Spacer(minLength: 24)
-                Button {
-                    Task { await lock.unlock() }
-                } label: {
-                    HStack(spacing: 10) {
-                        if lock.isAuthenticating {
-                            ProgressView().tint(PocketColor.onPrimary)
-                        } else {
-                            Image(systemName: lock.method.systemImage)
-                        }
-                        Text("使用 \(lock.method.title) 解鎖")
-                    }
-                    .font(.headline)
-                    .foregroundStyle(PocketColor.onPrimary)
-                    .frame(maxWidth: .infinity, minHeight: 56)
-                    .background(PocketColor.primary, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(lock.isAuthenticating)
-                .accessibilityIdentifier("lock-unlock")
             }
-            .frame(maxWidth: 420)
-            .padding(.horizontal, 28)
-            .padding(.vertical, 32)
         }
         .accessibilityAddTraits(.isModal)
+        .onAppear { titleFocused = true }
+        .onChange(of: lock.message) { _, message in
+            if let message { PocketVoiceOver.announce(message) }
+        }
         .sensoryFeedback(.error, trigger: lock.message) { _, message in message != nil }
+    }
+
+    private var controls: some View {
+        VStack(spacing: 20) {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 34, weight: .semibold))
+                .foregroundStyle(PocketColor.onPrimaryContainer)
+                .frame(width: 88, height: 88)
+                .background(PocketColor.primaryContainer, in: .rect(cornerRadius: PocketMetrics.cardRadius))
+                .accessibilityHidden(true)
+            Text("已鎖定")
+                .font(PocketFont.pageTitle)
+                .foregroundStyle(PocketColor.onSurface)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityFocused($titleFocused)
+            Text(lock.method == .passcode || lock.method == .unavailable
+                ? "請使用裝置密碼解鎖。"
+                : "請使用 \(lock.method.title) 或裝置密碼解鎖。")
+                .font(.callout)
+                .foregroundStyle(PocketColor.onSurfaceVariant)
+                .multilineTextAlignment(.center)
+            if let message = lock.message {
+                Text(message)
+                    .font(.callout)
+                    .foregroundStyle(PocketColor.negative)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("lock-message")
+            }
+            Button {
+                Task { await lock.unlock() }
+            } label: {
+                Label {
+                    Text("使用 \(lock.method.title) 解鎖")
+                } icon: {
+                    ZStack {
+                        Image(systemName: lock.method.systemImage)
+                            .opacity(lock.isAuthenticating ? 0 : 1)
+                        if lock.isAuthenticating { ProgressView().tint(PocketColor.onPrimary) }
+                    }
+                    .accessibilityHidden(true)
+                }
+                .multilineTextAlignment(.center)
+                .frame(minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .tint(PocketColor.primary)
+            .disabled(lock.isAuthenticating)
+            .accessibilityValue(lock.isAuthenticating ? "驗證中" : "")
+            .accessibilityIdentifier("lock-unlock")
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: 420)
+        .padding(.horizontal, 28)
+        .padding(.vertical, 32)
     }
 }

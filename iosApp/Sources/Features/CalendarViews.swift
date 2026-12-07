@@ -837,11 +837,11 @@ struct CalendarItemSheet: View {
 
     private func addCountdown() {
         if item.source == .school {
-            model.editDashboard { _, layout in
+            model.addDashboardWidget { _, layout in
                 PocketAnnouncementFeed.shared.addEventCountdown(layout: layout, eventId: item.sourceId, clock: model.clock)
             }
         } else {
-            model.editDashboard { $0.addPersonalCountdown(layout: $1, eventId: item.sourceId) }
+            model.addDashboardWidget { $0.addPersonalCountdown(layout: $1, eventId: item.sourceId) }
         }
         added = true
     }

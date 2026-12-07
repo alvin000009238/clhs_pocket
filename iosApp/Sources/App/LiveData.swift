@@ -3,6 +3,18 @@ import Observation
 import UIKit
 @preconcurrency import PocketShared
 
+enum HomeScheduleStatus {
+    case unpublished, failed
+
+    init?(_ result: any ScheduleFetchResult) {
+        switch result {
+        case is ScheduleFetchResultUnpublished: self = .unpublished
+        case is ScheduleFetchResultFailed: self = .failed
+        default: return nil
+        }
+    }
+}
+
 /// Loads real data through `PocketBackend` and publishes it to the shared `PocketLive`
 /// store that every facade reads. Views observe `revision` and stay synchronous.
 @MainActor
@@ -14,6 +26,7 @@ final class LiveDataController {
     private(set) var revision = 0
     /// Bumped whenever the signed-in student's own timetable is stored.
     private(set) var scheduleRevision = 0
+    private(set) var homeScheduleStatus: HomeScheduleStatus?
     /// The signed-in student's custom subject names as the schedule store's JSON; nil while signed
     /// out. They live in the account's protected store, which is also what the settings backup reads.
     private(set) var subjectOverrides: String?
@@ -31,6 +44,7 @@ final class LiveDataController {
     private(set) var calendarPending = true
     private(set) var calendarError: String?
     private(set) var calendarHasSkippedRecurringEvents = false
+    private(set) var bookmarksReadFailed = false
     /// Whose data `refreshPrivate` is loading, so a new account never waits behind the previous one.
     @ObservationIgnored private var loadingAuthorization: String?
     @ObservationIgnored private var accountWork: Task<Void, Never>?
@@ -84,8 +98,10 @@ final class LiveDataController {
             await earlier?.value
             guard isCurrentPublic(epoch) else { return }
             let live = PocketLive.shared
+            var readFailed = true
             do {
                 var stored = try await backend.call { try await $0.bookmarkedAnnouncements(token: $1) }
+                readFailed = false
                 let known = Set(stored.map(\.id))
                 let listed = live.listedAnnouncements
                 let changes = stored.filter { !ids.contains($0.id) } + listed.filter { ids.contains($0.id) && !known.contains($0.id) }
@@ -93,12 +109,18 @@ final class LiveDataController {
                     guard isCurrentPublic(epoch) else { return }
                     _ = try await backend.call { try await $0.toggleAnnouncementBookmark(announcement: item, token: $1) }
                 }
-                if !changes.isEmpty { stored = try await backend.call { try await $0.bookmarkedAnnouncements(token: $1) } }
+                if !changes.isEmpty {
+                    readFailed = true
+                    stored = try await backend.call { try await $0.bookmarkedAnnouncements(token: $1) }
+                    readFailed = false
+                }
                 guard isCurrentPublic(epoch) else { return }
                 live.savedAnnouncements = stored
             } catch {
                 // The bookmark itself is kept by the app; only the offline copy is missing.
             }
+            guard isCurrentPublic(epoch) else { return }
+            bookmarksReadFailed = readFailed
             publish()
         }
     }
@@ -277,6 +299,7 @@ final class LiveDataController {
     private func revokePublicWork() async {
         publicEpoch += 1
         bookmarkIds = []
+        bookmarksReadFailed = false
         let pending = [publicWork, announcementWork, bookmarkSync].compactMap { $0 }
         publicWork = nil
         announcementWork = nil
@@ -374,6 +397,7 @@ final class LiveDataController {
         lastGradeCheck = nil
         loadingAuthorization = nil
         isLoadingPrivate = false
+        homeScheduleStatus = nil
         gradeBaseline.clear()
         PocketLive.shared.clearPrivate()
         publish()
@@ -617,7 +641,9 @@ final class LiveDataController {
         var classValue = ""
     }
 
-    @ObservationIgnored var scheduleChoice = ScheduleChoice()
+    @ObservationIgnored var scheduleChoice = ScheduleChoice() {
+        didSet { if oldValue != scheduleChoice { homeScheduleStatus = nil } }
+    }
     /// The term `PocketLive.scheduleClasses` belongs to.
     @ObservationIgnored private var scheduleClassesYear = ""
 
@@ -697,8 +723,19 @@ final class LiveDataController {
         guard let session else { return .cancelled }
         let live = PocketLive.shared
         var outcome: ScheduleLoadOutcome = .failed
+        let choice = ScheduleChoice(yearValue: yearValue, classValue: classValue)
+        func updateHome(_ status: HomeScheduleStatus?) {
+            guard !Task.isCancelled, self.session?.authorizationId == session.authorizationId,
+                  scheduleChoice == choice else { return }
+            homeScheduleStatus = status
+        }
+        var checkedWeek = false
         do {
-            guard let (chosenYear, parts) = try await scheduleTerm(session, yearValue: yearValue) else { publish(); return .failed }
+            guard let (chosenYear, parts) = try await scheduleTerm(session, yearValue: yearValue) else {
+                updateHome(.unpublished)
+                publish()
+                return .failed
+            }
             // An empty class number asks the school for the signed-in student's own timetable. The
             // class list covers the whole school, so its first entry is somebody else's class.
             let classNo = classValue
@@ -714,7 +751,12 @@ final class LiveDataController {
                 case let value as ScheduleFetchResultAvailable: value.report
                 case let value as ScheduleFetchResultEmpty: value.report
                 case let value as ScheduleFetchResultUnpublished: value.semesterFallback
+                case let value as ScheduleFetchResultFailed: value.semesterFallback
                 default: nil
+                }
+                if scope == .currentWeek {
+                    checkedWeek = true
+                    updateHome(HomeScheduleStatus(result))
                 }
                 if let report {
                     live.putSchedule(classValue: classValue, report: report)
@@ -746,11 +788,13 @@ final class LiveDataController {
                             scheduleRevision += 1
                         }
                     }
+                    updateHome(HomeScheduleStatus(next))
                 }
                 publish()
             }
         } catch {
             guard self.session?.authorizationId == session.authorizationId, error.kind != .cancelled else { return .cancelled }
+            if !checkedWeek { updateHome(.failed) }
             note(error, for: session)
         }
         publish()

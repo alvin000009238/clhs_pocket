@@ -1,37 +1,72 @@
 import SwiftUI
+import UserNotifications
 
 /// Four steps, as on Android: welcome, appearance, notifications, school account.
 struct OnboardingView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
     @State private var step = Step.welcome
+    @State private var scrollOffsets: [Step: CGFloat] = [:]
+    @State private var movingForward = true
     @State private var showingLogin = false
+    @State private var requestingNotifications = false
+    @State private var systemAllowsNotifications = false
+    @State private var notificationSettingsRequired = false
+    @State private var awaitingNotificationSettingsReturn = false
+
+    private var notificationsAllowed: Bool {
+        model.notificationsEnabled && (model.live == nil || systemAllowsNotifications)
+    }
 
     enum Step: Int, CaseIterable {
         case welcome, appearance, notifications, account
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                content
+        GeometryReader { viewport in
+            let page = step
+            OnboardingPageScroll(offset: scrollOffsets[page, default: 0]) { offset in
+                if step == page { scrollOffsets[page] = offset }
+            } content: {
+                VStack(alignment: .leading, spacing: 0) {
+                    content
+                    if verticalSizeClass == .compact {
+                        footer
+                            .padding(.top, 24)
+                    }
+                }
+                .frame(maxWidth: 520, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 24)
+                .frame(minHeight: step == .welcome && verticalSizeClass != .compact ? viewport.size.height : 0)
             }
-            .frame(maxWidth: 560, alignment: .leading)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 24)
-            .padding(.top, 32)
-            .padding(.bottom, 24)
-            .id(step)
-            .transition(reduceMotion ? .opacity : .asymmetric(
-                insertion: .move(edge: .trailing).combined(with: .opacity),
-                removal: .opacity
-            ))
+            .id(page)
+            .transition(reduceMotion ? .identity : .push(from: movingForward ? .trailing : .leading))
         }
-        .scrollBounceBehavior(.basedOnSize)
+        .clipped()
         .safeAreaInset(edge: .top) { header }
-        .safeAreaInset(edge: .bottom) { footer }
+        .safeAreaInset(edge: .bottom) {
+            if verticalSizeClass != .compact { footer.padding(.horizontal, 24) }
+        }
         .background(PocketColor.background.ignoresSafeArea())
+        .sensoryFeedback(.selection, trigger: step)
+        .sensoryFeedback(.selection, trigger: model.appearance)
+        .task(id: scenePhase == .active && step == .notifications) {
+            guard scenePhase == .active, step == .notifications else { return }
+            let returningFromSettings = awaitingNotificationSettingsReturn
+            await readNotificationSettings()
+            guard !Task.isCancelled, returningFromSettings, awaitingNotificationSettingsReturn else { return }
+            awaitingNotificationSettingsReturn = false
+            if systemAllowsNotifications && !model.notificationsEnabled {
+                model.notificationsEnabled = true
+                model.platformSettingsChanged()
+            }
+        }
         .sheet(isPresented: $showingLogin) {
             LoginView { model.hasCompletedOnboarding = true }
         }
@@ -44,10 +79,13 @@ struct OnboardingView: View {
             } label: {
                 Image(systemName: "chevron.left")
                     .font(.body.weight(.semibold))
+                    .foregroundStyle(PocketColor.onSurface)
                     .frame(width: 44, height: 44)
+                    .background(PocketColor.surfaceLow, in: .circle)
             }
             .opacity(step == .welcome ? 0 : 1)
-            .disabled(step == .welcome)
+            .disabled(step == .welcome || requestingNotifications)
+            .accessibilityHidden(step == .welcome)
             .accessibilityLabel("上一步")
 
             HStack(spacing: 6) {
@@ -73,22 +111,28 @@ struct OnboardingView: View {
     private var content: some View {
         switch step {
         case .welcome:
-            Image("PocketLogo")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 88, height: 88)
-                .accessibilityHidden(true)
-            title("歡迎使用\n壢中 Pocket", "把校園生活放進口袋。")
-                .padding(.top, 24)
-            VStack(spacing: 12) {
-                feature("calendar", "課表一眼看完", "現在上哪一堂、下一堂在哪裡，調課異動也會標示。")
-                feature("chart.bar.fill", "成績清楚掌握", "加權平均、排名與各科表現，整理成好讀的摘要。")
-                feature("building.columns.fill", "校園資訊集中", "公告、行事曆、天氣與 YouBike，都在同一個地方。")
+            VStack(spacing: 20) {
+                Image("PocketLogo")
+                    .resizable()
+                    .renderingMode(.template)
+                    .scaledToFit()
+                    .foregroundStyle(PocketColor.onPrimaryContainer)
+                    .frame(width: 56, height: 56)
+                    .frame(width: 88, height: 88)
+                    .background(PocketColor.primaryContainer, in: .rect(cornerRadius: 28))
+                    .accessibilityHidden(true)
+                title("壢中 Pocket", "校園生活需要的資訊，都在這裡。", alignment: .center)
+                BadgeFlowLayout(spacing: 8) {
+                    highlight("課表", icon: "calendar")
+                    highlight("成績", icon: "chart.bar.fill")
+                    highlight("公告", icon: "megaphone.fill")
+                    highlight("行事曆", icon: "calendar.badge.clock")
+                    highlight("天氣", icon: "cloud.sun.fill")
+                }
             }
-            .padding(.top, 28)
+            .frame(maxWidth: .infinity)
         case .appearance:
-            stepIcon("circle.lefthalf.filled")
-            title("選擇外觀", "之後可以在「個人」中隨時調整。")
+            stepHeader("選擇外觀", "可在日後隨時調整。", icon: "circle.lefthalf.filled")
             VStack(spacing: 12) {
                 ForEach(PocketAppearance.allCases) { option in
                     Button {
@@ -96,7 +140,7 @@ struct OnboardingView: View {
                     } label: {
                         choiceRow(option.systemImage, option.title, option.detail, selected: model.appearance == option)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(OnboardingPressStyle())
                     .accessibilityAddTraits(model.appearance == option ? .isSelected : [])
                     .accessibilityIdentifier("onboarding-appearance-\(option.rawValue)")
                 }
@@ -122,22 +166,26 @@ struct OnboardingView: View {
             }
             .padding(.top, 28)
         case .notifications:
-            stepIcon("bell.badge.fill")
-            title("需要時提醒你", "通知只在這台裝置上產生，內容不會離開手機。")
+            stepHeader("需要時提醒你", "以下功能皆需於進入 App 後自行啟用。", icon: "bell.badge.fill")
             VStack(spacing: 12) {
                 feature("clock.fill", "上課提醒", "下一堂課開始前提醒教室與科目。")
                 feature("chart.line.uptrend.xyaxis", "成績更新", "當有新成績公布時通知你。")
                 feature("megaphone.fill", "重要公告", "當學校有新公告時通知你。")
+                if notificationsAllowed {
+                    Label("已開啟通知", systemImage: "checkmark.circle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(PocketColor.onPrimaryContainer)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(PocketColor.primaryContainer, in: .capsule)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             .padding(.top, 28)
         case .account:
-            stepIcon("person.crop.circle.badge.checkmark")
-            title("連結校務帳號", "登入後可查看課表、成績與出缺勤。公告、行事曆與天氣不需要登入。")
-            VStack(spacing: 12) {
-                feature("lock.fill", "帳號只留在裝置", "登入資訊不會上傳到任何第三方伺服器。")
-                feature("sparkles", "先看看示範資料", "示範帳號只包含虛構資料，不會連線到校務系統。")
-            }
-            .padding(.top, 28)
+            stepHeader("連結校務帳號", "登入後可查看課表、成績與出缺勤。", icon: "person.crop.circle")
+            feature("lock.fill", "帳號只留在裝置", "登入資訊直接提交至學校校務系統，不會上傳到任何第三方伺服器。")
+                .padding(.top, 24)
         }
     }
 
@@ -149,15 +197,29 @@ struct OnboardingView: View {
             case .appearance:
                 primary("繼續", id: "onboarding-next") { go(to: .notifications) }
             case .notifications:
-                primary("開啟通知", id: "onboarding-notifications-allow") {
-                    Task {
-                        _ = await model.enableNotifications()
+                if notificationsAllowed {
+                    primary("繼續", id: "onboarding-notifications-continue") { go(to: .account) }
+                } else {
+                    primary(notificationSettingsRequired ? "前往系統設定" : "開啟通知", id: "onboarding-notifications-allow") {
+                        if notificationSettingsRequired {
+                            if let settings = URL(string: UIApplication.openNotificationSettingsURLString) {
+                                awaitingNotificationSettingsReturn = true
+                                openURL(settings) { accepted in
+                                    if !accepted { awaitingNotificationSettingsReturn = false }
+                                }
+                            }
+                        } else {
+                            requestingNotifications = true
+                            Task {
+                                _ = await model.enableNotifications()
+                                await readNotificationSettings()
+                                requestingNotifications = false
+                            }
+                        }
+                    }
+                    secondary("暫時不要", id: "onboarding-notifications-skip") {
                         go(to: .account)
                     }
-                }
-                secondary("暫時不要", id: "onboarding-notifications-skip") {
-                    model.notificationsEnabled = false
-                    go(to: .account)
                 }
             case .account:
                 primary("登入校務帳號", id: "onboarding-login") { showingLogin = true }
@@ -167,23 +229,51 @@ struct OnboardingView: View {
         }
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 24)
         .padding(.top, 12)
         .padding(.bottom, 8)
         .background(PocketColor.background)
+        .disabled(requestingNotifications)
     }
 
     private func go(to next: Step) {
-        if reduceMotion { step = next } else { withAnimation(.snappy) { step = next } }
+        if next != .notifications { awaitingNotificationSettingsReturn = false }
+        movingForward = next.rawValue > step.rawValue
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) { step = next }
     }
 
-    private func stepIcon(_ systemImage: String) -> some View {
-        PocketIconTile(systemImage: systemImage, size: 72)
-            .padding(.bottom, 20)
+    private func readNotificationSettings() async {
+        guard model.live != nil else { return }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        guard !Task.isCancelled else { return }
+        let status = settings.authorizationStatus
+        notificationSettingsRequired = status == .denied
+        systemAllowsNotifications = status == .authorized || status == .provisional || status == .ephemeral
     }
 
-    private func title(_ title: String, _ subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private func highlight(_ label: String, icon: String) -> some View {
+        Label {
+            Text(label)
+        } icon: {
+            Image(systemName: icon)
+                .foregroundStyle(PocketColor.primary)
+                .accessibilityHidden(true)
+        }
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(PocketColor.onSurfaceVariant)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(PocketColor.surfaceLow, in: .capsule)
+    }
+
+    private func stepHeader(_ heading: String, _ subtitle: String, icon: String) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            PocketIconTile(systemImage: icon, size: 64)
+            title(heading, subtitle)
+        }
+    }
+
+    private func title(_ title: String, _ subtitle: String, alignment: HorizontalAlignment = .leading) -> some View {
+        VStack(alignment: alignment, spacing: 10) {
             Text(title)
                 .font(PocketFont.display(34, relativeTo: .largeTitle))
                 .foregroundStyle(PocketColor.onSurface)
@@ -194,6 +284,7 @@ struct OnboardingView: View {
                 .foregroundStyle(PocketColor.onSurfaceVariant)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .multilineTextAlignment(alignment == .center ? .center : .leading)
     }
 
     private func feature(_ icon: String, _ title: String, _ detail: String) -> some View {
@@ -243,6 +334,7 @@ struct OnboardingView: View {
                 .foregroundStyle(PocketColor.onPrimary)
                 .background(PocketColor.primary, in: .capsule)
         }
+        .buttonStyle(OnboardingPressStyle())
         .accessibilityIdentifier(id)
     }
 
@@ -253,6 +345,37 @@ struct OnboardingView: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
         .accessibilityIdentifier(id)
+    }
+}
+
+private struct OnboardingPageScroll<Content: View>: View {
+    @State private var position: ScrollPosition
+    let onScroll: (CGFloat) -> Void
+    let content: Content
+
+    init(offset: CGFloat, onScroll: @escaping (CGFloat) -> Void, @ViewBuilder content: () -> Content) {
+        _position = State(initialValue: offset == 0 ? ScrollPosition(edge: .top) : ScrollPosition(y: offset))
+        self.onScroll = onScroll
+        self.content = content()
+    }
+
+    var body: some View {
+        ScrollView { content }
+            .scrollPosition($position)
+            .scrollBounceBehavior(.basedOnSize)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                max(0, min(geometry.contentOffset.y + geometry.contentInsets.top,
+                           geometry.contentSize.height + geometry.contentInsets.top
+                           + geometry.contentInsets.bottom - geometry.containerSize.height))
+            } action: { _, offset in
+                onScroll(offset)
+            }
+    }
+}
+
+private struct OnboardingPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.74 : 1)
     }
 }
 

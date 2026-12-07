@@ -1,4 +1,5 @@
 import CryptoKit
+import os
 import PocketShared
 import SwiftUI
 
@@ -12,7 +13,14 @@ struct HomeView: View {
     @State private var editing: PocketWidget?
     @State private var isEditingInPlace = false
     @State private var dropTarget: String?
+    @State private var widgetFrames: [String: CGRect] = [:]
+    @State private var drag: HomeWidgetDrag?
+    @State private var scrollOffset: CGFloat = 0
+    @State private var scrollAnchor = HomeScrollAnchor.Reference()
     @State private var refreshes = 0
+    @State private var dateHeaderVisible = true
+    @State private var demoPersonalReadFailed = PocketLaunch.demoHomeReadFailures
+    @State private var homeScroll = ScrollPosition(idType: String.self, edge: .top)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Column count comes from the shared layout engine so breakpoints match Android.
@@ -34,48 +42,60 @@ struct HomeView: View {
                             )
                         )
                 }
-                HomeGreeting(clock: model.clock, greeting: greetingLine, isRefreshing: isRefreshing)
+                HomeDateHeader(clock: model.clock, isRefreshing: isRefreshing)
                     .onLongPressGesture { beginInPlaceEdit() }
                     .accessibilityAction(named: Text("編輯首頁")) { beginInPlaceEdit() }
                     .accessibilityIdentifier("home-greeting")
-                if !isEditingInPlace, !widgets.isEmpty {
-                    PocketTipView(tip: .homeEdit)
+                    .onScrollVisibilityChange(threshold: 0.1) { dateHeaderVisible = $0 }
+                if isEditingInPlace, !widgets.isEmpty {
+                    Text("長按拖曳排列，從小工具選單調整大小")
+                        .font(.footnote)
+                        .foregroundStyle(PocketColor.onSurfaceVariant)
                 }
                 if isEditingInPlace, widgets.isEmpty {
                     Button("新增小工具", systemImage: "plus") { openAdvancedEditor() }
                         .buttonStyle(.bordered)
                 }
-                DashboardGrid(columns: columns) {
+                DashboardGrid(columns: columns, dragSlots: drag?.slots) {
                     ForEach(widgets) { widget in
-                        dashboardCard(widget, widgets: widgets)
-                            .overlay {
-                                if dropTarget == widget.id {
-                                    RoundedRectangle(cornerRadius: HomeShape.radius, style: .continuous)
-                                        .strokeBorder(PocketColor.primary, lineWidth: 3)
-                                }
-                            }
-                            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: HomeShape.radius, style: .continuous))
-                            .dashboardPlacement(widget)
-                            .dropDestination(for: String.self) { ids, _ in
-                                // The drop ends the drag even if no exit callback follows it.
-                                dropTarget = nil
-                                guard let id = ids.first, id != widget.id,
-                                      widgets.contains(where: { $0.id == id }),
-                                      let target = widgets.firstIndex(where: { $0.id == widget.id }) else { return false }
-                                withAnimation(reduceMotion ? nil : .snappy) {
-                                    model.editDashboard { $0.move(layout: $1, id: id, index: Int32(target)) }
-                                }
-                                return true
-                            } isTargeted: { targeted in
-                                if targeted { dropTarget = widget.id } else if dropTarget == widget.id { dropTarget = nil }
-                            }
+                        if isEditingInPlace {
+                            editableCard(widget, widgets: widgets)
+                        } else {
+                            restingCard(widget, widgets: widgets)
+                        }
                     }
                 }
+                .scrollTargetLayout()
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-                .sensoryFeedback(.selection, trigger: widgets.map(\.id))
+                .sensoryFeedback(.selection, trigger: widgets.map(\.id)) { _, _ in isEditingInPlace }
             }
             .animation(reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.3), value: showsAlerts)
             .pocketPage()
+            .background { HomeScrollAnchor(reference: scrollAnchor).allowsHitTesting(false) }
+        }
+        .coordinateSpace(.named("home-viewport"))
+        .scrollPosition($homeScroll)
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            geometry.contentOffset.y + geometry.contentInsets.top
+        } action: { _, offset in
+            scrollOffset = offset
+            reorderDraggedWidget()
+        }
+        .task(id: drag?.id) {
+            guard drag != nil else { return }
+            await scrollWhileDragging()
+        }
+        .onChange(of: isEditingInPlace) { _, editing in
+            if !editing { drag = nil }
+        }
+        .onChange(of: model.homeReselection) {
+            withAnimation(reduceMotion ? nil : .smooth) { homeScroll.scrollTo(edge: .top) }
+        }
+        .onChange(of: widgetRevealTarget, initial: true) { _, id in
+            if let id {
+                model.homeWidgetToReveal = nil
+                withAnimation(reduceMotion ? nil : .smooth) { homeScroll.scrollTo(id: id, anchor: .top) }
+            }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
         .onChange(of: model.alertScope) { alertStorage = "" }
@@ -93,6 +113,7 @@ struct HomeView: View {
             }
         }
         .sensoryFeedback(.success, trigger: refreshes)
+        .sensoryFeedback(.selection, trigger: isEditingInPlace) { _, editing in editing }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             brandItem
@@ -128,14 +149,124 @@ struct HomeView: View {
         }
     }
 
+    private var widgetRevealTarget: String? {
+        guard model.selectedTab == .home, !model.showingDashboardEditor else { return nil }
+        return model.homeWidgetToReveal
+    }
+
+    private func restingCard(_ widget: PocketWidget, widgets: [PocketWidget]) -> some View {
+        WidgetView(widget: widget, columns: columns, demoPersonalReadFailed: $demoPersonalReadFailed)
+            .contextMenu { menu(for: widget) }
+            .draggable(widget.id)
+            .overlay {
+                if dropTarget == widget.id {
+                    RoundedRectangle(cornerRadius: HomeShape.radius, style: .continuous)
+                        .strokeBorder(PocketColor.primary, lineWidth: 3)
+                }
+            }
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: HomeShape.radius, style: .continuous))
+            .dashboardPlacement(widget)
+            .dropDestination(for: String.self) { ids, _ in
+                dropTarget = nil
+                guard let id = ids.first, id != widget.id,
+                      let moving = widgets.first(where: { $0.id == id }),
+                      let target = widgets.firstIndex(where: { $0.id == widget.id }) else { return false }
+                move(moving, to: target)
+                return true
+            } isTargeted: { targeted in
+                if targeted { dropTarget = widget.id } else if dropTarget == widget.id { dropTarget = nil }
+            }
+    }
+
+    private func editableCard(_ widget: PocketWidget, widgets: [PocketWidget]) -> some View {
+        let activeDrag = drag.flatMap { $0.id == widget.id ? $0 : nil }
+        let frame = widgetFrames[widget.id] ?? .zero
+        return ZStack {
+            editControls(widget, widgets: widgets)
+                .offset(
+                    x: activeDrag.map { $0.center.x - frame.midX } ?? 0,
+                    y: activeDrag.map { $0.center.y - frame.midY } ?? 0
+                )
+        }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("home-viewport")) } action: {
+                widgetFrames[widget.id] = $0
+            }
+            .zIndex(activeDrag == nil ? 0 : 1)
+            .dashboardPlacement(widget)
+    }
+
+    private func handleDrag(_ state: UIGestureRecognizer.State, at pointer: CGPoint, windowPoint: CGPoint, widget: PocketWidget, widgets: [PocketWidget]) {
+        switch state {
+        case .began:
+            guard let frame = widgetFrames[widget.id],
+                  let index = widgets.firstIndex(where: { $0.id == widget.id }) else { return }
+            let layout = model.dashboardDraft ?? model.dashboardLayout
+            let candidates = widgets.indices.map { position in
+                let packed = position == index ? widgets : model.widgets(columns: columns, layout:
+                    PocketDashboard.shared.move(layout: layout, id: widget.id, index: Int32(position))
+                )
+                return packed.map { (id: $0.id, placement: $0.gridPlacement) }
+            }
+            drag = HomeWidgetDrag(
+                id: widget.id, index: index, initialScroll: scrollOffset,
+                start: frame.center, startPointer: pointer, pointer: pointer, windowPoint: windowPoint,
+                slots: HomeWidgetDragSlots(id: widget.id, originIndex: index, candidates: candidates)
+            )
+        case .changed, .ended:
+            guard drag?.id == widget.id else { return }
+            drag?.pointer = pointer
+            drag?.windowPoint = windowPoint
+            reorderDraggedWidget()
+            if state == .ended { drag = nil }
+        case .cancelled, .failed:
+            if drag?.id == widget.id { drag = nil }
+        default: break
+        }
+    }
+
+    private func reorderDraggedWidget() {
+        guard let target = drag?.reorder(at: scrollOffset),
+              let id = drag?.id else { return }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
+            model.editDashboard { $0.move(layout: $1, id: id, index: Int32(target)) }
+        }
+    }
+
+    private func scrollWhileDragging() async {
+        let clock = ContinuousClock()
+        var previous = clock.now
+        while !Task.isCancelled, let drag {
+            let now = clock.now
+            let elapsed = previous.duration(to: now).components
+            previous = now
+            let seconds = min(0.05, Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18)
+            if let scroll = scrollAnchor.scrollView, let window = scroll.window {
+                let edge: CGFloat = 64
+                let point = scroll.convert(drag.windowPoint, from: window)
+                let viewport = scroll.bounds.inset(by: scroll.adjustedContentInset)
+                let topPressure = max(0, viewport.minY + edge - point.y)
+                let bottomPressure = max(0, point.y - viewport.maxY + edge)
+                let pressure = max(-1, min(1, (bottomPressure - topPressure) / edge))
+                let top = -scroll.adjustedContentInset.top
+                let bottom = max(top, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+                let offset = max(top, min(bottom, scroll.contentOffset.y + pressure * 640 * seconds))
+                if pressure != 0, offset != scroll.contentOffset.y {
+                    scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: offset), animated: false)
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+    }
+
     @ViewBuilder
-    private func dashboardCard(_ widget: PocketWidget, widgets: [PocketWidget]) -> some View {
-        if isEditingInPlace {
-            ZStack(alignment: .topLeading) {
-                WidgetView(widget: widget, columns: columns)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                    .modifier(HomeCardJiggle(enabled: !reduceMotion))
+    private func editControls(_ widget: PocketWidget, widgets: [PocketWidget]) -> some View {
+        ZStack(alignment: .topLeading) {
+                ZStack {
+                    WidgetView(widget: widget, columns: columns, demoPersonalReadFailed: $demoPersonalReadFailed, editing: true)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .modifier(HomeCardJiggle(enabled: !reduceMotion && drag?.id != widget.id))
+                }
                     .overlay {
                         Color.clear
                             .contentShape(Rectangle())
@@ -152,7 +283,9 @@ struct HomeView: View {
                                     }
                                 }
                             }
-                            .draggable(widget.id)
+                            .gesture(HomeWidgetPress { state, point, windowPoint in
+                                handleDrag(state, at: point, windowPoint: windowPoint, widget: widget, widgets: widgets)
+                            })
                     }
                 Button {
                     withAnimation(reduceMotion ? nil : .snappy) {
@@ -170,11 +303,6 @@ struct HomeView: View {
                 .accessibilityLabel("移除\(widget.title)")
                 .accessibilityIdentifier("home-remove-widget-\(widget.type)")
                 .offset(x: -8, y: -16)
-            }
-        } else {
-            WidgetView(widget: widget, columns: columns)
-                .contextMenu { menu(for: widget) }
-                .draggable(widget.id)
         }
     }
 
@@ -187,7 +315,6 @@ struct HomeView: View {
     private func beginInPlaceEdit() {
         guard !isEditingInPlace else { return }
         isEditingInPlace = true
-        PocketTip.homeEdit.performed()
     }
 
     private func openAdvancedEditor() {
@@ -292,10 +419,22 @@ struct HomeView: View {
     @ToolbarContentBuilder
     private var brandItem: some ToolbarContent {
         if #available(iOS 26.0, *) {
-            ToolbarItem(placement: .topBarLeading) { PocketBrandMark() }
+            ToolbarItem(placement: .topBarLeading) { leadingTitle }
                 .sharedBackgroundVisibility(.hidden)
         } else {
-            ToolbarItem(placement: .topBarLeading) { PocketBrandMark() }
+            ToolbarItem(placement: .topBarLeading) { leadingTitle }
+        }
+    }
+
+    @ViewBuilder
+    private var leadingTitle: some View {
+        if dateHeaderVisible && !isEditingInPlace {
+            PocketBrandMark()
+        } else {
+            HomeTime(clock: model.clock, font: .headline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .accessibilityIdentifier("home-compact-clock")
         }
     }
 
@@ -303,16 +442,104 @@ struct HomeView: View {
         model.live?.isLoadingPublic == true || model.live?.isLoadingPrivate == true
     }
 
-    private var greetingLine: String {
-        let hour = Int(model.clock.minuteOfDay) / 60
-        let salutation = switch hour {
-        case 5..<11: "早安"
-        case 11..<14: "午安"
-        case 14..<18: "下午好"
-        default: "晚安"
+}
+
+private struct HomeScrollAnchor: UIViewRepresentable {
+    @MainActor
+    final class Reference {
+        weak var view: UIView?
+
+        var scrollView: UIScrollView? {
+            var ancestor = view?.superview
+            while let candidate = ancestor {
+                if let scroll = candidate as? UIScrollView { return scroll }
+                ancestor = candidate.superview
+            }
+            return nil
         }
-        let studentName = model.isSignedIn ? model.profile.studentName : ""
-        return studentName.isEmpty ? salutation : "\(salutation)，\(studentName)"
+    }
+
+    let reference: Reference
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        reference.view = view
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {}
+}
+
+struct HomeWidgetDrag {
+    let id: String
+    var index: Int
+    let initialScroll: CGFloat
+    let start: CGPoint
+    let startPointer: CGPoint
+    var pointer: CGPoint
+    var windowPoint: CGPoint
+    let slots: HomeWidgetDragSlots
+
+    var center: CGPoint {
+        CGPoint(x: start.x + pointer.x - startPointer.x, y: start.y + pointer.y - startPointer.y)
+    }
+
+    mutating func reorder(at scrollOffset: CGFloat) -> Int? {
+        let centers = slots.centers
+        guard centers.indices.contains(index), centers.indices.contains(slots.originIndex), let current = centers[index],
+              let origin = centers[slots.originIndex] else { return nil }
+        let preview = CGPoint(
+            x: origin.x + pointer.x - startPointer.x,
+            y: origin.y + pointer.y - startPointer.y + scrollOffset - initialScroll
+        )
+        func distance(_ point: CGPoint) -> CGFloat { hypot(preview.x - point.x, preview.y - point.y) }
+        let candidates = centers.enumerated().compactMap { offset, point in point.map { (index: offset, distance: distance($0)) } }
+        guard let target = candidates.min(by: {
+            if $0.distance != $1.distance { return $0.distance < $1.distance }
+            return abs($0.index - index) > abs($1.index - index)
+        }),
+              target.distance + 8 < distance(current) else { return nil }
+        index = target.index
+        return target.index
+    }
+}
+
+final class HomeWidgetDragSlots: Sendable {
+    let id: String
+    let originIndex: Int
+    let candidates: [[(id: String, placement: CGRect)]]
+    private let cachedCenters = OSAllocatedUnfairLock(initialState: [CGPoint?]())
+
+    var centers: [CGPoint?] { cachedCenters.withLock { $0 } }
+
+    func setCenters(_ centers: [CGPoint?]) {
+        cachedCenters.withLock { if $0.isEmpty { $0 = centers } }
+    }
+
+    init(id: String, originIndex: Int, candidates: [[(id: String, placement: CGRect)]]) {
+        self.id = id
+        self.originIndex = originIndex
+        self.candidates = candidates
+    }
+}
+
+private extension CGRect {
+    var center: CGPoint { CGPoint(x: midX, y: midY) }
+}
+
+private struct HomeWidgetPress: UIGestureRecognizerRepresentable {
+    let handle: (UIGestureRecognizer.State, CGPoint, CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let recognizer = UILongPressGestureRecognizer()
+        recognizer.minimumPressDuration = 0.45
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        handle(recognizer.state, context.converter.location(in: .named("home-viewport")),
+               recognizer.location(in: recognizer.view?.window))
     }
 }
 
@@ -402,27 +629,28 @@ private struct GuestHeroCard: View {
     var compact = false
 
     var body: some View {
-        HomeSurface(shape: HomeShape.hero, fill: PocketColor.primaryContainer, padding: compact ? 16 : 24) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("登入後顯示今日課程")
-                    .font(PocketFont.display(compact ? 20 : 24, relativeTo: .title2))
-                    .foregroundStyle(PocketColor.onPrimaryContainer)
-                if !compact {
-                    Text("課表與成績需要登入。校園公告、行事曆與天氣可直接瀏覽。")
-                        .font(.subheadline)
-                        .foregroundStyle(PocketColor.onPrimaryContainer.opacity(0.85))
+        HomeSurface(shape: HomeShape.hero, fill: PocketColor.surfaceLow, padding: compact ? 16 : 20) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    PocketIconTile(systemImage: "calendar", size: 40, semantic: true)
+                    Text("今日課表")
+                        .font(.headline)
+                        .foregroundStyle(PocketColor.onSurface)
                 }
+                Text("登入後查看現在與下一節課，掌握今天的課程。")
+                    .font(.subheadline)
+                    .foregroundStyle(PocketColor.onSurfaceVariant)
                 Button {
                     model.requestLogin()
                 } label: {
-                    Text(model.loginActionTitle)
+                    Text(model.live == nil ? model.loginActionTitle : "使用學校帳號登入")
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 18)
+                        .frame(maxWidth: .infinity)
                         .frame(minHeight: 44)
                         .foregroundStyle(PocketColor.onPrimary)
                         .background(PocketColor.primary, in: .capsule)
                 }
-                .padding(.top, 8)
             }
         }
     }
@@ -482,11 +710,20 @@ private struct PlacementKey: LayoutValueKey {
     static let defaultValue = CGRect(x: 0, y: 0, width: 4, height: 1)
 }
 
+private struct WidgetIDKey: LayoutValueKey {
+    static let defaultValue = ""
+}
+
+private extension PocketWidget {
+    var gridPlacement: CGRect {
+        CGRect(x: Int(column), y: Int(row), width: Int(columns), height: Int(rows))
+    }
+}
+
 extension View {
     func dashboardPlacement(_ widget: PocketWidget) -> some View {
-        layoutValue(key: PlacementKey.self, value: CGRect(
-            x: Int(widget.column), y: Int(widget.row), width: Int(widget.columns), height: Int(widget.rows)
-        ))
+        layoutValue(key: PlacementKey.self, value: widget.gridPlacement)
+            .layoutValue(key: WidgetIDKey.self, value: widget.id)
     }
 }
 
@@ -494,6 +731,7 @@ extension View {
 /// fit their tallest widget, so large text never clips.
 struct DashboardGrid: Layout {
     let columns: Int
+    var dragSlots: HomeWidgetDragSlots?
     var spacing: CGFloat = PocketMetrics.cardSpacing
     var rowUnit: CGFloat = 78
 
@@ -501,9 +739,8 @@ struct DashboardGrid: Layout {
         (total - spacing * CGFloat(columns - 1)) / CGFloat(columns)
     }
 
-    private func rowHeights(_ subviews: Subviews, width: CGFloat) -> [CGFloat] {
+    private func rowHeights(_ places: [CGRect], width: CGFloat, measure: (Int, CGFloat) -> CGFloat) -> [CGFloat] {
         let cell = cellWidth(width)
-        let places = subviews.map { $0[PlacementKey.self] }
         let count = places.map { Int($0.maxY) }.max() ?? 0
         var heights = [CGFloat](repeating: rowUnit, count: count)
         let order = places.indices.sorted { places[$0].height < places[$1].height }
@@ -511,7 +748,7 @@ struct DashboardGrid: Layout {
             let place = places[index]
             let span = Int(place.height)
             let itemWidth = cell * place.width + spacing * (place.width - 1)
-            let needed = subviews[index].sizeThatFits(ProposedViewSize(width: itemWidth, height: nil)).height
+            let needed = measure(index, itemWidth)
             let rows = Int(place.minY)..<Int(place.minY) + span
             let current = rows.reduce(0) { $0 + heights[$1] } + spacing * CGFloat(span - 1)
             if needed > current {
@@ -524,30 +761,50 @@ struct DashboardGrid: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? 360
-        let heights = rowHeights(subviews, width: width)
+        let heights = rowHeights(subviews.map { $0[PlacementKey.self] }, width: width) { index, width in
+            subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        }
         let total = heights.reduce(0, +) + spacing * CGFloat(max(heights.count - 1, 0))
         return CGSize(width: width, height: total)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let heights = rowHeights(subviews, width: bounds.width)
-        let cell = cellWidth(bounds.width)
+        if let dragSlots, dragSlots.centers.isEmpty {
+            let byID = Dictionary(uniqueKeysWithValues: subviews.map { ($0[WidgetIDKey.self], $0) })
+            dragSlots.setCenters(dragSlots.candidates.map { candidate -> CGPoint? in
+                guard let index = candidate.firstIndex(where: { $0.id == dragSlots.id }) else { return nil }
+                let frames = frames(for: candidate.map(\.placement), width: bounds.width) { index, width in
+                    byID[candidate[index].id]?.sizeThatFits(ProposedViewSize(width: width, height: nil)).height ?? 0
+                }
+                return frames[index].center
+            })
+        }
+        let layoutFrames = frames(for: subviews.map { $0[PlacementKey.self] }, width: bounds.width) { index, width in
+            subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        }
+        for (subview, frame) in zip(subviews, layoutFrames) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(frame.size)
+            )
+        }
+    }
+
+    func frames(for places: [CGRect], width: CGFloat, measure: (Int, CGFloat) -> CGFloat) -> [CGRect] {
+        let heights = rowHeights(places, width: width, measure: measure)
+        let cell = cellWidth(width)
         var offsets: [CGFloat] = []
         var y: CGFloat = 0
         for height in heights {
             offsets.append(y)
             y += height + spacing
         }
-        for subview in subviews {
-            let place = subview[PlacementKey.self]
+        return places.map { place in
             let rows = Int(place.minY)..<Int(place.maxY)
-            let size = CGSize(
+            return CGRect(
+                x: place.minX * (cell + spacing), y: offsets[Int(place.minY)],
                 width: cell * place.width + spacing * (place.width - 1),
                 height: rows.reduce(0) { $0 + heights[$1] } + spacing * (place.height - 1)
-            )
-            subview.place(
-                at: CGPoint(x: bounds.minX + place.minX * (cell + spacing), y: bounds.minY + offsets[Int(place.minY)]),
-                proposal: ProposedViewSize(size)
             )
         }
     }
@@ -557,8 +814,19 @@ struct DashboardGrid: Layout {
 
 private struct WidgetView: View {
     @Environment(AppModel.self) private var model
+    @State private var demoSchedule = PocketLaunch.demoHomeSchedule
+    @State private var demoBookmarksReadFailed = PocketLaunch.demoHomeReadFailures
     let widget: PocketWidget
     let columns: Int
+    @Binding var demoPersonalReadFailed: Bool
+    var editing = false
+
+    private var personalReadFailed: Bool { model.personalCalendar.readFailed || demoPersonalReadFailed }
+
+    private func retryPersonalEvents() {
+        model.personalCalendar.reload()
+        demoPersonalReadFailed = false
+    }
 
     private var isWide: Bool { widget.columns >= 4 }
     private var isShort: Bool { widget.rows == 1 }
@@ -567,14 +835,10 @@ private struct WidgetView: View {
         Group {
             switch widget.type {
             case "schedule":
-                if let hero = widget.hero {
-                    Button { model.select(.schedule) } label: { CourseHeroCard(hero: hero, compact: isShort) }
-                        .buttonStyle(.plain)
-                        .pocketHover()
-                } else if widget.needsSignIn {
+                if widget.needsSignIn {
                     GuestHeroCard(compact: isShort)
                 } else {
-                    NoLessonCard(compact: isShort)
+                    scheduleCard
                 }
             case "weather":
                 if let weather = widget.weather {
@@ -590,7 +854,21 @@ private struct WidgetView: View {
                     MetricPlaceholder(title: widget.title, failure: "暫時無法取得車位資訊", short: isShort)
                 }
             case "countdown":
-                CountdownCard(countdown: widget.countdown, wide: isWide, short: isShort)
+                if personalReadFailed, model.isPersonalCountdown(widget.id) {
+                    HomeSurface(shape: HomeShape.metric, fill: PocketColor.surfaceLow, padding: 12) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("個人行程暫時無法讀取")
+                                .font(.footnote)
+                                .foregroundStyle(PocketColor.onSurfaceVariant)
+                            if !editing {
+                                Button("重試", action: retryPersonalEvents)
+                                .accessibilityIdentifier("home-retry-personal-event")
+                            }
+                        }
+                    }
+                } else {
+                    CountdownCard(countdown: widget.countdown, wide: isWide, short: isShort)
+                }
             case "alerts":
                 HomeSection(title: widget.title) {
                     if widget.needsSignIn {
@@ -607,9 +885,11 @@ private struct WidgetView: View {
                     }
                 } trailing: { EmptyView() }
             case "calendar":
-                let events = HomeCalendarRows.rows(widget: widget, model: model)
+                let events = personalReadFailed ? widget.events : HomeCalendarRows.rows(widget: widget, model: model)
                 HomeSection(title: widget.title) {
-                    if events.isEmpty, model.isCalendarLoading {
+                    if events.isEmpty, personalReadFailed {
+                        EmptyView()
+                    } else if events.isEmpty, model.isCalendarLoading {
                         HomeListSkeleton(label: "正在載入行程")
                     } else if events.isEmpty {
                         EmptyLine(text: "近期沒有行程")
@@ -619,14 +899,32 @@ private struct WidgetView: View {
                                 .background(PocketColor.surfaceLow, in: HomeShape.segment(index, of: events.count))
                         }
                     }
+                    if personalReadFailed {
+                        EmptyLine(text: "暫時無法讀取個人行程")
+                        if !editing {
+                            Button("重試", action: retryPersonalEvents)
+                                .frame(minHeight: 44)
+                                .accessibilityIdentifier("home-retry-recent-events")
+                        }
+                    }
                 } trailing: {
                     HStack(spacing: 12) {
                         HomeAddEventButton()
+                            .disabled(personalReadFailed)
                         PocketMoreLink(value: PocketRoute.calendar)
                     }
                 }
             case "announcements":
                 HomeSection(title: widget.title) {
+                    if model.account?.bookmarksReadFailed == true || demoBookmarksReadFailed {
+                        if !editing {
+                            Button("收藏讀取失敗，重試") {
+                                model.account?.syncBookmarks(model.bookmarkedAnnouncementIds)
+                                demoBookmarksReadFailed = false
+                            }
+                            .accessibilityIdentifier("home-retry-favorites")
+                        }
+                    }
                     if widget.announcements.isEmpty, model.live?.isLoadingPublic == true {
                         HomeListSkeleton(label: "正在載入公告")
                     } else if widget.announcements.isEmpty {
@@ -643,7 +941,60 @@ private struct WidgetView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("widget-\(widget.type)")
+    }
+
+    private var scheduleCard: some View {
+        let clock = model.clock
+        let report = model.account.flatMap { _ in
+            PocketSchedules.shared.currentWeek(today: PortableLocalDate.companion.of(year: clock.year, month: clock.month, day: clock.day))
+        }
+        let hasReport = demoSchedule == "retained" || report != nil
+        let status: HomeScheduleStatus? = switch demoSchedule {
+        case "unpublished": .unpublished
+        case "failed", "retained": .failed
+        default: model.account?.homeScheduleStatus
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            switch status {
+            case .unpublished:
+                scheduleStatus(hasReport ? "學校尚未提供目標週課表，保留目前資料" : "學校尚未提供目標週課表")
+            case .failed:
+                HStack {
+                    scheduleStatus(hasReport ? "更新失敗，顯示上次課表" : "課表載入失敗", color: PocketColor.negative)
+                    Spacer(minLength: 0)
+                    Button("課表更新失敗，點擊重試", systemImage: "arrow.clockwise") {
+                        if let live = model.account {
+                            let choice = live.scheduleChoice
+                            Task { await live.loadSchedule(classValue: choice.classValue, yearValue: choice.yearValue) }
+                        }
+                        demoSchedule = nil
+                    }
+                    .labelStyle(.iconOnly)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityIdentifier("home-retry-schedule")
+                }
+            case nil: EmptyView()
+            }
+            if report?.scope == .semester {
+                scheduleStatus("依學期固定安排，實際課程以週課表為準")
+            }
+            if let hero = widget.hero, demoSchedule == nil || hasReport {
+                Button { model.select(.schedule) } label: { CourseHeroCard(hero: hero, compact: isShort) }
+                    .buttonStyle(.plain)
+                    .pocketHover()
+            } else {
+                NoLessonCard(compact: isShort)
+            }
+        }
+    }
+
+    private func scheduleStatus(_ message: String, color: Color = PocketColor.onSurfaceVariant) -> some View {
+        Text(message)
+            .font(.footnote)
+            .foregroundStyle(color)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -686,33 +1037,62 @@ enum HomeClock {
     }
 }
 
-/// The date and greeting at the top of 首頁.
-private struct HomeGreeting: View {
+private struct HomeTime: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let clock: PocketClock
-    let greeting: String
+    let font: Font
+
+    var body: some View {
+        let minute = Int(clock.minuteOfDay)
+        Text(String(format: "%02d:%02d", minute / 60, minute % 60))
+            .font(font)
+            .monospacedDigit()
+            .foregroundStyle(PocketColor.primary)
+            .contentTransition(reduceMotion ? .identity : .numericText(value: Double(minute)))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: minute)
+            .accessibilityLabel("\(minute / 60) 點 \(minute % 60) 分")
+    }
+}
+
+private struct HomeDateHeader: View {
+    let clock: PocketClock
     let isRefreshing: Bool
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(clock.month) 月 \(clock.day) 日 星期\(HomeClock.weekday(clock))")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(PocketColor.onSurfaceVariant)
-                Text(greeting)
-                    .font(PocketFont.display(30, relativeTo: .largeTitle))
-                    .foregroundStyle(PocketColor.onSurface)
+        HomeSurface(shape: .rect(cornerRadius: HomeShape.radius), fill: PocketColor.surfaceLow, padding: 16) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    time.fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 0)
+                    date.fixedSize(horizontal: true, vertical: false)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    time
+                    date
+                }
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
+        }
+        .overlay(alignment: .topTrailing) {
             if isRefreshing {
-                Text("更新中")
-                    .font(.footnote)
-                    .foregroundStyle(PocketColor.onSurfaceVariant)
+                ProgressView()
+                    .controlSize(.mini)
+                    .accessibilityLabel("更新中")
+                    .padding(8)
             }
         }
-        .padding(.horizontal, 4)
-        .padding(.top, 4)
+    }
+
+    private var time: some View {
+        HomeTime(clock: clock, font: PocketFont.display(42, relativeTo: .largeTitle))
+    }
+
+    private var date: some View {
+        Text("\(clock.month) 月 \(clock.day) 日 星期\(HomeClock.weekday(clock))")
+            .font(.subheadline.weight(.medium))
+            .monospacedDigit()
+            .foregroundStyle(PocketColor.onSurfaceVariant)
     }
 }
 
@@ -1198,7 +1578,17 @@ private struct YouBikeCard: View {
 
     var body: some View {
         HomeSurface(shape: HomeShape.metric, fill: PocketColor.surfaceLow, padding: short ? 16 : PocketMetrics.cardPadding) {
-            if short {
+            if station.detailText == "暫停營運" {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(station.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(PocketColor.onSurfaceVariant)
+                    Text(station.detailText)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(PocketColor.onSurface)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            } else if short {
                 HStack(spacing: 12) {
                     PocketIconTile(systemImage: "bicycle", size: 40)
                     VStack(alignment: .leading, spacing: 2) {
@@ -1206,9 +1596,7 @@ private struct YouBikeCard: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(PocketColor.onSurface)
                             .lineLimit(1)
-                        // The narrow layout drops the detail line, except a suspension notice that changes what the numbers mean.
                         Text(wide ? "可借 \(station.bikesText) · 可還 \(station.docksText) · \(station.detailText)"
-                            : station.detailText.contains("暫停") ? station.detailText
                             : "可借 \(station.bikesText) · 可還 \(station.docksText)")
                             .font(.caption)
                             .monospacedDigit()
@@ -1249,6 +1637,7 @@ private struct YouBikeCard: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("YouBike \(station.name)，可借 \(station.bikesText) 輛，可還 \(station.docksText) 格")
+        .accessibilityLabel(station.detailText == "暫停營運" ? "YouBike \(station.name)，暫停營運"
+            : "YouBike \(station.name)，可借 \(station.bikesText) 輛，可還 \(station.docksText) 格")
     }
 }

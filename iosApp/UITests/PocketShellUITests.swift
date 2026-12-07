@@ -57,9 +57,127 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(waitUntil { window.frame.height > window.frame.width }, "the window never rotated back to portrait")
     }
 
+    func testOnboardingKeepsAppearanceAndShowsNotificationConfirmation() {
+        launch(onboarded: false, session: "demo")
+        let next = app.buttons["onboarding-next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        capture("01-onboarding-welcome")
+        next.tap()
+        let dark = app.buttons["onboarding-appearance-dark"]
+        XCTAssertTrue(dark.waitForExistence(timeout: 5))
+        capture("01b-onboarding-appearance")
+        dark.tap()
+        next.tap()
+        let allow = app.buttons["onboarding-notifications-allow"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 5))
+        capture("01c-onboarding-notifications-dark")
+        allow.tap()
+        let proceed = app.buttons["onboarding-notifications-continue"]
+        XCTAssertTrue(proceed.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["已開啟通知"].exists)
+        proceed.tap()
+        XCTAssertTrue(app.buttons["onboarding-login"].waitForExistence(timeout: 5))
+        capture("01d-onboarding-account-dark")
+        app.buttons["上一步"].tap()
+        XCTAssertTrue(proceed.waitForExistence(timeout: 5))
+        app.buttons["上一步"].tap()
+        XCTAssertTrue(dark.waitForExistence(timeout: 5))
+        XCTAssertTrue(dark.isSelected)
+    }
+
+    func testOnboardingReplayKeepsAppNotificationsOffWithSystemPermission() {
+        launch(onboarded: true, session: "demo", dataMode: "live")
+        let personal = app.buttons["personal-button"].firstMatch
+        XCTAssertTrue(personal.waitForExistence(timeout: 10))
+        personal.tap()
+        open("settings-通知")
+
+        let master = app.switches["notifications-master"]
+        XCTAssertTrue(master.waitForExistence(timeout: 5))
+        XCTAssertEqual(master.value as? String, "0")
+        master.tap()
+        if master.value as? String == "0", master.isEnabled {
+            master.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        }
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.alerts.buttons.matching(
+            NSPredicate(format: "label IN %@", ["Allow", "允許"])
+        ).firstMatch
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        XCTAssertTrue(waitUntil(timeout: 5) { master.value as? String == "1" })
+        toggle("notifications-master")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        open("重新觀看歡迎畫面")
+        let next = app.buttons["onboarding-next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        next.tap()
+        XCTAssertTrue(app.buttons["onboarding-appearance-system"].waitForExistence(timeout: 5))
+        next.tap()
+        let skip = app.buttons["onboarding-notifications-skip"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["已開啟通知"].exists)
+        skip.tap()
+        XCTAssertTrue(app.buttons["onboarding-demo"].waitForExistence(timeout: 5))
+        app.buttons["onboarding-demo"].tap()
+        XCTAssertTrue(personal.waitForExistence(timeout: 5))
+        personal.tap()
+        open("settings-通知")
+        XCTAssertTrue(master.waitForExistence(timeout: 5))
+        XCTAssertEqual(master.value as? String, "0")
+    }
+
+    func testOnboardingRestoresAppearanceScrollAtAccessibilitySize() {
+        launch(onboarded: false, session: "demo", extra: [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL",
+            "-platform.notificationsEnabled", "NO",
+        ])
+        let next = app.buttons["onboarding-next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        capture("onboarding-ax-welcome")
+        next.tap()
+        let appearance = app.buttons["onboarding-appearance-dark"]
+        XCTAssertTrue(appearance.waitForExistence(timeout: 5))
+        let initialY = appearance.frame.minY
+        app.scrollViews.firstMatch.swipeUp()
+        let scrolledY = appearance.frame.minY
+        XCTAssertLessThan(scrolledY, initialY - 30, "the appearance step must actually scroll at this text size")
+        capture("onboarding-ax-appearance")
+        next.tap()
+        let allow = app.buttons["onboarding-notifications-allow"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 5))
+        capture("onboarding-ax-notifications")
+        app.buttons["onboarding-notifications-skip"].tap()
+        XCTAssertTrue(app.buttons["onboarding-login"].waitForExistence(timeout: 5))
+        capture("onboarding-ax-account")
+        app.buttons["上一步"].tap()
+        app.buttons["上一步"].tap()
+        XCTAssertTrue(waitUntil { appearance.exists && abs(appearance.frame.minY - scrolledY) <= 2 })
+    }
+
+    func testHomeClockDocksWhileScrolling() {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCUIDevice.shared.orientation = .landscapeLeft
+        }
+        defer { XCUIDevice.shared.orientation = .portrait }
+        launch(onboarded: true, session: "demo")
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let window = app.windows.firstMatch
+            XCTAssertTrue(waitUntil { window.frame.width > window.frame.height })
+        }
+        let compactClock = app.staticTexts["home-compact-clock"]
+        let home = app.scrollViews.firstMatch
+        XCTAssertTrue(app.buttons["home-edit"].waitForExistence(timeout: 10))
+        XCTAssertFalse(compactClock.exists)
+        home.swipeUp()
+        XCTAssertTrue(compactClock.waitForExistence(timeout: 5))
+        home.swipeDown(velocity: .fast)
+        XCTAssertTrue(waitUntil { !compactClock.exists })
+    }
+
     func testGuestFirstShellAndFourIndependentStacks() {
         launch(onboarded: false, session: "guest")
-        XCTAssertTrue(app.staticTexts["把校園生活放進口袋。"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["校園生活需要的資訊，都在這裡。"].waitForExistence(timeout: 10))
         capture("01-onboarding-welcome")
         app.buttons["onboarding-next"].tap()
         XCTAssertTrue(app.buttons["onboarding-appearance-dark"].waitForExistence(timeout: 5))
@@ -80,7 +198,7 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["取消"].tap()
 
         app.buttons["onboarding-guest"].tap()
-        XCTAssertTrue(app.staticTexts["登入後顯示今日課程"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["登入後查看現在與下一節課，掌握今天的課程。"].waitForExistence(timeout: 5))
         capture("02-home-guest")
         captureLandscapeOnPad("02-home-guest-landscape")
 
@@ -182,7 +300,10 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertFalse(remove.exists)
         done.tap()
         XCTAssertFalse(app.descendants(matching: .any)["widget-schedule"].exists)
-        XCTAssertTrue(app.buttons["home-edit"].exists, "進階編輯仍可使用")
+        let advancedEdit = app.buttons["home-edit"]
+        XCTAssertTrue(advancedEdit.wait(for: \.isHittable, toEqual: true, timeout: 5), "進階編輯仍可使用")
+        advancedEdit.tap()
+        XCTAssertTrue(app.buttons["dashboard-done"].waitForExistence(timeout: 5))
     }
 
     func testNotificationsDeniedShowOffAndDisabledItems() {
@@ -348,6 +469,95 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertFalse(app.buttons["dashboard-undo"].isEnabled)
     }
 
+    func testHomeRevealsAddedWidgetAfterSaving() {
+        launch(onboarded: true, session: "demo")
+        let edit = app.buttons["home-edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        edit.tap()
+        let add = app.buttons["add-widget-youbike"]
+        reveal(add)
+        XCTAssertTrue(add.isEnabled && add.isHittable)
+        add.tap()
+        app.buttons["dashboard-done"].tap()
+        let bike = app.descendants(matching: .any)["widget-youbike"].firstMatch
+        let frame = app.windows.firstMatch.frame
+        XCTAssertTrue(waitUntil {
+            bike.exists && bike.frame.midY > frame.minY + 100 && bike.frame.midY < frame.maxY - 90
+        }, "Home should scroll the newly added widget into view without a swipe")
+        capture("home-added-widget-reveal")
+    }
+
+    func testHomeRevealsCountdownAddedFromASchoolEvent() {
+        launch(onboarded: true, session: "demo")
+        let event = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "高二校外教學")).firstMatch
+        reveal(event)
+        XCTAssertTrue(event.isHittable)
+        event.tap()
+        XCTAssertTrue(app.staticTexts["event-title"].waitForExistence(timeout: 5))
+        let add = app.buttons["event-add-countdown"]
+        reveal(add)
+        add.tap()
+        app.navigationBars.buttons["完成"].tap()
+
+        let countdown = app.descendants(matching: .any).matching(identifier: "widget-countdown")
+            .containing(.staticText, identifier: "高二校外教學").firstMatch
+        let frame = app.windows.firstMatch.frame
+        let revealed = waitUntil {
+            countdown.exists && countdown.isHittable && frame.contains(countdown.frame)
+        }
+        capture("home-school-event-countdown-reveal")
+        XCTAssertTrue(revealed, "Home should reveal the school event countdown without a swipe; countdown \(countdown.frame), window \(frame)")
+    }
+
+    func testHomeScheduleDistinguishesUnpublishedFailureAndRetainedData() {
+        let states = [
+            ("unpublished", "學校尚未提供目標週課表"),
+            ("failed", "課表載入失敗"),
+            ("retained", "更新失敗，顯示上次課表"),
+        ]
+        for (state, copy) in states {
+            launch(onboarded: true, session: "demo", extra: ["-demoHomeSchedule", state])
+            let message = app.staticTexts[copy]
+            XCTAssertTrue(message.waitForExistence(timeout: 15), copy)
+            reveal(message)
+            XCTAssertEqual(app.buttons["home-retry-schedule"].exists, state != "unpublished")
+            capture("home-schedule-\(state)")
+        }
+    }
+
+    func testHomeRetriesFavoritesAndPersonalEventIndependently() {
+        launch(onboarded: true, session: "demo", extra: ["-demoHomeReadFailures", "YES"])
+        let favorites = app.buttons["home-retry-favorites"]
+        let personal = app.buttons["home-retry-personal-event"]
+        XCTAssertTrue(favorites.waitForExistence(timeout: 15))
+        XCTAssertEqual(favorites.label, "收藏讀取失敗，重試")
+        reveal(favorites)
+        capture("home-retry-favorites")
+        favorites.tap()
+        XCTAssertTrue(waitUntil { !favorites.exists })
+        reveal(personal)
+        XCTAssertTrue(personal.isHittable)
+        XCTAssertTrue(app.staticTexts["個人行程暫時無法讀取"].exists)
+        capture("home-retry-personal-event")
+        personal.tap()
+        XCTAssertTrue(waitUntil { !personal.exists })
+    }
+
+    func testHomeRecentEventsShowsSchoolRowsAndCanRetryPersonalEvents() {
+        launch(onboarded: true, session: "demo", extra: ["-demoHomeReadFailures", "YES"])
+        let recent = app.descendants(matching: .any)["widget-calendar"].firstMatch
+        let status = recent.staticTexts["暫時無法讀取個人行程"]
+        let retry = recent.buttons["home-retry-recent-events"]
+        XCTAssertTrue(status.waitForExistence(timeout: 15))
+        XCTAssertTrue(recent.buttons.matching(NSPredicate(format: "label CONTAINS %@", "高二校外教學")).firstMatch.exists)
+        reveal(retry)
+        capture("home-retry-recent-events")
+        retry.tap()
+        XCTAssertTrue(waitUntil { !status.exists && !retry.exists })
+        XCTAssertFalse(app.buttons["home-retry-personal-event"].exists)
+        XCTAssertTrue(app.buttons["home-retry-favorites"].exists)
+    }
+
     func testHomeWidgetsReorderByDragging() {
         launch(onboarded: true, session: "demo")
         let widgets = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "widget-"))
@@ -433,6 +643,31 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertEqual(Set(after), Set(before))
         XCTAssertNotEqual(after, before, "dragging a widget onto another must change the order")
         capture("26-home-reordered")
+    }
+
+    func testHomeEditingDragScrollsAtTheBottomEdge() {
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+        defer { XCUIDevice.shared.orientation = .portrait }
+        launch(onboarded: true, session: "demo")
+        let greeting = app.descendants(matching: .any)["home-greeting"].firstMatch
+        XCTAssertTrue(greeting.waitForExistence(timeout: 15))
+        reveal(greeting)
+        greeting.press(forDuration: 0.9)
+        XCTAssertTrue(app.buttons["home-edit-done"].waitForExistence(timeout: 5))
+        let cards = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'home-edit-widget-'")
+        )
+        let schedule = cards["home-edit-widget-schedule"].firstMatch
+        let announcements = cards["home-edit-widget-announcements"].firstMatch
+        XCTAssertTrue(schedule.waitForExistence(timeout: 5))
+        reveal(schedule)
+        let initialGreetingY = greeting.frame.midY
+        let edge = app.scrollViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.97))
+        schedule.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.8, thenDragTo: edge, withVelocity: .fast, thenHoldForDuration: 2.5)
+        XCTAssertTrue(waitUntil { greeting.frame.midY < initialGreetingY - 40 }, "holding at the edge scrolls the grid")
+        XCTAssertGreaterThan(schedule.frame.midY, announcements.frame.midY, "the widget moves past neighbours while held at the edge")
+        capture("home-edge-reordered")
     }
 
     /// Xcode's accessibility audit on the four root screens: every element needs a description
@@ -1995,6 +2230,7 @@ final class PocketShellUITests: XCTestCase {
         launch(onboarded: true, session: "demo", lockAuth: "manual", extra: ["-appLockEnabled", "YES"])
         let unlock = app.buttons["lock-unlock"]
         XCTAssertTrue(unlock.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["已鎖定"].exists)
         XCTAssertFalse(app.buttons["home-edit"].isHittable)
         capture("80-lock-screen")
         // `-lockAuth manual` cancels every prompt during the first seconds after launch, so keep
