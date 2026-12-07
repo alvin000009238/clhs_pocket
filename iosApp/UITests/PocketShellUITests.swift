@@ -455,6 +455,22 @@ final class PocketShellUITests: XCTestCase {
         }, "Home should scroll the newly added widget into view without a swipe")
         capture("home-added-widget-reveal")
     }
+
+    func testHomeScheduleDistinguishesUnpublishedFailureAndRetainedData() {
+        let states = [
+            ("unpublished", "學校尚未提供目標週課表"),
+            ("failed", "課表載入失敗"),
+            ("retained", "更新失敗，顯示上次課表"),
+        ]
+        for (state, copy) in states {
+            launch(onboarded: true, session: "demo", extra: ["-demoHomeSchedule", state])
+            let message = app.staticTexts[copy]
+            XCTAssertTrue(message.waitForExistence(timeout: 15), copy)
+            reveal(message)
+            XCTAssertEqual(app.buttons["home-retry-schedule"].exists, state != "unpublished")
+            capture("home-schedule-\(state)")
+        }
+    }
     func testHomeWidgetsReorderByDragging() {
         launch(onboarded: true, session: "demo")
         let widgets = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "widget-"))

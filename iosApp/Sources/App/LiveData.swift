@@ -3,6 +3,18 @@ import Observation
 import UIKit
 @preconcurrency import PocketShared
 
+enum HomeScheduleStatus {
+    case unpublished, failed
+
+    init?(_ result: any ScheduleFetchResult) {
+        switch result {
+        case is ScheduleFetchResultUnpublished: self = .unpublished
+        case is ScheduleFetchResultFailed: self = .failed
+        default: return nil
+        }
+    }
+}
+
 /// Loads real data through `PocketBackend` and publishes it to the shared `PocketLive`
 /// store that every facade reads. Views observe `revision` and stay synchronous.
 @MainActor
@@ -14,6 +26,7 @@ final class LiveDataController {
     private(set) var revision = 0
     /// Bumped whenever the signed-in student's own timetable is stored.
     private(set) var scheduleRevision = 0
+    private(set) var homeScheduleStatus: HomeScheduleStatus?
     /// The signed-in student's custom subject names as the schedule store's JSON; nil while signed
     /// out. They live in the account's protected store, which is also what the settings backup reads.
     private(set) var subjectOverrides: String?
@@ -371,6 +384,7 @@ final class LiveDataController {
         lastGradeCheck = nil
         loadingAuthorization = nil
         isLoadingPrivate = false
+        homeScheduleStatus = nil
         gradeBaseline.clear()
         PocketLive.shared.clearPrivate()
         publish()
@@ -614,7 +628,9 @@ final class LiveDataController {
         var classValue = ""
     }
 
-    @ObservationIgnored var scheduleChoice = ScheduleChoice()
+    @ObservationIgnored var scheduleChoice = ScheduleChoice() {
+        didSet { if oldValue != scheduleChoice { homeScheduleStatus = nil } }
+    }
     /// The term `PocketLive.scheduleClasses` belongs to.
     @ObservationIgnored private var scheduleClassesYear = ""
 
@@ -680,8 +696,19 @@ final class LiveDataController {
     func loadSchedule(classValue: String, yearValue: String = "") async {
         guard let session else { return }
         let live = PocketLive.shared
+        let choice = ScheduleChoice(yearValue: yearValue, classValue: classValue)
+        func updateHome(_ status: HomeScheduleStatus?) {
+            guard !Task.isCancelled, self.session?.authorizationId == session.authorizationId,
+                  scheduleChoice == choice else { return }
+            homeScheduleStatus = status
+        }
+        var checkedWeek = false
         do {
-            guard let (chosenYear, parts) = try await scheduleTerm(session, yearValue: yearValue) else { publish(); return }
+            guard let (chosenYear, parts) = try await scheduleTerm(session, yearValue: yearValue) else {
+                updateHome(.unpublished)
+                publish()
+                return
+            }
             // An empty class number asks the school for the signed-in student's own timetable. The
             // class list covers the whole school, so its first entry is somebody else's class.
             let classNo = classValue
@@ -696,7 +723,12 @@ final class LiveDataController {
                 case let value as ScheduleFetchResultAvailable: value.report
                 case let value as ScheduleFetchResultEmpty: value.report
                 case let value as ScheduleFetchResultUnpublished: value.semesterFallback
+                case let value as ScheduleFetchResultFailed: value.semesterFallback
                 default: nil
+                }
+                if scope == .currentWeek {
+                    checkedWeek = true
+                    updateHome(HomeScheduleStatus(result))
                 }
                 if let report {
                     live.putSchedule(classValue: classValue, report: report)
@@ -728,10 +760,14 @@ final class LiveDataController {
                             scheduleRevision += 1
                         }
                     }
+                    updateHome(HomeScheduleStatus(next))
                 }
                 publish()
             }
-        } catch { note(error, for: session) }
+        } catch {
+            if !checkedWeek, error.kind != .cancelled { updateHome(.failed) }
+            note(error, for: session)
+        }
         publish()
     }
 

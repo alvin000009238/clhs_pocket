@@ -747,6 +747,7 @@ struct DashboardGrid: Layout {
 
 private struct WidgetView: View {
     @Environment(AppModel.self) private var model
+    @State private var demoSchedule = PocketLaunch.demoHomeSchedule
     let widget: PocketWidget
     let columns: Int
 
@@ -757,14 +758,10 @@ private struct WidgetView: View {
         Group {
             switch widget.type {
             case "schedule":
-                if let hero = widget.hero {
-                    Button { model.select(.schedule) } label: { CourseHeroCard(hero: hero, compact: isShort) }
-                        .buttonStyle(.plain)
-                        .pocketHover()
-                } else if widget.needsSignIn {
+                if widget.needsSignIn {
                     GuestHeroCard(compact: isShort)
                 } else {
-                    NoLessonCard(compact: isShort)
+                    scheduleCard
                 }
             case "weather":
                 if let weather = widget.weather {
@@ -834,6 +831,59 @@ private struct WidgetView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .accessibilityIdentifier("widget-\(widget.type)")
+    }
+
+    private var scheduleCard: some View {
+        let clock = model.clock
+        let report = model.account.flatMap { _ in
+            PocketSchedules.shared.currentWeek(today: PortableLocalDate.companion.of(year: clock.year, month: clock.month, day: clock.day))
+        }
+        let hasReport = demoSchedule == "retained" || report != nil
+        let status: HomeScheduleStatus? = switch demoSchedule {
+        case "unpublished": .unpublished
+        case "failed", "retained": .failed
+        default: model.account?.homeScheduleStatus
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            switch status {
+            case .unpublished:
+                scheduleStatus(hasReport ? "學校尚未提供目標週課表，保留目前資料" : "學校尚未提供目標週課表")
+            case .failed:
+                HStack {
+                    scheduleStatus(hasReport ? "更新失敗，顯示上次課表" : "課表載入失敗", color: PocketColor.negative)
+                    Spacer(minLength: 0)
+                    Button("課表更新失敗，點擊重試", systemImage: "arrow.clockwise") {
+                        if let live = model.account {
+                            let choice = live.scheduleChoice
+                            Task { await live.loadSchedule(classValue: choice.classValue, yearValue: choice.yearValue) }
+                        }
+                        demoSchedule = nil
+        .accessibilityElement(children: .contain)
+                    }
+                    .labelStyle(.iconOnly)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityIdentifier("home-retry-schedule")
+                }
+            case nil: EmptyView()
+            }
+            if report?.scope == .semester {
+                scheduleStatus("依學期固定安排，實際課程以週課表為準")
+            }
+            if let hero = widget.hero, demoSchedule == nil || hasReport {
+                Button { model.select(.schedule) } label: { CourseHeroCard(hero: hero, compact: isShort) }
+                    .buttonStyle(.plain)
+                    .pocketHover()
+            } else {
+                NoLessonCard(compact: isShort)
+            }
+        }
+    }
+
+    private func scheduleStatus(_ message: String, color: Color = PocketColor.onSurfaceVariant) -> some View {
+        Text(message)
+            .font(.footnote)
+            .foregroundStyle(color)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
