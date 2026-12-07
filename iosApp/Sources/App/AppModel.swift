@@ -615,10 +615,10 @@ final class AppModel {
             .first(where: { $0.id == id })?.config() is OverviewWidgetConfigPersonalEvent
     }
 
-    func widgets(columns: Int) -> [PocketWidget] {
-        PocketDashboard.shared.setPersonalEvents(events: personalCalendar.events.map(\.shared))
+    func widgets(columns: Int, layout: String? = nil) -> [PocketWidget] {
+        if layout == nil { PocketDashboard.shared.setPersonalEvents(events: personalCalendar.events.map(\.shared)) }
         return PocketDashboard.shared.widgets(
-            layout: dashboardDraft ?? dashboardLayout, columns: Int32(columns), clock: clock, signedIn: isSignedIn,
+            layout: layout ?? dashboardDraft ?? dashboardLayout, columns: Int32(columns), clock: clock, signedIn: isSignedIn,
             unreadIds: unreadAnnouncementIds, bookmarkedIds: bookmarkedAnnouncementIds
         )
     }

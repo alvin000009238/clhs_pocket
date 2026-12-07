@@ -1,4 +1,5 @@
 import CryptoKit
+import os
 import PocketShared
 import SwiftUI
 
@@ -55,7 +56,7 @@ struct HomeView: View {
                     Button("新增小工具", systemImage: "plus") { openAdvancedEditor() }
                         .buttonStyle(.bordered)
                 }
-                DashboardGrid(columns: columns) {
+                DashboardGrid(columns: columns, dragSlots: drag?.slots) {
                     ForEach(widgets) { widget in
                         if isEditingInPlace {
                             editableCard(widget, widgets: widgets)
@@ -199,9 +200,17 @@ struct HomeView: View {
         case .began:
             guard let frame = widgetFrames[widget.id],
                   let index = widgets.firstIndex(where: { $0.id == widget.id }) else { return }
+            let layout = model.dashboardDraft ?? model.dashboardLayout
+            let candidates = widgets.indices.map { position in
+                let packed = position == index ? widgets : model.widgets(columns: columns, layout:
+                    PocketDashboard.shared.move(layout: layout, id: widget.id, index: Int32(position))
+                )
+                return packed.map { (id: $0.id, placement: $0.gridPlacement) }
+            }
             drag = HomeWidgetDrag(
-                id: widget.id, order: widgets.map(\.id), index: index,
-                start: frame.center, startPointer: pointer, pointer: pointer, windowPoint: windowPoint
+                id: widget.id, index: index, initialScroll: scrollOffset,
+                start: frame.center, startPointer: pointer, pointer: pointer, windowPoint: windowPoint,
+                slots: HomeWidgetDragSlots(id: widget.id, originIndex: index, candidates: candidates)
             )
         case .changed, .ended:
             guard drag?.id == widget.id else { return }
@@ -216,7 +225,7 @@ struct HomeView: View {
     }
 
     private func reorderDraggedWidget() {
-        guard let target = drag?.reorder(in: widgetFrames, scrollOffset: scrollOffset),
+        guard let target = drag?.reorder(at: scrollOffset),
               let id = drag?.id else { return }
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
             model.editDashboard { $0.move(layout: $1, id: id, index: Int32(target)) }
@@ -464,32 +473,54 @@ private struct HomeScrollAnchor: UIViewRepresentable {
 
 struct HomeWidgetDrag {
     let id: String
-    var order: [String]
     var index: Int
+    let initialScroll: CGFloat
     let start: CGPoint
     let startPointer: CGPoint
     var pointer: CGPoint
     var windowPoint: CGPoint
-    var blockedNeighbor: String?
-    var lastHitTestPoint: CGPoint?
+    let slots: HomeWidgetDragSlots
 
     var center: CGPoint {
         CGPoint(x: start.x + pointer.x - startPointer.x, y: start.y + pointer.y - startPointer.y)
     }
 
-    mutating func reorder(in frames: [String: CGRect], scrollOffset: CGFloat) -> Int? {
-        let contentPoint = CGPoint(x: pointer.x, y: pointer.y + scrollOffset)
-        guard contentPoint != lastHitTestPoint else { return nil }
-        lastHitTestPoint = contentPoint
-        if let blockedNeighbor {
-            guard frames[blockedNeighbor]?.contains(pointer) == false else { return nil }
-            self.blockedNeighbor = nil
-        }
-        guard let target = order.firstIndex(where: { $0 != id && frames[$0]?.contains(pointer) == true }) else { return nil }
-        blockedNeighbor = order[target]
-        order.insert(order.remove(at: index), at: target)
-        index = target
-        return target
+    mutating func reorder(at scrollOffset: CGFloat) -> Int? {
+        let centers = slots.centers
+        guard centers.indices.contains(index), centers.indices.contains(slots.originIndex), let current = centers[index],
+              let origin = centers[slots.originIndex] else { return nil }
+        let preview = CGPoint(
+            x: origin.x + pointer.x - startPointer.x,
+            y: origin.y + pointer.y - startPointer.y + scrollOffset - initialScroll
+        )
+        func distance(_ point: CGPoint) -> CGFloat { hypot(preview.x - point.x, preview.y - point.y) }
+        let candidates = centers.enumerated().compactMap { offset, point in point.map { (index: offset, distance: distance($0)) } }
+        guard let target = candidates.min(by: {
+            if $0.distance != $1.distance { return $0.distance < $1.distance }
+            return abs($0.index - index) > abs($1.index - index)
+        }),
+              target.distance + 8 < distance(current) else { return nil }
+        index = target.index
+        return target.index
+    }
+}
+
+final class HomeWidgetDragSlots: Sendable {
+    let id: String
+    let originIndex: Int
+    let candidates: [[(id: String, placement: CGRect)]]
+    private let cachedCenters = OSAllocatedUnfairLock(initialState: [CGPoint?]())
+
+    var centers: [CGPoint?] { cachedCenters.withLock { $0 } }
+
+    func setCenters(_ centers: [CGPoint?]) {
+        cachedCenters.withLock { if $0.isEmpty { $0 = centers } }
+    }
+
+    init(id: String, originIndex: Int, candidates: [[(id: String, placement: CGRect)]]) {
+        self.id = id
+        self.originIndex = originIndex
+        self.candidates = candidates
     }
 }
 
@@ -679,11 +710,20 @@ private struct PlacementKey: LayoutValueKey {
     static let defaultValue = CGRect(x: 0, y: 0, width: 4, height: 1)
 }
 
+private struct WidgetIDKey: LayoutValueKey {
+    static let defaultValue = ""
+}
+
+private extension PocketWidget {
+    var gridPlacement: CGRect {
+        CGRect(x: Int(column), y: Int(row), width: Int(columns), height: Int(rows))
+    }
+}
+
 extension View {
     func dashboardPlacement(_ widget: PocketWidget) -> some View {
-        layoutValue(key: PlacementKey.self, value: CGRect(
-            x: Int(widget.column), y: Int(widget.row), width: Int(widget.columns), height: Int(widget.rows)
-        ))
+        layoutValue(key: PlacementKey.self, value: widget.gridPlacement)
+            .layoutValue(key: WidgetIDKey.self, value: widget.id)
     }
 }
 
@@ -691,6 +731,7 @@ extension View {
 /// fit their tallest widget, so large text never clips.
 struct DashboardGrid: Layout {
     let columns: Int
+    var dragSlots: HomeWidgetDragSlots?
     var spacing: CGFloat = PocketMetrics.cardSpacing
     var rowUnit: CGFloat = 78
 
@@ -698,9 +739,8 @@ struct DashboardGrid: Layout {
         (total - spacing * CGFloat(columns - 1)) / CGFloat(columns)
     }
 
-    private func rowHeights(_ subviews: Subviews, width: CGFloat) -> [CGFloat] {
+    private func rowHeights(_ places: [CGRect], width: CGFloat, measure: (Int, CGFloat) -> CGFloat) -> [CGFloat] {
         let cell = cellWidth(width)
-        let places = subviews.map { $0[PlacementKey.self] }
         let count = places.map { Int($0.maxY) }.max() ?? 0
         var heights = [CGFloat](repeating: rowUnit, count: count)
         let order = places.indices.sorted { places[$0].height < places[$1].height }
@@ -708,7 +748,7 @@ struct DashboardGrid: Layout {
             let place = places[index]
             let span = Int(place.height)
             let itemWidth = cell * place.width + spacing * (place.width - 1)
-            let needed = subviews[index].sizeThatFits(ProposedViewSize(width: itemWidth, height: nil)).height
+            let needed = measure(index, itemWidth)
             let rows = Int(place.minY)..<Int(place.minY) + span
             let current = rows.reduce(0) { $0 + heights[$1] } + spacing * CGFloat(span - 1)
             if needed > current {
@@ -721,30 +761,50 @@ struct DashboardGrid: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? 360
-        let heights = rowHeights(subviews, width: width)
+        let heights = rowHeights(subviews.map { $0[PlacementKey.self] }, width: width) { index, width in
+            subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        }
         let total = heights.reduce(0, +) + spacing * CGFloat(max(heights.count - 1, 0))
         return CGSize(width: width, height: total)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let heights = rowHeights(subviews, width: bounds.width)
-        let cell = cellWidth(bounds.width)
+        if let dragSlots, dragSlots.centers.isEmpty {
+            let byID = Dictionary(uniqueKeysWithValues: subviews.map { ($0[WidgetIDKey.self], $0) })
+            dragSlots.setCenters(dragSlots.candidates.map { candidate -> CGPoint? in
+                guard let index = candidate.firstIndex(where: { $0.id == dragSlots.id }) else { return nil }
+                let frames = frames(for: candidate.map(\.placement), width: bounds.width) { index, width in
+                    byID[candidate[index].id]?.sizeThatFits(ProposedViewSize(width: width, height: nil)).height ?? 0
+                }
+                return frames[index].center
+            })
+        }
+        let layoutFrames = frames(for: subviews.map { $0[PlacementKey.self] }, width: bounds.width) { index, width in
+            subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        }
+        for (subview, frame) in zip(subviews, layoutFrames) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(frame.size)
+            )
+        }
+    }
+
+    func frames(for places: [CGRect], width: CGFloat, measure: (Int, CGFloat) -> CGFloat) -> [CGRect] {
+        let heights = rowHeights(places, width: width, measure: measure)
+        let cell = cellWidth(width)
         var offsets: [CGFloat] = []
         var y: CGFloat = 0
         for height in heights {
             offsets.append(y)
             y += height + spacing
         }
-        for subview in subviews {
-            let place = subview[PlacementKey.self]
+        return places.map { place in
             let rows = Int(place.minY)..<Int(place.maxY)
-            let size = CGSize(
+            return CGRect(
+                x: place.minX * (cell + spacing), y: offsets[Int(place.minY)],
                 width: cell * place.width + spacing * (place.width - 1),
                 height: rows.reduce(0) { $0 + heights[$1] } + spacing * (place.height - 1)
-            )
-            subview.place(
-                at: CGPoint(x: bounds.minX + place.minX * (cell + spacing), y: bounds.minY + offsets[Int(place.minY)]),
-                proposal: ProposedViewSize(size)
             )
         }
     }
