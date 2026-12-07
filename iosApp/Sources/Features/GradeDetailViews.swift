@@ -238,7 +238,7 @@ struct GradeSimulatorView: View {
             let report = model.dataSource.grades(examValue: examValue)
             GradeSimulatorContent(
                 simulator: simulator, examValue: examValue,
-                subjects: report.subjects, originalTotal: report.totalText
+                subjects: report.subjects
             )
         } else {
             ContentUnavailableView("成績尚未載入", systemImage: "chart.bar", description: Text("載入這次考試的成績後才能試算。"))
@@ -263,18 +263,16 @@ private struct GradeSimulatorContent: View {
     @State private var resetUndo: ResetUndo?
     let examValue: String
     let subjects: [PocketSubjectGrade]
-    let originalTotal: String
 
     private struct ResetUndo {
         let rows: [PocketSimulatorRow]
         let locked: Set<String>
     }
 
-    init(simulator: PocketSimulator, examValue: String, subjects: [PocketSubjectGrade], originalTotal: String) {
+    init(simulator: PocketSimulator, examValue: String, subjects: [PocketSubjectGrade]) {
         _simulator = State(initialValue: simulator)
         self.examValue = examValue
         self.subjects = subjects
-        self.originalTotal = originalTotal
     }
 
     private func edit(_ change: (PocketSimulator) -> Void) {
@@ -398,12 +396,12 @@ private struct GradeSimulatorContent: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("原始平均").font(.caption)
-                    Text(state.officialAverageText).font(.subheadline.weight(.semibold)).monospacedDigit()
-                    Text("總分 \(originalTotal)")
+                    Text(state.originalAverageText).font(.subheadline.weight(.semibold)).monospacedDigit()
+                    Text("總分 \(state.originalTotalText)")
                         .font(.caption)
                         .monospacedDigit()
                         .foregroundStyle(PocketColor.onSurfaceVariant)
-                        .accessibilityLabel("原始總分 \(originalTotal)")
+                        .accessibilityLabel("原始總分 \(state.originalTotalText)")
                 }
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 2) {

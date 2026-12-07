@@ -6,7 +6,6 @@ import com.clhs.score.data.SubjectScore
 import com.clhs.score.data.buildGradeAnalysis
 import com.clhs.score.data.cleanSubjectName
 import com.clhs.score.data.gradeLevel
-import com.clhs.score.data.gradeSummaryDisplay
 import com.clhs.score.data.previousExamOf
 import com.clhs.score.data.rankDeltaText
 import com.clhs.score.data.requiredSimulatorAverage
@@ -74,7 +73,8 @@ data class PocketSimulation(
     val rows: List<PocketSimulatorRow>,
     val averageText: String,
     val totalText: String,
-    val officialAverageText: String,
+    val originalAverageText: String,
+    val originalTotalText: String,
     val deltaText: String,
     val deltaSign: Int,
     val totalCredits: Int,
@@ -388,10 +388,10 @@ class PocketSimulator internal constructor(private val report: GradeReport) {
         val verification = SimulatorCredits.verify(subjects, report.examSummary, credits)
         val average = weightedAverageFor(subjects, adjusted, included, credits)
         val total = weightedTotalFor(subjects, adjusted, included, credits)
-        val baseline = weightedAverageFor(subjects, emptyMap(), simulatable, credits)
+        val baseline = weightedAverageFor(subjects, emptyMap(), included, credits)
+        val baselineTotal = weightedTotalFor(subjects, emptyMap(), included, credits)
         val delta = ((average - baseline) * 100).roundToInt()
         val changed = adjusted.isNotEmpty() || included != simulatable
-        val display = gradeSummaryDisplay(report, credits, isAppliedStateReliable = true)
         val check = when (verification.status) {
             SimulatorCredits.VerificationStatus.MATCHES_OFFICIAL_WEIGHTED_TOTAL -> PocketCreditCheck.MATCHES
             SimulatorCredits.VerificationStatus.MISMATCH -> PocketCreditCheck.MISMATCH
@@ -415,7 +415,8 @@ class PocketSimulator internal constructor(private val report: GradeReport) {
             },
             averageText = if (included.isEmpty()) "--" else hundredthsText((average * 100).roundToInt()),
             totalText = if (included.isEmpty()) "--" else tenthsText((total * 10).roundToInt()),
-            officialAverageText = display.averageText,
+            originalAverageText = if (included.isEmpty()) "--" else hundredthsText((baseline * 100).roundToInt()),
+            originalTotalText = if (included.isEmpty()) "--" else tenthsText((baselineTotal * 10).roundToInt()),
             deltaText = if (!changed || delta == 0 || included.isEmpty()) "" else (if (delta > 0) "+" else "") + hundredthsText(delta),
             deltaSign = if (!changed || delta == 0 || included.isEmpty()) 0 else if (delta > 0) 1 else -1,
             totalCredits = names.filter { it in included }.sumOf { credits[it] ?: 1 },

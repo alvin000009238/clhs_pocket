@@ -89,7 +89,7 @@ class PocketGradesTest {
     }
 
     @Test
-    fun simulatorStartsFromOfficialAverageAndRespondsToEdits() {
+    fun simulatorComparesOriginalAndAdjustedScoresForTheSameSubjects() {
         val simulator = assertNotNull(PocketGrades.simulator(exam))
         val initial = simulator.state()
         assertFalse(initial.hasChanges)
@@ -100,7 +100,14 @@ class PocketGradesTest {
         assertEquals(1, raised.deltaSign)
         assertTrue(raised.rows.first { it.name == row.name }.isAdjusted)
         simulator.setIncluded(row.name, false)
-        assertEquals(initial.totalCredits - row.credits, simulator.state().totalCredits)
+        val excluded = simulator.state()
+        assertEquals(initial.totalCredits - row.credits, excluded.totalCredits)
+        assertEquals(excluded.averageText, excluded.originalAverageText)
+        assertEquals(excluded.totalText, excluded.originalTotalText)
+        assertEquals(0, excluded.deltaSign)
+        simulator.setIncluded(row.name, true)
+        assertEquals(raised, simulator.state())
+        simulator.setIncluded(row.name, false)
         simulator.setCredits(row.name, 9)
         assertEquals(4, simulator.state().rows.first { it.name == row.name }.credits)
         simulator.reset()
@@ -113,6 +120,8 @@ class PocketGradesTest {
         simulator.state().rows.forEach { simulator.setIncluded(it.name, false) }
         val empty = simulator.state()
         assertEquals("--", empty.averageText)
+        assertEquals("--", empty.originalAverageText)
+        assertEquals("--", empty.originalTotalText)
         assertEquals(0, empty.deltaSign)
         assertEquals("", empty.deltaText)
     }
