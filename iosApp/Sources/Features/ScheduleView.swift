@@ -10,8 +10,7 @@ struct ScheduleView: View {
     @State private var showsSemester = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .footnote) private var axGridColumnWidth: CGFloat = 56
-    @State private var loadingClass = false
-    @State private var loadingWeek = false
+    @State private var loadingSchedule = false
     @State private var refreshing = false
     @State private var refreshNotice: String?
     @State private var scrollPosition = ScrollPosition(edge: .top)
@@ -38,8 +37,9 @@ struct ScheduleView: View {
     @State private var editingOverride: PocketSubjectOverride?
     @State private var loadingWeeks = false
     @State private var weeksError: String?
-    /// Bumped by 查詢課表 and 重試 so the same choice is fetched again.
+    /// Bumped by 查詢課表 so the same choice is fetched again.
     @State private var reloadToken = 0
+    @State private var handledReloadToken = 0
     @State private var selectedDay: Int32?
     /// Set by a long press on a week arrow, so the release does not also step the week.
     @State private var arrowLongPressed = false
@@ -55,7 +55,11 @@ struct ScheduleView: View {
     private var yearValue: String { model.scheduleYear }
     /// The term the screen shows: the chosen one, else the newest the school lists.
     private var shownYear: String { yearValue.isEmpty ? PocketScheduleStore.shared.years().first?.id ?? "" : yearValue }
-    private var isUpdating: Bool { loadingClass || loadingWeek || refreshing }
+    private var isUpdating: Bool { loadingSchedule || refreshing }
+    private var loadRequest: LoadRequest {
+        LoadRequest(yearValue: yearValue, classValue: classValue, weekOffset: showsSemester ? 0 : weekOffset,
+                    reloadToken: reloadToken)
+    }
     private var canRefresh: Bool {
         #if DEBUG
         if PocketLaunch.usesDemoData, model.dataSource.isDemo { return true }
@@ -97,6 +101,7 @@ struct ScheduleView: View {
     private var scheduleContent: some View {
         let store = PocketScheduleStore.shared
         let schedule = currentSchedule
+        let request = loadRequest
         let content = ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 10) {
@@ -155,24 +160,15 @@ struct ScheduleView: View {
         .refreshable { await refreshSchedule() }
         .overlay(alignment: .bottom) { if schedule.isAvailable { refreshBanner } }
         return content
-        .task(id: "\(yearValue)|\(classValue)|\(reloadToken)") {
-            // Each switch cancels the previous load; only the current one may clear the flag.
-            loadingClass = false
-            guard let live = model.account else { return }
-            // The class load owns both baselines, even when looking at another week.
-            if reloadToken == 0,
-               self.schedule(scope: .currentWeek, offset: 0).isAvailable,
-               self.schedule(scope: .semester, offset: 0).isAvailable { return }
-            loadingClass = true
-            await live.loadSchedule(classValue: classValue, yearValue: yearValue)
-            if !Task.isCancelled { loadingClass = false }
-        }
-        .task(id: "\(yearValue)|\(classValue)|\(weekOffset)|\(showsSemester)") {
-            loadingWeek = false
+        .task(id: request) {
+            loadingSchedule = false
             refreshNotice = nil
-            await loadWeek()
+            await loadSchedule(request)
         }
-        .onChange(of: showsSemester) { selectedDay = nil }
+        .onChange(of: showsSemester) {
+            selectedDay = nil
+            refreshNotice = nil
+        }
         .onChange(of: weekOffset) { _, offset in if offset == 0 { selectedDay = nil } }
         .onChange(of: schedule.rangeText) { _, _ in if weekOffset == 0 { selectedDay = nil } }
         .sensoryFeedback(.selection, trigger: weekOffset)
@@ -666,6 +662,44 @@ struct ScheduleView: View {
         }
     }
 
+    struct LoadRequest: Equatable {
+        let yearValue: String
+        let classValue: String
+        let weekOffset: Int
+        let reloadToken: Int
+
+        func schoolWeekOffset(clock: PocketClock) -> Int {
+            Int(PocketSchedules.shared.requestWeekOffset(
+                clock: clock, weekOffset: Int32(weekOffset), classValue: classValue, yearValue: yearValue
+            ))
+        }
+
+        @MainActor
+        func load(clock: () -> PocketClock, prepareBaseline: () async -> Void, loadWeek: (Int) async -> Void) async {
+            await prepareBaseline()
+            guard !Task.isCancelled, weekOffset != 0 else { return }
+            // A published next week can move the automatic week while preparing the baseline.
+            await loadWeek(schoolWeekOffset(clock: clock()))
+        }
+    }
+
+    private func loadSchedule(_ request: LoadRequest) async {
+        guard let live = model.account, !Task.isCancelled else { return }
+        let needsBaseline = handledReloadToken != request.reloadToken
+            || !schedule(scope: .currentWeek, offset: 0).isAvailable
+            || !schedule(scope: .semester, offset: 0).isAvailable
+        guard needsBaseline || request.weekOffset != 0 else { return }
+        loadingSchedule = true
+        defer { if !Task.isCancelled { loadingSchedule = false } }
+        await request.load(clock: { model.clock }) {
+            guard needsBaseline else { return }
+            _ = await live.loadSchedule(classValue: request.classValue, yearValue: request.yearValue)
+            if !Task.isCancelled { handledReloadToken = request.reloadToken }
+        } loadWeek: { offset in
+            _ = await live.loadScheduleWeek(classValue: request.classValue, weekOffset: offset, yearValue: request.yearValue)
+        }
+    }
+
     private func refreshSchedule() async {
         guard !isUpdating, canRefresh else { return }
         refreshing = true
@@ -678,7 +712,9 @@ struct ScheduleView: View {
                 outcome = await live.loadSchedule(classValue: classCode, yearValue: year,
                                                   reporting: semester ? .semester : .currentWeek)
             } else {
-                outcome = await fetchWeek(live, offset: offset)
+                outcome = await live.loadScheduleWeek(
+                    classValue: classCode, weekOffset: loadRequest.schoolWeekOffset(clock: model.clock), yearValue: year
+                )
             }
         } else {
             #if DEBUG
@@ -699,22 +735,6 @@ struct ScheduleView: View {
         case .failed: refreshNotice = "無法更新，暫時顯示已儲存的課表"
         }
         if let refreshNotice { AccessibilityNotification.Announcement(refreshNotice).post() }
-    }
-
-    /// Other weeks are fetched on demand, as Android does, and kept while the app runs.
-    private func loadWeek() async {
-        guard weekOffset != 0, !showsSemester, let live = model.account else { return }
-        loadingWeek = true
-        _ = await fetchWeek(live, offset: weekOffset)
-        if !Task.isCancelled { loadingWeek = false }
-    }
-
-    private func fetchWeek(_ live: LiveDataController, offset: Int) async -> LiveDataController.ScheduleLoadOutcome {
-        // Offsets count from the automatic week, which is next week once this one has rolled over.
-        let requested = PocketSchedules.shared.requestWeekOffset(
-            clock: model.clock, weekOffset: Int32(offset), classValue: classValue, yearValue: yearValue
-        )
-        return await live.loadScheduleWeek(classValue: classValue, weekOffset: Int(requested), yearValue: yearValue)
     }
 
     /// With accessibility text five columns cannot hold a subject name, so the grid keeps a
