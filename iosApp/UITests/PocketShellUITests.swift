@@ -868,7 +868,10 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["sign-out"].tap()
         app.buttons["sign-out-confirm"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["訪客模式"].waitForExistence(timeout: 5))
-        app.swipeDown()
+        let closePersonal = app.navigationBars["個人"].buttons["完成"]
+        XCTAssertTrue(closePersonal.waitForExistence(timeout: 5))
+        closePersonal.tap()
+        XCTAssertTrue(closePersonal.waitForNonExistence(timeout: 5))
         tab("首頁").tap()
         XCTAssertFalse(done.waitForExistence(timeout: 3), "the signed-out account's draft does not come back")
     }
