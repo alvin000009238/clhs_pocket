@@ -21,6 +21,18 @@ final class PersonalCalendarTests: XCTestCase {
     }
     private var url: URL!
 
+    func testSavingBeforeDeferredLoadDoesNotOverwriteExistingEvents() throws {
+        let first = event()
+        try PersonalCalendarStore(url: url).save(first, isNew: true)
+        let deferred = PersonalCalendarStore(url: url, loadImmediately: false)
+        let next = event("考試")
+        XCTAssertThrowsError(try deferred.save(next, isNew: true))
+        XCTAssertEqual(PersonalCalendarStore(url: url).events.map(\.id), [first.id])
+        deferred.reload()
+        try deferred.save(next, isNew: true)
+        XCTAssertEqual(PersonalCalendarStore(url: url).events.map(\.id), [first.id, next.id])
+    }
+
     override func setUp() {
         url = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
