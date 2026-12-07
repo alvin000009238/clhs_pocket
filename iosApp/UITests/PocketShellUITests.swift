@@ -506,20 +506,47 @@ final class PocketShellUITests: XCTestCase {
         capture("31-subject-detail-lower")
         app.navigationBars.buttons.firstMatch.tap()
 
-        if app.buttons["分析"].firstMatch.waitForExistence(timeout: 5) { app.buttons["分析"].firstMatch.tap() }
+        app.segmentedControls["grades-tab"].buttons["分析"].tap()
         let simulator = app.buttons["grades-simulator"]
         for _ in 0..<4 where !simulator.isHittable { app.swipeDown() }
         // Keep the button clear of the top bar and the floating tab bar before tapping it.
         reveal(simulator)
         simulator.tap()
-        XCTAssertTrue(app.staticTexts["模擬加權平均"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["模擬平均"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "原始總分 ")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "模擬總分 ")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["非官方試算"].exists)
         XCTAssertFalse(app.buttons["simulator-reset"].isEnabled)
         capture("32-simulator")
+        let score = app.buttons["simulator-score-0"]
+        reveal(score)
+        score.tap()
+        let entry = app.alerts.textFields.firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        entry.tap()
+        if let value = entry.value as? String {
+            entry.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))
+        }
+        entry.typeText("42")
+        app.alerts.buttons["套用"].tap()
+        let pass = app.buttons["simulator-pass-0"]
+        let viewport = app.scrollViews.firstMatch
+        for _ in 0..<4 where !pass.isHittable || pass.frame.midY > viewport.frame.maxY - 24 {
+            viewport.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(pass.isHittable)
+        pass.tap()
+        XCTAssertTrue(waitUntil { score.label.contains("60") }, "Quick pick left \(score.label)")
         let slider = app.sliders["simulator-slider-0"]
         reveal(slider)
         slider.adjust(toNormalizedSliderPosition: 1)
         XCTAssertTrue(app.buttons["simulator-reset"].isEnabled)
         capture("33-simulator-adjusted")
+        app.buttons["simulator-reset"].tap()
+        XCTAssertFalse(app.buttons["simulator-reset"].isEnabled)
+        app.buttons["simulator-undo-reset"].tap()
+        XCTAssertTrue(app.buttons["simulator-reset"].isEnabled)
+        capture("33b-simulator-undo")
 
         let credits = app.buttons["simulator-credits"]
         for _ in 0..<4 where !credits.isHittable { app.swipeDown() }
@@ -642,6 +669,13 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.images["trend-export-preview"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["trend-export-share"].waitForExistence(timeout: 5))
         capture("36-trend-export")
+        app.segmentedControls["trend-export-format"].buttons["PDF 文件"].tap()
+        XCTAssertTrue(app.buttons["trend-export-share"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.images["trend-export-preview"].exists)
+        app.buttons["關閉"].tap()
+        app.buttons["trend-export"].tap()
+        XCTAssertTrue(app.images["trend-export-preview"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["trend-export-share"].waitForExistence(timeout: 5))
         app.buttons["關閉"].tap()
         app.navigationBars.buttons.firstMatch.tap()
 
@@ -660,13 +694,71 @@ final class PocketShellUITests: XCTestCase {
         capture("37-trend-subject")
     }
 
+    func testExamPickerAndComparisonCommonSubjectFilter() {
+        launch(onboarded: true, session: "demo")
+        tab("成績").tap()
+        let picker = app.descendants(matching: .any)["exam-picker"].firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        capture("28-grades")
+        picker.tap()
+        capture("28b-exam-picker")
+        app.buttons["期末考"].firstMatch.tap()
+        app.segmentedControls["grades-tab"].buttons["分析"].tap()
+        let comparison = app.buttons["grades-comparison"]
+        reveal(comparison)
+        comparison.tap()
+        let common = app.switches["comparison-only-common"]
+        XCTAssertTrue(common.waitForExistence(timeout: 5))
+        capture("29-comparison")
+        reveal(common)
+        common.tap()
+        XCTAssertEqual(common.value as? String, "0")
+    }
+
+    func testGradeTabsRememberPositionAndRootReselectReturnsToTop() {
+        XCUIDevice.shared.orientation = .portrait
+        launch(onboarded: true, session: "demo")
+        tab("成績").tap()
+        let picker = app.descendants(matching: .any)["exam-picker"].firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            XCTAssertTrue(waitUntil { self.app.windows.firstMatch.frame.width > self.app.windows.firstMatch.frame.height })
+        }
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let segments = app.segmentedControls["grades-tab"]
+        func pickerY() -> CGFloat { picker.exists ? picker.frame.minY : -1_000 }
+        func scrollPage() {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.72))
+                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.34)))
+        }
+        let gradesTop = pickerY()
+        scrollPage()
+        XCTAssertLessThan(pickerY(), gradesTop - 20)
+        let gradesScrolled = pickerY()
+        segments.buttons["分析"].tap()
+        XCTAssertTrue(picker.isHittable)
+        let analysisTop = pickerY()
+        let topGap = segments.frame.minY - picker.frame.maxY
+        scrollPage()
+        XCTAssertLessThan(pickerY(), analysisTop - 20)
+        let analysisScrolled = pickerY()
+        segments.buttons["成績"].tap()
+        XCTAssertEqual(pickerY(), gradesScrolled, accuracy: 10)
+        segments.buttons["分析"].tap()
+        XCTAssertEqual(pickerY(), analysisScrolled, accuracy: 10)
+        tab("成績").tap()
+        XCTAssertTrue(waitUntil {
+            picker.isHittable && abs(segments.frame.minY - picker.frame.maxY - topGap) < 12
+        }, "Exam picker did not return above the pinned tabs")
+    }
+
     func testGradesAreExportedAsCSV() {
         launch(onboarded: true, session: "demo")
         tab("成績").tap()
-        if app.buttons["分析"].firstMatch.waitForExistence(timeout: 5) { app.buttons["分析"].firstMatch.tap() }
-        let export = app.buttons["grades-export"]
+        app.buttons["grades-menu"].tap()
+        let export = app.buttons["grades-menu-export"]
         XCTAssertTrue(export.waitForExistence(timeout: 10))
-        reveal(export)
         export.tap()
         XCTAssertTrue(app.navigationBars["選擇要匯出的考試"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["export-114_1|114_1_E4"].isSelected, "the exam on screen is chosen at first")
@@ -873,7 +965,7 @@ final class PocketShellUITests: XCTestCase {
         // Bookmarked rows sort first, so at accessibility sizes the row can move off the screen.
         _ = waitUntil(timeout: 3) { !swiped.exists || swiped.label.contains("已收藏") }
         let saved = announcementRow("announcement-45049")
-        XCTAssertTrue(waitUntil { saved.label.contains("已收藏") }, saved.label)
+        XCTAssertTrue(waitUntil { saved.exists && saved.label.contains("已收藏") }, "Previously bookmarked row must show 已收藏")
         XCTAssertFalse(app.buttons["announcement-bookmark"].exists, "the swipe must not open the announcement")
 
         // Opening an announcement marks it read; bookmarking it fills the 收藏 filter.
@@ -882,12 +974,13 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.buttons["announcement-bookmark"].waitForExistence(timeout: 5))
         app.buttons["announcement-bookmark"].tap()
         capture("52-announcement-detail")
-        if !announcementFilter().isHittable { leaveAnnouncements() }
+        if UIDevice.current.userInterfaceIdiom != .pad { leaveAnnouncements() }
         // The list stays in the hierarchy behind the detail, so the back tap can reach the list's own
         // back button and return to 校園; open 公告 again.
         let hub = app.buttons["campus-公告"]
         if hub.waitForExistence(timeout: 2), hub.isHittable { hub.tap() }
         let filter = announcementFilter()
+        XCTAssertTrue(filter.isHittable, app.debugDescription)
         XCTAssertNotEqual(filter.buttons.element(boundBy: 1).label, unreadBefore)
         filter.buttons["收藏"].tap()
         XCTAssertTrue(app.buttons["announcement-45055"].waitForExistence(timeout: 5))
@@ -915,6 +1008,8 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["campus-出缺勤"].tap()
         XCTAssertTrue(app.buttons["records-semester"].waitForExistence(timeout: 5))
         capture("58-attendance")
+        pullToRefreshRecords()
+        XCTAssertTrue(app.buttons["records-semester"].exists)
         app.buttons["records-categories"].tap()
         XCTAssertTrue(app.navigationBars["全部分類"].waitForExistence(timeout: 5))
         // At accessibility text sizes the half-height sheet shows only the first categories.
@@ -929,12 +1024,15 @@ final class PocketShellUITests: XCTestCase {
         reveal(history)
         history.tap()
         XCTAssertTrue(app.descendants(matching: .any)["records-history-table"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["病假 二上 4"].exists)
+        let recordedCount = app.staticTexts["病假 二上 4"]
+        XCTAssertTrue(recordedCount.exists)
+        reveal(recordedCount)
         capture("58c-attendance-history")
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["campus-獎懲"].tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "銷過")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["依校方分類查看獎懲紀錄"].waitForExistence(timeout: 5))
         capture("59-merits")
+        pullToRefreshRecords()
         // 懲處 shows only the penalty, whose approval details open on request.
         app.segmentedControls["records-filter"].buttons["懲處"].tap()
         XCTAssertTrue(waitUntil { !self.app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "協助校園活動")).firstMatch.exists })
@@ -942,15 +1040,24 @@ final class PocketShellUITests: XCTestCase {
         reveal(approval)
         approval.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "核定日期：115/10/16")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["銷過日期：115/10/23"].waitForExistence(timeout: 5))
         capture("59b-merits-penalty-approval")
 
         // Search last: an active search replaces the tab bar on iPad. Go back with the page's own back
         // button: on this scrolled page the minimised tab bar may only expand instead of popping.
         app.navigationBars["獎懲紀錄"].buttons.firstMatch.tap()
-        XCTAssertTrue(app.buttons["campus-公告"].waitForExistence(timeout: 5))
-        app.buttons["campus-公告"].tap()
+        let announcementsEntry = app.buttons["campus-公告"]
+        XCTAssertTrue(announcementsEntry.waitForExistence(timeout: 5))
+        for _ in 0..<5 where !announcementsEntry.isHittable {
+            app.swipeDown(velocity: .slow)
+        }
+        XCTAssertTrue(announcementsEntry.isHittable)
+        announcementsEntry.tap()
         let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        let announcements = app.collectionViews.firstMatch
+        XCTAssertTrue(announcements.waitForExistence(timeout: 5))
+        for _ in 0..<6 where !search.isHittable { announcements.swipeDown() }
+        XCTAssertTrue(search.isHittable, app.debugDescription)
         search.tap()
         search.typeText("獎助")
         XCTAssertTrue(app.buttons["announcement-45040"].waitForExistence(timeout: 5))
@@ -1608,10 +1715,23 @@ final class PocketShellUITests: XCTestCase {
         return row
     }
 
+    private func pullToRefreshRecords() {
+        XCTAssertFalse(app.buttons["records-refresh"].exists)
+        let records = app.scrollViews.firstMatch
+        XCTAssertTrue(records.waitForExistence(timeout: 5))
+        records.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.40))
+            .press(forDuration: 0.1, thenDragTo: records.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.88)),
+                   withVelocity: .slow, thenHoldForDuration: 0.5)
+    }
+
     /// At accessibility text sizes the taller cards can leave the list scrolled past its filter.
     private func announcementFilter() -> XCUIElement {
         let filter = app.segmentedControls["announcement-filter"]
-        for _ in 0..<8 where !filter.waitForExistence(timeout: 1) { app.swipeDown() }
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<8 where !filter.isHittable {
+            guard list.exists else { break }
+            list.swipeDown()
+        }
         return filter
     }
 
@@ -1649,9 +1769,23 @@ final class PocketShellUITests: XCTestCase {
         guard app.tabBars.firstMatch.waitForExistence(timeout: 2) else {
             // On iPad the sidebar-adaptable tabs sit in a top bar or sidebar, not in a tab bar.
             // A slow first launch can also land here before the tab bar appears, so wait for the tab.
-            let button = app.buttons[title].firstMatch
-            _ = button.waitForExistence(timeout: 10)
-            return button
+            let buttons = app.buttons.matching(NSPredicate(format: "label == %@", title))
+            let cell = app.cells.matching(NSPredicate(format: "label == %@", title)).firstMatch
+            var tabItem: XCUIElement?
+            XCTAssertTrue(waitUntil(timeout: 10) {
+                if cell.isHittable {
+                    tabItem = cell
+                    return true
+                }
+                if let button = buttons.allElementsBoundByIndex.first(where: {
+                    $0.isHittable && $0.frame.midY < self.app.windows.firstMatch.frame.minY + 100
+                }) {
+                    tabItem = button
+                    return true
+                }
+                return false
+            }, app.debugDescription)
+            return tabItem ?? buttons.firstMatch
         }
         let button = app.tabBars.buttons[title]
         // The collapsed bar's one button carries the current tab's title, so reselecting the

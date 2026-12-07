@@ -167,11 +167,16 @@ struct GradeInsightCards: View {
 /// Android's 兩次段考對比.
 struct ExamComparisonView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let targetExam: String
     @State private var base: String?
     @State private var target: String?
     @State private var sort = 0
+    @State private var onlyCommon = true
     @State private var picking: Bool?
+    @State private var retry = 0
+    @State private var failed = false
 
     var body: some View {
         // Reports loaded by the task below bump the data revision, which redraws the comparison.
@@ -190,6 +195,11 @@ struct ExamComparisonView: View {
                     }
                 } else if baseValue == nil {
                     ContentUnavailableView("需要兩次考試", systemImage: "arrow.left.arrow.right", description: Text("至少要有兩次考試成績才能對比。"))
+                } else if failed {
+                    PocketPendingView(isLoading: false, title: "段考對比尚未載入", message: model.live?.lastError) {
+                        failed = false
+                        retry += 1
+                    }
                 } else {
                     GradeLoadingCards()
                 }
@@ -199,9 +209,13 @@ struct ExamComparisonView: View {
         .background(PocketColor.background.ignoresSafeArea())
         .navigationTitle("兩次段考對比")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: (baseValue ?? "") + targetValue) {
-            guard let live = model.account else { return }
+        .task(id: "\(baseValue ?? "")#\(targetValue)#\(retry)#\(model.account != nil)") {
+            guard let baseValue, comparison == nil else { return }
+            guard let live = model.account else { failed = true; return }
+            failed = false
             await live.loadReports(examValues: [baseValue, targetValue].compactMap { $0 })
+            guard !Task.isCancelled else { return }
+            failed = PocketGradeInsights.shared.comparison(baseExam: baseValue, targetExam: targetValue) == nil
         }
         .sheet(item: Binding(get: { picking.map(PickTarget.init) }, set: { picking = $0?.isTarget })) { pick in
             ExamPickSheet(
@@ -216,6 +230,9 @@ struct ExamComparisonView: View {
             .presentationDetents([.medium, .large])
         }
         .sensoryFeedback(.selection, trigger: sort)
+        .sensoryFeedback(.selection, trigger: onlyCommon)
+        .sensoryFeedback(.selection, trigger: baseValue)
+        .sensoryFeedback(.selection, trigger: targetValue)
     }
 
     private struct PickTarget: Identifiable {
@@ -244,9 +261,10 @@ struct ExamComparisonView: View {
                     .frame(minWidth: 44, minHeight: 44)
                     .accessibilityIdentifier("comparison-swap")
                 }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { slots(comparison) }
+                if typeSize.isAccessibilitySize {
                     VStack(spacing: 8) { slots(comparison) }
+                } else {
+                    HStack(spacing: 8) { slots(comparison) }
                 }
                 if !comparison.ranks.isEmpty {
                     HStack(alignment: .top, spacing: 24) {
@@ -279,8 +297,10 @@ struct ExamComparisonView: View {
                     Spacer()
                     Image(systemName: "chevron.down").font(.caption.weight(.semibold))
                 }
-                Text(label).font(.subheadline).lineLimit(2).multilineTextAlignment(.leading)
+                Text(label).font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? nil : 2).multilineTextAlignment(.leading)
                 Text(score).font(PocketFont.display(28, relativeTo: .title)).monospacedDigit()
+                    .contentTransition(.numericText())
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: score)
             }
             .foregroundStyle(ink)
             .padding(.horizontal, 14)
@@ -288,7 +308,7 @@ struct ExamComparisonView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background(fill, in: .rect(cornerRadius: PocketMetrics.innerRadius, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GradePressStyle())
         .accessibilityLabel("\(caption) \(label)，加權平均 \(score)")
         .accessibilityIdentifier(id)
     }
@@ -296,7 +316,9 @@ struct ExamComparisonView: View {
     private func subjects(_ comparison: PocketExamComparison) -> some View {
         let sorts = ["預設", "進步最多", "退步最多", "相對實力進步"]
         let rows: [PocketComparisonSubject] = {
-            let items = comparison.subjects
+            let items = onlyCommon ? comparison.subjects.filter {
+                !$0.scoreLine.hasPrefix("僅基準有此科") && !$0.scoreLine.hasPrefix("僅對照有此科")
+            } : comparison.subjects
             switch sort {
             case 1: return items.filter(\.hasDelta).sorted { $0.delta > $1.delta } + items.filter { !$0.hasDelta }
             case 2: return items.filter(\.hasDelta).sorted { $0.delta < $1.delta } + items.filter { !$0.hasDelta }
@@ -306,7 +328,7 @@ struct ExamComparisonView: View {
         }()
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("共同科目").font(PocketFont.cardTitle).foregroundStyle(PocketColor.onSurface).accessibilityAddTraits(.isHeader)
+                Text("科目明細").font(PocketFont.cardTitle).foregroundStyle(PocketColor.onSurface).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Menu {
                     Picker("排序", selection: $sort) {
@@ -318,8 +340,12 @@ struct ExamComparisonView: View {
                 .accessibilityIdentifier("comparison-sort")
             }
             .padding(.horizontal, 4)
+            Toggle("共同科目", isOn: $onlyCommon)
+                .font(.subheadline)
+                .padding(.horizontal, 4)
+                .accessibilityIdentifier("comparison-only-common")
             if rows.isEmpty {
-                Text(comparison.emptyText.isEmpty ? "沒有共同科目" : comparison.emptyText)
+                Text(onlyCommon ? "沒有共同科目" : "沒有科目資料")
                     .font(.subheadline)
                     .foregroundStyle(PocketColor.onSurfaceVariant)
             } else {

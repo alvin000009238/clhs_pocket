@@ -6,14 +6,13 @@ import com.clhs.score.data.SubjectScore
 import com.clhs.score.data.buildGradeAnalysis
 import com.clhs.score.data.cleanSubjectName
 import com.clhs.score.data.gradeLevel
-import com.clhs.score.data.gradeSummaryDisplay
+import com.clhs.score.data.hasValidClassAverage
 import com.clhs.score.data.previousExamOf
 import com.clhs.score.data.rankDeltaText
 import com.clhs.score.data.requiredSimulatorAverage
 import com.clhs.score.data.scoreDistributions
+import com.clhs.score.data.simulatorCalculation
 import com.clhs.score.data.standardFor
-import com.clhs.score.data.weightedAverageFor
-import com.clhs.score.data.weightedTotalFor
 import com.clhs.score.shared.math.BigDecimal
 import com.clhs.score.shared.math.RoundingMode
 import com.clhs.score.shared.math.decimalValueOf
@@ -64,6 +63,7 @@ data class PocketSimulatorRow(
     val isAdjusted: Boolean,
     val isIncluded: Boolean,
     val canSimulate: Boolean,
+    val classAverageQuickPick: Int?,
 )
 
 enum class PocketCreditCheck { MATCHES, MISMATCH, UNAVAILABLE }
@@ -74,7 +74,8 @@ data class PocketSimulation(
     val rows: List<PocketSimulatorRow>,
     val averageText: String,
     val totalText: String,
-    val officialAverageText: String,
+    val originalAverageText: String,
+    val originalTotalText: String,
     val deltaText: String,
     val deltaSign: Int,
     val totalCredits: Int,
@@ -386,12 +387,12 @@ class PocketSimulator internal constructor(private val report: GradeReport) {
 
     fun state(): PocketSimulation {
         val verification = SimulatorCredits.verify(subjects, report.examSummary, credits)
-        val average = weightedAverageFor(subjects, adjusted, included, credits)
-        val total = weightedTotalFor(subjects, adjusted, included, credits)
-        val baseline = weightedAverageFor(subjects, emptyMap(), simulatable, credits)
+        val simulated = simulatorCalculation(subjects, adjusted, included, credits)
+        val original = simulatorCalculation(subjects, emptyMap(), included, credits)
+        val average = simulated.weightedAverage?.toDoubleValue() ?: 0.0
+        val baseline = original.weightedAverage?.toDoubleValue() ?: 0.0
         val delta = ((average - baseline) * 100).roundToInt()
         val changed = adjusted.isNotEmpty() || included != simulatable
-        val display = gradeSummaryDisplay(report, credits, isAppliedStateReliable = true)
         val check = when (verification.status) {
             SimulatorCredits.VerificationStatus.MATCHES_OFFICIAL_WEIGHTED_TOTAL -> PocketCreditCheck.MATCHES
             SimulatorCredits.VerificationStatus.MISMATCH -> PocketCreditCheck.MISMATCH
@@ -411,11 +412,15 @@ class PocketSimulator internal constructor(private val report: GradeReport) {
                     isAdjusted = name in adjusted,
                     isIncluded = name in included,
                     canSimulate = name in simulatable,
+                    classAverageQuickPick = subject.classAverageValue.takeIf {
+                        subject.hasValidClassAverage() && it.isFinite() && score < it - 0.5
+                    }?.roundToInt(),
                 )
             },
             averageText = if (included.isEmpty()) "--" else hundredthsText((average * 100).roundToInt()),
-            totalText = if (included.isEmpty()) "--" else tenthsText((total * 10).roundToInt()),
-            officialAverageText = display.averageText,
+            totalText = simulated.weightedTotal?.stripTrailingZeros()?.toPlainString() ?: "--",
+            originalAverageText = if (included.isEmpty()) "--" else hundredthsText((baseline * 100).roundToInt()),
+            originalTotalText = original.weightedTotal?.stripTrailingZeros()?.toPlainString() ?: "--",
             deltaText = if (!changed || delta == 0 || included.isEmpty()) "" else (if (delta > 0) "+" else "") + hundredthsText(delta),
             deltaSign = if (!changed || delta == 0 || included.isEmpty()) 0 else if (delta > 0) 1 else -1,
             totalCredits = names.filter { it in included }.sumOf { credits[it] ?: 1 },

@@ -38,6 +38,7 @@ struct SubjectTrendView: View {
     @State private var loadMessage = ""
     @State private var highlighted: String?
     @State private var selection: (series: String, exam: Int32)?
+    @State private var pointFeedback = 0
     @State private var showsYears = false
     @State private var showsSubjects = false
     @State private var showsExport = false
@@ -75,6 +76,7 @@ struct SubjectTrendView: View {
         .background(PocketColor.background)
         .navigationTitle("歷次走勢圖")
         .navigationBarTitleDisplayMode(.inline)
+        .sensoryFeedback(.selection, trigger: pointFeedback)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("匯出圖表", systemImage: "arrow.down.to.line") { showsExport = true }
@@ -183,15 +185,61 @@ struct SubjectTrendView: View {
                             .font(.footnote).foregroundStyle(PocketColor.negative)
                     }
                     PocketTipView(tip: .trendPoint)
-                    TrendLineChart(chart: chart, highlighted: highlighted, selected: selection) { hit in
-                        selection = hit
-                        if hit != nil { PocketTip.trendPoint.performed() }
+                    GeometryReader { geometry in
+                        let axisWidth: CGFloat = 38
+                        let width = max(geometry.size.width - axisWidth, CGFloat(chart.exams.count) * 54)
+                        HStack(spacing: 0) {
+                            Color.clear.frame(width: axisWidth).accessibilityHidden(true)
+                            ScrollView(.horizontal) {
+                                TrendLineChart(chart: chart, highlighted: highlighted, selected: selection, fixedYAxis: true) { hit in
+                                    if let hit, selection?.exam != hit.exam || selection?.series != hit.series {
+                                        pointFeedback += 1
+                                        PocketTip.trendPoint.performed()
+                                    }
+                                    selection = hit
+                                }
+                                .frame(width: width, height: height)
+                            }
+                            .scrollBounceBehavior(.basedOnSize)
+                            .defaultScrollAnchor(.trailing)
+                            .id(ChartViewport(metric: state.metric, examCount: chart.exams.count))
+                        }
+                        .overlayPreferenceValue(TrendPlotBounds.self) { anchor in
+                            GeometryReader { local in
+                                if let anchor {
+                                    fixedAxis(chart, plot: local[anchor], width: axisWidth)
+                                }
+                            }
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                        }
                     }
                     .frame(height: height)
                     if state.metric != .overallSummary { legend }
                 }
             }
         }
+    }
+
+    private func fixedAxis(_ chart: PocketTrendChart, plot: CGRect, width: CGFloat) -> some View {
+        Canvas { context, _ in
+            let range = chart.maxValue - chart.minValue
+            guard range > 0 else { return }
+            for tick in chart.ticks {
+                let fraction = (tick.value - chart.minValue) / range
+                let y = plot.minY + plot.height * (chart.invertY ? fraction : 1 - fraction)
+                context.draw(
+                    Text(tick.label).font(.caption2).foregroundStyle(PocketColor.onSurfaceVariant),
+                    at: CGPoint(x: width - 6, y: y), anchor: .trailing
+                )
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    private struct ChartViewport: Hashable {
+        let metric: PocketTrendMetric
+        let examCount: Int
     }
 
     private var legend: some View {
@@ -320,10 +368,18 @@ private struct TrendSummaryCard: View {
 }
 
 /// One chart for every metric. Lower-is-better metrics are drawn flipped, so up is always better.
+private struct TrendPlotBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
+    }
+}
+
 struct TrendLineChart: View {
     let chart: PocketTrendChart
     var highlighted: String?
     var selected: (series: String, exam: Int32)?
+    var fixedYAxis = false
     /// The tapped point, or nil when the tap hits nothing, as Android's `onPointSelected`.
     var onSelect: (((series: String, exam: Int32)?) -> Void)?
 
@@ -591,7 +647,7 @@ struct TrendLineChart: View {
         AxisMarks(position: .leading, values: values) { value in
             AxisGridLine().foregroundStyle(PocketColor.outline.opacity(0.4))
             AxisValueLabel {
-                if let label = tickLabel(value.as(Double.self)) {
+                if !fixedYAxis, let label = tickLabel(value.as(Double.self)) {
                     Text(label).font(.caption2)
                         .accessibilityShowsLargeContentViewer { Text(label).font(.title2) }
                 }
@@ -605,6 +661,14 @@ struct TrendLineChart: View {
     }
 
     @ViewBuilder private func overlay(_ proxy: ChartProxy, _ geometry: GeometryProxy) -> some View {
+        if fixedYAxis, let frame = proxy.plotFrame {
+            let plot = geometry[frame]
+            Color.clear
+                .frame(width: plot.width, height: plot.height)
+                .anchorPreference(key: TrendPlotBounds.self, value: .bounds) { $0 }
+                .position(x: plot.midX, y: plot.midY)
+                .allowsHitTesting(false)
+        }
         if let onSelect {
             ZStack {
                 axisLabels(proxy, geometry)
@@ -813,12 +877,15 @@ private struct TrendSubjectSheet: View {
 /// shared as a PNG image or a one-page PDF.
 private struct TrendExportSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
     let export: PocketTrendExport
     let chart: PocketTrendChart
     @State private var pdf = false
-    @State private var file: URL?
+    @State private var files: [Bool: URL] = [:]
     @State private var preview: UIImage?
+    @State private var failedFormat: Bool?
+    @State private var retry = 0
+    @State private var directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("TrendExport-\(UUID().uuidString)", isDirectory: true)
 
     var body: some View {
         NavigationStack {
@@ -832,12 +899,19 @@ private struct TrendExportSheet: View {
                     .accessibilityIdentifier("trend-export-format")
                     Text(pdf ? "單頁橫向文件 · 適合縮放檢視與列印" : "單張橫向長圖 · 適合傳訊息與相簿留存")
                         .font(.footnote).foregroundStyle(PocketColor.onSurfaceVariant)
+                    if failedFormat == pdf {
+                        PocketPendingView(isLoading: false, title: "無法匯出圖表", message: "請再試一次。") {
+                            failedFormat = nil
+                            retry += 1
+                        }
+                        .accessibilityIdentifier("trend-export-error")
+                    }
                     if let preview {
                         Image(uiImage: preview).resizable().scaledToFit()
                             .clipShape(.rect(cornerRadius: 12))
                             .accessibilityLabel("歷次走勢圖與逐場數值表預覽")
                             .accessibilityIdentifier("trend-export-preview")
-                    } else {
+                    } else if failedFormat != pdf {
                         ProgressView().frame(maxWidth: .infinity, minHeight: 160)
                     }
                 }
@@ -849,39 +923,55 @@ private struct TrendExportSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("關閉") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    if let file {
+                    if let file = files[pdf] {
                         ShareLink("分享", item: file).accessibilityIdentifier("trend-export-share")
                     }
                 }
             }
-            .task(id: pdf) { render() }
+            .task(id: "\(pdf)-\(retry)") { render() }
+        }
+        .onDisappear {
+            try? FileManager.default.removeItem(at: directory)
+            files.removeAll()
         }
     }
 
     @MainActor private func render() {
+        guard !Task.isCancelled, files[pdf] == nil else { return }
         let page = TrendExportPage(export: export, chart: chart)
             .environment(\.colorScheme, .light)
-            .frame(width: 1080)
+            .dynamicTypeSize(.large)
+            .frame(width: max(1080, CGFloat(chart.exams.count) * 72 + 192))
         let renderer = ImageRenderer(content: page)
         renderer.scale = 2
-        preview = renderer.uiImage
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("trend-export", isDirectory: true)
-        try? FileManager.default.removeItem(at: directory)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent(pdf ? export.pdfFilename : export.pngFilename)
-        if pdf {
-            renderer.render { size, draw in
-                var box = CGRect(origin: .zero, size: size)
-                guard let context = CGContext(url as CFURL, mediaBox: &box, nil) else { return }
-                context.beginPDFPage(nil)
-                draw(context)
-                context.endPDFPage()
-                context.closePDF()
+        do {
+            if preview == nil { preview = renderer.uiImage }
+            guard let preview else { throw CocoaError(.fileWriteUnknown) }
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if pdf {
+                var rendered = false
+                renderer.render { size, draw in
+                    var box = CGRect(origin: .zero, size: size)
+                    guard let context = CGContext(url as CFURL, mediaBox: &box, nil) else { return }
+                    context.beginPDFPage(nil)
+                    draw(context)
+                    context.endPDFPage()
+                    context.closePDF()
+                    rendered = true
+                }
+                guard rendered else { throw CocoaError(.fileWriteUnknown) }
+            } else {
+                guard let data = preview.pngData() else { throw CocoaError(.fileWriteUnknown) }
+                try data.write(to: url, options: .atomic)
             }
-        } else {
-            try? renderer.uiImage?.pngData()?.write(to: url)
+            files[pdf] = url
+            failedFormat = nil
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            failedFormat = pdf
+            PocketVoiceOver.announce("無法匯出圖表，請再試一次。")
         }
-        file = FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 }
 
