@@ -85,6 +85,48 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(dark.isSelected)
     }
 
+    func testOnboardingReplayKeepsAppNotificationsOffWithSystemPermission() {
+        launch(onboarded: true, session: "demo", dataMode: "live")
+        let personal = app.buttons["personal-button"].firstMatch
+        XCTAssertTrue(personal.waitForExistence(timeout: 10))
+        personal.tap()
+        open("settings-通知")
+
+        let master = app.switches["notifications-master"]
+        XCTAssertTrue(master.waitForExistence(timeout: 5))
+        XCTAssertEqual(master.value as? String, "0")
+        master.tap()
+        if master.value as? String == "0", master.isEnabled {
+            master.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        }
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.alerts.buttons.matching(
+            NSPredicate(format: "label IN %@", ["Allow", "允許"])
+        ).firstMatch
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        XCTAssertTrue(waitUntil(timeout: 5) { master.value as? String == "1" })
+        toggle("notifications-master")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        open("重新觀看歡迎畫面")
+        let next = app.buttons["onboarding-next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        next.tap()
+        XCTAssertTrue(app.buttons["onboarding-appearance-system"].waitForExistence(timeout: 5))
+        next.tap()
+        let skip = app.buttons["onboarding-notifications-skip"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["已開啟通知"].exists)
+        skip.tap()
+        XCTAssertTrue(app.buttons["onboarding-demo"].waitForExistence(timeout: 5))
+        app.buttons["onboarding-demo"].tap()
+        XCTAssertTrue(personal.waitForExistence(timeout: 5))
+        personal.tap()
+        open("settings-通知")
+        XCTAssertTrue(master.waitForExistence(timeout: 5))
+        XCTAssertEqual(master.value as? String, "0")
+    }
+
     func testHomeClockDocksWhileScrolling() {
         if UIDevice.current.userInterfaceIdiom == .pad {
             XCUIDevice.shared.orientation = .landscapeLeft

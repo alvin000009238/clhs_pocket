@@ -13,8 +13,12 @@ struct OnboardingView: View {
     @State private var movingForward = true
     @State private var showingLogin = false
     @State private var requestingNotifications = false
-    @State private var notificationsAllowed = false
+    @State private var systemAllowsNotifications = false
     @State private var notificationSettingsRequired = false
+
+    private var notificationsAllowed: Bool {
+        model.notificationsEnabled && (model.live == nil || systemAllowsNotifications)
+    }
 
     enum Step: Int, CaseIterable {
         case welcome, appearance, notifications, account
@@ -193,14 +197,13 @@ struct OnboardingView: View {
                         } else {
                             requestingNotifications = true
                             Task {
-                                notificationsAllowed = await model.enableNotifications()
+                                _ = await model.enableNotifications()
                                 await readNotificationSettings()
                                 requestingNotifications = false
                             }
                         }
                     }
                     secondary("暫時不要", id: "onboarding-notifications-skip") {
-                        model.notificationsEnabled = false
                         go(to: .account)
                     }
                 }
@@ -229,8 +232,7 @@ struct OnboardingView: View {
         guard !Task.isCancelled else { return }
         let status = settings.authorizationStatus
         notificationSettingsRequired = status == .denied
-        notificationsAllowed = status == .authorized || status == .provisional || status == .ephemeral
-        if notificationsAllowed { model.notificationsEnabled = true }
+        systemAllowsNotifications = status == .authorized || status == .provisional || status == .ephemeral
     }
 
     private func highlight(_ label: String, icon: String) -> some View {
