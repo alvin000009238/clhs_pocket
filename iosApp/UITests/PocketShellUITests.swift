@@ -1606,6 +1606,38 @@ final class PocketShellUITests: XCTestCase {
         capture("81-calendar-search")
     }
 
+    func testHomeRevealsNewCountdownAddedFromCampusSearch() {
+        launch(onboarded: true, session: "demo")
+        let title = "校慶運動會"
+        let countdown = app.descendants(matching: .any).matching(identifier: "widget-countdown")
+            .containing(.staticText, identifier: title).firstMatch
+        XCTAssertFalse(countdown.exists, "this event is not one of the demo countdowns")
+        tab("校園").tap()
+        app.buttons["campus-search"].tap()
+        let suggestion = app.buttons["quick-校慶"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+        suggestion.tap()
+        let event = app.buttons["event-demo-e4"]
+        XCTAssertTrue(event.waitForExistence(timeout: 5))
+        event.tap()
+        let eventTitle = app.staticTexts["event-title"]
+        XCTAssertTrue(eventTitle.waitForExistence(timeout: 5))
+        XCTAssertEqual(eventTitle.label, title)
+        let add = app.buttons["event-add-countdown"]
+        for _ in 0..<4 where !add.isHittable { eventTitle.swipeUp() }
+        XCTAssertTrue(add.isHittable)
+        add.tap()
+        XCTAssertTrue(app.buttons["已將「\(title)」加入首頁倒數元件"].waitForExistence(timeout: 5))
+        capture("campus-new-countdown-added")
+        app.buttons["完成"].tap()
+        app.navigationBars["校園搜尋"].buttons.firstMatch.tap()
+        tab("首頁").tap()
+        let window = app.windows.firstMatch
+        XCTAssertTrue(waitUntil { countdown.exists && countdown.isHittable && window.frame.contains(countdown.frame) },
+                      "Home reveals the newly added school countdown without a swipe")
+        capture("campus-new-countdown-revealed")
+    }
+
     func testDemoCalendarShowsNoSearchMatchesWithLiveBackendAvailable() {
         launch(onboarded: true, session: "demo", dataMode: "live")
         tab("校園").tap()
@@ -1990,17 +2022,24 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertFalse(app.buttons["import-confirm"].exists)
         capture("67c-settings-json-invalid")
         let reset = app.buttons["json-reset"]
-        reveal(reset)
+        for _ in 0..<6 where !reset.isHittable {
+            jsonForm.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.82))
+                .press(forDuration: 0.05, thenDragTo: jsonForm.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.36)))
+        }
+        XCTAssertTrue(reset.isHittable)
         reset.tap()
         XCTAssertTrue(invalid.waitForNonExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
         capture("67-settings-data")
-        app.buttons["data-delete"].tap()
+        let delete = app.buttons["data-delete"]
+        reveal(delete)
+        delete.tap()
         XCTAssertTrue(app.buttons["data-delete-confirm"].firstMatch.waitForExistence(timeout: 5))
         capture("68-settings-delete-confirm")
         app.buttons["data-delete-confirm"].firstMatch.tap()
         // Clearing Spotlight, reminders and Live Activities can take several seconds on a cold simulator.
         let deleted = app.staticTexts["data-message"]
+        for _ in 0..<6 where !deleted.exists { app.swipeDown(velocity: .slow) }
         XCTAssertTrue(deleted.waitForExistence(timeout: 30))
         XCTAssertEqual(deleted.label, "已刪除資料並登出。")
         app.navigationBars.buttons.firstMatch.tap()
@@ -2072,17 +2111,26 @@ final class PocketShellUITests: XCTestCase {
         open("settings-開發者選項")
         capture("73a-settings-developer")
         open("developer-storage")
-        let cache = app.switches["storage-cache"]
-        XCTAssertTrue(cache.waitForExistence(timeout: 5))
-        for category in ["gradeCache", "scheduleCache", "session", "webData"] {
-            XCTAssertTrue(app.switches["storage-\(category)"].isEnabled, category)
+        XCTAssertTrue(app.navigationBars["本機資料與儲存空間"].waitForExistence(timeout: 5))
+        let storage = app.windows.firstMatch
+        for category in ["gradeCache", "scheduleCache", "settings", "session", "webData", "cache"] {
+            let control = app.switches["storage-\(category)"]
+            for _ in 0..<6 where !control.exists || (category != "settings" && !control.isHittable) {
+                storage.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.80))
+                    .press(forDuration: 0.05, thenDragTo: storage.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.53)))
+            }
+            XCTAssertTrue(control.exists, category)
+            if category == "settings" {
+                XCTAssertFalse(control.isEnabled, "settings are only removed by 刪除資料")
+            } else {
+                XCTAssertTrue(control.wait(for: \.isEnabled, toEqual: true, timeout: 10), category)
+                if ["gradeCache", "scheduleCache", "cache"].contains(category) { toggle("storage-\(category)") }
+            }
         }
-        XCTAssertFalse(app.switches["storage-settings"].isEnabled, "settings are only removed by 刪除資料")
-        toggle("storage-gradeCache")
-        toggle("storage-scheduleCache")
-        toggle("storage-cache")
         capture("73-settings-developer")
-        app.buttons["storage-clear"].tap()
+        let clear = app.buttons["storage-clear"]
+        reveal(clear)
+        clear.tap()
         let confirm = app.buttons["storage-clear-confirm"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()

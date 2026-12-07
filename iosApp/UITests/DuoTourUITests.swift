@@ -158,7 +158,10 @@ final class DuoTourUITests: XCTestCase {
         launch(onboarded: false)
         capture("50-onboarding")
         tap(app.buttons["onboarding-next"], "next"); tap(app.buttons["onboarding-next"], "next")
-        tap(app.buttons["onboarding-notifications-skip"], "skip")
+        let skip = app.buttons["onboarding-notifications-skip"]
+        let proceed = app.buttons["onboarding-notifications-continue"]
+        XCTAssertTrue(waitForAny([skip, proceed], timeout: 6), "notifications shows an action for the system permission state")
+        tap(skip.exists ? skip : proceed, "leave notifications")
         capture("51-onboarding-account")
         tap(app.buttons["onboarding-login"], "login"); capture("52-login")
         rotate(other); capture("52b-login-rotated"); rotate(orientation)
