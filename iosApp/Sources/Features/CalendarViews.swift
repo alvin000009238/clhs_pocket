@@ -186,7 +186,7 @@ struct CalendarListView: View {
     }
 
     private var addButton: some View {
-        let day = mode == 1 ? (visibleAgendaDay ?? selectedDay) : selectedDay
+        let day = mode == 1 && !usesDayPane ? (visibleAgendaDay ?? selectedDay) : selectedDay
         let parts = SchoolCalendar.components(day)
         return Button("於 \(parts.month)月\(parts.day)日新增", systemImage: "plus") {
             editor = .init(event: nil, day: day)
