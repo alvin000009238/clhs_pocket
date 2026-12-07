@@ -5,6 +5,26 @@ import UIKit
 @preconcurrency import UserNotifications
 import WidgetKit
 
+@MainActor
+struct BackgroundRefreshScheduler {
+    var hasPendingRequest: () async -> Bool
+    var submit: (Date) throws -> Void
+    var cancel: () -> Void
+
+    static let system = Self(
+        hasPendingRequest: {
+            let pending = await BGTaskScheduler.shared.pendingTaskRequests()
+            return pending.contains { $0.identifier == PocketPlatformID.refreshTask }
+        },
+        submit: { earliestBeginDate in
+            let request = BGAppRefreshTaskRequest(identifier: PocketPlatformID.refreshTask)
+            request.earliestBeginDate = earliestBeginDate
+            try BGTaskScheduler.shared.submit(request)
+        },
+        cancel: { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: PocketPlatformID.refreshTask) }
+    )
+}
+
 /// Owns everything that leaves the app process: the widget snapshot, local
 /// notifications, the Live Activity and best-effort background refresh.
 @MainActor
@@ -15,7 +35,14 @@ final class PocketPlatformCoordinator: NSObject {
     let settings = PlatformSettings.shared
     let notifications = PocketNotificationCenter(pauseMirror: CoursePause.defaults)
     var store = ScheduleSnapshotStore.shared
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
+    private let backgroundScheduler: BackgroundRefreshScheduler
+
+    init(defaults: UserDefaults = .standard, backgroundScheduler: BackgroundRefreshScheduler = .system) {
+        self.defaults = defaults
+        self.backgroundScheduler = backgroundScheduler
+        super.init()
+    }
 
     /// Set by the app shell; taps that arrive before it exists are held here.
     var openLink: ((PocketDeepLink) -> Void)? {
@@ -111,18 +138,26 @@ final class PocketPlatformCoordinator: NSObject {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: PocketPlatformID.refreshTask, using: .main) { task in
             guard let task = task as? BGAppRefreshTask else { return }
             let work = Task { @MainActor in
-                // Ask for the next run first: a refresh that runs out of time must not end the chain.
-                PocketPlatformCoordinator.shared.lastBackgroundAttempt = nil
-                PocketPlatformCoordinator.shared.scheduleBackgroundRefresh()
-                await PocketPlatformCoordinator.shared.refresh()
+                await PocketPlatformCoordinator.shared.runBackgroundRefresh()
                 task.setTaskCompleted(success: !Task.isCancelled)
             }
             task.expirationHandler = { @Sendable in work.cancel() }
         }
     }
 
+    func runBackgroundRefresh() async {
+        // A pending-request lookup from before delivery may still see the request we are running.
+        backgroundSubmission?.cancel()
+        backgroundSubmission = nil
+        lastBackgroundAttempt = nil
+        // Ask for the next run before refreshing: even a pass with no work must not end the chain.
+        await scheduleBackgroundRefresh()?.value
+        await refresh()
+    }
+
     /// Asks iOS for another refresh. The system decides if and when it runs.
-    func scheduleBackgroundRefresh() {
+    @discardableResult
+    func scheduleBackgroundRefresh() -> Task<Void, Never>? {
         // Reminders, the widget and the grade check belong to a signed-in student. A guest is only
         // woken for the public announcement reminder, as on Android.
         let shared = settings.shared(at: .now)
@@ -130,21 +165,21 @@ final class PocketPlatformCoordinator: NSObject {
             backgroundSubmission?.cancel()
             backgroundSubmission = nil
             lastBackgroundAttempt = nil
-            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: PocketPlatformID.refreshTask)
-            return
+            backgroundScheduler.cancel()
+            return nil
         }
-        guard backgroundSubmission == nil,
-              lastBackgroundAttempt.map({ Date().timeIntervalSince($0) >= 60 }) ?? true else { return }
-        backgroundSubmission = Task {
+        if let backgroundSubmission { return backgroundSubmission }
+        guard lastBackgroundAttempt.map({ Date().timeIntervalSince($0) >= 60 }) ?? true else { return nil }
+        let submission = Task {
             defer { if !Task.isCancelled { backgroundSubmission = nil } }
-            let pending = await BGTaskScheduler.shared.pendingTaskRequests()
+            let hasPendingRequest = await backgroundScheduler.hasPendingRequest()
             guard !Task.isCancelled else { return }
             lastBackgroundAttempt = .now
-            guard !pending.contains(where: { $0.identifier == PocketPlatformID.refreshTask }) else { return }
-            let request = BGAppRefreshTaskRequest(identifier: PocketPlatformID.refreshTask)
-            request.earliestBeginDate = Date(timeIntervalSinceNow: 30 * 60)
-            try? BGTaskScheduler.shared.submit(request)
+            guard !hasPendingRequest else { return }
+            try? backgroundScheduler.submit(Date(timeIntervalSinceNow: 30 * 60))
         }
+        backgroundSubmission = submission
+        return submission
     }
 
     // MARK: Refresh

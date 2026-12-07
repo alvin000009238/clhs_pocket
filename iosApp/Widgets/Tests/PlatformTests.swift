@@ -324,6 +324,40 @@ final class PlatformTests: XCTestCase {
         XCTAssertNil(fallback.announcementHeadlines(at: lessonTime))
     }
 
+    func testBackgroundRefreshWaitsForTheNextRequestEvenBehindTheAppLock() async {
+        let (release, continuation) = AsyncStream<Void>.makeStream()
+        let lookupStarted = expectation(description: "the background wake checks for a pending request")
+        var waitForLookup = false
+        var submissions = 0
+        let coordinator = PocketPlatformCoordinator(
+            defaults: defaults,
+            backgroundScheduler: BackgroundRefreshScheduler(
+                hasPendingRequest: {
+                    guard waitForLookup else { return true }
+                    lookupStarted.fulfill()
+                    for await _ in release { break }
+                    return false
+                },
+                submit: { _ in submissions += 1 },
+                cancel: {}
+            )
+        )
+        coordinator.isLocked = { true }
+        await coordinator.sessionChanged(signedIn: true)
+        await coordinator.scheduleBackgroundRefresh()?.value
+
+        waitForLookup = true
+        let work = Task {
+            await coordinator.runBackgroundRefresh()
+            return submissions
+        }
+        await fulfillment(of: [lookupStarted], timeout: 5)
+        continuation.yield(())
+        continuation.finish()
+        let submittedBeforeCompletion = await work.value
+        XCTAssertEqual(submittedBeforeCompletion, 1)
+    }
+
     /// A background refresh runs with the device unlocked but the app still behind its lock.
     func testRefreshBehindTheAppLockLoadsAndPublishesNothingPersonal() async throws {
         let coordinator = PocketPlatformCoordinator.shared
