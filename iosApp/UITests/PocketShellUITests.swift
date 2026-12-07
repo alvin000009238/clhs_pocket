@@ -1336,6 +1336,11 @@ final class PocketShellUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
 
         open("settings-資料管理")
+        app.buttons["data-backup-scope"].tap()
+        XCTAssertTrue(app.navigationBars["備份範圍"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "App 鎖定")).firstMatch.exists)
+        capture("67d-settings-backup-scope")
+        app.navigationBars["備份範圍"].buttons["完成"].tap()
         let json = app.buttons["data-json"]
         XCTAssertTrue(json.waitForExistence(timeout: 5))
         json.tap()
@@ -1348,6 +1353,7 @@ final class PocketShellUITests: XCTestCase {
         reveal(apply)
         apply.tap()
         XCTAssertTrue(app.buttons["import-confirm"].waitForExistence(timeout: 5), "valid JSON is previewed before it is applied")
+        XCTAssertTrue(app.staticTexts["目前的設定與首頁配置將被取代。"].exists)
         capture("67b-settings-json-preview")
         app.buttons["import-confirm"].tap()
         XCTAssertTrue(app.staticTexts["json-message"].waitForExistence(timeout: 5))
@@ -1379,6 +1385,7 @@ final class PocketShellUITests: XCTestCase {
         for _ in 0..<3 where !app.staticTexts["訪客模式"].exists { app.swipeDown() }
         XCTAssertTrue(app.staticTexts["訪客模式"].waitForExistence(timeout: 5))
         let login = app.buttons["personal-login"]
+        XCTAssertEqual(app.buttons.matching(identifier: "personal-login").count, 1)
         reveal(login)
         login.tap()
         XCTAssertTrue(app.buttons["login-fill-demo"].waitForExistence(timeout: 5))

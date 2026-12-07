@@ -15,7 +15,7 @@ struct UsageStatisticsView: View {
                         .monospacedDigit()
                         .accessibilityIdentifier("usage-\(metric.rawValue)")
                 }
-            } footer: {
+            } header: {
                 Text("\(usage.startedAt.map { "自 \($0.formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).locale(Locale(identifier: "zh_TW")))) 起" } ?? "尚未開始記錄")\n以下資料只儲存在這台裝置。")
             }
         }
@@ -84,7 +84,13 @@ enum LocalDataCategory: String, CaseIterable, Identifiable {
         }
     }
 
-    func bytes() -> Int64 { locations.reduce(0) { $0 + Self.bytes(at: $1) } }
+    private func bytes() -> Int64 { locations.reduce(0) { $0 + Self.bytes(at: $1) } }
+
+    static func measure() async -> [Self: Int64] {
+        await Task.detached(priority: .utility) {
+            Dictionary(uniqueKeysWithValues: allCases.map { ($0, $0.bytes()) })
+        }.value
+    }
 
     private static func bytes(at url: URL) -> Int64 {
         let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .isRegularFileKey]
@@ -155,10 +161,10 @@ struct DeveloperSettingsView: View {
                             Text(category.detail).font(.footnote).foregroundStyle(PocketColor.onSurfaceVariant)
                         }
                     }
-                    .disabled(!category.isClearable || clearing)
+                    .disabled(!category.isClearable || clearing || sizes.isEmpty)
                     .accessibilityIdentifier("storage-\(category.rawValue)")
                 }
-                LabeledContent("合計", value: LocalDataCategory.size(sizes.values.reduce(0, +)))
+                LabeledContent("合計", value: sizes.isEmpty ? "計算中…" : LocalDataCategory.size(sizes.values.reduce(0, +)))
                     .font(.body.weight(.semibold))
                 Button(selected.isEmpty ? "請先選擇" : "清除選取", role: .destructive) { confirmingClear = true }
                     .disabled(selected.isEmpty || clearing)
@@ -222,7 +228,10 @@ struct DeveloperSettingsView: View {
                 .accessibilityIdentifier("developer-disable")
             }
         }
-        .task { measure() }
+        .task {
+            let measured = await LocalDataCategory.measure()
+            if !Task.isCancelled, sizes.isEmpty { sizes = measured }
+        }
     }
 
     private func value(for category: LocalDataCategory) -> String {
@@ -252,13 +261,9 @@ struct DeveloperSettingsView: View {
                 do { try await model.clearSession() } catch { failures.append(error.message); break }
             }
         }
-        measure()
+        sizes = await LocalDataCategory.measure()
         freed = max(0, before - chosen.reduce(Int64(0)) { $0 + (sizes[$1] ?? 0) })
         clearError = failures.isEmpty ? nil : "部分資料未能清除，請再試一次。\n" + failures.joined(separator: "\n")
-    }
-
-    private func measure() {
-        sizes = Dictionary(uniqueKeysWithValues: LocalDataCategory.allCases.map { ($0, $0.bytes()) })
     }
 
     private func diagnosticReport() -> String {

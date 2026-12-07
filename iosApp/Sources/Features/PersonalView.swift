@@ -1,6 +1,8 @@
+import ImageIO
 import PhotosUI
 import PocketShared
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PersonalView: View {
     @Environment(AppModel.self) private var model
@@ -20,58 +22,36 @@ struct PersonalView: View {
                 VStack(alignment: .leading, spacing: PocketMetrics.sectionSpacing) {
                     profileCard
 
-                    section("外觀") {
+                    section("外觀與啟動") {
                         VStack(alignment: .leading, spacing: 12) {
-                            HStack(spacing: 14) {
-                                PocketIconTile(systemImage: "circle.lefthalf.filled", size: 40, semantic: true)
-                                Text("主題")
-                                    .font(.body.weight(.medium))
-                                    .foregroundStyle(PocketColor.onSurface)
-                            }
                             Picker("主題", selection: $model.appearance) {
                                 ForEach(PocketAppearance.allCases) { Text($0.title).tag($0) }
                             }
-                            .pickerStyle(.segmented)
+                            .modifier(PersonalThemePickerStyle())
                             .accessibilityIdentifier("appearance-picker")
                             .sensoryFeedback(.selection, trigger: model.appearance)
-                            if colorScheme == .dark {
-                                Toggle(isOn: $model.pureBlack) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("AMOLED 純黑").foregroundStyle(PocketColor.onSurface)
-                                        Text("深色模式使用純黑背景")
-                                            .font(.footnote)
-                                            .foregroundStyle(PocketColor.onSurfaceVariant)
-                                    }
-                                }
-                                .accessibilityIdentifier("pure-black-toggle")
-                            }
-                        }
-                        .padding(12)
-                    }
-
-                    section("啟動與導覽") {
-                        Toggle(isOn: $model.startOnSchedule) {
-                            HStack(spacing: 14) {
-                                PocketIconTile(systemImage: "calendar.day.timeline.left", size: 40, semantic: true)
+                            Toggle(isOn: $model.pureBlack) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("啟動時開啟課表").foregroundStyle(PocketColor.onSurface)
-                                    Text("從主畫面開啟時直接顯示課表")
+                                    Text("AMOLED 純黑")
+                                    Text("深色模式使用純黑背景")
                                         .font(.footnote)
                                         .foregroundStyle(PocketColor.onSurfaceVariant)
                                 }
                             }
+                            .disabled((model.appearance.colorScheme ?? colorScheme) != .dark)
+                            .accessibilityIdentifier("pure-black-toggle")
+                            .sensoryFeedback(.selection, trigger: model.pureBlack)
+                            Toggle("啟動時開啟課表", isOn: $model.startOnSchedule)
+                                .accessibilityIdentifier("start-on-schedule")
+                                .sensoryFeedback(.selection, trigger: model.startOnSchedule)
                         }
                         .tint(PocketColor.primary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .frame(minHeight: 60)
-                        .accessibilityIdentifier("start-on-schedule")
+                        .padding(12)
                     }
 
                     section("通知與提醒") {
                         VStack(spacing: 0) {
                             navRow("bell.badge", "通知", model.notificationsEnabled ? "已開啟" : "已關閉") { NotificationSettingsView() }
-                            PocketRowDivider().padding(.leading, 66)
                             navRow("moon.zzz", "安靜時段", model.pauseEnabled ? "\(SettingsFormat.time(model.pauseStart)) – \(SettingsFormat.time(model.pauseEnd))" : "未啟用") { BackgroundPauseView() }
                         }
                     }
@@ -82,10 +62,8 @@ struct PersonalView: View {
 
                     section("資料與隱私") {
                         VStack(spacing: 0) {
-                            navRow("externaldrive", "資料管理", "匯入、匯出與刪除") { DataSettingsView() }
-                            PocketRowDivider().padding(.leading, 66)
-                            navRow("chart.bar", "使用統計", "各功能使用次數") { UsageStatisticsView() }
-                            PocketRowDivider().padding(.leading, 66)
+                            navRow("externaldrive", "資料管理", "") { DataSettingsView() }
+                            navRow("chart.bar", "使用統計", "") { UsageStatisticsView() }
                             navRow("lock", "App 鎖定", model.appLockEnabled ? "已開啟" : "已關閉") { AppLockSettingsView() }
                         }
                     }
@@ -94,27 +72,7 @@ struct PersonalView: View {
                         VStack(spacing: 0) {
                             navRow("info.circle", "關於", "") { AboutView() }
                             if model.developerEnabled {
-                                PocketRowDivider().padding(.leading, 66)
-                                navRow("hammer", "開發者選項", "更多進階設定") { DeveloperSettingsView() }
-                            }
-                        }
-                    }
-
-                    section("帳號") {
-                        VStack(spacing: 0) {
-                            if !model.isSignedIn {
-                                Button {
-                                    showingLogin = true
-                                } label: {
-                                    actionRow("person.crop.circle.badge.plus", "登入校務帳號", tint: PocketColor.primary)
-                                }
-                                .accessibilityIdentifier("personal-login")
-                                PocketRowDivider().padding(.leading, 66)
-                            }
-                            Button {
-                                model.replayOnboarding()
-                            } label: {
-                                actionRow("sparkles", "重新觀看歡迎畫面", tint: PocketColor.primary)
+                                navRow("hammer", "開發者選項", "") { DeveloperSettingsView() }
                             }
                         }
                     }
@@ -122,11 +80,6 @@ struct PersonalView: View {
                     if model.isSignedIn {
                         signOutButton
                     }
-
-                    Text(model.live != nil ? "非學校官方 App。登入資訊只保存在這台裝置的鑰匙圈，登出後會一併清除。" : "示範模式僅提供虛構資料，不會連線到校務系統，也不會儲存任何帳號資訊。")
-                        .font(.footnote)
-                        .foregroundStyle(PocketColor.onSurfaceVariant)
-                        .padding(.horizontal, 4)
                 }
                 .frame(maxWidth: 640)
                 .pocketPage()
@@ -147,6 +100,7 @@ struct PersonalView: View {
         .sheet(isPresented: $showingLogin) {
             LoginView()
         }
+        .sensoryFeedback(.selection, trigger: showingLogin) { _, shown in shown }
         // The root view's alert cannot show over this sheet, so a failed sign-out cleanup is shown here.
         .alert("帳號資料", isPresented: Binding(get: { model.accountError != nil }, set: { if !$0 { model.accountError = nil } })) {
             Button("好") { model.accountError = nil }
@@ -172,10 +126,12 @@ struct PersonalView: View {
                 } else {
                     Text(title).foregroundStyle(PocketColor.onSurface)
                     Spacer(minLength: 8)
-                    Text(value)
-                        .monospacedDigit()
-                        .foregroundStyle(PocketColor.onSurfaceVariant)
-                        .multilineTextAlignment(.trailing)
+                    if !value.isEmpty {
+                        Text(value)
+                            .monospacedDigit()
+                            .foregroundStyle(PocketColor.onSurfaceVariant)
+                            .multilineTextAlignment(.trailing)
+                    }
                 }
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
@@ -187,7 +143,7 @@ struct PersonalView: View {
             .frame(minHeight: 60)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PersonalPressStyle())
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("settings-\(title)")
     }
@@ -207,7 +163,7 @@ struct PersonalView: View {
                 Button { choosingPhoto = true } label: { avatar(profile) }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PersonalPressStyle())
         .accessibilityLabel(model.profilePhoto == nil ? "設定大頭貼" : "更換大頭貼")
         .accessibilityIdentifier("profile-photo")
         .contextMenu {
@@ -224,12 +180,16 @@ struct PersonalView: View {
             photoItem = nil
             let owner = photoOwner
             Task {
-                guard let data = try? await item.loadTransferable(type: Data.self), let photo = ProfilePhoto.prepared(data) else {
+                let data = try? await item.loadTransferable(type: Data.self)
+                let photo = await Task.detached(priority: .userInitiated) {
+                    data.flatMap { ProfilePhoto.prepared($0) }
+                }.value
+                guard photoOwner == owner else { return }
+                guard let photo else {
                     photoError = "無法讀取這張照片。"
                     return
                 }
                 // Another account signed in while the photo loaded; it was not chosen for that one.
-                guard photoOwner == owner else { return }
                 savePhoto(photo)
             }
         }
@@ -291,10 +251,9 @@ struct PersonalView: View {
                 .font(.headline)
                 .foregroundStyle(PocketColor.negative)
                 .frame(maxWidth: .infinity, minHeight: 56)
-                .background(PocketColor.negative.opacity(0.12), in: .capsule)
                 .contentShape(.capsule)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PersonalPressStyle())
         .accessibilityIdentifier("sign-out")
         .confirmationDialog(
             model.session == .demo ? "登出示範帳號？" : "登出校務帳號？",
@@ -313,23 +272,20 @@ struct PersonalView: View {
         if model.isSignedIn {
             let profile = model.profile
             PersonalHero {
-                HStack(spacing: 18) {
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 18))
+                layout {
                     avatarPicker(profile)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(profile.studentName.isEmpty ? "已登入" : profile.studentName)
+                        Text(profile.studentName.isEmpty ? "學生帳號" : profile.studentName)
                             .font(PocketFont.display(26, relativeTo: .title))
                             .foregroundStyle(PocketColor.onSecondaryContainer)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                         Text(Self.classLine(profile))
                             .font(.subheadline)
                             .foregroundStyle(PocketColor.onSecondaryContainer.opacity(0.85))
-                        if profile.isDemo || !profile.studentNo.isEmpty {
-                            PocketChip(
-                                text: profile.isDemo ? "示範帳號 \(profile.studentNo)" : "學號 \(profile.studentNo)",
-                                foreground: PocketColor.onSecondaryContainer,
-                                background: PocketColor.background.opacity(0.6)
-                            )
-                            .padding(.top, 4)
-                        }
+                        Text(profile.isDemo ? "示範帳號 \(profile.studentNo)" : profile.studentNo.isEmpty ? "學號讀取中" : "學號 \(profile.studentNo)")
+                            .font(.footnote)
+                            .foregroundStyle(PocketColor.onSecondaryContainer)
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -340,29 +296,32 @@ struct PersonalView: View {
                     Text("訪客模式")
                         .font(PocketFont.display(26, relativeTo: .title))
                         .foregroundStyle(PocketColor.onSecondaryContainer)
-                    Text("登入後可查看課表與成績。")
+                    Text("登入後顯示學生資訊，並可使用個人課表、成績與帳號安全設定。")
                         .font(.subheadline)
                         .foregroundStyle(PocketColor.onSecondaryContainer.opacity(0.85))
                     Button {
-                        if model.live != nil { showingLogin = true } else { model.enterDemo() }
+                        showingLogin = true
                     } label: {
                         Text(model.loginActionTitle)
                             .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 18)
+                            .padding(.vertical, 8)
                             .frame(minHeight: 44)
                             .foregroundStyle(PocketColor.onPrimary)
                             .background(PocketColor.primary, in: .capsule)
                     }
+                    .buttonStyle(PersonalPressStyle())
+                    .accessibilityIdentifier("personal-login")
                     .padding(.top, 8)
                 }
             }
         }
     }
 
-    /// "高二 30 班 · 12 號", or a loading note before the school has sent the student's details.
+    /// "高二 30 班 · 12 號", or the signed-in state when class and seat are unavailable.
     static func classLine(_ profile: PocketProfile) -> String {
         let parts = [profile.className, profile.seatNo.isEmpty ? "" : "\(profile.seatNo) 號"].filter { !$0.isEmpty }
-        return parts.isEmpty ? "正在載入學生資料…" : parts.joined(separator: " · ")
+        return parts.isEmpty ? "已登入" : parts.joined(separator: " · ")
     }
 
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
@@ -372,45 +331,40 @@ struct PersonalView: View {
         }
     }
 
-    private func infoRow(_ icon: String, _ title: String, _ value: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .foregroundStyle(PocketColor.primary)
-                .frame(width: 28)
-            Text(title).foregroundStyle(PocketColor.onSurface)
-            Spacer()
-            Text(value).foregroundStyle(PocketColor.onSurfaceVariant)
-        }
-        .padding(.horizontal, 12)
-        .frame(minHeight: 48)
-        .accessibilityElement(children: .combine)
-    }
+}
 
-    private func actionRow(_ icon: String, _ title: String, tint: Color) -> some View {
-        HStack(spacing: 14) {
-            PocketIconTile(systemImage: icon, foreground: tint, background: tint.opacity(0.14), size: 40)
-            Text(title).multilineTextAlignment(.leading)
-            Spacer()
+private struct PersonalThemePickerStyle: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View {
+        if typeSize.isAccessibilitySize {
+            content.pickerStyle(.menu)
+        } else {
+            content.pickerStyle(.segmented)
         }
-        .foregroundStyle(tint)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(minHeight: 60)
-        .contentShape(.rect)
+    }
+}
+
+struct PersonalPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.68 : 1)
     }
 }
 
 /// A picked photo, scaled down to a small JPEG before it is stored with the account.
 enum ProfilePhoto {
     static func prepared(_ data: Data, maxSide: CGFloat = 512) -> Data? {
-        guard let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else { return nil }
-        let scale = min(1, maxSide / max(image.size.width, image.size.height))
-        let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.8) { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
-        }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: Int(maxSide),
+              ] as CFDictionary) else { return nil }
+        let jpeg = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(jpeg, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, thumbnail, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
+        return CGImageDestinationFinalize(destination) ? jpeg as Data : nil
     }
 }
 

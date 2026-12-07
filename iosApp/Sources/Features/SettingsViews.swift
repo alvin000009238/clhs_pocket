@@ -105,6 +105,7 @@ struct NotificationSettingsView: View {
                 ))
                 .accessibilityIdentifier("notifications-master")
                 .disabled(permissionDenied || requestingPermission)
+                .sensoryFeedback(.selection, trigger: itemsEnabled)
                 if permissionDenied {
                     NotificationPermissionHelp()
                 }
@@ -132,17 +133,8 @@ struct NotificationSettingsView: View {
                         model.platformSettingsChanged()
                     }
                 )) { row("即時動態", "在鎖定畫面與動態島顯示目前課程") }
-                    .accessibilityIdentifier("live-activity-toggle")
-                NavigationLink {
-                    BackgroundPauseView()
-                } label: {
-                    LabeledContent("安靜時段") {
-                        Text(settings.pauseEnabled ? "\(SettingsFormat.time(settings.pauseStartMinute)) – \(SettingsFormat.time(settings.pauseEndMinute))" : "未啟用")
-                            .monospacedDigit()
-                    }
-                }
-            } header: {
-                Text("動態與時段")
+                .accessibilityIdentifier("live-activity-toggle")
+                .sensoryFeedback(.selection, trigger: settings.liveActivity)
             }
             if model.dataSource.isDemo, itemsEnabled {
                 Section("示範") {
@@ -211,6 +203,7 @@ struct BackgroundPauseView: View {
                     }
                 ))
                     .accessibilityIdentifier("pause-enabled")
+                    .sensoryFeedback(.selection, trigger: model.pauseEnabled)
             }
             if model.pauseEnabled {
                 Section {
@@ -258,6 +251,7 @@ struct WeatherSourceView: View {
                 CwaKeySection()
             }
         }
+        .sensoryFeedback(.selection, trigger: model.weatherSource)
     }
 }
 
@@ -269,10 +263,13 @@ struct CwaKeySection: View {
     @State private var key = ""
     @State private var saving = false
     @State private var message: String?
+    @FocusState private var keyFocused: Bool
 
     var body: some View {
         Section {
-            if hasKey == true {
+            if hasKey == nil {
+                ProgressView("讀取授權碼設定…")
+            } else if hasKey == true {
                 LabeledContent("授權碼", value: "已設定")
                 Button("移除授權碼", role: .destructive) {
                     Task {
@@ -287,10 +284,13 @@ struct CwaKeySection: View {
                 }
                 .accessibilityIdentifier("cwa-key-clear")
             } else {
-                SecureField("CWA-XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX", text: $key)
+                SecureField("授權碼", text: $key)
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .textContentType(.password)
+                    .focused($keyFocused)
+                    .submitLabel(.go)
+                    .onSubmit { Task { await save() } }
                     .accessibilityLabel("中央氣象署授權碼")
                     .accessibilityIdentifier("cwa-key-field")
                 Button {
@@ -317,7 +317,9 @@ struct CwaKeySection: View {
     }
 
     private func save() async {
+        guard !saving, !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         saving = true
+        keyFocused = false
         defer { saving = false }
         do {
             switch try await model.saveCwaKey(key) {
@@ -339,6 +341,7 @@ struct AppLockSettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var failed = false
+    @State private var authenticating = false
 
     var body: some View {
         SettingsForm(title: "App 鎖定") {
@@ -346,15 +349,20 @@ struct AppLockSettingsView: View {
                 Toggle("開啟 App 時需要驗證", isOn: Binding(
                     get: { model.appLockEnabled },
                     set: { wanted in
+                        guard !authenticating else { return }
+                        authenticating = true
+                        failed = false
                         Task {
+                            defer { authenticating = false }
                             let ok = await model.lock.setEnabled(wanted)
                             failed = !ok
                             if ok { model.appLockEnabled = wanted }
                         }
                     }
                 ))
-                .disabled(model.lock.method == .unavailable)
+                .disabled(model.lock.method == .unavailable || authenticating)
                 .accessibilityIdentifier("app-lock-toggle")
+                .sensoryFeedback(.selection, trigger: model.appLockEnabled)
             } footer: {
                 if model.lock.method == .unavailable {
                     Text("這部裝置尚未設定密碼。請先到「設定」設定裝置密碼，才能開啟 App 鎖定。")
@@ -375,12 +383,16 @@ struct DataSettingsView: View {
     @State private var importing = false
     @State private var exporting = false
     @State private var exported: PocketSettingsFile?
+    @State private var backupProgress: String?
+    @State private var showingBackupScope = false
     @State private var confirmingDelete = false
     @State private var deleting = false
     @State private var confirmingClearEvents = false
     @State private var message: String?
     @State private var pendingImport: PendingImport?
     @State private var settingsDamaged = false
+
+    private var busy: Bool { backupProgress != nil || deleting }
 
     private static let damagedMessage = "設定檔已損壞，請重設設定後再試一次"
 
@@ -393,7 +405,9 @@ struct DataSettingsView: View {
         SettingsForm(title: "資料管理") {
             Section {
                 Button("匯出設定", systemImage: "square.and.arrow.up") {
+                    backupProgress = "正在準備備份…"
                     Task {
+                        defer { backupProgress = nil }
                         do {
                             exported = PocketSettingsFile(text: try await model.exportSettings())
                             exporting = true
@@ -404,7 +418,9 @@ struct DataSettingsView: View {
                 }
                 .accessibilityIdentifier("data-export")
                 Button("匯入設定", systemImage: "square.and.arrow.down") { importing = true }
-                    .accessibilityIdentifier("data-import")
+                .accessibilityIdentifier("data-import")
+                Button("備份範圍", systemImage: "info.circle") { showingBackupScope = true }
+                    .accessibilityIdentifier("data-backup-scope")
                 NavigationLink {
                     SettingsJSONEditorView()
                 } label: {
@@ -414,12 +430,18 @@ struct DataSettingsView: View {
             } header: {
                 Text("設定備份")
             }
+            .disabled(busy)
+            if let backupProgress {
+                Section { ProgressView(backupProgress) }
+            }
             if let shown = message {
                 Section {
                     Text(shown).font(.subheadline).accessibilityIdentifier("data-message")
                     if settingsDamaged {
                         Button("重設設定", systemImage: "arrow.counterclockwise", role: .destructive) {
+                            backupProgress = "正在重設設定…"
                             Task {
+                                defer { backupProgress = nil }
                                 do {
                                     try await model.resetDamagedSettings()
                                     settingsDamaged = false
@@ -429,20 +451,23 @@ struct DataSettingsView: View {
                                 }
                             }
                         }
+                        .disabled(busy)
                         .accessibilityIdentifier("data-reset-settings")
                     }
                 }
             }
             Section {
                 Button("刪除所有個人行程", systemImage: "calendar.badge.minus", role: .destructive) { confirmingClearEvents = true }
-                    .disabled(model.personalCalendar.events.isEmpty && !model.personalCalendar.readFailed)
+                    .disabled(busy || (model.personalCalendar.events.isEmpty && !model.personalCalendar.readFailed))
                     .accessibilityIdentifier("data-clear-personal-events")
                     .confirmationDialog("刪除所有個人行程？", isPresented: $confirmingClearEvents, titleVisibility: .visible) {
                         Button("全部刪除", role: .destructive) {
                             do {
                                 try model.personalCalendar.clear()
+                                settingsDamaged = false
                                 message = "已刪除所有個人行程。"
                             } catch {
+                                settingsDamaged = false
                                 message = "無法刪除行程，請再試一次。"
                             }
                         }
@@ -461,11 +486,12 @@ struct DataSettingsView: View {
                     .accessibilityIdentifier("data-deleting")
                 }
                 Button("刪除這台裝置上的資料", systemImage: "trash", role: .destructive) { confirmingDelete = true }
-                    .disabled(deleting)
+                    .disabled(busy)
                     .accessibilityIdentifier("data-delete")
                 .confirmationDialog("刪除這台裝置上的所有資料？", isPresented: $confirmingDelete, titleVisibility: .visible) {
                     Button("刪除資料", role: .destructive) {
                         deleting = true
+                        settingsDamaged = false
                         message = nil
                         Task {
                             message = await model.deleteAllData()
@@ -482,16 +508,41 @@ struct DataSettingsView: View {
                 Text("會登出帳號並清除所有設定、收藏與已讀狀態，無法復原。App 鎖定維持原本的設定，要關閉請到「App 鎖定」並通過驗證。")
             }
         }
+        .onChange(of: message) { _, message in
+            if let message { AccessibilityNotification.Announcement(message).post() }
+        }
+        .sheet(isPresented: $showingBackupScope) {
+            NavigationStack {
+                SettingsForm(title: "備份範圍") {
+                    Section("包含") {
+                        Text("外觀、啟動與通知偏好、安靜時段、公告提醒、首頁配置，以及目前解鎖帳號的自訂科目。")
+                    }
+                    Section("不包含") {
+                        Text("登入資料、授權碼、App 鎖定、系統權限、桌面小工具設定和個人行程。換裝置後需重新選擇倒數使用的個人行程。")
+                    }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("完成") { showingBackupScope = false }
+                    }
+                }
+            }
+        }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .plainText]) { result in
             guard case .success(let url) = result else { return }
-            guard let file = try? PocketSettingsFile(contentsOf: url) else {
-                message = "無法讀取這個檔案。"
-                return
-            }
+            backupProgress = "正在讀取備份…"
             Task {
+                defer { backupProgress = nil }
+                guard let text = await Task.detached(priority: .userInitiated, operation: {
+                    try? PocketSettingsFile(contentsOf: url).text
+                }).value else {
+                    settingsDamaged = false
+                    message = "無法讀取這個檔案。"
+                    return
+                }
                 do {
-                    let document = try await model.inspectSettings(file.text)
-                    pendingImport = PendingImport(text: file.text, document: document)
+                    let document = try await model.inspectSettings(text)
+                    pendingImport = PendingImport(text: text, document: document)
                 } catch {
                     let failure = PocketError(error)
                     show(failure)
@@ -501,22 +552,24 @@ struct DataSettingsView: View {
         }
         .sheet(item: $pendingImport) { pending in
             ImportPreviewView(pending: pending) { includeSubjects in
-                pendingImport = nil
-                Task {
-                    do {
-                        try await model.importSettings(pending.text, includeSubjects: includeSubjects)
-                        message = "已匯入設定。"
-                        settingsDamaged = false
-                    } catch {
-                        show(PocketError(error))
-                    }
-                }
+                try await model.importSettings(pending.text, includeSubjects: includeSubjects)
+                message = "已匯入設定。"
+                settingsDamaged = false
             }
         }
         .fileExporter(
             isPresented: $exporting, document: exported, contentType: .json, defaultFilename: PocketSettingsFile.defaultFilename
         ) { result in
-            if case .success = result { message = "已匯出設定。" }
+            switch result {
+            case .success:
+                settingsDamaged = false
+                message = "已匯出設定。"
+            case .failure(let error as CocoaError) where error.code == .userCancelled:
+                break
+            case .failure:
+                settingsDamaged = false
+                message = "無法儲存備份，請再試一次。"
+            }
         }
     }
 }
@@ -528,6 +581,8 @@ struct SettingsJSONEditorView: View {
     @State private var draft = ""
     @State private var message: String?
     @State private var pendingImport: PendingImport?
+    @State private var working = false
+    @FocusState private var editing: Bool
 
     var body: some View {
         SettingsForm(title: "JSON 編輯") {
@@ -537,10 +592,10 @@ struct SettingsJSONEditorView: View {
                     .frame(minHeight: 240, maxHeight: 420)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
+                    .focused($editing)
+                    .disabled(working)
                     .accessibilityLabel("設定 JSON")
                     .accessibilityIdentifier("json-editor")
-            } header: {
-                Text("設定 JSON")
             }
             if let message {
                 Section {
@@ -557,26 +612,34 @@ struct SettingsJSONEditorView: View {
                 Button("重設草稿", systemImage: "arrow.counterclockwise") { Task { await load() } }
                     .accessibilityIdentifier("json-reset")
             }
+            .disabled(working)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("完成") { editing = false }
+            }
+        }
+        .onChange(of: message) { _, message in
+            if let message { AccessibilityNotification.Announcement(message).post() }
         }
         .task { await load() }
         .sheet(item: $pendingImport) { pending in
             ImportPreviewView(pending: pending) { includeSubjects in
-                pendingImport = nil
-                Task {
-                    do {
-                        try await model.importSettings(pending.text, includeSubjects: includeSubjects)
-                        await load()
-                        message = "已套用設定。"
-                    } catch {
-                        message = PocketError(error).message
-                    }
-                }
+                try await model.importSettings(pending.text, includeSubjects: includeSubjects)
+                await load()
+                message = "已套用設定。"
             }
         }
     }
 
     /// The current settings, as an export would write them.
     private func load() async {
+        guard !working else { return }
+        working = true
+        editing = false
+        defer { working = false }
         do {
             draft = try await model.exportSettings()
             message = nil
@@ -586,8 +649,12 @@ struct SettingsJSONEditorView: View {
     }
 
     private func inspect() {
+        guard !working else { return }
+        working = true
+        editing = false
         let text = draft
         Task {
+            defer { working = false }
             do {
                 pendingImport = PendingImport(text: text, document: try await model.inspectSettings(text))
                 message = nil
@@ -610,56 +677,80 @@ private struct ImportPreviewView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let pending: PendingImport
-    let onConfirm: (Bool) -> Void
+    let onConfirm: (Bool) async throws -> Void
     @State private var includeSubjects = true
+    @State private var restoring = false
+    @State private var message: String?
 
     private var subjectCount: Int? { pending.document.subjects.map(\.count) }
     private var disabledWidgets: Int { pending.document.overview.filter { !$0.enabled }.count }
 
     var body: some View {
-        let settings = pending.document.settings
         NavigationStack {
-            Form {
-                Section("將套用的設定") {
-                    LabeledContent("主題", value: settings.themeMode == .light ? "淺色" : settings.themeMode == .dark ? "深色" : "跟隨系統")
-                    LabeledContent("天氣來源", value: settings.weatherSource == .cwa ? "中央氣象署" : "Open-Meteo")
+            SettingsForm(title: "還原備份") {
+                Section {
                     LabeledContent("首頁元件", value: disabledWidgets > 0
                         ? "\(pending.document.overview.count) 個（含 \(disabledWidgets) 個停用）"
                         : "\(pending.document.overview.count) 個")
-                    LabeledContent("安靜時段", value: settings.backgroundPauseEnabled
-                        ? "\(SettingsFormat.time(Int(settings.backgroundPauseStartMinute))) – \(SettingsFormat.time(Int(settings.backgroundPauseEndMinute)))"
-                        : "未啟用")
-                    LabeledContent("上課前提醒", value: pending.document.remindBeforeClass ? "開啟" : "關閉")
+                } header: {
+                    Text("目前的設定與首頁配置將被取代。")
                 }
                 Section {
-                    Toggle("套用自訂科目名稱", isOn: $includeSubjects)
-                        .disabled(!canApplySubjects)
-                        .accessibilityIdentifier("import-subjects")
+                    if let subjectCount {
+                        if canApplySubjects {
+                            Toggle("還原自訂科目（\(subjectCount) 筆）", isOn: $includeSubjects)
+                                .disabled(restoring)
+                                .accessibilityIdentifier("import-subjects")
+                        } else {
+                            LabeledContent("自訂科目", value: "\(subjectCount) 筆")
+                        }
+                    }
                 } footer: {
                     Text(subjectFooter)
                 }
+                if restoring {
+                    Section { ProgressView("正在還原…") }
+                }
+                if let message {
+                    Section { Text(message).foregroundStyle(PocketColor.negative) }
+                }
             }
-            .navigationTitle("匯入設定")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
+                        .disabled(restoring)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("匯入") { onConfirm(includeSubjects && canApplySubjects) }
+                    Button("確認還原") {
+                        restoring = true
+                        message = nil
+                        Task {
+                            defer { restoring = false }
+                            do {
+                                try await onConfirm(includeSubjects && canApplySubjects)
+                                dismiss()
+                            } catch {
+                                message = PocketError(error).message
+                            }
+                        }
+                    }
+                        .disabled(restoring)
                         .accessibilityIdentifier("import-confirm")
                 }
             }
+            .onChange(of: message) { _, message in
+                if let message { AccessibilityNotification.Announcement(message).post() }
+            }
         }
-        .presentationDetents([.medium, .large])
+        .interactiveDismissDisabled(restoring)
     }
 
     private var canApplySubjects: Bool { model.canImportSubjects && subjectCount != nil }
 
     private var subjectFooter: String {
-        guard let subjectCount else { return "這份備份沒有自訂科目名稱，目前帳號的科目名稱不會變更。" }
-        guard model.canImportSubjects else { return "備份含 \(subjectCount) 筆自訂科目名稱；登入校務帳號後才能套用。" }
-        return "備份含 \(subjectCount) 筆自訂科目名稱，開啟後會取代目前帳號的設定。"
+        guard subjectCount != nil else { return "備份未包含自訂科目，現有設定會保留。" }
+        guard model.canImportSubjects else { return "尚未登入，這次保留現有自訂科目。" }
+        return "套用至目前登入的帳號。"
     }
 }
 
@@ -716,34 +807,33 @@ struct AboutView: View {
     var body: some View {
         SettingsForm(title: "關於") {
             Section {
-                VStack(spacing: 8) {
-                    Image("PocketLogo").resizable().scaledToFit().frame(width: 64, height: 64).accessibilityHidden(true)
-                    Text("壢中 Pocket").font(PocketFont.display(24, relativeTo: .title2))
-                    Text("把校園生活放進口袋").font(.subheadline).foregroundStyle(PocketColor.onSurfaceVariant)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-            }
-            Section {
-                Button {
-                    tapVersion()
-                } label: {
-                    LabeledContent("版本", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
-                        .foregroundStyle(PocketColor.onSurface)
+                Button(action: tapVersion) {
+                    HStack(spacing: 12) {
+                        Image("PocketLogo").resizable().scaledToFit().frame(width: 40, height: 40).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("壢中 Pocket").font(.headline).foregroundStyle(PocketColor.onSurface)
+                            Text("版本 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(PocketColor.onSurfaceVariant)
+                        }
+                    }
+                    .padding(.vertical, 4)
                 }
                 .accessibilityIdentifier("about-version")
+                .sensoryFeedback(.success, trigger: model.developerEnabled) { _, enabled in enabled }
                 if let developerMessage {
                     Text(developerMessage).font(.footnote).foregroundStyle(PocketColor.primary)
                         .accessibilityIdentifier("about-developer-message")
                 }
-                LabeledContent("資料來源", value: model.dataSource.isDemo ? "示範資料" : "校務系統")
                 Link(destination: Self.sourceCode) {
                     LabeledContent("原始碼", value: "GitHub").foregroundStyle(PocketColor.onSurface)
                 }
                 .accessibilityIdentifier("about-source")
                 Button {
                     if let url = FeedbackForm.allowedURL(FeedbackForm.target) {
-                        openURL(url)
+                        openURL(url) { accepted in
+                            feedbackMessage = accepted ? nil : "無法開啟回饋表單，請稍後再試"
+                        }
                     } else {
                         feedbackMessage = "暫時無法取得回饋表單，請稍後再試"
                     }
@@ -757,7 +847,7 @@ struct AboutView: View {
                 NavigationLink("開放原始碼授權") { FontLicensesView() }
                     .accessibilityIdentifier("about-licenses")
             } footer: {
-                Text(model.live != nil ? "非學校官方 App。登入資訊只保存在這台裝置的鑰匙圈，登出後會一併清除。" : "非學校官方 App。示範模式僅提供虛構資料，不會連線到校務系統，也不會儲存任何帳號資訊。")
+                Text(model.live != nil ? "非學校官方 App。登入資訊只保存在這台裝置的鑰匙圈，登出後會一併清除。" : "非學校官方 App。示範資料皆為虛構。")
             }
         }
     }
