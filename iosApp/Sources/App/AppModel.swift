@@ -1004,6 +1004,7 @@ final class AppModel {
         }
         pendingCleanup = nil
         accountError = nil
+        platformCoordinator.updateSurfacePrivacy(restricted: lock.isEnabled || lock.isLocked)
     }
 
     private func retryPendingCleanup() async -> Bool {

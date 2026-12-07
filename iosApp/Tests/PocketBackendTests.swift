@@ -715,6 +715,7 @@ final class PocketBackendTests: XCTestCase {
     func testSameStudentReauthenticationPreservesLocalDataButClearsOldProjections() async throws {
         let backend = backend()
         let (model, platform) = try accountModel(backend: backend)
+        XCTAssertFalse(model.lock.isEnabled)
         func signIn(_ value: String) async throws {
             let cookie = try XCTUnwrap(HTTPCookie(properties: [
                 .name: "ASP.NET_SessionId", .value: value, .domain: SchoolWebPolicy.host, .path: "/",
@@ -731,8 +732,10 @@ final class PocketBackendTests: XCTestCase {
         }
         let export = try model.privateExports.write("old.csv", data: Data())
         try platform.store.save(json: "{}", account: "demo", generation: 1)
+        platform.removeSearchIndex = { XCTAssertTrue(PocketIntentPrivacy.isRestricted()) }
 
         try await signIn("renewed")
+        XCTAssertFalse(PocketIntentPrivacy.isRestricted())
         let after = try XCTUnwrap(model.account?.session)
         XCTAssertNotEqual(after.authorizationId, before.authorizationId)
         let storedPhoto = try await backend.call { try await $0.profilePhoto(session: after, token: $1) }
