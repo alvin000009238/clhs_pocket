@@ -675,13 +675,27 @@ final class LiveDataController {
         classValue == scheduleChoice.classValue && (scheduleChoice.yearValue.isEmpty || scheduleChoice.yearValue == yearValue)
     }
 
+    enum ScheduleLoadOutcome {
+        case loaded, unpublished, failed, cancelled
+
+        init(_ result: ScheduleFetchResult) {
+            switch result {
+            case is ScheduleFetchResultAvailable, is ScheduleFetchResultEmpty: self = .loaded
+            case is ScheduleFetchResultUnpublished: self = .unpublished
+            default: self = .failed
+            }
+        }
+    }
+
     /// This week and the semester timetable of `classValue` (empty: the student's own) in
     /// `yearValue` (empty: the newest term).
-    func loadSchedule(classValue: String, yearValue: String = "") async {
-        guard let session else { return }
+    @discardableResult
+    func loadSchedule(classValue: String, yearValue: String = "", reporting scopeToReport: ScheduleScope = .currentWeek) async -> ScheduleLoadOutcome {
+        guard let session else { return .cancelled }
         let live = PocketLive.shared
+        var outcome: ScheduleLoadOutcome = .failed
         do {
-            guard let (chosenYear, parts) = try await scheduleTerm(session, yearValue: yearValue) else { publish(); return }
+            guard let (chosenYear, parts) = try await scheduleTerm(session, yearValue: yearValue) else { publish(); return .failed }
             // An empty class number asks the school for the signed-in student's own timetable. The
             // class list covers the whole school, so its first entry is somebody else's class.
             let classNo = classValue
@@ -691,7 +705,8 @@ final class LiveDataController {
                         session: session, yearValue: chosenYear, year: parts[0], term: parts[1], classNo: classNo, scope: scope, token: $1
                     )
                 }
-                guard self.session?.authorizationId == session.authorizationId else { return }
+                guard self.session?.authorizationId == session.authorizationId else { return .cancelled }
+                if scope == scopeToReport { outcome = ScheduleLoadOutcome(result) }
                 let report: ScheduleReport? = switch result {
                 case let value as ScheduleFetchResultAvailable: value.report
                 case let value as ScheduleFetchResultEmpty: value.report
@@ -731,16 +746,20 @@ final class LiveDataController {
                 }
                 publish()
             }
-        } catch { note(error, for: session) }
+        } catch {
+            guard self.session?.authorizationId == session.authorizationId, error.kind != .cancelled else { return .cancelled }
+            note(error, for: session)
+        }
         publish()
+        return outcome
     }
 
     /// Another week of the weekly timetable, `weekOffset` weeks from the current one.
-    func loadScheduleWeek(classValue: String, weekOffset: Int, yearValue: String = "") async {
-        guard let session, weekOffset != 0 else { return }
+    func loadScheduleWeek(classValue: String, weekOffset: Int, yearValue: String = "") async -> ScheduleLoadOutcome {
+        guard let session, weekOffset != 0 else { return .cancelled }
         let live = PocketLive.shared
         do {
-            guard let (chosenYear, parts) = try await scheduleTerm(session, yearValue: yearValue) else { publish(); return }
+            guard let (chosenYear, parts) = try await scheduleTerm(session, yearValue: yearValue) else { publish(); return .failed }
             let classNo = classValue
             let result = try await backend.call {
                 try await $0.fetchScheduleWeek(
@@ -748,15 +767,21 @@ final class LiveDataController {
                     weekOffset: Int32(weekOffset), token: $1
                 )
             }
-            guard self.session?.authorizationId == session.authorizationId else { return }
+            guard self.session?.authorizationId == session.authorizationId else { return .cancelled }
             switch result {
             case let value as ScheduleFetchResultAvailable: live.putSchedule(classValue: classValue, report: value.report)
             case let value as ScheduleFetchResultEmpty: live.putSchedule(classValue: classValue, report: value.report)
             case is ScheduleFetchResultUnpublished: lastError = "學校尚未提供這一週的課表。"
             default: lastError = "無法更新這一週的課表，請稍後再試。"
             }
-        } catch { note(error, for: session) }
-        publish()
+            publish()
+            return ScheduleLoadOutcome(result)
+        } catch {
+            guard self.session?.authorizationId == session.authorizationId, error.kind != .cancelled else { return .cancelled }
+            note(error, for: session)
+            publish()
+            return .failed
+        }
     }
 
     /// Fetches the newest exam again and compares it with the report the app already had.

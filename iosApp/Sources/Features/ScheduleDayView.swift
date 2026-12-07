@@ -23,7 +23,7 @@ struct ScheduleDayView: View {
         VStack(alignment: .leading, spacing: 12) {
             dayChips(cellsByDay)
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: 0) {
+                HStack(alignment: .top, spacing: 0) {
                     ForEach(schedule.days, id: \.dayOfWeek) { day in
                         ScheduleDayPage(
                             day: day, periods: schedule.periods, cells: cellsByDay[day.dayOfWeek] ?? [],

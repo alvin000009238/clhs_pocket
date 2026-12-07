@@ -6,13 +6,18 @@ struct ScheduleView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsSemester = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .footnote) private var axGridColumnWidth: CGFloat = 56
     @State private var loadingClass = false
     @State private var loadingWeek = false
     @State private var refreshing = false
-    @State private var refreshFailed = false
+    @State private var refreshNotice: String?
+    @State private var scrollPosition = ScrollPosition(edge: .top)
+    #if DEBUG
+    @State private var demoRefreshAttempts = 0
+    #endif
     @State private var savingPhoto = false
     @State private var photoMessage: String?
     @State private var weekOffset = 0
@@ -26,6 +31,7 @@ struct ScheduleView: View {
     @State private var loadingOptions = false
     @State private var optionsError: String?
     @State private var showsWeekPicker = false
+    @State private var visiblePickerWeek: String?
     @State private var showsCustomSubjects = false
     @State private var showsCourseReminders = false
     @State private var confirmsRestoreAll = false
@@ -50,6 +56,12 @@ struct ScheduleView: View {
     /// The term the screen shows: the chosen one, else the newest the school lists.
     private var shownYear: String { yearValue.isEmpty ? PocketScheduleStore.shared.years().first?.id ?? "" : yearValue }
     private var isUpdating: Bool { loadingClass || loadingWeek || refreshing }
+    private var canRefresh: Bool {
+        #if DEBUG
+        if PocketLaunch.usesDemoData, model.dataSource.isDemo { return true }
+        #endif
+        return model.account != nil
+    }
 
     var body: some View {
         Group {
@@ -81,7 +93,7 @@ struct ScheduleView: View {
     private var scheduleContent: some View {
         let store = PocketScheduleStore.shared
         let schedule = currentSchedule
-        return ScrollView {
+        let content = ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 10) {
                     Picker("課表範圍", selection: $showsSemester) {
@@ -128,7 +140,17 @@ struct ScheduleView: View {
             }
             .pocketPage()
         }
+        .scrollPosition($scrollPosition)
+        .onChange(of: model.scheduleReselection) {
+            selectedDay = nil
+            if !showsSemester { weekOffset = 0 }
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) {
+                scrollPosition.scrollTo(edge: .top)
+            }
+        }
         .refreshable { await refreshSchedule() }
+        .overlay(alignment: .bottom) { if schedule.isAvailable { refreshBanner } }
+        return content
         .task(id: "\(yearValue)|\(classValue)|\(reloadToken)") {
             // Each switch cancels the previous load; only the current one may clear the flag.
             loadingClass = false
@@ -141,7 +163,7 @@ struct ScheduleView: View {
         }
         .task(id: "\(yearValue)|\(classValue)|\(weekOffset)|\(showsSemester)") {
             loadingWeek = false
-            refreshFailed = false
+            refreshNotice = nil
             await loadWeek()
         }
         .onChange(of: showsSemester) { selectedDay = nil }
@@ -166,19 +188,19 @@ struct ScheduleView: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if !showsSemester, schedule.isAvailable, model.account != nil {
+                if !showsSemester, schedule.isAvailable, canRefresh {
                     Button {
                         Task { await refreshSchedule() }
                     } label: {
                         if isUpdating {
                             ProgressView()
                         } else {
-                            Image(systemName: refreshFailed ? "exclamationmark.circle" : "arrow.clockwise")
-                                .foregroundStyle(refreshFailed ? Color.orange : PocketColor.primary)
+                            Image(systemName: refreshNotice != nil ? "exclamationmark.circle" : "arrow.clockwise")
+                                .foregroundStyle(refreshNotice != nil ? Color.orange : PocketColor.primary)
                         }
                     }
                     .disabled(isUpdating)
-                    .accessibilityLabel(isUpdating ? "正在更新課表" : refreshFailed ? "更新失敗，點擊重新載入" : "更新課表")
+                    .accessibilityLabel(isUpdating ? "正在更新課表" : refreshNotice != nil ? "更新失敗，點擊重新載入" : "更新課表")
                     .accessibilityIdentifier("schedule-refresh")
                 }
             }
@@ -242,9 +264,9 @@ struct ScheduleView: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $showsWeekPicker) {
+        .sheet(isPresented: $showsWeekPicker, onDismiss: { visiblePickerWeek = nil }) {
             weekPicker
-                .presentationDetents([.medium, .large])
+                .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showsCustomSubjects) {
@@ -261,6 +283,29 @@ struct ScheduleView: View {
                         }
                     }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var refreshBanner: some View {
+        if let refreshNotice {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(refreshNotice)
+                    .accessibilityIdentifier("schedule-refresh-notice")
+                HStack {
+                    Button("重試") { Task { await refreshSchedule() } }
+                        .accessibilityIdentifier("schedule-refresh-retry")
+                    Spacer()
+                    Button("關閉") { self.refreshNotice = nil }
+                }
+                .buttonStyle(.borderless)
+            }
+            .font(.subheadline)
+            .padding(12)
+            .frame(maxWidth: 520, alignment: .leading)
+            .background(PocketColor.surfaceHigh, in: .rect(cornerRadius: 16))
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
         }
     }
 
@@ -506,43 +551,51 @@ struct ScheduleView: View {
         return NavigationStack {
             Group {
                 if let weeks, !weeks.isEmpty {
-                    ScrollViewReader { proxy in
-                        List(weeks, id: \.id) { week in
-                            let offset = PocketScheduleStore.shared.weekOffset(clock: model.clock, startDate: week.id)?.intValue
-                            Button {
-                                if let offset { weekOffset = offset }
-                                showsWeekPicker = false
-                            } label: {
-                                HStack(spacing: 12) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(week.title).font(.body.weight(.semibold))
-                                        Text(week.detail).font(.subheadline).monospacedDigit()
-                                            .foregroundStyle(PocketColor.onSurfaceVariant)
-                                    }
-                                    Spacer(minLength: 8)
-                                    if offset == 0 {
-                                        Text("本週").font(.caption.weight(.semibold)).foregroundStyle(PocketColor.primary)
-                                    }
-                                    if offset == weekOffset {
-                                        Image(systemName: "checkmark").foregroundStyle(PocketColor.primary)
-                                            .accessibilityHidden(true)
-                                    }
-                                }
-                                .contentShape(.rect)
-                            }
-                            .buttonStyle(SchedulePressStyle())
-                            .disabled(offset == nil)
-                            .accessibilityAddTraits(offset == weekOffset ? .isSelected : [])
-                            .accessibilityIdentifier("schedule-week-\(week.id)")
-                            .id(week.id)
-                        }
-                        .onAppear {
-                            let selected = weeks.first {
-                                PocketScheduleStore.shared.weekOffset(clock: model.clock, startDate: $0.id)?.intValue == weekOffset
-                            }
-                            if let selected { proxy.scrollTo(selected.id, anchor: .center) }
-                        }
+                    let selected = weeks.first {
+                        PocketScheduleStore.shared.weekOffset(clock: model.clock, startDate: $0.id)?.intValue == weekOffset
                     }
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(weeks, id: \.id) { week in
+                                let offset = PocketScheduleStore.shared.weekOffset(clock: model.clock, startDate: week.id)?.intValue
+                                VStack(spacing: 0) {
+                                    Button {
+                                        if let offset { weekOffset = offset }
+                                        showsWeekPicker = false
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(week.title).font(.body.weight(.semibold))
+                                                Text(week.detail).font(.subheadline).monospacedDigit()
+                                                    .foregroundStyle(PocketColor.onSurfaceVariant)
+                                            }
+                                            Spacer(minLength: 8)
+                                            if offset == 0 {
+                                                Text("本週").font(.caption.weight(.semibold)).foregroundStyle(PocketColor.primary)
+                                            }
+                                            if offset == weekOffset {
+                                                Image(systemName: "checkmark").foregroundStyle(PocketColor.primary)
+                                                    .accessibilityHidden(true)
+                                            }
+                                        }
+                                        .padding(.vertical, 12)
+                                        .padding(.horizontal, 16)
+                                        .contentShape(.rect)
+                                    }
+                                    .buttonStyle(SchedulePressStyle())
+                                    .disabled(offset == nil)
+                                    .accessibilityAddTraits(offset == weekOffset ? .isSelected : [])
+                                    .accessibilityIdentifier("schedule-week-\(week.id)")
+                                    if week.id != weeks.last?.id { Divider().padding(.horizontal, 16) }
+                                }
+                            }
+                        }
+                        .scrollTargetLayout()
+                        .background(PocketColor.surfaceLow, in: RoundedRectangle(cornerRadius: 20))
+                        .padding(16)
+                    }
+                    .scrollPosition(id: Binding(get: { visiblePickerWeek ?? selected?.id },
+                                                set: { visiblePickerWeek = $0 }), anchor: .center)
                 } else if weeks != nil {
                     Text("學校尚未提供可選週次")
                         .foregroundStyle(PocketColor.onSurfaceVariant)
@@ -558,6 +611,7 @@ struct ScheduleView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("關閉") { showsWeekPicker = false }
+                        .accessibilityIdentifier("schedule-close-week-picker")
                 }
             }
             .task { if weeks == nil { await loadWeeks() } }
@@ -592,35 +646,54 @@ struct ScheduleView: View {
     }
 
     private func refreshSchedule() async {
-        guard !isUpdating, let live = model.account else { return }
+        guard !isUpdating, canRefresh else { return }
         refreshing = true
+        refreshNotice = nil
         defer { refreshing = false }
         let year = yearValue, classCode = classValue, offset = weekOffset, semester = showsSemester
-        let errorRevision = live.errorRevision
-        if semester || offset == 0 {
-            await live.loadSchedule(classValue: classCode, yearValue: year)
+        let outcome: LiveDataController.ScheduleLoadOutcome
+        if let live = model.account {
+            if semester || offset == 0 {
+                outcome = await live.loadSchedule(classValue: classCode, yearValue: year,
+                                                  reporting: semester ? .semester : .currentWeek)
+            } else {
+                outcome = await fetchWeek(live, offset: offset)
+            }
         } else {
-            await fetchWeek(live, offset: offset)
+            #if DEBUG
+            demoRefreshAttempts += 1
+            try? await Task.sleep(for: .milliseconds(450))
+            outcome = UserDefaults.standard.bool(forKey: "demoScheduleRefreshFailure") && demoRefreshAttempts == 1
+                ? .failed : .loaded
+            #else
+            return
+            #endif
         }
         guard !Task.isCancelled, year == yearValue, classCode == classValue,
               offset == weekOffset, semester == showsSemester else { return }
-        refreshFailed = live.errorRevision != errorRevision || !currentSchedule.isAvailable
+        guard currentSchedule.isAvailable else { return }
+        switch outcome {
+        case .loaded, .cancelled: return
+        case .unpublished: refreshNotice = "學校尚未提供這一週的課表，保留目前資料"
+        case .failed: refreshNotice = "無法更新，暫時顯示已儲存的課表"
+        }
+        if let refreshNotice { AccessibilityNotification.Announcement(refreshNotice).post() }
     }
 
     /// Other weeks are fetched on demand, as Android does, and kept while the app runs.
     private func loadWeek() async {
         guard weekOffset != 0, !showsSemester, let live = model.account else { return }
         loadingWeek = true
-        await fetchWeek(live, offset: weekOffset)
+        _ = await fetchWeek(live, offset: weekOffset)
         if !Task.isCancelled { loadingWeek = false }
     }
 
-    private func fetchWeek(_ live: LiveDataController, offset: Int) async {
+    private func fetchWeek(_ live: LiveDataController, offset: Int) async -> LiveDataController.ScheduleLoadOutcome {
         // Offsets count from the automatic week, which is next week once this one has rolled over.
         let requested = PocketSchedules.shared.requestWeekOffset(
             clock: model.clock, weekOffset: Int32(offset), classValue: classValue, yearValue: yearValue
         )
-        await live.loadScheduleWeek(classValue: classValue, weekOffset: Int(requested), yearValue: yearValue)
+        return await live.loadScheduleWeek(classValue: classValue, weekOffset: Int(requested), yearValue: yearValue)
     }
 
     /// With accessibility text five columns cannot hold a subject name, so the grid keeps a
