@@ -18,4 +18,30 @@ final class HomeWidgetDragTests: XCTestCase {
         XCTAssertEqual(drag.reorder(in: repacked, scrollOffset: 0), 2)
         XCTAssertEqual(drag.order, ["wide", "small", "drag"])
     }
+
+    func testContinuingPastTallerNeighborDoesNotUndoSwapUntilDragReverses() {
+        let start = CGPoint(x: 100, y: 40)
+        var drag = HomeWidgetDrag(
+            id: "weather", order: ["weather", "calendar"], index: 0,
+            start: start, startPointer: start, pointer: CGPoint(x: 100, y: 170), windowPoint: .zero
+        )
+        let initial = [
+            "weather": CGRect(x: 0, y: 0, width: 200, height: 80),
+            "calendar": CGRect(x: 0, y: 90, width: 200, height: 240),
+        ]
+        XCTAssertEqual(drag.reorder(in: initial, scrollOffset: 0), 1)
+        let repacked = [
+            "calendar": CGRect(x: 0, y: 0, width: 200, height: 240),
+            "weather": CGRect(x: 0, y: 250, width: 200, height: 80),
+        ]
+        drag.pointer.y = 195
+        XCTAssertNil(drag.reorder(in: repacked, scrollOffset: 0))
+        drag.pointer.y = 190
+        XCTAssertNil(drag.reorder(in: repacked, scrollOffset: 0))
+        XCTAssertEqual(drag.order, ["calendar", "weather"])
+
+        drag.pointer.y = 175
+        XCTAssertEqual(drag.reorder(in: repacked, scrollOffset: 0), 0)
+        XCTAssertEqual(drag.order, ["weather", "calendar"])
+    }
 }

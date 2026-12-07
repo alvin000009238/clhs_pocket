@@ -216,11 +216,10 @@ struct HomeView: View {
     }
 
     private func reorderDraggedWidget() {
-        guard var activeDrag = drag,
-              let target = activeDrag.reorder(in: widgetFrames, scrollOffset: scrollOffset) else { return }
-        drag = activeDrag
+        guard let target = drag?.reorder(in: widgetFrames, scrollOffset: scrollOffset),
+              let id = drag?.id else { return }
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
-            model.editDashboard { $0.move(layout: $1, id: activeDrag.id, index: Int32(target)) }
+            model.editDashboard { $0.move(layout: $1, id: id, index: Int32(target)) }
         }
     }
 
@@ -464,6 +463,19 @@ private struct HomeScrollAnchor: UIViewRepresentable {
 }
 
 struct HomeWidgetDrag {
+    struct Swap {
+        let neighbor: String
+        let center: CGPoint
+        let direction: CGVector
+        var furthestAdvance: CGFloat = 0
+
+        mutating func hasReversed(at point: CGPoint, threshold: CGFloat) -> Bool {
+            let advance = (point.x - center.x) * direction.dx + (point.y - center.y) * direction.dy
+            furthestAdvance = max(furthestAdvance, advance)
+            return furthestAdvance - advance >= threshold
+        }
+    }
+
     let id: String
     var order: [String]
     var index: Int
@@ -471,7 +483,7 @@ struct HomeWidgetDrag {
     let startPointer: CGPoint
     var pointer: CGPoint
     var windowPoint: CGPoint
-    var lastMove: CGPoint?
+    var lastSwap: Swap?
 
     var center: CGPoint {
         CGPoint(x: start.x + pointer.x - startPointer.x, y: start.y + pointer.y - startPointer.y)
@@ -480,18 +492,25 @@ struct HomeWidgetDrag {
     mutating func reorder(in frames: [String: CGRect], scrollOffset: CGFloat) -> Int? {
         let center = center
         let contentCenter = CGPoint(x: center.x, y: center.y + scrollOffset)
-        if let lastMove, hypot(lastMove.x - contentCenter.x, lastMove.y - contentCenter.y) < 16 { return nil }
+        let threshold: CGFloat = 16
+        let hasReversed = lastSwap?.hasReversed(at: contentCenter, threshold: threshold) ?? false
+        let moved = lastSwap.map { hypot($0.center.x - contentCenter.x, $0.center.y - contentCenter.y) >= threshold } ?? true
         guard let currentFrame = frames[id] else { return nil }
         func distance(_ frame: CGRect) -> CGFloat { hypot(center.x - frame.midX, center.y - frame.midY) }
-        let candidates = order.enumerated().compactMap { index, id in
-            frames[id].map { (index: index, distance: distance($0)) }
+        let candidates = order.enumerated().compactMap { index, neighbor -> (index: Int, frame: CGRect, distance: CGFloat)? in
+            guard neighbor != id, (neighbor == lastSwap?.neighbor ? hasReversed : moved),
+                  let frame = frames[neighbor] else { return nil }
+            return (index, frame, distance(frame))
         }
         guard let target = candidates.min(by: { $0.distance < $1.distance }),
-              target.index != index, target.distance + 16 < distance(currentFrame) else { return nil }
+              target.distance + threshold < distance(currentFrame) else { return nil }
         let nearest = target.index
+        let dx = target.frame.midX - currentFrame.midX
+        let dy = target.frame.midY - currentFrame.midY
+        let length = hypot(dx, dy)
+        lastSwap = Swap(neighbor: order[nearest], center: contentCenter, direction: CGVector(dx: dx / length, dy: dy / length))
         order.insert(order.remove(at: index), at: nearest)
         index = nearest
-        lastMove = contentCenter
         return nearest
     }
 }
