@@ -394,11 +394,13 @@ struct DataSettingsView: View {
 
     private var busy: Bool { backupProgress != nil || deleting }
 
-    private static let damagedMessage = "設定檔已損壞，請重設設定後再試一次"
+    static func requiresSettingsReset(_ error: PocketError) -> Bool {
+        error.kind == .storage && error.message == "設定檔已損壞，請重設設定後再試一次"
+    }
 
     private func show(_ error: PocketError) {
         message = error.message
-        settingsDamaged = error.message == Self.damagedMessage
+        settingsDamaged = Self.requiresSettingsReset(error)
     }
 
     var body: some View {
@@ -551,7 +553,11 @@ struct DataSettingsView: View {
             }
         }
         .sheet(item: $pendingImport) { pending in
-            ImportPreviewView(pending: pending) { includeSubjects in
+            ImportPreviewView(pending: pending, handleFailure: { error in
+                guard Self.requiresSettingsReset(error) else { return false }
+                show(error)
+                return true
+            }) { includeSubjects in
                 try await model.importSettings(pending.text, includeSubjects: includeSubjects)
                 message = "已匯入設定。"
                 settingsDamaged = false
@@ -677,6 +683,7 @@ struct ImportPreviewView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let pending: PendingImport
+    var handleFailure: (PocketError) -> Bool = { _ in false }
     let onConfirm: (Bool) async throws -> Void
     @State private var includeSubjects = true
     @State private var restoring = false
@@ -730,7 +737,12 @@ struct ImportPreviewView: View {
                                 try await onConfirm(includeSubjects && canApplySubjects)
                                 dismiss()
                             } catch {
-                                message = PocketError(error).message
+                                let failure = PocketError(error)
+                                if handleFailure(failure) {
+                                    dismiss()
+                                } else {
+                                    message = failure.message
+                                }
                             }
                         }
                     }

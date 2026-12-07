@@ -544,6 +544,22 @@ final class PocketBackendTests: XCTestCase {
                        "尚未登入，這次保留現有自訂科目。")
     }
 
+    func testSettingsRestoreWithCorruptDeviceSettingsRequiresResetBeforeRetry() async throws {
+        let backend = backend()
+        let backup = try await backend.call { try await $0.exportSettingsJson(session: nil, token: $1) }
+        let path = "\(FileStoreCompanion.shared.SETTINGS)/app-settings.json"
+        XCTAssertTrue(ProtectedFileStore(root: root).write(path: path, text: "{", modifiedAtEpochMillis: 0).succeeded)
+
+        _ = try await backend.call { try await $0.inspectSettingsJson(text: backup, token: $1) }
+        let failure = await error {
+            try await backend.call { try await $0.restoreSettingsJson(text: backup, includeSubjects: false, session: nil, token: $1) }
+        }
+        XCTAssertTrue(DataSettingsView.requiresSettingsReset(try XCTUnwrap(failure)))
+
+        try await backend.call { try await $0.resetSettings(token: $1) }
+        try await backend.call { try await $0.restoreSettingsJson(text: backup, includeSubjects: false, session: nil, token: $1) }
+    }
+
     func testSettingsBackupRoundTripsThroughAFileAndRejectsForeignOrOversizedFiles() async throws {
         let backend = backend()
         let exported = try await backend.call { try await $0.exportSettingsJson(session: nil, token: $1) }
