@@ -6,6 +6,7 @@ import com.clhs.score.data.SubjectScore
 import com.clhs.score.data.buildGradeAnalysis
 import com.clhs.score.data.cleanSubjectName
 import com.clhs.score.data.gradeLevel
+import com.clhs.score.data.hasValidClassAverage
 import com.clhs.score.data.previousExamOf
 import com.clhs.score.data.rankDeltaText
 import com.clhs.score.data.requiredSimulatorAverage
@@ -63,6 +64,7 @@ data class PocketSimulatorRow(
     val isAdjusted: Boolean,
     val isIncluded: Boolean,
     val canSimulate: Boolean,
+    val classAverageQuickPick: Int?,
 )
 
 enum class PocketCreditCheck { MATCHES, MISMATCH, UNAVAILABLE }
@@ -411,6 +413,9 @@ class PocketSimulator internal constructor(private val report: GradeReport) {
                     isAdjusted = name in adjusted,
                     isIncluded = name in included,
                     canSimulate = name in simulatable,
+                    classAverageQuickPick = subject.classAverageValue.takeIf {
+                        subject.hasValidClassAverage() && it.isFinite() && score < it - 0.5
+                    }?.roundToInt(),
                 )
             },
             averageText = if (included.isEmpty()) "--" else hundredthsText((average * 100).roundToInt()),

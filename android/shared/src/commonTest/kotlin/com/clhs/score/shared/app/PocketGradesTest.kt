@@ -115,6 +115,19 @@ class PocketGradesTest {
     }
 
     @Test
+    fun classAverageQuickPickRoundsHalfUpFromTheOriginalAverage() {
+        val report = FakeData.reportFor("114_1", "114_1_E1")
+        val subject = report.subjects.first()
+        val simulator = PocketSimulator(report.copy(subjects = listOf(subject.copy(
+            score = 42.0, scoreDisplay = "42", classAverage = 57.5, classAverageDisplay = "57.50",
+        ))))
+        val row = simulator.state().rows.single()
+        assertEquals(58, row.classAverageQuickPick)
+        simulator.setScore(row.name, 58.0)
+        assertEquals(null, simulator.state().rows.single().classAverageQuickPick)
+    }
+
+    @Test
     fun excludingEverySubjectShowsNoAverageAndNoDelta() {
         val simulator = assertNotNull(PocketGrades.simulator(exam))
         simulator.state().rows.forEach { simulator.setIncluded(it.name, false) }

@@ -230,16 +230,11 @@ private struct DistributionCard: View {
 // MARK: - Simulator
 
 struct GradeSimulatorView: View {
-    @Environment(AppModel.self) private var model
     let examValue: String
 
     var body: some View {
         if let simulator = PocketGrades.shared.simulator(examValue: examValue) {
-            let report = model.dataSource.grades(examValue: examValue)
-            GradeSimulatorContent(
-                simulator: simulator, examValue: examValue,
-                subjects: report.subjects
-            )
+            GradeSimulatorContent(simulator: simulator, examValue: examValue)
         } else {
             ContentUnavailableView("成績尚未載入", systemImage: "chart.bar", description: Text("載入這次考試的成績後才能試算。"))
                 .navigationTitle("成績模擬器")
@@ -262,17 +257,15 @@ private struct GradeSimulatorContent: View {
     @State private var notice: String?
     @State private var resetUndo: ResetUndo?
     let examValue: String
-    let subjects: [PocketSubjectGrade]
 
     private struct ResetUndo {
         let rows: [PocketSimulatorRow]
         let locked: Set<String>
     }
 
-    init(simulator: PocketSimulator, examValue: String, subjects: [PocketSubjectGrade]) {
+    init(simulator: PocketSimulator, examValue: String) {
         _simulator = State(initialValue: simulator)
         self.examValue = examValue
-        self.subjects = subjects
     }
 
     private func edit(_ change: (PocketSimulator) -> Void) {
@@ -333,7 +326,6 @@ private struct GradeSimulatorContent: View {
                                 if index > 0 { PocketRowDivider().padding(.leading, 12) }
                                 SimulatorRow(
                                     row: row, index: index, edit: edit,
-                                    classAverage: subjects.first { $0.name == row.name }.map { $0.averageFraction * 100 } ?? 0,
                                     isLocked: mode == 1 ? locked.contains(row.name) : nil
                                 ) {
                                     resetUndo = nil
@@ -516,7 +508,6 @@ private struct SimulatorRow: View {
     let row: PocketSimulatorRow
     let index: Int
     let edit: ((PocketSimulator) -> Void) -> Void
-    let classAverage: Double
     /// Non-nil in 目標反推, where a locked score stays as it is.
     var isLocked: Bool?
     var toggleLock: () -> Void = {}
@@ -591,7 +582,7 @@ private struct SimulatorRow: View {
                     .accessibilityLabel("\(row.name)計入平均")
                     .accessibilityIdentifier("simulator-include-\(index)")
                 }
-                if row.isIncluded, row.score < 59.95 || row.score < classAverage - 0.5 || row.isAdjusted {
+                if row.isIncluded, row.score < 59.95 || row.classAverageQuickPick != nil || row.isAdjusted {
                     let layout = typeSize.isAccessibilitySize
                         ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
                         : AnyLayout(HStackLayout(spacing: 8))
@@ -600,8 +591,7 @@ private struct SimulatorRow: View {
                             Button("補至 60") { edit { $0.setScore(name: row.name, value: 60) } }
                                 .accessibilityIdentifier("simulator-pass-\(index)")
                         }
-                        if row.score < classAverage - 0.5 {
-                            let rounded = Int(classAverage.rounded())
+                        if let rounded = row.classAverageQuickPick?.intValue {
                             Button("拉至班均 \(rounded)") { edit { $0.setScore(name: row.name, value: Double(rounded)) } }
                                 .accessibilityIdentifier("simulator-class-average-\(index)")
                         }
