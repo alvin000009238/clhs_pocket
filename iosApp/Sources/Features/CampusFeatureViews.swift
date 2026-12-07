@@ -146,6 +146,7 @@ private struct AnnouncementSplitView: View {
 struct AnnouncementListView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicType
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.announcementZoom) private var announcementZoom
     @Namespace private var unreadRotor
@@ -188,15 +189,18 @@ struct AnnouncementListView: View {
         let rows = rows(feed)
         ScrollViewReader { proxy in
             List {
+                if dynamicType.isAccessibilitySize {
+                    Color.clear.frame(height: 0)
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .accessibilityHidden(true)
+                        .id(Self.topId)
+                }
                 Group {
-                    Picker("顯示", selection: $filter) {
-                        Text("全部").tag(PocketAnnouncementFilter.all)
-                        Text(unread > 0 ? "未讀 \(unread)" : "未讀").tag(PocketAnnouncementFilter.unread)
-                        Text("收藏").tag(PocketAnnouncementFilter.bookmarked)
+                    if !dynamicType.isAccessibilitySize {
+                        filterPicker(unread: unread).id(Self.topId)
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("announcement-filter")
-                    .id(Self.topId)
 
                     statusChips(feed)
                     if let notice = feed.noticeMessage {
@@ -271,6 +275,15 @@ struct AnnouncementListView: View {
             }
         }
         .refreshable { await refresh(feed) }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if dynamicType.isAccessibilitySize {
+                filterPicker(unread: unread)
+                    .padding(.horizontal, rowInset)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity)
+                    .background(PocketColor.background)
+            }
+        }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜尋公告")
         .onChange(of: query) { _, text in feed.search(text) }
         .onChange(of: feed.searchQuery) { scrollToTop() }
@@ -317,6 +330,16 @@ struct AnnouncementListView: View {
             if self.feed == nil { self.feed = feed }
             await feed.start()
         }
+    }
+
+    private func filterPicker(unread: Int) -> some View {
+        Picker("顯示", selection: $filter) {
+            Text("全部").tag(PocketAnnouncementFilter.all)
+            Text(unread > 0 ? "未讀 \(unread)" : "未讀").tag(PocketAnnouncementFilter.unread)
+            Text("收藏").tag(PocketAnnouncementFilter.bookmarked)
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("announcement-filter")
     }
 
     private func refresh(_ feed: AnnouncementFeed) async {

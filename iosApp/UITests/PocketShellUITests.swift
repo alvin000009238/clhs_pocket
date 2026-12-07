@@ -986,6 +986,10 @@ final class PocketShellUITests: XCTestCase {
             XCTAssertFalse(filter.isHittable, "the phone pushes the detail")
             leaveAnnouncements()
             XCTAssertTrue(filter.waitForExistence(timeout: 5))
+            if isAccessibilityText {
+                XCTAssertTrue(filter.isHittable, "the filter stays available at the restored scroll position")
+            }
+            capture("announcements-returned")
             leaveAnnouncements()
         }
         let calendar = app.buttons["campus-行事曆"]
@@ -1155,12 +1159,23 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertFalse(suggestion.exists)
         capture("campus-search-all")
 
-        let sources = app.segmentedControls["campus-search-source"]
+        let isAccessibilityText = ProcessInfo.processInfo.environment["CONTENT_SIZE"]?.contains("Accessibility") == true
+        let sources = isAccessibilityText
+            ? app.buttons["campus-search-source"]
+            : app.segmentedControls["campus-search-source"]
         XCTAssertTrue(sources.exists)
-        sources.buttons["公告"].tap()
+        func selectSource(_ label: String) {
+            if isAccessibilityText {
+                sources.tap()
+                app.buttons[label].tap()
+            } else {
+                sources.buttons[label].tap()
+            }
+        }
+        selectSource("公告")
         XCTAssertTrue(app.staticTexts["學校公告"].exists)
         XCTAssertFalse(event.exists)
-        sources.buttons["行事曆"].tap()
+        selectSource("行事曆")
         XCTAssertTrue(event.exists)
         XCTAssertFalse(app.staticTexts["學校公告"].exists)
         capture("campus-search-calendar")
