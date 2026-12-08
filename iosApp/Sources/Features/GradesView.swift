@@ -226,6 +226,12 @@ struct GradesView: View {
 
     private func examPicker(report: PocketGradeReport, terms: [PocketGradeTerm]) -> some View {
         let adjacent = PocketGradeInsights.shared.adjacent(examValue: report.examValue)
+        let termValue = terms.first { $0.exams.contains { $0.value == report.examValue } }?.value
+        let parts = GradeModelsKt.parseYearTerm(value: termValue, defaultYear: "", defaultTerm: "")
+        let year = parts.first as String? ?? ""
+        let semester = parts.second as String? ?? ""
+        let half = semester == "1" ? "上" : semester == "2" ? "下" : semester
+        let termLabel = year.isEmpty ? report.termTitle : [year, half].filter { !$0.isEmpty }.joined(separator: "-")
         let menu = Menu {
             ForEach(terms, id: \.value) { term in
                 Section(term.text) {
@@ -245,11 +251,11 @@ struct GradesView: View {
             }
         } label: {
             HStack(spacing: 10) {
-                Text("\(report.termTitle) · \(report.examTitle)")
+                Text("\(termLabel) · \(report.examTitle)")
                     .font(PocketFont.cardTitle)
                     .foregroundStyle(PocketColor.onSurface)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                    .minimumScaleFactor(0.85)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.footnote.weight(.semibold))

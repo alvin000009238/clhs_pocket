@@ -172,6 +172,11 @@ final class PocketShellUITests: XCTestCase {
         let compactClock = app.staticTexts["home-compact-clock"]
         let home = app.scrollViews.firstMatch
         XCTAssertTrue(app.buttons["home-edit"].waitForExistence(timeout: 10))
+        let date = app.descendants(matching: .any)["home-greeting"].firstMatch
+        capture("layout-home-date")
+        XCTAssertTrue(date.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(date.label.contains("11 月 18 日"), date.label)
+        XCTAssertTrue(date.label.contains("星期三"), date.label)
         XCTAssertFalse(compactClock.exists)
         home.swipeUp()
         XCTAssertTrue(compactClock.waitForExistence(timeout: 5))
@@ -897,6 +902,10 @@ final class PocketShellUITests: XCTestCase {
         let strengthsTitle = app.staticTexts["各科相對表現"]
         if strengthsTitle.waitForExistence(timeout: 5) {
             reveal(strengthsTitle)
+            let strength = app.descendants(matching: .any).matching(
+                NSPredicate(format: "label BEGINSWITH %@", "選修數學甲 ")
+            ).firstMatch
+            XCTAssertTrue(strength.exists)
             capture("33a-analysis-strengths")
             for _ in 0..<4 where !card.isHittable { app.swipeDown() }
         }
@@ -948,11 +957,22 @@ final class PocketShellUITests: XCTestCase {
         tab("成績").tap()
         let picker = app.descendants(matching: .any)["exam-picker"].firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        let exam = picker.value as? String
+        XCTAssertTrue(exam?.contains("學年度") == true && exam?.contains("學期") == true, picker.debugDescription)
+        let previous = app.buttons["exam-previous"]
+        let next = app.buttons["exam-next"]
+        XCTAssertTrue(previous.exists && next.exists)
+        if ProcessInfo.processInfo.environment["CONTENT_SIZE"]?.contains("Accessibility") != true {
+            XCTAssertEqual(picker.frame.midY, previous.frame.midY, accuracy: 2)
+            XCTAssertEqual(picker.frame.midY, next.frame.midY, accuracy: 2)
+        }
         capture("28-grades")
         picker.tap()
         capture("28b-exam-picker")
         app.buttons["期末考"].firstMatch.tap()
         app.segmentedControls["grades-tab"].buttons["分析"].tap()
+        XCTAssertTrue(waitUntil { (picker.value as? String)?.hasSuffix("期末考") == true })
+        capture("layout-analysis-header")
         let comparison = app.buttons["grades-comparison"]
         reveal(comparison)
         comparison.tap()
@@ -1114,6 +1134,9 @@ final class PocketShellUITests: XCTestCase {
         tab("課表").tap()
         XCTAssertTrue(app.staticTexts["schedule-range"].waitForExistence(timeout: 10))
         let range = app.staticTexts["schedule-range"].label
+        let className = app.staticTexts["schedule-class"]
+        XCTAssertTrue(className.exists)
+        XCTAssertTrue(className.label.contains("高二 30 班"), className.label)
         capture("59-schedule-initial")
 
         // 單日: weekday chips with today chosen, one page per weekday. Accessibility text sizes start
@@ -1127,6 +1150,12 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(wednesday.waitForExistence(timeout: 5))
         XCTAssertTrue(wednesday.isSelected, "today is shown first")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '上課中'")).firstMatch.exists)
+        if ProcessInfo.processInfo.environment["CONTENT_SIZE"] == "UICTContentSizeCategoryAccessibilityXXXL",
+           UIDevice.current.userInterfaceIdiom == .phone {
+            let firstLesson = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "schedule-day-row-3-")).firstMatch
+            XCTAssertTrue(firstLesson.waitForExistence(timeout: 5))
+            XCTAssertLessThan(firstLesson.frame.minY, tab("課表").frame.minY, "the first lesson starts above the tab bar")
+        }
         capture("60-schedule-day")
         app.buttons["schedule-day-4"].tap()
         XCTAssertTrue(app.buttons["schedule-day-4"].wait(for: \.isSelected, toEqual: true, timeout: 5))

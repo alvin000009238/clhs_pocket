@@ -6,6 +6,7 @@ struct GradeInsightCards: View {
     let insight: PocketGradeInsight
     let examValue: String
     @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .subheadline) private var strengthNameWidth: CGFloat = 96
 
     var body: some View {
         VStack(spacing: PocketMetrics.cardSpacing) {
@@ -42,18 +43,16 @@ struct GradeInsightCards: View {
         let name = Text(bar.name)
             .font(.subheadline.weight(.medium))
             .foregroundStyle(PocketColor.onSurface)
-        // At accessibility sizes the name gets its own line so the bar and the score keep their width.
+            .lineLimit(1)
         if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 4) {
-                name.fixedSize(horizontal: false, vertical: true)
+                name
                 HStack(spacing: 10) { strengthBar(bar, peak: peak); strengthValue(bar) }
             }
         } else {
             HStack(spacing: 10) {
                 name
-                    .frame(width: 72, alignment: .leading)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
+                    .frame(width: strengthNameWidth, alignment: .leading)
                 strengthBar(bar, peak: peak)
                 strengthValue(bar)
             }

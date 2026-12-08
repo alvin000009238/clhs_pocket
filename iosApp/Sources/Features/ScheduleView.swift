@@ -893,17 +893,21 @@ struct ScheduleView: View {
 
     @ViewBuilder
     private func subtitle(_ schedule: PocketSchedule) -> some View {
-                Text(showsSemester ? "\(schedule.className) · 固定課表" : [schedule.className, schedule.termText].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.subheadline)
-                    .foregroundStyle(PocketColor.onSurfaceVariant)
-                if schedule.changeCount > 0 {
-                    PocketChip(
-                        text: "\(schedule.changeCount) 項異動",
-                        systemImage: "arrow.left.arrow.right",
-                        foreground: PocketColor.onTertiaryContainer,
-                        background: PocketColor.tertiaryContainer
-                    )
-                }
+        let detail = showsSemester ? "\(schedule.className) · 固定課表" : [schedule.className, schedule.termText].filter { !$0.isEmpty }.joined(separator: " · ")
+        Text(typeSize.isAccessibilitySize ? schedule.className : detail)
+            .font(.subheadline)
+            .foregroundStyle(PocketColor.onSurfaceVariant)
+            .lineLimit(typeSize.isAccessibilitySize ? 1 : nil)
+            .accessibilityLabel(detail)
+            .accessibilityIdentifier("schedule-class")
+        if schedule.changeCount > 0 {
+            PocketChip(
+                text: "\(schedule.changeCount) 項異動",
+                systemImage: "arrow.left.arrow.right",
+                foreground: PocketColor.onTertiaryContainer,
+                background: PocketColor.tertiaryContainer
+            )
+        }
     }
 }
 

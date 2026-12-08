@@ -1071,16 +1071,21 @@ private struct HomeDateHeader: View {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     time.fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: 0)
-                    date.fixedSize(horizontal: true, vertical: false)
+                    inlineDate.fixedSize(horizontal: true, vertical: false)
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     time
-                    date
+                    ViewThatFits(in: .horizontal) {
+                        inlineDate.fixedSize(horizontal: true, vertical: false)
+                        VStack(alignment: .leading, spacing: 2) { date; weekday }
+                    }
                 }
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
+            .font(.subheadline.weight(.medium))
+            .monospacedDigit()
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
         .overlay(alignment: .topTrailing) {
             if isRefreshing {
                 ProgressView()
@@ -1095,10 +1100,22 @@ private struct HomeDateHeader: View {
         HomeTime(clock: clock, font: PocketFont.display(42, relativeTo: .largeTitle))
     }
 
+    private var inlineDate: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) { date; weekday }
+    }
+
     private var date: some View {
-        Text("\(clock.month) 月 \(clock.day) 日 星期\(HomeClock.weekday(clock))")
-            .font(.subheadline.weight(.medium))
-            .monospacedDigit()
+        datePart("\(clock.month) 月 \(clock.day) 日")
+    }
+
+    private var weekday: some View {
+        datePart("星期\(HomeClock.weekday(clock))")
+    }
+
+    private func datePart(_ value: String) -> some View {
+        Text(value)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
             .foregroundStyle(PocketColor.onSurfaceVariant)
     }
 }
