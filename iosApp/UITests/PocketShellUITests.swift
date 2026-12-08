@@ -868,8 +868,19 @@ final class PocketShellUITests: XCTestCase {
         add.tap()
         XCUIDevice.shared.system.open(URL(string: "clhspocket://schedule")!)
         XCTAssertTrue(done.waitForNonExistence(timeout: 5), "the link keeps the draft and uncovers 課表")
-        app.buttons["personal-button"].firstMatch.tap()
-        app.buttons["sign-out"].tap()
+        let personal = app.buttons["personal-button"].firstMatch
+        let scheduleMenu = app.buttons["schedule-menu"]
+        XCTAssertTrue(waitUntil(timeout: 5) { scheduleMenu.isHittable && personal.isHittable },
+                      "the Schedule toolbar must be ready before opening Personal")
+        personal.tap()
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = "after-personal-tap"
+        screenshot.lifetime = .keepAlways
+        self.add(screenshot)
+        print("After Personal tap:\n\(app.debugDescription)")
+        let signOut = app.buttons["sign-out"]
+        XCTAssertTrue(signOut.waitForExistence(timeout: 5), "one tap should open the Personal sheet")
+        signOut.tap()
         app.buttons["sign-out-confirm"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["訪客模式"].waitForExistence(timeout: 5))
         let closePersonal = app.navigationBars["個人"].buttons["完成"]
