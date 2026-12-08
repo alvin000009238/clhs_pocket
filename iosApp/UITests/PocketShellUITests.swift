@@ -2040,8 +2040,18 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["data-delete-confirm"].firstMatch.tap()
         // Clearing Spotlight, reminders and Live Activities can take several seconds on a cold simulator.
         let deleted = app.staticTexts["data-message"]
-        for _ in 0..<6 where !deleted.exists { app.swipeDown(velocity: .slow) }
-        XCTAssertTrue(deleted.waitForExistence(timeout: 30))
+        let dataForm = app.collectionViews.firstMatch
+        for _ in 0..<6 where !deleted.exists {
+            guard dataForm.exists else { break }
+            let progress = app.descendants(matching: .any)["data-deleting"].firstMatch
+            if progress.exists {
+                XCTAssertTrue(progress.waitForNonExistence(timeout: 30),
+                              "Delete-all did not leave its in-progress state")
+            }
+            if !deleted.exists { dataForm.swipeDown(velocity: .slow) }
+        }
+        XCTAssertTrue(deleted.waitForExistence(timeout: 30),
+                      "Delete-all result not found; data screen present: \(app.navigationBars["資料管理"].exists), confirmation still visible: \(app.buttons["data-delete-confirm"].firstMatch.exists)")
         XCTAssertEqual(deleted.label, "已刪除資料並登出。", deleted.value as? String ?? "")
         app.navigationBars.buttons.firstMatch.tap()
         for _ in 0..<3 where !app.staticTexts["訪客模式"].exists { app.swipeDown() }
