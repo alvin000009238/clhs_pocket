@@ -3,6 +3,14 @@ import Accessibility
 @preconcurrency import PocketShared
 import SwiftUI
 
+extension PocketGradeReport {
+    var compactTermTitle: String {
+        let pattern = /\s*([0-9]+)\s*學年度\s*第\s*([12])\s*學期\s*/
+        guard let match = termTitle.wholeMatch(of: pattern) else { return termTitle }
+        return "\(match.1)-\(match.2 == "1" ? "上" : "下")"
+    }
+}
+
 struct GradesView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -226,12 +234,6 @@ struct GradesView: View {
 
     private func examPicker(report: PocketGradeReport, terms: [PocketGradeTerm]) -> some View {
         let adjacent = PocketGradeInsights.shared.adjacent(examValue: report.examValue)
-        let termValue = terms.first { $0.exams.contains { $0.value == report.examValue } }?.value
-        let parts = GradeModelsKt.parseYearTerm(value: termValue, defaultYear: "", defaultTerm: "")
-        let year = parts.first as String? ?? ""
-        let semester = parts.second as String? ?? ""
-        let half = semester == "1" ? "上" : semester == "2" ? "下" : semester
-        let termLabel = year.isEmpty ? report.termTitle : [year, half].filter { !$0.isEmpty }.joined(separator: "-")
         let menu = Menu {
             ForEach(terms, id: \.value) { term in
                 Section(term.text) {
@@ -251,7 +253,7 @@ struct GradesView: View {
             }
         } label: {
             HStack(spacing: 10) {
-                Text("\(termLabel) · \(report.examTitle)")
+                Text("\(report.compactTermTitle) · \(report.examTitle)")
                     .font(PocketFont.cardTitle)
                     .foregroundStyle(PocketColor.onSurface)
                     .lineLimit(1)

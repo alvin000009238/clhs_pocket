@@ -959,6 +959,7 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(picker.waitForExistence(timeout: 10))
         let exam = picker.value as? String
         XCTAssertTrue(exam?.contains("學年度") == true && exam?.contains("學期") == true, picker.debugDescription)
+        XCTAssertEqual(exam, "115 學年度 第 1 學期 期末考")
         let previous = app.buttons["exam-previous"]
         let next = app.buttons["exam-next"]
         XCTAssertTrue(previous.exists && next.exists)
@@ -969,6 +970,35 @@ final class PocketShellUITests: XCTestCase {
         capture("28-grades")
         picker.tap()
         capture("28b-exam-picker")
+        let finals = app.buttons.matching(NSPredicate(format: "label == %@", "期末考"))
+        // The native menu only exposes on-screen entries at accessibility sizes.
+        let olderFinal = finals.matching(NSPredicate(format: "isSelected == false")).firstMatch
+        if !olderFinal.exists {
+            let currentFinal = finals.matching(NSPredicate(format: "isSelected == true")).firstMatch
+            XCTAssertTrue(currentFinal.exists)
+            let row = currentFinal.frame
+            let bounds = app.frame
+            let start = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: row.midX - bounds.minX, dy: row.midY - bounds.minY))
+            let end = start.withOffset(CGVector(dx: 0, dy: -180))
+            for _ in 0..<3 where !olderFinal.exists {
+                start.press(forDuration: 0.05, thenDragTo: end)
+            }
+        }
+        XCTAssertTrue(olderFinal.waitForExistence(timeout: 5))
+        capture("28b-exam-picker-previous-term")
+        olderFinal.tap()
+        XCTAssertTrue(waitUntil { (picker.value as? String) == "114 學年度 第 2 學期 期末考" })
+        capture("28c-grades-previous-term")
+        XCTAssertEqual(previous.value as? String, "114 學年度 第 2 學期 · 第二次段考")
+        XCTAssertEqual(next.value as? String, "115 學年度 第 1 學期 · 第一次段考")
+        previous.tap()
+        XCTAssertTrue(waitUntil { (picker.value as? String) == "114 學年度 第 2 學期 第二次段考" })
+        next.tap()
+        XCTAssertTrue(waitUntil { (picker.value as? String) == "114 學年度 第 2 學期 期末考" })
+        next.tap()
+        XCTAssertTrue(waitUntil { (picker.value as? String) == "115 學年度 第 1 學期 第一次段考" })
+        picker.tap()
         app.buttons["期末考"].firstMatch.tap()
         app.segmentedControls["grades-tab"].buttons["分析"].tap()
         XCTAssertTrue(waitUntil { (picker.value as? String)?.hasSuffix("期末考") == true })
