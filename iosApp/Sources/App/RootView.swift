@@ -4,6 +4,7 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var personalPresented = false
 
     var body: some View {
         ZStack {
@@ -17,6 +18,15 @@ struct RootView: View {
             }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.hasCompletedOnboarding)
+        .sheet(isPresented: Binding(get: { model.showingPersonal }, set: { model.showingPersonal = $0 }), onDismiss: {
+            personalPresented = false
+        }) {
+            PersonalView()
+                .onAppear { personalPresented = true }
+                #if DEBUG
+                .overlay(alignment: .bottomTrailing) { deleteAllDiagnostics }
+                #endif
+        }
         .sheet(isPresented: Binding(get: { model.showingLogin }, set: { model.showingLogin = $0 })) {
             LoginView()
         }
@@ -31,11 +41,25 @@ struct RootView: View {
             // A week rollover that came due behind the lock.
             model.refreshClock()
         }
-        .alert("帳號資料", isPresented: Binding(get: { model.accountError != nil }, set: { if !$0 { model.accountError = nil } })) {
+        .alert("帳號資料", isPresented: Binding(get: { model.presentsAccountError }, set: { if !$0 { model.accountError = nil } })) {
             Button("好") { model.accountError = nil }
         } message: {
             Text(model.accountError ?? "")
         }
+        .alert(model.deleteAllFeedback?.message ?? "", isPresented: Binding(
+            get: { model.deleteAllFeedback != nil && !personalPresented && !model.showingPersonal },
+            set: { if !$0 { model.deleteAllFeedback = nil } }
+        )) {
+            Button("好") { model.deleteAllFeedback = nil }
+        } message: {
+            if let detail = model.deleteAllFeedback?.detail { Text(detail) }
+            #if DEBUG
+            if PocketLaunch.showsDeleteAllDiagnostics { deleteAllDiagnostics }
+            #endif
+        }
+        #if DEBUG
+        .overlay(alignment: .bottomTrailing) { deleteAllDiagnostics }
+        #endif
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             while !Task.isCancelled {
@@ -44,6 +68,18 @@ struct RootView: View {
             }
         }
     }
+
+    #if DEBUG
+    @ViewBuilder
+    private var deleteAllDiagnostics: some View {
+        if PocketLaunch.showsDeleteAllDiagnostics, !model.deleteAllDiagnostics.isEmpty {
+            Text(model.deleteAllDiagnostics)
+                .font(.caption2)
+                .accessibilityIdentifier("delete-all-diagnostics")
+                .allowsHitTesting(false)
+        }
+    }
+    #endif
 }
 
 /// Four top-level destinations, each owning an independent navigation stack.
@@ -79,9 +115,6 @@ struct PocketShell: View {
         .tabViewStyle(.sidebarAdaptable)
         .environment(\.announcementZoom, announcementZoom)
         .modifier(TabBarMinimizeOnScroll())
-        .sheet(isPresented: $model.showingPersonal) {
-            PersonalView()
-        }
     }
 
     @ViewBuilder

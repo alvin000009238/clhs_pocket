@@ -19,6 +19,15 @@ final class DataCleanupDiagnostics {
     }
 }
 
+struct DeleteAllFeedback {
+    let succeeded: Bool
+    let detail: String?
+
+    var message: String {
+        succeeded ? "已刪除資料並登出。" : "部分資料未能刪除，請再試一次。"
+    }
+}
+
 enum PocketTab: String, CaseIterable, Hashable {
     case home, schedule, grades, campus
 
@@ -1289,23 +1298,51 @@ final class AppModel {
     private(set) var deleteAllDiagnostics = ""
     #endif
 
+    private(set) var isDeletingFromSettings = false
+    var deleteAllFeedback: DeleteAllFeedback?
+    var presentsAccountError: Bool { accountError != nil && !isDeletingFromSettings }
+
+    func deleteAllDataFromSettings() async {
+        guard !isDeletingFromSettings else { return }
+        isDeletingFromSettings = true
+        let succeeded = await deleteAllData()
+        deleteAllFeedback = DeleteAllFeedback(succeeded: succeeded, detail: succeeded ? nil : accountError)
+        accountError = nil
+        showingPersonal = false
+        isDeletingFromSettings = false
+    }
+
     /// Signs out and restores every device-local preference to its default.
     /// Returns false when part of the stored data could not be removed; the failure is also
     /// surfaced through `accountError`. Preferences and scheduled alerts are reset either way.
     @discardableResult
     func deleteAllData() async -> Bool {
-        guard !cleanupInProgress else { return false }
+        guard !cleanupInProgress else {
+            #if DEBUG
+            updateDeleteAllDiagnostics("blocked: cleanup in progress")
+            #endif
+            return false
+        }
         cleanupInProgress = true
         defer { cleanupInProgress = false }
         #if DEBUG
+        updateDeleteAllDiagnostics("in progress")
         let diagnostics = DataCleanupDiagnostics()
         let succeeded = await DataCleanupDiagnostics.$current.withValue(diagnostics) { await performDeleteAllData() }
-        deleteAllDiagnostics = diagnostics.failures.joined(separator: "; ")
+        updateDeleteAllDiagnostics(([succeeded ? "succeeded" : "failed"] + diagnostics.failures).joined(separator: "; "))
         return succeeded
         #else
         return await performDeleteAllData()
         #endif
     }
+
+    #if DEBUG
+    private func updateDeleteAllDiagnostics(_ status: String) {
+        guard PocketLaunch.showsDeleteAllDiagnostics else { return }
+        deleteAllDiagnostics = status
+        Logger(subsystem: "com.clhs.pocket.ios", category: "DataCleanup").notice("Delete all: \(status, privacy: .public)")
+    }
+    #endif
 
     private func performDeleteAllData() async -> Bool {
         markCleanupPending("deleteAll")

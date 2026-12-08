@@ -505,13 +505,12 @@ struct DataSettingsView: View {
     @State private var backupProgress: String?
     @State private var showingBackupScope = false
     @State private var confirmingDelete = false
-    @State private var deleting = false
     @State private var confirmingClearEvents = false
     @State private var message: String?
     @State private var pendingImport: PendingImport?
     @State private var settingsDamaged = false
 
-    private var busy: Bool { backupProgress != nil || deleting }
+    private var busy: Bool { backupProgress != nil || model.isDeletingFromSettings }
 
     static func requiresSettingsReset(_ error: PocketError) -> Bool {
         error.kind == .storage && error.message == "設定檔已損壞，請重設設定後再試一次"
@@ -582,9 +581,6 @@ struct DataSettingsView: View {
             if let shown = message {
                 Section {
                     Text(shown).font(.subheadline).accessibilityIdentifier("data-message")
-                        #if DEBUG
-                        .accessibilityValue(model.deleteAllDiagnostics)
-                        #endif
                     if settingsDamaged {
                         Button("重設設定", systemImage: "arrow.counterclockwise", role: .destructive) {
                             backupProgress = "正在重設設定…"
@@ -625,7 +621,7 @@ struct DataSettingsView: View {
                     }
             }
             Section {
-                if deleting {
+                if model.isDeletingFromSettings {
                     HStack(spacing: 10) {
                         ProgressView()
                         Text("正在刪除資料…").foregroundStyle(.secondary)
@@ -638,14 +634,9 @@ struct DataSettingsView: View {
                     .accessibilityIdentifier("data-delete")
                 .confirmationDialog("刪除這台裝置上的所有資料？", isPresented: $confirmingDelete, titleVisibility: .visible) {
                     Button("刪除資料", role: .destructive) {
-                        deleting = true
                         settingsDamaged = false
                         message = nil
-                        Task {
-                            message = await model.deleteAllData()
-                                ? "已刪除資料並登出。" : "部分資料未能刪除，請再試一次。"
-                            deleting = false
-                        }
+                        Task { await model.deleteAllDataFromSettings() }
                     }
                     .accessibilityIdentifier("data-delete-confirm")
                     Button("取消", role: .cancel) {}

@@ -20,6 +20,7 @@ enum PocketLaunch {
     private static var defaults: UserDefaults { .standard }
     /// `-resetLocalState YES`: start from a clean install.
     static var resetsLocalState: Bool { defaults.bool(forKey: "resetLocalState") }
+    static var showsDeleteAllDiagnostics: Bool { usesDemoData && defaults.bool(forKey: "deleteAllDiagnostics") }
     /// Demo personal calendar events for screenshots and UI tests.
     static var demoPersonalEvents: Bool { usesDemoData && defaults.bool(forKey: "demoPersonalEvents") }
     static var demoHomeSchedule: String? { usesDemoData ? defaults.string(forKey: "demoHomeSchedule") : nil }

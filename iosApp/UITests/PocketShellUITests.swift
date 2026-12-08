@@ -1897,7 +1897,7 @@ final class PocketShellUITests: XCTestCase {
     }
 
     func testSettingsScreensAndDeleteData() {
-        launch(onboarded: true, session: "demo")
+        launch(onboarded: true, session: "demo", extra: ["-deleteAllDiagnostics", "YES"])
         XCTAssertTrue(app.buttons["personal-button"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["personal-button"].firstMatch.tap()
         let notifications = app.buttons["settings-通知"]
@@ -2035,25 +2035,26 @@ final class PocketShellUITests: XCTestCase {
         let delete = app.buttons["data-delete"]
         reveal(delete)
         delete.tap()
-        XCTAssertTrue(app.buttons["data-delete-confirm"].firstMatch.waitForExistence(timeout: 5))
-        capture("68-settings-delete-confirm")
-        app.buttons["data-delete-confirm"].firstMatch.tap()
-        // Clearing Spotlight, reminders and Live Activities can take several seconds on a cold simulator.
-        let deleted = app.staticTexts["data-message"]
-        let dataForm = app.collectionViews.firstMatch
-        for _ in 0..<6 where !deleted.exists {
-            guard dataForm.exists else { break }
-            let progress = app.descendants(matching: .any)["data-deleting"].firstMatch
-            if progress.exists {
-                XCTAssertTrue(progress.waitForNonExistence(timeout: 30),
-                              "Delete-all did not leave its in-progress state")
-            }
-            if !deleted.exists { dataForm.swipeDown(velocity: .slow) }
+        let confirm = app.buttons["data-delete-confirm"].firstMatch
+        guard confirm.waitForExistence(timeout: 5) else {
+            captureDeleteAllFailure()
+            return XCTFail("Delete-all confirmation did not appear")
         }
-        XCTAssertTrue(deleted.waitForExistence(timeout: 30),
-                      "Delete-all result not found; data screen present: \(app.navigationBars["資料管理"].exists), confirmation still visible: \(app.buttons["data-delete-confirm"].firstMatch.exists)")
-        XCTAssertEqual(deleted.label, "已刪除資料並登出。", deleted.value as? String ?? "")
-        app.navigationBars.buttons.firstMatch.tap()
+        capture("68-settings-delete-confirm")
+        confirm.tap()
+        // Clearing Spotlight, reminders and Live Activities can take several seconds on a cold simulator.
+        let result = app.alerts.firstMatch
+        guard result.waitForExistence(timeout: 30) else {
+            captureDeleteAllFailure()
+            return XCTFail("Delete-all result alert did not appear")
+        }
+        let title = result.staticTexts.firstMatch.label
+        if title != "已刪除資料並登出。" { captureDeleteAllFailure() }
+        XCTAssertEqual(title, "已刪除資料並登出。")
+        result.buttons["好"].tap()
+        let personal = app.buttons["personal-button"].firstMatch
+        XCTAssertTrue(personal.waitForExistence(timeout: 10))
+        personal.tap()
         for _ in 0..<3 where !app.staticTexts["訪客模式"].exists { app.swipeDown() }
         XCTAssertTrue(app.staticTexts["訪客模式"].waitForExistence(timeout: 5))
         capture("68b-personal-guest")
@@ -2066,6 +2067,13 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["login-submit"].tap()
         XCTAssertTrue(app.staticTexts["示範帳號 DEMO-000"].waitForExistence(timeout: 5))
         capture("69-personal-signed-in-again")
+    }
+
+    private func captureDeleteAllFailure() {
+        capture("68-delete-all-failure")
+        let diagnostics = app.staticTexts["delete-all-diagnostics"].firstMatch
+        print("Delete-all diagnostics: \(diagnostics.exists ? diagnostics.label : "not accessible")")
+        print(app.debugDescription)
     }
 
     func testAppLockRowAtLargestAccessibilityTextSize() {

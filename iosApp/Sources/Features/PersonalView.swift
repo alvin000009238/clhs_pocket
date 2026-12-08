@@ -118,7 +118,7 @@ struct PersonalView: View {
         }
         .sensoryFeedback(.selection, trigger: showingLogin) { _, shown in shown }
         // The root view's alert cannot show over this sheet, so a failed sign-out cleanup is shown here.
-        .alert("帳號資料", isPresented: Binding(get: { model.accountError != nil }, set: { if !$0 { model.accountError = nil } })) {
+        .alert("帳號資料", isPresented: Binding(get: { model.presentsAccountError }, set: { if !$0 { model.accountError = nil } })) {
             Button("好") { model.accountError = nil }
         } message: {
             Text(model.accountError ?? "")
