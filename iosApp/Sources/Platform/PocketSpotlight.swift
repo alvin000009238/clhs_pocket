@@ -95,6 +95,13 @@ enum PocketSpotlight {
 
 @MainActor
 final class SpotlightMutations {
+    enum ClearTimeout: Int, CustomNSError {
+        case waitingForEarlierMutations = 1
+        case waitingForDeletionConfirmation = 2
+
+        var errorCode: Int { rawValue }
+    }
+
     private var generation = 0
     private var tail: Task<Void, Never>?
     private var clearsInProgress = 0
@@ -110,13 +117,15 @@ final class SpotlightMutations {
         }
     }
 
-    func clear(_ work: @escaping @MainActor () async throws -> Void) async throws {
+    func clear(timeout: Duration = .seconds(20), _ work: @escaping @MainActor () async throws -> Void) async throws {
         generation += 1
         clearsInProgress += 1
         let previous = tail
+        var deletionStarted = false
         let task = Task {
             defer { clearsInProgress -= 1 }
             await previous?.value
+            deletionStarted = true
             try await work()
         }
         tail = Task { _ = await task.result }
@@ -126,8 +135,10 @@ final class SpotlightMutations {
             signal.finish()
         }
         let deadline = Task {
-            do { try await Task.sleep(for: .seconds(5)) } catch { return }
-            signal.yield(.failure(CocoaError(.fileWriteUnknown)))
+            do { try await Task.sleep(for: timeout) } catch { return }
+            signal.yield(.failure(deletionStarted
+                ? ClearTimeout.waitingForDeletionConfirmation
+                : ClearTimeout.waitingForEarlierMutations))
             signal.finish()
         }
         defer { deadline.cancel() }

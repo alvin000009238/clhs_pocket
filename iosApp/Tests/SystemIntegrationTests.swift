@@ -114,6 +114,30 @@ final class SystemIntegrationTests: XCTestCase {
         XCTAssertTrue(deleted)
     }
 
+    func testSpotlightClearTimeoutDoesNotAcknowledgeQueuedDeletion() async throws {
+        let mutations = SpotlightMutations()
+        let starting = expectation(description: "replacement started")
+        var release: CheckedContinuation<Void, Never>?
+        mutations.replace { _ in
+            await withCheckedContinuation {
+                release = $0
+                starting.fulfill()
+            }
+        }
+        await fulfillment(of: [starting], timeout: 2)
+        var deleted = false
+        do {
+            try await mutations.clear(timeout: .zero) { deleted = true }
+            XCTFail("The queued deletion was not confirmed")
+        } catch {
+            XCTAssertEqual(error as? SpotlightMutations.ClearTimeout, .waitingForEarlierMutations)
+        }
+        XCTAssertFalse(deleted)
+        release?.resume()
+        try await mutations.clear {}
+        XCTAssertTrue(deleted, "A retry still waits for the timed-out mutation")
+    }
+
     func testNextLessonAnswersFromTheSnapshot() {
         let now = Date()
         let glance = ScheduleSnapshot.sample(now: now).glance(at: now)

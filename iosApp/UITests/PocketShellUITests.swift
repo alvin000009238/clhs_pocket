@@ -2044,7 +2044,7 @@ final class PocketShellUITests: XCTestCase {
         confirm.tap()
         // Clearing Spotlight, reminders and Live Activities can take several seconds on a cold simulator.
         let result = app.alerts.firstMatch
-        guard result.waitForExistence(timeout: 30) else {
+        guard result.waitForExistence(timeout: 45) else {
             captureDeleteAllFailure()
             return XCTFail("Delete-all result alert did not appear")
         }
