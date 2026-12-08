@@ -34,12 +34,18 @@ final class PrivacyShield {
     @Observable
     final class State {
         var showsCover = false
+        #if DEBUG
+        var diagnostics = ""
+        #endif
     }
 
     private let lock: AppLockController
     private let state = State()
     private var window: UIWindow?
     private weak var scene: UIWindowScene?
+    #if DEBUG
+    var observedScenePhase: ScenePhase?
+    #endif
     private let resignObserver: ResignObservation
     /// Cover personal content in the app switcher even when the app lock is off.
     var coversWhenInactive = true
@@ -99,6 +105,13 @@ final class PrivacyShield {
     private func apply() {
         guard let window else { return }
         let shielding = isShielding
+        #if DEBUG
+        if PocketLaunch.showsPrivacyDiagnostics {
+            let phase = observedScenePhase.map { String(describing: $0) } ?? "unknown"
+            let activation = scene?.activationState.rawValue ?? -1
+            state.diagnostics = "SwiftUI scenePhase=\(phase), UIKit activationState=\(activation), locked=\(lock.isLocked)"
+        }
+        #endif
         window.isHidden = !shielding
         // The keyboard has its own window above this one; dismiss it so it cannot type into
         // or reveal a field under the shield.
@@ -121,7 +134,17 @@ private struct ShieldView: View {
                 LockScreenView(lock: lock)
             }
             if state.showsCover {
+                #if DEBUG
+                if PocketLaunch.showsPrivacyDiagnostics {
+                    PrivacyCoverView()
+                        .accessibilityIdentifier("privacy-cover")
+                        .accessibilityValue(state.diagnostics)
+                } else {
+                    PrivacyCoverView()
+                }
+                #else
                 PrivacyCoverView()
+                #endif
             }
         }
         .tint(PocketColor.primary)
@@ -177,6 +200,9 @@ private struct PrivacyProtection: ViewModifier {
         content
             .background { SceneReader { shield.attach(to: $0) }.accessibilityHidden(true) }
             .onChange(of: scenePhase, initial: true) { _, phase in
+                #if DEBUG
+                if PocketLaunch.showsPrivacyDiagnostics { shield.observedScenePhase = phase }
+                #endif
                 lock.scenePhaseChanged(to: phase)
                 shield.update(showsCover: showsCover, colorScheme: colorScheme)
                 if phase == .active {

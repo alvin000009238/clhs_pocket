@@ -22,6 +22,7 @@ final class PocketShellUITests: XCTestCase {
             "-demoClock", "2026-11-18T10:35",
             "-dataMode", dataMode,
             "-lockAuth", lockAuth,
+            "-privacyDiagnostics", "YES",
             // A Live Activity outlives the app and makes the system relaunch it, which races the
             // unit-test host that the same scheme starts afterwards.
             "-platform.liveActivity", "NO",
@@ -714,7 +715,11 @@ final class PocketShellUITests: XCTestCase {
                 break
             }
         }
-        XCTAssertTrue(app.alerts.staticTexts["已儲存到照片。"].waitForExistence(timeout: 10))
+        guard app.alerts.staticTexts["已儲存到照片。"].waitForExistence(timeout: 10) else {
+            printPrivacyFailure()
+            capture("44-schedule-save-failed")
+            return XCTFail("The Photos save confirmation did not appear")
+        }
         capture("44-schedule-saved-to-photos")
         app.alerts.buttons["好"].tap()
         menu.tap()
@@ -1898,7 +1903,10 @@ final class PocketShellUITests: XCTestCase {
 
     func testSettingsScreensAndDeleteData() {
         launch(onboarded: true, session: "demo", extra: ["-deleteAllDiagnostics", "YES"])
-        XCTAssertTrue(app.buttons["personal-button"].firstMatch.waitForExistence(timeout: 10))
+        guard app.buttons["personal-button"].firstMatch.waitForExistence(timeout: 10) else {
+            printPrivacyFailure()
+            return XCTFail("The Personal button did not appear before opening Data Settings")
+        }
         app.buttons["personal-button"].firstMatch.tap()
         let notifications = app.buttons["settings-通知"]
         XCTAssertTrue(notifications.waitForExistence(timeout: 5))
@@ -2333,7 +2341,7 @@ final class PocketShellUITests: XCTestCase {
             let buttons = app.buttons.matching(NSPredicate(format: "label == %@", title))
             let cell = app.cells.matching(NSPredicate(format: "label == %@", title)).firstMatch
             var tabItem: XCUIElement?
-            XCTAssertTrue(waitUntil(timeout: 10) {
+            let foundTab = waitUntil(timeout: 10) {
                 if let button = buttons.allElementsBoundByIndex.first(where: {
                     $0.frame.midY < self.app.windows.firstMatch.frame.minY + 100 && $0.isHittable
                 }) {
@@ -2345,7 +2353,9 @@ final class PocketShellUITests: XCTestCase {
                     return true
                 }
                 return false
-            }, app.debugDescription)
+            }
+            if !foundTab { printPrivacyFailure() }
+            XCTAssertTrue(foundTab, app.debugDescription)
             return tabItem ?? buttons.firstMatch
         }
         let button = app.tabBars.buttons[title]
@@ -2356,6 +2366,13 @@ final class PocketShellUITests: XCTestCase {
             if collapsed.exists { collapsed.tap() } else { app.swipeDown() }
         }
         return button
+    }
+
+    private func printPrivacyFailure() {
+        let cover = app.descendants(matching: .any)["privacy-cover"].firstMatch
+        print("App state: \(app.state); privacy cover: \(cover.exists ? cover.value as? String ?? "value unavailable" : "not accessible")")
+        print(XCUIApplication(bundleIdentifier: "com.apple.springboard").debugDescription)
+        print(app.debugDescription)
     }
 
     func testAppLockCoversTheAppUntilUnlocked() {
