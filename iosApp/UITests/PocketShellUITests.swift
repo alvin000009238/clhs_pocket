@@ -2059,6 +2059,7 @@ final class PocketShellUITests: XCTestCase {
         let title = result.staticTexts.firstMatch.label
         if title != "已刪除資料並登出。" { captureDeleteAllFailure() }
         XCTAssertEqual(title, "已刪除資料並登出。")
+        capture("68a-delete-all-result")
         result.buttons["好"].tap()
         let personal = app.buttons["personal-button"].firstMatch
         XCTAssertTrue(personal.waitForExistence(timeout: 10))

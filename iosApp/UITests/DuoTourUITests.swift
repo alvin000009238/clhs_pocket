@@ -135,10 +135,17 @@ final class DuoTourUITests: XCTestCase {
         rotate(other); capture("35b-editor-rotated")
         XCTAssertEqual(app.textFields.firstMatch.value as? String, "旋轉測試", "editor text survives rotation")
         rotate(orientation)
-        app.buttons["取消"].firstMatch.tap()
+        app.buttons["editor-cancel"].tap()
         if app.buttons["editor-discard"].waitForExistence(timeout: 2) { app.buttons["editor-discard"].firstMatch.tap() }
-        sleep(1); backToRoot()
-        tap(app.buttons["campus-出缺勤"], "出缺勤"); capture("36-attendance"); backToRoot()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 10), "the calendar editor closes after discarding")
+        let calendarBack = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.backButton != nil
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [calendarBack], timeout: 5), .completed, "the calendar back button returns")
+        backToRoot()
+        tap(app.buttons["campus-出缺勤"], "出缺勤")
+        XCTAssertTrue(app.buttons["records-semester"].waitForExistence(timeout: 5))
+        capture("36-attendance"); backToRoot()
 
         tap(app.buttons["personal-button"].firstMatch, "personal"); capture("40-personal")
         rotate(other); capture("40b-personal-rotated"); rotate(orientation)
