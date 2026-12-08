@@ -32,8 +32,9 @@ final class URLSessionTransportTests: XCTestCase {
         format.locale = Locale(identifier: "en_US_POSIX")
         format.timeZone = TimeZone(identifier: "GMT")
         format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
-        let one = format.string(from: Date(timeIntervalSinceNow: 86_400))
-        let two = format.string(from: Date(timeIntervalSinceNow: 2 * 86_400))
+        let now = Date()
+        let one = format.string(from: now.addingTimeInterval(86_400))
+        let two = format.string(from: now.addingTimeInterval(2 * 86_400))
         StubURLProtocol.install { _ in
             StubURLProtocol.text("", headers: [
                 ("Set-Cookie", "first=1; Path=/; Expires=\(one); Secure"),

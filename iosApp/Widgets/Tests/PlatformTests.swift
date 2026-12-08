@@ -794,6 +794,47 @@ final class PlatformTests: XCTestCase {
         XCTAssertFalse(coordinator.notifications.capabilities.isValid(token), "the capability is single-use")
     }
 
+    func testLockedLaunchKeepsAnIncomingLinkDuringPlatformCleanup() async throws {
+        let suite = "locked-link-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let coordinator = PocketPlatformCoordinator(
+            defaults: defaults, settings: PlatformSettings(defaults: defaults), notifications: center(FakeScheduler()),
+            backgroundScheduler: BackgroundRefreshScheduler(hasPendingRequest: { false }, submit: { _ in }, cancel: {})
+        )
+        coordinator.store = ScheduleSnapshotStore(directory: directory)
+        var locked = true
+        coordinator.isLocked = { locked }
+        var opened: [PocketDeepLink] = []
+        coordinator.openLink = { opened.append($0) }
+        let exam = PocketDeepLink.exam("113_2_E1")
+        var didClearIndex = false
+        coordinator.removeSearchIndex = {
+            didClearIndex = true
+            coordinator.handle(url: exam.url)
+        }
+
+        await coordinator.refresh()
+        XCTAssertTrue(didClearIndex, "A cold locked launch clears old platform data before a session is restored")
+        XCTAssertTrue(opened.isEmpty, "The link is not dispatched behind the lock")
+        locked = false
+        coordinator.flushPendingLink()
+        XCTAssertEqual(opened, [exam])
+
+        locked = true
+        coordinator.removeSearchIndex = {}
+        coordinator.handle(url: PocketDeepLink.exam("113_2_E2").url)
+        try await coordinator.endSessionAndClear()
+        locked = false
+        coordinator.flushPendingLink()
+        XCTAssertEqual(opened, [exam], "An actual session revocation discards old navigation")
+    }
+
     func testPauseActionNeedsALiveCapabilityAndSession() async throws {
         let coordinator = PocketPlatformCoordinator.shared
         let center = coordinator.notifications

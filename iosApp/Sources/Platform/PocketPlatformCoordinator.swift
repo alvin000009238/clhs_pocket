@@ -152,6 +152,7 @@ final class PocketPlatformCoordinator: NSObject {
             sessionGeneration += 1
             let epoch = sessionGeneration
             if isSignedIn {
+                discardPendingNavigation()
                 cleanupPending = true
                 publishSurfacePrivacy()
                 let cleaned: Bool = await serialized {
@@ -417,9 +418,7 @@ final class PocketPlatformCoordinator: NSObject {
         do { try await removeSearchIndex() } catch { recordFailure("搜尋索引", error) }
         await notifications.removeEverything()
         await LessonActivityController.endAll()
-        pendingLink = nil
         scheduleBackgroundRefresh()
-        personalEventPrefill = nil
         guard failures.isEmpty else {
             throw PocketError(kind: .cleanupIncomplete, message: "未能清除：" + failures.joined(separator: "、"))
         }
@@ -431,6 +430,7 @@ final class PocketPlatformCoordinator: NSObject {
     /// background refresh is requested and no baseline is written back after the cleanup.
     func endSessionAndClear(deleteAll: Bool = true) async throws {
         sessionGeneration += 1
+        discardPendingNavigation()
         isSignedIn = false
         defaults.removeObject(forKey: Self.authorizationKey)
         cleanupPending = true
@@ -517,6 +517,11 @@ final class PocketPlatformCoordinator: NSObject {
 
     /// Siri's 新增個人行程 with what was said, taken by the editor 行事曆 opens.
     private var personalEventPrefill: PersonalEventPrefill?
+
+    private func discardPendingNavigation() {
+        pendingLink = nil
+        personalEventPrefill = nil
+    }
 
     func openPersonalEvent(_ prefill: PersonalEventPrefill) {
         personalEventPrefill = prefill

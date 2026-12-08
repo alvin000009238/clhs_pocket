@@ -83,7 +83,11 @@ final class SystemIntegrationUITests: XCTestCase {
             if unlock.exists, unlock.isHittable { unlock.tap() }
             return !unlock.exists
         }, "the lock screen never unlocked")
-        XCTAssertTrue(showsExam("第一次段考"), "the link opens that exam after unlocking")
+        guard showsExam("第一次段考") else {
+            capture("protected-link-failed-after-unlock")
+            print(app.debugDescription)
+            return XCTFail("the link opens that exam after unlocking")
+        }
         capture("protected-link-unlocked")
     }
 
