@@ -4,11 +4,8 @@ import okhttp3.CookieJar
 import okhttp3.OkHttpClient
 
 /**
- * Shared baseline [OkHttpClient] for public (non-school-authenticated) network requests.
- *
- * Callers requiring customized timeouts or redirect policies derive from [httpClient] via
- * [OkHttpClient.newBuilder], sharing its underlying connection pool and dispatcher while
- * staying strictly isolated from [SchoolGradeClient] and school credentials.
+ * Derive public clients from [httpClient] via [OkHttpClient.newBuilder] to share the connection pool and dispatcher.
+ * Keep school session credentials isolated in [SchoolGradeClient].
  */
 internal object PublicNetworkClients {
     val httpClient: OkHttpClient = OkHttpClient.Builder()
