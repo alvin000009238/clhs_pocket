@@ -14,7 +14,9 @@ import kotlin.time.Duration.Companion.nanoseconds
 expect enum class DayOfWeek { MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY }
 
 expect class LocalDate
-expect class LocalTime : Comparable<LocalTime>
+expect class LocalTime : Comparable<LocalTime> {
+    override fun compareTo(other: LocalTime): Int
+}
 expect class LocalDateTime
 
 /** ISO number, Monday = 1. */
@@ -77,7 +79,9 @@ fun currentEpochMillis(): Long = kotlin.time.Clock.System.now().toEpochMilliseco
 fun schoolNow(): LocalDateTime = schoolDateTimeAt(currentEpochMillis())
 fun schoolToday(): LocalDate = schoolNow().datePart()
 
-expect class Instant : Comparable<Instant>
+expect class Instant : Comparable<Instant> {
+    override fun compareTo(other: Instant): Int
+}
 
 expect fun instantOfEpochMilli(epochMilli: Long): Instant
 /** ISO UTC text such as `2026-08-09T05:00:00Z`; throws on anything else. */

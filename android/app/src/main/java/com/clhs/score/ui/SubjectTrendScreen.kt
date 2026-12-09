@@ -103,10 +103,10 @@ fun SubjectTrendScreen(
     onBack: () -> Unit,
 ) {
     val state by viewModel.subjectTrendState.collectAsStateWithLifecycle()
-    val gradesState by viewModel.gradesState.collectAsStateWithLifecycle()
+    val structure by viewModel.gradesStructureState.collectAsStateWithLifecycle()
     SubjectTrendContent(
         state = state,
-        structure = gradesState.structure,
+        structure = structure,
         onBack = onBack,
         onToggleSubject = viewModel::toggleSubjectTrendSubject,
         onToggleFamily = viewModel::toggleSubjectTrendFamily,
@@ -856,7 +856,11 @@ private fun SubjectFamilySelectionSheet(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                itemsIndexed(families, key = { _, f -> f.baseName }) { _, family ->
+                itemsIndexed(
+                    items = families,
+                    key = { _, f -> f.baseName },
+                    contentType = { _, _ -> "subject-family" },
+                ) { _, family ->
                     val allChecked = family.memberKeys.all { it in selectedSubjectKeys }
                     val anyChecked = family.memberKeys.any { it in selectedSubjectKeys }
                     val checkedState = when {

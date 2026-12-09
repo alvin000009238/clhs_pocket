@@ -168,9 +168,10 @@ internal fun buildSubjectTrendSeries(
 ): Map<String, List<SubjectTrendPoint>> {
     val families = selectedSubjectKeys.groupBy { getSubjectBaseName(it).ifBlank { it } }
     return families.mapValues { (_, keys) ->
+        val keySet = keys.toSet()
         reports.mapIndexedNotNull { examIndex, report ->
             report.subjects.asSequence().withIndex()
-                .filter { (_, subject) -> cleanSubjectName(subject.subjectName).substringBefore("-").trim() in keys }
+                .filter { (_, subject) -> cleanSubjectName(subject.subjectName).substringBefore("-").trim() in keySet }
                 .mapNotNull { (index, subject) ->
                     val value = when (metric) {
                         TrendMetric.RAW_SCORE -> subject.takeIf { it.hasValidScore() }?.scoreValue

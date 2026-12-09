@@ -68,6 +68,8 @@ class SchoolCalendarViewModel(
 ) : ViewModel() {
     private var loadJob: Job? = null
     private var personalJob: Job? = null
+    private var lastShownSnapshot: SchoolCalendarSnapshot? = null
+    private var lastShownToday: LocalDate? = null
     private val _uiState = MutableStateFlow(SchoolCalendarUiState(personalLoading = personalRepository != null))
     val uiState: StateFlow<SchoolCalendarUiState> = _uiState.asStateFlow()
 
@@ -176,7 +178,17 @@ class SchoolCalendarViewModel(
     }
 
     private fun showSnapshot(snapshot: SchoolCalendarSnapshot) {
-        val startOfToday = todayProvider().atStartOfDay()
+        val today = todayProvider()
+        if (snapshot == lastShownSnapshot && today == lastShownToday) {
+            _uiState.update {
+                if (!it.isInitialLoading && !it.isRefreshing && it.errorMessage == null) it
+                else it.copy(isInitialLoading = false, isRefreshing = false, errorMessage = null)
+            }
+            return
+        }
+        lastShownSnapshot = snapshot
+        lastShownToday = today
+        val startOfToday = today.atStartOfDay()
         _uiState.update {
             it.copy(
                 isInitialLoading = false,

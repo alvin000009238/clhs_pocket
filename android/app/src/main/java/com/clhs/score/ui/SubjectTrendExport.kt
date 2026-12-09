@@ -140,11 +140,13 @@ internal data class TrendExportSpec(
 
 internal fun trendExportTitle(metric: TrendMetric): String = "${metric.label}走勢圖"
 
+private val INVALID_EXPORT_FILENAME_CHARS = Regex("[\\\\:*?\"<>|\\s]+")
+
 internal fun trendExportFilename(metric: TrendMetric, format: TrendExportFormat): String {
     val safeLabel = metric.label
         .replace("/", "-")
         .replace("%", "百分比")
-        .replace(Regex("[\\\\:*?\"<>|\\s]+"), "")
+        .replace(INVALID_EXPORT_FILENAME_CHARS, "")
     return "歷次走勢圖-$safeLabel.${format.extension}"
 }
 
@@ -297,6 +299,7 @@ internal fun buildTrendExportSpec(
     )
 }
 
+@Immutable
 internal class TrendExportDocument(
     private val chart: MultiMetricChartData,
     private val metric: TrendMetric,

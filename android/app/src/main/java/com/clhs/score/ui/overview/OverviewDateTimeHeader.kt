@@ -11,10 +11,13 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -120,12 +123,11 @@ internal fun OverviewDateTimeHeader(
         }
     }
     // A bouncy spring crosses the clamped endpoint, then widens the pill again on its return swing.
-    val animated by animateFloatAsState(if (docked || forceCompact) 1f else 0f,
+    val animatedState = animateFloatAsState(
+        if (docked || forceCompact) 1f else 0f,
         spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
-        label = "date-card-morph")
-    val fraction = animated.coerceIn(0f, 1f)
-    val height = lerp(expandedHeight, compactHeight, fraction)
-    val width = lerp(expandedWidth, dockWidth, fraction)
+        label = "date-card-morph",
+    )
     val time = remember(now) { now.format(headerTimeFormat) }
     val date = remember(now) { "${now.monthValue} 月 ${now.dayOfMonth} 日" }
     val weekday = remember(now) { now.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.TAIWAN) }
@@ -146,53 +148,163 @@ internal fun OverviewDateTimeHeader(
     val expandedTime = remember(textMeasurer, time, expandedTypography, density) {
         textMeasurer.measure(time, expandedTypography.copy(fontFeatureSettings = "tnum"), maxLines = 1, softWrap = false)
     }
-    val timeStyle = lerp(expandedTypography, fittedStyle, fraction)
-        .copy(fontFeatureSettings = "tnum")
-    val timeLayout = textMeasurer.measure(time, timeStyle, maxLines = 1, softWrap = false)
     val compactLeft = with(density) { (dockWidth.toPx() - compactLayout.size.width).toDp() / 2 }
     val prefixWidth = with(density) { compactLayout.getHorizontalPosition(compactPrefix.length, true).toDp() }
     val timeWidth = with(density) { expandedTime.size.width.toDp() }
     val stacked = overviewDateStacked(expandedWidth, timeWidth, density.fontScale)
-    val headerShape = RoundedCornerShape(lerp(28.dp, height / 2, fraction))
-    Surface(
-        modifier = Modifier.offset {
-            val travelPx = travel.toPx()
-            val headerScroll = currentScrollOffset().coerceIn(0f, travelPx)
-            val expandedY = expandedTop.toPx() - headerScroll
-            val dockY = dockTop.toPx()
-            IntOffset(
-                x = lerp(expandedLeft, 16.dp, fraction).roundToPx(),
-                y = (expandedY + (dockY - expandedY) * fraction).roundToInt(),
-            )
-        }
-            .size(width, height).then(modifier).pocketFloatingShadow(headerShape, fraction)
-            .clearAndSetSemantics { contentDescription = "$date，$weekday，$time" },
-        shape = headerShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    val compactLineHeightDp = with(density) { compactLayout.size.height.toDp() }
+    val expandedTimeHeightDp = with(density) { expandedTime.size.height.toDp() }
+    val timeExpandedTop = if (stacked) 0.dp else (expandedHeight - expandedTimeHeightDp) / 2
+    val timeCompactTop = (compactHeight - compactLineHeightDp) / 2
+    OverviewDateSurfaceFrame(
+        animatedState = animatedState,
+        currentScrollOffset = currentScrollOffset,
+        travel = travel,
+        expandedLeft = expandedLeft,
+        expandedTop = expandedTop,
+        dockTop = dockTop,
+        expandedWidth = expandedWidth,
+        dockWidth = dockWidth,
+        expandedHeight = expandedHeight,
+        compactHeight = compactHeight,
+        semanticsLabel = "$date，$weekday，$time",
+        modifier = modifier,
     ) {
         Box {
             // Keep one clock throughout the morph; swapping faded text changes its position mid-flight.
-            Text(time,
-                modifier = Modifier.offset(lerp(20.dp, compactLeft + prefixWidth, fraction),
-                    lerp(if (stacked) 0.dp else (expandedHeight - with(density) { expandedTime.size.height.toDp() }) / 2,
-                        (compactHeight - with(density) { compactLayout.size.height.toDp() }) / 2, fraction))
-                    .requiredSize(with(density) { timeLayout.size.width.toDp() },
-                        with(density) { timeLayout.size.height.toDp() }),
-                style = timeStyle, color = MaterialTheme.colorScheme.primary, maxLines = 1)
-            Column(Modifier.offset { IntOffset((if (stacked) 20.dp else timeWidth + 40.dp).roundToPx(),
-                (if (stacked) expandedHeight - 48.dp * density.fontScale else (expandedHeight - 46.dp * density.fontScale) / 2).roundToPx()) }
-                .width((expandedWidth - if (stacked) 40.dp else timeWidth + 60.dp).coerceAtLeast(1.dp)).alpha((1f - fraction * 2).coerceAtLeast(0f)),
-                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            MorphingTimeText(
+                time = time,
+                animatedState = animatedState,
+                textMeasurer = textMeasurer,
+                expandedTypography = expandedTypography,
+                fittedStyle = fittedStyle,
+                compactLeft = compactLeft,
+                prefixWidth = prefixWidth,
+                timeExpandedTop = timeExpandedTop,
+                timeCompactTop = timeCompactTop,
+            )
+            Column(
+                Modifier
+                    .offset {
+                        IntOffset(
+                            (if (stacked) 20.dp else timeWidth + 40.dp).roundToPx(),
+                            (if (stacked) expandedHeight - 48.dp * density.fontScale else (expandedHeight - 46.dp * density.fontScale) / 2).roundToPx(),
+                        )
+                    }
+                    .width((expandedWidth - if (stacked) 40.dp else timeWidth + 60.dp).coerceAtLeast(1.dp))
+                    .graphicsLayer {
+                        alpha = (1f - animatedState.value.coerceIn(0f, 1f) * 2f).coerceAtLeast(0f)
+                    },
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(date, style = MaterialTheme.typography.titleMedium, maxLines = 2)
-                Text(weekday, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text(
+                    weekday,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
             }
-            Text(compactPrefix,
-                modifier = Modifier.offset(compactLeft,
-                    (height - with(density) { compactLayout.size.height.toDp() }) / 2)
-                    .requiredSize(prefixWidth, with(density) { compactLayout.size.height.toDp() })
-                    .alpha(((fraction - .6f) / .4f).coerceIn(0f, 1f)),
-                style = fittedStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(
+                compactPrefix,
+                modifier = Modifier
+                    .layout { measurable, constraints ->
+                        val fraction = animatedState.value.coerceIn(0f, 1f)
+                        val height = lerp(expandedHeight, compactHeight, fraction)
+                        val xPx = compactLeft.roundToPx()
+                        val yPx = ((height - compactLineHeightDp) / 2).roundToPx()
+                        val wPx = prefixWidth.roundToPx().coerceAtLeast(0)
+                        val hPx = compactLineHeightDp.roundToPx().coerceAtLeast(0)
+                        val placeable = measurable.measure(
+                            constraints.copy(minWidth = wPx, maxWidth = wPx, minHeight = hPx, maxHeight = hPx),
+                        )
+                        layout(placeable.width, placeable.height) {
+                            placeable.placeRelative(xPx, yPx)
+                        }
+                    }
+                    .graphicsLayer {
+                        alpha = ((animatedState.value.coerceIn(0f, 1f) - .6f) / .4f).coerceIn(0f, 1f)
+                    },
+                style = fittedStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
         }
     }
+}
+
+@Composable
+private fun OverviewDateSurfaceFrame(
+    animatedState: State<Float>,
+    currentScrollOffset: () -> Float,
+    travel: Dp,
+    expandedLeft: Dp,
+    expandedTop: Dp,
+    dockTop: Dp,
+    expandedWidth: Dp,
+    dockWidth: Dp,
+    expandedHeight: Dp,
+    compactHeight: Dp,
+    semanticsLabel: String,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
+    val fraction = animatedState.value.coerceIn(0f, 1f)
+    val height = lerp(expandedHeight, compactHeight, fraction)
+    val width = lerp(expandedWidth, dockWidth, fraction)
+    val headerShape = RoundedCornerShape(lerp(28.dp, height / 2, fraction))
+    Surface(
+        modifier = Modifier
+            .offset {
+                val travelPx = travel.toPx()
+                val headerScroll = currentScrollOffset().coerceIn(0f, travelPx)
+                val expandedY = expandedTop.toPx() - headerScroll
+                val dockY = dockTop.toPx()
+                IntOffset(
+                    x = lerp(expandedLeft, 16.dp, fraction).roundToPx(),
+                    y = (expandedY + (dockY - expandedY) * fraction).roundToInt(),
+                )
+            }
+            .size(width, height)
+            .then(modifier)
+            .pocketFloatingShadow(headerShape, fraction)
+            .clearAndSetSemantics { contentDescription = semanticsLabel },
+        shape = headerShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        content = content,
+    )
+}
+
+@Composable
+private fun MorphingTimeText(
+    time: String,
+    animatedState: State<Float>,
+    textMeasurer: TextMeasurer,
+    expandedTypography: androidx.compose.ui.text.TextStyle,
+    fittedStyle: androidx.compose.ui.text.TextStyle,
+    compactLeft: Dp,
+    prefixWidth: Dp,
+    timeExpandedTop: Dp,
+    timeCompactTop: Dp,
+) {
+    val density = LocalDensity.current
+    val fraction = animatedState.value.coerceIn(0f, 1f)
+    val timeStyle = lerp(expandedTypography, fittedStyle, fraction)
+        .copy(fontFeatureSettings = "tnum")
+    val timeLayout: TextLayoutResult = textMeasurer.measure(time, timeStyle, maxLines = 1, softWrap = false)
+    Text(
+        time,
+        modifier = Modifier
+            .offset(
+                lerp(20.dp, compactLeft + prefixWidth, fraction),
+                lerp(timeExpandedTop, timeCompactTop, fraction),
+            )
+            .requiredSize(
+                with(density) { timeLayout.size.width.toDp() },
+                with(density) { timeLayout.size.height.toDp() },
+            ),
+        style = timeStyle,
+        color = MaterialTheme.colorScheme.primary,
+        maxLines = 1,
+    )
 }

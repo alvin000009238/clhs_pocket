@@ -1,5 +1,7 @@
 package com.clhs.score.data
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -25,6 +27,8 @@ import java.io.IOException
 import java.net.URLDecoder
 import java.net.URI
 import java.time.Instant
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 
 internal val SchoolAnnouncementDetail.marksReadOnDisplay: Boolean
     get() = !isExternal && !isSummaryOnly
@@ -65,8 +69,10 @@ class NetworkSchoolAnnouncementsRepository(
 ) : SchoolAnnouncementsRepository {
     private val cache = LatestCacheFile(cacheDirectory, CACHE_FILE_NAME)
     private val cacheFile = cache.file
+    private val cacheKey by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { cacheFile.canonicalPath }
     private val unitsCache = LatestCacheFile(cacheDirectory, UNITS_CACHE_FILE_NAME)
     private val unitsCacheFile = unitsCache.file
+    private val unitsCacheKey by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { unitsCacheFile.canonicalPath }
 
     override suspend fun loadCached(): SchoolAnnouncementPage? = withContext(Dispatchers.IO) {
         readCache()?.also { readRepository?.discoverForDisplay(it.announcements) }
@@ -121,7 +127,14 @@ class NetworkSchoolAnnouncementsRepository(
                 val page = SchoolAnnouncementParser.parsePage(bytes.toString(Charsets.UTF_8), fetchedAt)
                 currentCoroutineContext().ensureActive()
                 if (cacheGeneration != null) {
-                    cache.commit(bytes, fetchedAt.toEpochMilli(), cacheGeneration, requestContext)
+                    val committed = cache.commit(bytes, fetchedAt.toEpochMilli(), cacheGeneration, requestContext)
+                    if (committed && cacheFile.isFile) {
+                        pageMemoryCache[cacheKey] = CachedPageEntry(
+                            raw = bytes.toString(Charsets.UTF_8),
+                            lastModified = cacheFile.lastModified(),
+                            page = page,
+                        )
+                    }
                 }
                 readRepository?.discoverForDisplay(page.announcements)
                 page
@@ -150,15 +163,47 @@ class NetworkSchoolAnnouncementsRepository(
                 currentCoroutineContext().ensureActive()
                 val options = SchoolAnnouncementParser.parseFilterOptions(bytes.toString(Charsets.UTF_8))
                 currentCoroutineContext().ensureActive()
-                unitsCache.commit(bytes, nowProvider().toEpochMilli(), generation, requestContext)
+                val committed = unitsCache.commit(bytes, nowProvider().toEpochMilli(), generation, requestContext)
+                if (committed && unitsCacheFile.isFile) {
+                    filterMemoryCache[unitsCacheKey] = CachedFilterEntry(
+                        raw = bytes.toString(Charsets.UTF_8),
+                        lastModified = unitsCacheFile.lastModified(),
+                        options = options,
+                    )
+                }
                 options
             }
         }
     }
 
-    override suspend fun loadDetail(id: String, categoryHint: String): SchoolAnnouncementDetail =
+    override suspend fun loadDetail(id: String, categoryHint: String): SchoolAnnouncementDetail {
+        require(id.isNotBlank()) { "Announcement id is required" }
+        val detailKey = "$cacheKey|$baseUrl|$id|$categoryHint"
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val result = CompletableDeferred<SchoolAnnouncementDetail?>()
+            val pending = detailRequests.putIfAbsent(detailKey, result)
+            if (pending != null) {
+                pending.await()?.let { return it }
+                continue
+            }
+            val detail = try {
+                fetchDetail(id, categoryHint)
+            } catch (error: Throwable) {
+                detailRequests.remove(detailKey, result)
+                // An active waiter can retry if the original caller leaves the screen.
+                if (error is CancellationException) result.complete(null)
+                else result.completeExceptionally(error)
+                throw error
+            }
+            detailRequests.remove(detailKey, result)
+            result.complete(detail)
+            return detail
+        }
+    }
+
+    private suspend fun fetchDetail(id: String, categoryHint: String): SchoolAnnouncementDetail =
         withContext(Dispatchers.IO) {
-            require(id.isNotBlank()) { "Announcement id is required" }
             val officialUrl = announcementUrl(id, baseUrl)
             val viewRequest = Request.Builder().url(officialUrl).get().build()
             val viewHtml = client.newCall(viewRequest).executeCancellable { response ->
@@ -194,21 +239,49 @@ class NetworkSchoolAnnouncementsRepository(
     }
 
     private fun readCache(): SchoolAnnouncementPage? {
-        if (!cacheFile.isFile || cacheFile.length() !in 1..MAX_LIST_BYTES) return null
+        if (!cacheFile.isFile) {
+            pageMemoryCache.remove(cacheKey)
+            return null
+        }
+        val len = cacheFile.length()
+        if (len !in 1..MAX_LIST_BYTES) {
+            pageMemoryCache.remove(cacheKey)
+            return null
+        }
+        val mod = cacheFile.lastModified()
         return runCatching {
-            SchoolAnnouncementParser.parsePage(
-                cacheFile.readText(Charsets.UTF_8),
-                Instant.ofEpochMilli(cacheFile.lastModified()),
+            val raw = cacheFile.readText(Charsets.UTF_8)
+            pageMemoryCache[cacheKey]?.takeIf { it.lastModified == mod && it.raw == raw }?.let {
+                return it.page
+            }
+            val page = SchoolAnnouncementParser.parsePage(
+                raw,
+                Instant.ofEpochMilli(mod),
             )
+            pageMemoryCache[cacheKey] = CachedPageEntry(raw, mod, page)
+            page
         }.getOrNull()
     }
 
     private fun readFilterCache(): AnnouncementFilterOptions {
-        if (!unitsCacheFile.isFile || unitsCacheFile.length() !in 1..MAX_HOME_BYTES) {
+        if (!unitsCacheFile.isFile) {
+            filterMemoryCache.remove(unitsCacheKey)
             return AnnouncementFilterOptions()
         }
+        val len = unitsCacheFile.length()
+        if (len !in 1..MAX_HOME_BYTES) {
+            filterMemoryCache.remove(unitsCacheKey)
+            return AnnouncementFilterOptions()
+        }
+        val mod = unitsCacheFile.lastModified()
         return runCatching {
-            SchoolAnnouncementParser.parseFilterOptions(unitsCacheFile.readText(Charsets.UTF_8))
+            val raw = unitsCacheFile.readText(Charsets.UTF_8)
+            filterMemoryCache[unitsCacheKey]?.takeIf { it.lastModified == mod && it.raw == raw }?.let {
+                return it.options
+            }
+            val options = SchoolAnnouncementParser.parseFilterOptions(raw)
+            filterMemoryCache[unitsCacheKey] = CachedFilterEntry(raw, mod, options)
+            options
         }.getOrElse { AnnouncementFilterOptions() }
     }
 
@@ -224,6 +297,18 @@ class NetworkSchoolAnnouncementsRepository(
         return buffer.readByteArray()
     }
 
+    private data class CachedPageEntry(
+        val raw: String,
+        val lastModified: Long,
+        val page: SchoolAnnouncementPage,
+    )
+
+    private data class CachedFilterEntry(
+        val raw: String,
+        val lastModified: Long,
+        val options: AnnouncementFilterOptions,
+    )
+
     private companion object {
         const val CACHE_FILE_NAME = "school-announcements.json"
         const val UNITS_CACHE_FILE_NAME = "school-announcement-units.html"
@@ -234,6 +319,9 @@ class NetworkSchoolAnnouncementsRepository(
         const val MAX_DETAIL_BYTES = 2L * 1024 * 1024
         const val MAX_HOME_BYTES = 2L * 1024 * 1024
         val UNIQUE_ID_REGEX = Regex("""g_news_unique_id\s*=\s*["']([^"']+)["']""")
+        val pageMemoryCache = ConcurrentHashMap<String, CachedPageEntry>()
+        val filterMemoryCache = ConcurrentHashMap<String, CachedFilterEntry>()
+        val detailRequests = ConcurrentHashMap<String, CompletableDeferred<SchoolAnnouncementDetail?>>()
     }
 }
 

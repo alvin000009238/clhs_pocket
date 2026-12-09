@@ -114,6 +114,32 @@ class PortableDecimalParityTest {
         }
     }
 
+    @Test
+    fun scaledLongConversionMatchesJavaBigDecimal() {
+        val values = listOf(
+            "123.450" to 2,
+            "92233720368547758.07" to 2,
+            "-92233720368547758.08" to 2,
+            "1.234" to 2,
+            "92233720368547758.08" to 2,
+        )
+        for ((value, scale) in values) {
+            val javaResult = runCatching {
+                val original = java.math.BigDecimal(value)
+                val scaled = original.setScale(scale, java.math.RoundingMode.DOWN)
+                if (scaled.compareTo(original) != 0) null
+                else scaled.toPlainString().replace(".", "").toLongOrNull()
+            }.getOrNull()
+            val portableResult = runCatching {
+                val original = PortableDecimal(value)
+                val scaled = original.setScale(scale, RoundingMode.DOWN)
+                if (scaled.compareTo(original) != 0) null
+                else scaled.toPlainString().replace(".", "").toLongOrNull()
+            }.getOrNull()
+            assertEquals(javaResult, portableResult, "$value @ $scale")
+        }
+    }
+
     private fun randomDecimal(random: Random): String {
         val scale = random.nextInt(0, 5)
         val whole = random.nextInt(0, 1000)
