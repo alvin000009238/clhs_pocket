@@ -230,7 +230,17 @@ fun CampusSearchScreen(
                             }
                         }
                         if (!calendarLoading) {
-                            itemsIndexed(events, key = { _, event -> "event-${event.id}" }) { index, event ->
+                            itemsIndexed(
+                                items = events,
+                                key = { _, event -> "event-${event.id}" },
+                                contentType = { _, _ -> "calendar-event" },
+                            ) { index, event ->
+                                val highlightedTitle = remember(event.title, calendarTerms) {
+                                    highlightedSearchText(event.title, calendarTerms)
+                                }
+                                val highlightedLocation = remember(event.location, calendarTerms) {
+                                    event.location?.let { highlightedSearchText(it, calendarTerms) }
+                                }
                                 SegmentedListItem(
                                     onClick = hapticClick { keyboard?.hide(); onOpenCalendarEvent(event) },
                                     modifier = Modifier.fillMaxWidth().animateItem(
@@ -251,10 +261,10 @@ fun CampusSearchScreen(
                                             }
                                         }
                                     },
-                                    supportingContent = event.location?.let { location ->
-                                        { Text(highlightedSearchText(location, calendarTerms)) }
+                                    supportingContent = highlightedLocation?.let { highlighted ->
+                                        { Text(highlighted) }
                                     },
-                                ) { Text(highlightedSearchText(event.title, calendarTerms),
+                                ) { Text(highlightedTitle,
                                     style = MaterialTheme.typography.titleMedium,
                                     maxLines = 3, overflow = TextOverflow.Ellipsis) }
                             }
@@ -271,7 +281,11 @@ fun CampusSearchScreen(
                                 announcements.announcements.isEmpty(), "沒有符合的公告", onRetryAnnouncements)
                         }
                         if (!announcementsLoading) {
-                            itemsIndexed(messages, key = { _, announcement -> announcementItemKey(announcement.id) }) { index, announcement ->
+                            itemsIndexed(
+                                items = messages,
+                                key = { _, announcement -> announcementItemKey(announcement.id) },
+                                contentType = { _, _ -> "announcement-card" },
+                            ) { index, announcement ->
                                 AnnouncementCard(
                                     announcement = announcement,
                                     isUnread = announcement.id in unreadIds,

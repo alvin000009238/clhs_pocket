@@ -45,8 +45,8 @@ class GradeReminderWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(appContext, params) {
     private val reminderRepository = GradeReminderRepository(appContext)
-    private val notifier = GradeReminderNotifier(appContext)
-    private val scheduler = GradeReminderScheduler(appContext)
+    private val notifier by lazy(LazyThreadSafetyMode.NONE) { GradeReminderNotifier(appContext) }
+    private val scheduler by lazy(LazyThreadSafetyMode.NONE) { GradeReminderScheduler(appContext) }
 
     override suspend fun doWork(): Result = try {
         checkGrades()
