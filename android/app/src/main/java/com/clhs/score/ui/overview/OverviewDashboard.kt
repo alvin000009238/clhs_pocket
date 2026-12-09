@@ -33,6 +33,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -132,6 +133,7 @@ class DashboardEditingPreviewProvider : androidx.compose.ui.tooling.preview.Prev
     override val values = sequenceOf("expanded", "stacked", "hidden", "editing", "guest-update")
 }
 
+@Stable
 class OverviewEditorActions(
     val beginEdit: () -> Unit,
     val cancelEdit: () -> Unit,
@@ -227,7 +229,9 @@ internal fun OverviewDashboard(
         mutableStateOf<List<String>>(if (initialAlertsHidden) ArrayList(alerts.map { it.id }) else arrayListOf())
     }
     var alertsStacked by rememberSaveable(authState) { mutableStateOf(initialAlertsStacked) }
-    val visibleAlerts = alerts.filterNot { it.id in hiddenAlertIds }
+    val visibleAlerts = remember(alerts, hiddenAlertIds) {
+        if (hiddenAlertIds.isEmpty()) alerts else alerts.filterNot { it.id in hiddenAlertIds }
+    }
     var restoringAlertIds by remember(authState) { mutableStateOf(emptySet<String>()) }
     val restoration = remember(authState) { Animatable(1f) }
     LaunchedEffect(restoringAlertIds) {
@@ -252,7 +256,6 @@ internal fun OverviewDashboard(
     var gridScroll by remember { mutableStateOf<ScrollableState?>(null) }
     val headerTop = actionsHeight + OverviewSpacing.headerGap
     val expandedDateTop = headerTop + with(density) { alertsHeight.toDp() }
-    val navigationClearance = LocalNavigationClearance.current
     val editProgressState = animateFloatAsState(
         targetValue = if (editor.editing) 1f else 0f,
         animationSpec = PocketMotion.contentReflow(),
@@ -310,7 +313,7 @@ internal fun OverviewDashboard(
             } },
         ) { padding ->
             OverviewClearanceContainer(
-                navigationClearance = navigationClearance,
+                editing = editor.editing,
                 editProgressState = editProgressState,
                 padding = padding,
             ) {
@@ -904,19 +907,34 @@ private fun SwipeableOverviewAlert(
 
 @Composable
 private fun OverviewClearanceContainer(
-    navigationClearance: Dp,
+    editing: Boolean,
     editProgressState: State<Float>,
     padding: PaddingValues,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val editingClearance = navigationClearance * editProgressState.value.coerceIn(0f, 1f)
+    val navigationClearance = LocalNavigationClearance.current
     // Editing controls reserve a fixed viewport; normal navigation stays in the scroll extent.
-    CompositionLocalProvider(LocalNavigationClearance provides (navigationClearance - editingClearance)) {
+    CompositionLocalProvider(LocalNavigationClearance provides if (editing) 0.dp else navigationClearance) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(bottom = editingClearance)
+                .layout { measurable, constraints ->
+                    val bottomPx = (navigationClearance * editProgressState.value.coerceIn(0f, 1f))
+                        .roundToPx().coerceAtLeast(0)
+                    val adjusted = constraints.copy(
+                        minHeight = (constraints.minHeight - bottomPx).coerceAtLeast(0),
+                        maxHeight = if (constraints.maxHeight == Constraints.Infinity) {
+                            Constraints.Infinity
+                        } else {
+                            (constraints.maxHeight - bottomPx).coerceAtLeast(0)
+                        },
+                    )
+                    val placeable = measurable.measure(adjusted)
+                    layout(placeable.width, placeable.height + bottomPx) {
+                        placeable.placeRelative(0, 0)
+                    }
+                }
                 .padding(horizontal = OverviewSpacing.page),
             horizontalAlignment = Alignment.CenterHorizontally,
             content = content,

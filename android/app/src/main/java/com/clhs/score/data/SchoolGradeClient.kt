@@ -7,6 +7,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -69,6 +71,7 @@ class SchoolGradeClient(
     private var sessionClient: Pair<Long, OkHttpClient>? = null
     private var cachedScheduleToken: String? = null
     private val sessionLock = Any()
+    private val scheduleTokenMutex = Mutex()
 
     private fun prepareSession(session: AuthenticatedSession): Long =
         synchronized(sessionLock) {
@@ -244,21 +247,27 @@ class SchoolGradeClient(
             if (sessionGeneration != generation) throw CancellationException("Session changed")
             cachedScheduleToken?.let { return it }
         }
-        val pageResponse = executeBody(
-            Request.Builder()
-                .url(resolve("ClassTableV2/ClassTable"))
-                .headers(defaultHeaders(referer = resolve("ICampus/Home/Index2").toString()))
-                .get()
-                .build(),
-            generation = generation,
-        )
-        val token = hiddenInput(pageResponse)
-            ?: throw SchoolAuthenticationException()
-        synchronized(sessionLock) {
-            if (sessionGeneration != generation) throw CancellationException("Session changed")
-            cachedScheduleToken = token
+        return scheduleTokenMutex.withLock {
+            synchronized(sessionLock) {
+                if (sessionGeneration != generation) throw CancellationException("Session changed")
+                cachedScheduleToken?.let { return@withLock it }
+            }
+            val pageResponse = executeBody(
+                Request.Builder()
+                    .url(resolve("ClassTableV2/ClassTable"))
+                    .headers(defaultHeaders(referer = resolve("ICampus/Home/Index2").toString()))
+                    .get()
+                    .build(),
+                generation = generation,
+            )
+            val token = hiddenInput(pageResponse)
+                ?: throw SchoolAuthenticationException()
+            synchronized(sessionLock) {
+                if (sessionGeneration != generation) throw CancellationException("Session changed")
+                cachedScheduleToken = token
+            }
+            token
         }
-        return token
     }
 
     private fun scheduleHeaders(): Headers =

@@ -398,6 +398,31 @@ class SchoolAnnouncementsTest {
         }
     }
 
+    @Test
+    fun repositoryReusesInMemoryLruDetailCacheWithoutRepeatNetworkCalls() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("<script>var g_news_unique_id = \"public-detail-uid\";</script>"),
+        )
+        server.enqueue(jsonResponse(RECORDED_DETAIL_JSON))
+        val cacheDirectory = Files.createTempDirectory("school-announcement-detail-lru-test").toFile()
+        val repository = NetworkSchoolAnnouncementsRepository(
+            cacheDirectory = cacheDirectory,
+            baseUrl = server.url("/"),
+        )
+
+        try {
+            val first = repository.loadDetail("45072", "公告")
+            val second = repository.loadDetail("45072", "公告")
+
+            assertEquals(first, second)
+            assertEquals(2, server.requestCount)
+        } finally {
+            cacheDirectory.deleteRecursively()
+        }
+    }
+
     private fun jsonResponse(body: String): MockResponse = MockResponse()
         .setResponseCode(200)
         .setHeader("Content-Type", "application/json; charset=utf-8")

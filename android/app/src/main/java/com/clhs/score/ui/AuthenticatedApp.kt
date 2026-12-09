@@ -131,8 +131,8 @@ import com.clhs.score.viewmodel.AuthState
 fun AppShell(
     scoreViewModel: ScoreViewModel,
     authState: AuthState,
-    loginState: LoginUiState,
-    gradesState: GradesUiState,
+    loginState: LoginUiState? = null,
+    gradesState: GradesUiState? = null,
     settings: AppSettings,
     settingsUiState: SettingsUiState,
     launchTarget: AppLaunchTarget?,
@@ -183,13 +183,7 @@ fun AppShell(
     val campusPinViewModel = androidx.lifecycle.viewmodel.compose.viewModel<CampusAnnouncementPinViewModel>(
         factory = CampusAnnouncementPinViewModel.factory(context),
     )
-    val campusPinState by campusPinViewModel.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(campusPinState.message) {
-        campusPinState.message?.let { message ->
-            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
-            campusPinViewModel.consumeMessage()
-        }
-    }
+    CampusPinToastEffect(campusPinViewModel = campusPinViewModel)
     fun openExternalAnnouncement(id: String, url: String?): Boolean {
         if (url == null) {
             android.widget.Toast.makeText(
@@ -243,7 +237,7 @@ fun AppShell(
             )
         } else {
             NetworkScheduleRepository(
-                client = SchoolGradeClient(),
+                client = scoreViewModel.sharedSchoolGradeClient() ?: SchoolGradeClient(),
                 sessionStore = SessionStore(appContext),
                 cacheStore = GradeCacheStore(appContext),
                 activeSessionProvider = scoreViewModel::getCurrentSession,
@@ -294,16 +288,15 @@ fun AppShell(
 
     ReportDrawnWhen { overviewInitialLoaded }
 
-    LaunchedEffect(navigationState.currentRoute, gradesState.studentNo, gradesState.selectedYearValue, gradesState.selectedExamValue, gradesState.report) {
-        if (navigationState.currentRoute != GradesRoute && navigationState.currentRoute !is ScoreSimulatorRoute) {
-            scoreViewModel.simulatorCreditOwner.discardDraft(leavingRoute = true)
-        }
-        if (gradesState.report == null || gradesState.selectedYearValue == null || gradesState.selectedExamValue == null) {
-            scoreViewModel.simulatorCreditOwner.reset()
-        } else if (navigationState.currentRoute == GradesRoute || navigationState.currentRoute is ScoreSimulatorRoute) {
-            scoreViewModel.prepareSimulatorCredits()
-        }
-    }
+    GradesSideEffects(
+        scoreViewModel = scoreViewModel,
+        gradesOverride = gradesState,
+        currentRoute = navigationState.currentRoute,
+        snackbarHostState = snackbarHostState,
+        onDismissGradesError = onDismissGradesError,
+        onDismissGradeReminderError = onDismissGradeReminderError,
+        onDismissExportResult = onDismissExportResult,
+    )
 
     LaunchedEffect(navigationState.currentRoute) {
         val route = navigationState.currentRoute as? AppRoute ?: return@LaunchedEffect
@@ -314,22 +307,6 @@ fun AppShell(
                 AnalyticsParams.SCREEN_CLASS to AnalyticsValues.SCREEN_CLASS_MAIN_ACTIVITY,
             ),
         )
-    }
-
-    LaunchedEffect(gradesState.errorMessage) {
-        val message = gradesState.errorMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(message)
-        onDismissGradesError()
-    }
-    LaunchedEffect(gradesState.gradeReminderError) {
-        val message = gradesState.gradeReminderError ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(message)
-        onDismissGradeReminderError()
-    }
-    LaunchedEffect(gradesState.exportResult) {
-        val message = gradesState.exportResult ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(message)
-        onDismissExportResult()
     }
 
     var refreshAnnouncementsFromNotification by rememberSaveable { mutableStateOf(false) }
@@ -658,6 +635,7 @@ fun AppShell(
                         fallback = { rootAuthFallback("\u6210\u7e3e", "\u67e5\u770b\u5404\u79d1\u6210\u7e3e\u3001\u6392\u540d\u8207\u6b77\u6b21\u8d70\u52e2\u3002", "bar_chart") },
                         restoring = { rootAuthFallback("\u6210\u7e3e", "\u67e5\u770b\u5404\u79d1\u6210\u7e3e\u3001\u6392\u540d\u8207\u6b77\u6b21\u8d70\u52e2\u3002", "bar_chart") },
                     ) {
+                        val gradesState = rememberGradesState(scoreViewModel, gradesState)
                         val creditState by scoreViewModel.simulatorCreditState.collectAsStateWithLifecycle()
                         val openSimulator: (String?, Int?) -> Unit = { focusSubject, initialScore ->
                             analyticsLogger.logEvent(
@@ -751,13 +729,22 @@ fun AppShell(
                         feature = "\u6210\u7e3e\u6a21\u64ec\u5668", description = "\u8abf\u6574\u5404\u79d1\u5206\u6578\u4e26\u8a66\u7b97\u5e73\u5747\u6210\u7e3e\u3002", icon = "calculate",
                         onBack = { navigator.goBack() },
                     ) {
+                        val gradesState = rememberGradesState(scoreViewModel, gradesState)
                         val creditState by scoreViewModel.simulatorCreditState.collectAsStateWithLifecycle()
-                        val summaryDisplay = creditState.summaryDisplay(
+                        val summaryDisplay = remember(
+                            creditState,
                             gradesState.report,
                             gradesState.studentNo,
                             gradesState.selectedYearValue,
                             gradesState.selectedExamValue,
-                        )
+                        ) {
+                            creditState.summaryDisplay(
+                                gradesState.report,
+                                gradesState.studentNo,
+                                gradesState.selectedYearValue,
+                                gradesState.selectedExamValue,
+                            )
+                        }
                         ScoreSimulatorScreen(
                             state = gradesState,
                             snackbarHostState = snackbarHostState,
@@ -802,6 +789,7 @@ fun AppShell(
                         feature = "\u6b77\u6b21\u8d70\u52e2\u5716", description = "\u6bd4\u8f03\u5404\u79d1\u6b77\u6b21\u6210\u7e3e\u8d70\u52e2\u3002", icon = "trending_up",
                         onBack = { navigator.goBack() },
                     ) {
+                        val gradesState = rememberGradesState(scoreViewModel, gradesState)
                         LaunchedEffect(gradesState.structure, route) {
                             scoreViewModel.initSubjectTrend(route.initialSubject, route.sourceYearValue)
                         }
@@ -819,6 +807,7 @@ fun AppShell(
                         feature = "\u5169\u6b21\u6bb5\u8003\u5c0d\u6bd4", description = "\u4e26\u5217\u6bd4\u5c0d\u5169\u6b21\u6bb5\u8003\u7684\u5206\u6578\u8207\u76f8\u5c0d\u8868\u73fe\u3002", icon = "compare_arrows",
                         onBack = { navigator.goBack() },
                     ) {
+                        val gradesState = rememberGradesState(scoreViewModel, gradesState)
                         var comparisonOpened by rememberSaveable { mutableStateOf(false) }
                         LaunchedEffect(
                             route, gradesState.structure, gradesState.selectedYearValue,
@@ -840,7 +829,8 @@ fun AppShell(
                     }
                 }
                 entry<CampusRoute>(metadata = topLevelTransitions) {
-                    val collectedOverviewState by overviewViewModel.uiState.collectAsStateWithLifecycle()
+                    val collectedOverviewState by overviewViewModel.campusUiState.collectAsStateWithLifecycle()
+                    val campusPinState by campusPinViewModel.uiState.collectAsStateWithLifecycle()
                     val overviewState = collectedOverviewState.forGeneration((authState as? AuthState.Authenticated)?.generation)
                     CampusScreen(
                         dynamicColor = settings.dynamicColor,
@@ -1032,6 +1022,7 @@ fun AppShell(
                             externalUrl = it.externalUrl,
                         )
                     }
+                    val campusPinState by campusPinViewModel.uiState.collectAsStateWithLifecycle()
                     val isPinnedToCampus = campusPinState.pin?.id == route.id
                     com.clhs.score.ui.announcements.SchoolAnnouncementDetailScreen(
                         uiState = uiState,
@@ -1071,6 +1062,7 @@ fun AppShell(
                     }
                 }
                 entry<GeneralSettingsRoute> {
+                    val gradesState = rememberGradesState(scoreViewModel, gradesState)
                     LaunchedEffect(authState) {
                         if (authState is AuthState.Authenticated) scoreViewModel.refreshStudentInfo()
                     }
@@ -1109,6 +1101,7 @@ fun AppShell(
                         feature = "\u7f3a\u66e0\u7d71\u8a08", description = "\u67e5\u770b\u5b78\u671f\u7f3a\u66e0\u7d71\u8a08\u3001\u8acb\u5047\u8207\u7f3a\u5e2d\u660e\u7d30\u3002", icon = "calendar_today",
                         onBack = { navigator.goBack() },
                     ) {
+                        val gradesState = rememberGradesState(scoreViewModel, gradesState)
                         val records by scoreViewModel.studentRecords.collectAsStateWithLifecycle()
                         LaunchedEffect(authState, gradesState.studentNo) {
                             scoreViewModel.loadAttendanceRecords()
@@ -1129,6 +1122,7 @@ fun AppShell(
                         feature = "\u734e\u61f2\u7d00\u9304", description = "\u67e5\u770b\u734e\u52f5\u3001\u61f2\u8655\u660e\u7d30\u8207\u6b77\u5e74\u7d71\u8a08\u3002", icon = "school",
                         onBack = { navigator.goBack() },
                     ) {
+                        val gradesState = rememberGradesState(scoreViewModel, gradesState)
                         val records by scoreViewModel.studentRecords.collectAsStateWithLifecycle()
                         LaunchedEffect(authState, gradesState.studentNo) {
                             scoreViewModel.loadMeritRecords()
@@ -1201,6 +1195,8 @@ fun AppShell(
                     OpenSourceLicensesScreen(onBack = { navigator.goBack() })
                 }
                 entry<DeveloperSettingsRoute> {
+                    val loginState = rememberLoginState(scoreViewModel, loginState)
+                    val gradesState = rememberGradesState(scoreViewModel, gradesState)
                     DeveloperSettingsScreen(
                         settings = settings,
                         showRestartDialog = settingsUiState.showRestartDialog,
@@ -1219,6 +1215,7 @@ fun AppShell(
                 }
                 entry<WebViewLoginRoute> {
                     if (!useFakeData) {
+                        val loginState = rememberLoginState(scoreViewModel, loginState)
                         WebViewLoginScreen(
                             isProcessingLogin = loginState.isWebViewLoginInProgress,
                             errorMessage = loginState.errorMessage,
@@ -1267,4 +1264,82 @@ private fun android.content.Context.openAnnouncementUrl(value: String): Boolean 
     }.onFailure {
         android.widget.Toast.makeText(this, "無法開啟連結", android.widget.Toast.LENGTH_SHORT).show()
     }.isSuccess
+}
+
+@Composable
+private fun rememberGradesState(
+    scoreViewModel: ScoreViewModel,
+    override: GradesUiState?,
+): GradesUiState {
+    if (override != null) return override
+    val collected by scoreViewModel.gradesState.collectAsStateWithLifecycle()
+    return collected
+}
+
+@Composable
+private fun rememberLoginState(
+    scoreViewModel: ScoreViewModel,
+    override: LoginUiState?,
+): LoginUiState {
+    if (override != null) return override
+    val collected by scoreViewModel.loginState.collectAsStateWithLifecycle()
+    return collected
+}
+
+@Composable
+private fun CampusPinToastEffect(
+    campusPinViewModel: CampusAnnouncementPinViewModel,
+) {
+    val context = LocalContext.current
+    val campusPinState by campusPinViewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(campusPinState.message) {
+        campusPinState.message?.let { message ->
+            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+            campusPinViewModel.consumeMessage()
+        }
+    }
+}
+
+@Composable
+private fun GradesSideEffects(
+    scoreViewModel: ScoreViewModel,
+    gradesOverride: GradesUiState?,
+    currentRoute: NavKey,
+    snackbarHostState: SnackbarHostState,
+    onDismissGradesError: () -> Unit,
+    onDismissGradeReminderError: () -> Unit,
+    onDismissExportResult: () -> Unit,
+) {
+    val gradesState = rememberGradesState(scoreViewModel, gradesOverride)
+    LaunchedEffect(
+        currentRoute,
+        gradesState.studentNo,
+        gradesState.selectedYearValue,
+        gradesState.selectedExamValue,
+        gradesState.report,
+    ) {
+        if (currentRoute != GradesRoute && currentRoute !is ScoreSimulatorRoute) {
+            scoreViewModel.simulatorCreditOwner.discardDraft(leavingRoute = true)
+        }
+        if (gradesState.report == null || gradesState.selectedYearValue == null || gradesState.selectedExamValue == null) {
+            scoreViewModel.simulatorCreditOwner.reset()
+        } else if (currentRoute == GradesRoute || currentRoute is ScoreSimulatorRoute) {
+            scoreViewModel.prepareSimulatorCredits()
+        }
+    }
+    LaunchedEffect(gradesState.errorMessage) {
+        val message = gradesState.errorMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        onDismissGradesError()
+    }
+    LaunchedEffect(gradesState.gradeReminderError) {
+        val message = gradesState.gradeReminderError ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        onDismissGradeReminderError()
+    }
+    LaunchedEffect(gradesState.exportResult) {
+        val message = gradesState.exportResult ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        onDismissExportResult()
+    }
 }

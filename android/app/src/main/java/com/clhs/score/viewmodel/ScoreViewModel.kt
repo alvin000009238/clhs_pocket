@@ -62,7 +62,11 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
@@ -121,6 +125,7 @@ class ScoreViewModel(
     private val onAuthenticationExpired: () -> Unit = {},
     private val demoMode: Boolean = false,
     private val analysisDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val sharedClient: SchoolGradeClient? = null,
 ) : ViewModel() {
     private var session: AuthenticatedSession? = null
     private var authGeneration = 0L
@@ -155,12 +160,18 @@ class ScoreViewModel(
     )
     val studentRecords: StateFlow<StudentRecordsState> = studentRecordsOwner.state
 
+    internal fun sharedSchoolGradeClient(): SchoolGradeClient? = sharedClient
+
     fun loadAttendanceRecords(force: Boolean = false) = studentRecordsOwner.loadAttendance(force)
     fun loadMeritRecords(force: Boolean = false) = studentRecordsOwner.loadMerits(force)
     fun selectRecordSemester(semester: com.clhs.score.data.RecordSemester) = studentRecordsOwner.selectSemester(semester)
 
     private val _gradesState = MutableStateFlow(GradesUiState())
     val gradesState: StateFlow<GradesUiState> = _gradesState
+    val gradesStructureState: StateFlow<List<YearTermOption>> = gradesState
+        .map { it.structure }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, _gradesState.value.structure)
 
     private val subjectTrendOwner = SubjectTrendStateOwner(
         repository = repository,
@@ -1330,7 +1341,7 @@ class ScoreViewModel(
                         ),
                         sessionStore = SessionStore(appContext),
                         appContext = appContext,
-                        analyticsLogger = FirebaseAnalyticsLogger(appContext),
+                        analyticsLogger = FirebaseAnalyticsLogger.get(appContext),
                         onAuthenticationExpired = onAuthenticationExpired,
                         demoMode = true,
                     ) as T
@@ -1345,8 +1356,9 @@ class ScoreViewModel(
                     sessionStore = sessionStore,
                     gradeReminderRepository = GradeReminderRepository(appContext),
                     gradeReminderScheduler = GradeReminderScheduler(appContext),
-                    analyticsLogger = FirebaseAnalyticsLogger(appContext),
+                    analyticsLogger = FirebaseAnalyticsLogger.get(appContext),
                     onAuthenticationExpired = onAuthenticationExpired,
+                    sharedClient = client,
                 ) as T
             }
         }

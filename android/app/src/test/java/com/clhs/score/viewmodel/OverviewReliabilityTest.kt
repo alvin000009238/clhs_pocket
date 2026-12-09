@@ -343,6 +343,24 @@ class OverviewReliabilityTest {
         } finally { release.complete(Unit) }
     }
 
+    @Test fun restoringToAuthenticatedKeepsPublicSourcesWithoutRefetching() = runBlocking<Unit> {
+        session = null
+        auth.value = AuthState.Restoring
+        val vm = viewModel()
+        val guestLoaded = awaitState(vm) {
+            it.calendarEvents.isNotEmpty() && it.items.any { item -> item.kind == OverviewItemKind.Announcement } && !it.isRefreshing
+        }
+        val requestsBeforeLogin = publicRequests.get()
+
+        session = AuthenticatedSession("A", "test", emptyMap(), authorizationId = "A-authority")
+        auth.value = AuthState.Authenticated(1)
+        val loggedIn = awaitState(vm) { it.authGeneration == 1L && it.hero?.courseName == "A" }
+
+        assertEquals(requestsBeforeLogin, publicRequests.get())
+        assertEquals(guestLoaded.calendarEvents, loggedIn.calendarEvents)
+        assertTrue(loggedIn.items.any { it.kind == OverviewItemKind.Announcement })
+    }
+
     @Test fun schoolClockIgnoresDeviceAndInjectedClockZonesForCoursesCountdownsAndCacheAge() = runBlocking<Unit> {
         val original = TimeZone.getDefault()
         TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))

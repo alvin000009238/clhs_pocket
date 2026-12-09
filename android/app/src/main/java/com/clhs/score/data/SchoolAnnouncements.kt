@@ -26,6 +26,10 @@ import java.io.IOException
 import java.net.URLDecoder
 import java.net.URI
 import java.time.Instant
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 const val SCHOOL_ANNOUNCEMENTS_WEB_URL = "https://www.clhs.tyc.edu.tw/ischool/publish_page/0/"
 const val SCHOOL_ANNOUNCEMENT_SEARCH_MAX_LENGTH = 100
@@ -136,8 +140,10 @@ class NetworkSchoolAnnouncementsRepository(
 ) : SchoolAnnouncementsRepository {
     private val cache = LatestCacheFile(cacheDirectory, CACHE_FILE_NAME)
     private val cacheFile = cache.file
+    private val cacheKey by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { cacheFile.canonicalPath }
     private val unitsCache = LatestCacheFile(cacheDirectory, UNITS_CACHE_FILE_NAME)
     private val unitsCacheFile = unitsCache.file
+    private val unitsCacheKey by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { unitsCacheFile.canonicalPath }
 
     override suspend fun loadCached(): SchoolAnnouncementPage? = withContext(Dispatchers.IO) {
         readCache()?.also { readRepository?.discoverForDisplay(it.announcements) }
@@ -192,7 +198,14 @@ class NetworkSchoolAnnouncementsRepository(
                 val page = SchoolAnnouncementParser.parsePage(bytes.toString(Charsets.UTF_8), fetchedAt)
                 currentCoroutineContext().ensureActive()
                 if (cacheGeneration != null) {
-                    cache.commit(bytes, fetchedAt.toEpochMilli(), cacheGeneration, requestContext)
+                    val committed = cache.commit(bytes, fetchedAt.toEpochMilli(), cacheGeneration, requestContext)
+                    if (committed && cacheFile.isFile) {
+                        pageMemoryCache[cacheKey] = CachedPageEntry(
+                            raw = bytes.toString(Charsets.UTF_8),
+                            lastModified = cacheFile.lastModified(),
+                            page = page,
+                        )
+                    }
                 }
                 readRepository?.discoverForDisplay(page.announcements)
                 page
@@ -221,39 +234,55 @@ class NetworkSchoolAnnouncementsRepository(
                 currentCoroutineContext().ensureActive()
                 val options = SchoolAnnouncementParser.parseFilterOptions(bytes.toString(Charsets.UTF_8))
                 currentCoroutineContext().ensureActive()
-                unitsCache.commit(bytes, nowProvider().toEpochMilli(), generation, requestContext)
+                val committed = unitsCache.commit(bytes, nowProvider().toEpochMilli(), generation, requestContext)
+                if (committed && unitsCacheFile.isFile) {
+                    filterMemoryCache[unitsCacheKey] = CachedFilterEntry(
+                        raw = bytes.toString(Charsets.UTF_8),
+                        lastModified = unitsCacheFile.lastModified(),
+                        options = options,
+                    )
+                }
                 options
             }
         }
     }
 
-    override suspend fun loadDetail(id: String, categoryHint: String): SchoolAnnouncementDetail =
-        withContext(Dispatchers.IO) {
-            require(id.isNotBlank()) { "Announcement id is required" }
-            val officialUrl = announcementUrl(id, baseUrl)
-            val viewRequest = Request.Builder().url(officialUrl).get().build()
-            val viewHtml = client.newCall(viewRequest).executeCancellable { response ->
+    override suspend fun loadDetail(id: String, categoryHint: String): SchoolAnnouncementDetail {
+        require(id.isNotBlank()) { "Announcement id is required" }
+        val detailKey = "$cacheKey|$baseUrl|$id|$categoryHint"
+        synchronized(detailCache) { detailCache[detailKey] }?.let { return it }
+        val mutex = detailMutexes.getOrPut(detailKey) { Mutex() }
+        return mutex.withLock {
+            synchronized(detailCache) { detailCache[detailKey] }?.let { return@withLock it }
+            withContext(Dispatchers.IO) {
+                val officialUrl = announcementUrl(id, baseUrl)
+                val viewRequest = Request.Builder().url(officialUrl).get().build()
+                val viewHtml = client.newCall(viewRequest).executeCancellable { response ->
+                    currentCoroutineContext().ensureActive()
+                    readResponseLimited(response, MAX_VIEW_BYTES, "Announcement page")
+                }.toString(Charsets.UTF_8)
                 currentCoroutineContext().ensureActive()
-                readResponseLimited(response, MAX_VIEW_BYTES, "Announcement page")
-            }.toString(Charsets.UTF_8)
-            currentCoroutineContext().ensureActive()
-            val uid = UNIQUE_ID_REGEX.find(viewHtml)?.groupValues?.getOrNull(1)
-                ?.takeIf(String::isNotBlank)
-                ?: throw IOException("Announcement identifier is missing")
-            val contentUrl = endpoint("ischool/widget/site_news/news_query_json_content.php")
-                .newBuilder()
-                .addQueryParameter("nid", id)
-                .addQueryParameter("dir", "0")
-                .addQueryParameter("uid", uid)
-                .build()
-            val contentRequest = Request.Builder().url(contentUrl).get().build()
-            val contentJson = client.newCall(contentRequest).executeCancellable { response ->
+                val uid = UNIQUE_ID_REGEX.find(viewHtml)?.groupValues?.getOrNull(1)
+                    ?.takeIf(String::isNotBlank)
+                    ?: throw IOException("Announcement identifier is missing")
+                val contentUrl = endpoint("ischool/widget/site_news/news_query_json_content.php")
+                    .newBuilder()
+                    .addQueryParameter("nid", id)
+                    .addQueryParameter("dir", "0")
+                    .addQueryParameter("uid", uid)
+                    .build()
+                val contentRequest = Request.Builder().url(contentUrl).get().build()
+                val contentJson = client.newCall(contentRequest).executeCancellable { response ->
+                    currentCoroutineContext().ensureActive()
+                    readResponseLimited(response, MAX_DETAIL_BYTES, "Announcement detail")
+                }.toString(Charsets.UTF_8)
                 currentCoroutineContext().ensureActive()
-                readResponseLimited(response, MAX_DETAIL_BYTES, "Announcement detail")
-            }.toString(Charsets.UTF_8)
-            currentCoroutineContext().ensureActive()
-            SchoolAnnouncementParser.parseDetail(contentJson, id, categoryHint)
+                SchoolAnnouncementParser.parseDetail(contentJson, id, categoryHint).also { detail ->
+                    synchronized(detailCache) { detailCache[detailKey] = detail }
+                }
+            }
         }
+    }
 
     private fun endpoint(path: String): HttpUrl = baseUrl.newBuilder().addPathSegments(path).build()
 
@@ -265,21 +294,49 @@ class NetworkSchoolAnnouncementsRepository(
     }
 
     private fun readCache(): SchoolAnnouncementPage? {
-        if (!cacheFile.isFile || cacheFile.length() !in 1..MAX_LIST_BYTES) return null
+        if (!cacheFile.isFile) {
+            pageMemoryCache.remove(cacheKey)
+            return null
+        }
+        val len = cacheFile.length()
+        if (len !in 1..MAX_LIST_BYTES) {
+            pageMemoryCache.remove(cacheKey)
+            return null
+        }
+        val mod = cacheFile.lastModified()
         return runCatching {
-            SchoolAnnouncementParser.parsePage(
-                cacheFile.readText(Charsets.UTF_8),
-                Instant.ofEpochMilli(cacheFile.lastModified()),
+            val raw = cacheFile.readText(Charsets.UTF_8)
+            pageMemoryCache[cacheKey]?.takeIf { it.lastModified == mod && it.raw == raw }?.let {
+                return it.page
+            }
+            val page = SchoolAnnouncementParser.parsePage(
+                raw,
+                Instant.ofEpochMilli(mod),
             )
+            pageMemoryCache[cacheKey] = CachedPageEntry(raw, mod, page)
+            page
         }.getOrNull()
     }
 
     private fun readFilterCache(): AnnouncementFilterOptions {
-        if (!unitsCacheFile.isFile || unitsCacheFile.length() !in 1..MAX_HOME_BYTES) {
+        if (!unitsCacheFile.isFile) {
+            filterMemoryCache.remove(unitsCacheKey)
             return AnnouncementFilterOptions()
         }
+        val len = unitsCacheFile.length()
+        if (len !in 1..MAX_HOME_BYTES) {
+            filterMemoryCache.remove(unitsCacheKey)
+            return AnnouncementFilterOptions()
+        }
+        val mod = unitsCacheFile.lastModified()
         return runCatching {
-            SchoolAnnouncementParser.parseFilterOptions(unitsCacheFile.readText(Charsets.UTF_8))
+            val raw = unitsCacheFile.readText(Charsets.UTF_8)
+            filterMemoryCache[unitsCacheKey]?.takeIf { it.lastModified == mod && it.raw == raw }?.let {
+                return it.options
+            }
+            val options = SchoolAnnouncementParser.parseFilterOptions(raw)
+            filterMemoryCache[unitsCacheKey] = CachedFilterEntry(raw, mod, options)
+            options
         }.getOrElse { AnnouncementFilterOptions() }
     }
 
@@ -295,16 +352,36 @@ class NetworkSchoolAnnouncementsRepository(
         return buffer.readByteArray()
     }
 
+    private data class CachedPageEntry(
+        val raw: String,
+        val lastModified: Long,
+        val page: SchoolAnnouncementPage,
+    )
+
+    private data class CachedFilterEntry(
+        val raw: String,
+        val lastModified: Long,
+        val options: AnnouncementFilterOptions,
+    )
+
     private companion object {
         const val CACHE_FILE_NAME = "school-announcements.json"
         const val UNITS_CACHE_FILE_NAME = "school-announcement-units.html"
         const val LIST_WIDGET_UID = "WID_549_2_3e2e399a2649fb6ba9918090490f4741fd4453bf"
         const val PAGE_SIZE = 20
+        const val DETAIL_CACHE_CAPACITY = 24
         const val MAX_LIST_BYTES = 1024L * 1024
         const val MAX_VIEW_BYTES = 2L * 1024 * 1024
         const val MAX_DETAIL_BYTES = 2L * 1024 * 1024
         const val MAX_HOME_BYTES = 2L * 1024 * 1024
         val UNIQUE_ID_REGEX = Regex("""g_news_unique_id\s*=\s*["']([^"']+)["']""")
+        val pageMemoryCache = ConcurrentHashMap<String, CachedPageEntry>()
+        val filterMemoryCache = ConcurrentHashMap<String, CachedFilterEntry>()
+        val detailMutexes = ConcurrentHashMap<String, Mutex>()
+        val detailCache = object : LinkedHashMap<String, SchoolAnnouncementDetail>(DETAIL_CACHE_CAPACITY, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SchoolAnnouncementDetail>): Boolean =
+                size > DETAIL_CACHE_CAPACITY
+        }
     }
 }
 

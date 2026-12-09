@@ -377,7 +377,8 @@ fun GeneralSettingsScreen(
                                 iconTone = PocketOptionIconTone.Teal,
                                 onClick = onOpenUsageStatistics,
                             )
-                            if (BiometricHelper.canAuthenticate(context)) {
+                            val canUseBiometric = remember(context) { BiometricHelper.canAuthenticate(context) }
+                            if (canUseBiometric) {
                                 AuthGate(
                                     authState = authState,
                                     requirement = AuthRequirement.Session,

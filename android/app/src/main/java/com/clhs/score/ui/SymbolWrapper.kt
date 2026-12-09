@@ -30,6 +30,14 @@ private val MaterialSymbolsRoundedOutline =
     FontFamily(Font(R.font.material_symbols_rounded_outline_subset))
 private val MaterialSymbolsRoundedFilled =
     FontFamily(Font(R.font.material_symbols_rounded_filled_subset))
+private val DecorativeSymbolSemantics = Modifier.clearAndSetSemantics {}
+private val MaterialSymbolTextStyle = TextStyle(
+    fontWeight = FontWeight.Normal,
+    fontSynthesis = FontSynthesis.None,
+    letterSpacing = 0.sp,
+    fontFeatureSettings = "liga",
+    baselineShift = BaselineShift(-0.05f),
+)
 
 @Composable
 fun OutlinedRoundedSymbol(
@@ -80,11 +88,13 @@ private fun MaterialSymbol(
     val fontSize = with(LocalDensity.current) { size.toSp() }
     val lineHeight = fontSize * 1.25f
     val textHeight = size * 1.25f
-    val semanticModifier = Modifier.clearAndSetSemantics {
-        if (contentDescription != null) {
+    val semanticModifier = if (contentDescription != null) {
+        Modifier.clearAndSetSemantics {
             this.contentDescription = contentDescription
             role = Role.Image
         }
+    } else {
+        DecorativeSymbolSemantics
     }
 
     Box(
@@ -101,13 +111,7 @@ private fun MaterialSymbol(
             fontSize = fontSize,
             lineHeight = lineHeight,
             textAlign = TextAlign.Center,
-            style = TextStyle(
-                fontWeight = FontWeight.Normal,
-                fontSynthesis = FontSynthesis.None,
-                letterSpacing = 0.sp,
-                fontFeatureSettings = "liga",
-                baselineShift = BaselineShift(-0.05f),
-            ),
+            style = MaterialSymbolTextStyle,
             maxLines = 1,
             softWrap = false,
         )

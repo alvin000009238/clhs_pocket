@@ -33,6 +33,7 @@ import com.clhs.score.data.YouBikeStation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -90,11 +91,15 @@ class OverviewCoordinator(
         weatherRefreshes: Flow<Unit> = emptyFlow(),
         announcementRefreshes: Flow<Unit> = emptyFlow(),
         personalCalendarRefreshes: Flow<Unit> = emptyFlow(),
+        sessionFlow: Flow<AuthenticatedSession?>? = null,
+        scheduleRefreshes: Flow<Unit> = emptyFlow(),
     ): Flow<OverviewState> {
         if (widgets == null) return observeLegacy(
             refreshes, session, clockEnabled, youBikeEnabled, youBikeRefreshes,
             announcementRefreshes = announcementRefreshes,
             personalCalendarRefreshes = personalCalendarRefreshes,
+            sessionFlow = sessionFlow,
+            scheduleRefreshes = scheduleRefreshes,
         )
         val weatherStates = widgets.map { instances -> instances.filter { it.enabled }.mapNotNull { it.config() as? OverviewWidgetConfig.Weather }.distinct() }
             .distinctUntilChanged().flatMapLatest { configurations ->
@@ -160,6 +165,8 @@ class OverviewCoordinator(
             legacyPublic = false, announcementRefreshes = announcementRefreshes,
             personalCalendarRefreshes = personalCalendarRefreshes,
             countdownBoundaries = countdownBoundaries,
+            sessionFlow = sessionFlow,
+            scheduleRefreshes = scheduleRefreshes,
         )
         return combine(baseStates, widgets, weatherStates, bikeStates) { base, layout, weather, bikes ->
             base.copy(widgets = layout, weatherLocations = weather.first, manuallyRefreshingWeatherKeys = weather.second, youBikeStations = bikes,
@@ -182,15 +189,50 @@ class OverviewCoordinator(
         announcementRefreshes: Flow<Unit>,
         personalCalendarRefreshes: Flow<Unit>,
         countdownBoundaries: Flow<OverviewClockTargets> = flowOf(OverviewClockTargets()),
+        sessionFlow: Flow<AuthenticatedSession?>? = null,
+        scheduleRefreshes: Flow<Unit> = emptyFlow(),
     ): Flow<OverviewState> {
         val distinctClock = clockEnabled.distinctUntilChanged()
         val visibilityResumes = distinctClock.drop(1).filter { it }.map { Unit }
+        val activeSessionFlow = (sessionFlow ?: flowOf(session)).distinctUntilChanged()
         return combine(
             merge(
+                channelFlow {
+                    var sessionJob: Job? = null
+                    var sessionSeq = 0L
+                    activeSessionFlow.collect { activeSession ->
+                        sessionJob?.cancel()
+                        sessionJob = null
+                        val seq = ++sessionSeq
+                        if (activeSession == null) {
+                            if (seq > 1L) {
+                                send(OverviewUpdate.ScheduleCleared)
+                                send(OverviewUpdate.Grades(GradeReminderState()))
+                            }
+                        } else {
+                            if (seq > 1L) {
+                                send(OverviewUpdate.ScheduleCleared)
+                                send(OverviewUpdate.Grades(GradeReminderState()))
+                            }
+                            sessionJob = launch {
+                                launch {
+                                    merge(refreshes, scheduleRefreshes)
+                                        .flatMapLatest { scheduleUpdates(activeSession, visibilityResumes) }
+                                        .collect { update ->
+                                            if (sessionSeq == seq) send(update)
+                                        }
+                                }
+                                launch {
+                                    gradeUpdates(activeSession.studentNo).collect { update ->
+                                        if (sessionSeq == seq) send(update)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
                 refreshes.flatMapLatest {
                     merge(
-                        if (session != null) scheduleUpdates(session, visibilityResumes)
-                        else flowOf(OverviewUpdate.Schedule(null, false, false)),
                         calendarUpdates(visibilityResumes),
                         personalCalendarRefreshes.onStart { emit(Unit) }.flatMapLatest {
                             personalEvents.map<List<PersonalCalendarEvent>, OverviewUpdate> { events ->
@@ -204,9 +246,8 @@ class OverviewCoordinator(
                         if (legacyPublic) weatherUpdates() else emptyFlow(),
                     )
                 },
-                if (session != null) gradeUpdates(session.studentNo) else flowOf(OverviewUpdate.Grades(GradeReminderState())),
                 youBikeRepository?.takeIf { legacyPublic }?.observe(youBikeEnabled, youBikeRefreshes)?.map(OverviewUpdate::YouBike)
-                    ?: flowOf(OverviewUpdate.YouBike(YouBikeState())),
+                    ?: emptyFlow(),
             ).runningFold(OverviewAccumulator()) { current, update -> current.apply(update) },
             distinctClock, countdownBoundaries,
         ) { accumulator, enabled, boundaries -> Triple(accumulator, enabled, boundaries) }
@@ -920,6 +961,7 @@ private data class OverviewClockTargets(
 private sealed interface OverviewUpdate {
     data class SourceStarted(val source: OverviewSource) : OverviewUpdate
     data class Schedule(val report: ScheduleReport?, val refreshing: Boolean, val failed: Boolean, val unpublished: Boolean = false) : OverviewUpdate
+    data object ScheduleCleared : OverviewUpdate
     data class Calendar(val snapshot: SchoolCalendarSnapshot?, val refreshing: Boolean, val failed: Boolean) : OverviewUpdate
     data class PersonalCalendar(val events: List<SchoolCalendarEvent>?, val failed: Boolean) : OverviewUpdate
     data class Announcements(val page: SchoolAnnouncementPage?, val refreshing: Boolean, val failed: Boolean) : OverviewUpdate
@@ -970,6 +1012,15 @@ private data class OverviewAccumulator(
                 preparedSchedule = nextPrepared,
             )
         }
+        is OverviewUpdate.ScheduleCleared -> sourceResult(
+            source = OverviewSource.Schedule,
+            refreshing = false,
+            failed = false,
+        ).copy(
+            scheduleUnpublished = false,
+            schedule = null,
+            preparedSchedule = null,
+        )
         is OverviewUpdate.Calendar -> sourceResult(
             source = OverviewSource.Calendar,
             refreshing = update.refreshing,

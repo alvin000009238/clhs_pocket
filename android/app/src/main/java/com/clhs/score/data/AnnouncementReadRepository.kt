@@ -57,6 +57,8 @@ class AnnouncementReadRepository internal constructor(
 ) {
     private val discoveryMutex = Mutex()
     private val pendingDates = mutableMapOf<String, String>()
+    private val knownDiscoveredIds = HashSet<String>()
+    private val knownReadIds = HashSet<String>()
     private val migrationMutex = Mutex()
     private var initializedCutoff: LocalDate? = null
     val discoveryAvailable = MutableStateFlow(true)
@@ -79,15 +81,24 @@ class AnnouncementReadRepository internal constructor(
     suspend fun discover(announcements: List<SchoolAnnouncement>) {
         discoveryMutex.withLock {
             for (announcement in announcements) {
-                if (announcement.id.isNotBlank() && pendingDates[announcement.id].isNullOrBlank()) {
+                if (announcement.id.isNotBlank() && announcement.id !in knownDiscoveredIds &&
+                    pendingDates[announcement.id].isNullOrBlank()
+                ) {
                     pendingDates[announcement.id] = announcement.date
                 }
             }
+            if (pendingDates.isEmpty() && initializedCutoff != null && discoveryAvailable.value) {
+                return@withLock
+            }
             try {
                 val cutoff = initialize()
-                dao.insertDiscovered(pendingDates.mapNotNull { (id, date) ->
+                val toInsert = pendingDates.mapNotNull { (id, date) ->
                     if (announcementStartsUnread(date, cutoff)) AnnouncementReadState(id, false) else null
-                })
+                }
+                if (toInsert.isNotEmpty()) {
+                    dao.insertDiscovered(toInsert)
+                }
+                knownDiscoveredIds.addAll(pendingDates.keys)
                 pendingDates.clear()
                 discoveryAvailable.value = true
             } catch (error: Exception) {
@@ -109,13 +120,28 @@ class AnnouncementReadRepository internal constructor(
 
     suspend fun markRead(key: String) {
         require(key.isNotBlank())
+        discoveryMutex.withLock {
+            if (key in knownReadIds) return@withLock
+        }
         initialize()
         dao.markRead(AnnouncementReadState(key, true))
+        discoveryMutex.withLock {
+            knownDiscoveredIds += key
+            knownReadIds += key
+        }
     }
 
     suspend fun markAllRead(snapshot: Set<String>) {
+        val remaining = discoveryMutex.withLock {
+            snapshot.filterNotTo(mutableSetOf()) { it in knownReadIds }
+        }
         initialize()
-        dao.markSnapshotRead(snapshot)
+        if (remaining.isEmpty()) return
+        dao.markSnapshotRead(remaining)
+        discoveryMutex.withLock {
+            knownDiscoveredIds.addAll(remaining)
+            knownReadIds.addAll(remaining)
+        }
     }
 
     companion object {

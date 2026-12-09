@@ -1,9 +1,11 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import java.time.Instant
 import java.time.ZoneId
 
 /** One daily device-local interval; the end is exclusive. */
+@Immutable
 data class BackgroundPause(
     val enabled: Boolean = false,
     val startMinute: Int = 23 * 60,

@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.CookieJar
 import okhttp3.OkHttpClient
@@ -17,6 +19,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.concurrent.ConcurrentHashMap
 
 const val SCHOOL_CALENDAR_ICS_URL =
     "https://calendar.google.com/calendar/ical/document%40clhs.tyc.edu.tw/public/basic.ics"
@@ -58,6 +61,7 @@ class NetworkSchoolCalendarRepository(
 ) {
     private val cache = LatestCacheFile(cacheDirectory, CACHE_FILE_NAME)
     private val cacheFile = cache.file
+    private val cacheKey by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { cacheFile.canonicalPath }
     private var decodedFeed: DecodedFeed? = null
 
     suspend fun loadCached(): SchoolCalendarSnapshot? = withContext(Dispatchers.IO) {
@@ -91,37 +95,71 @@ class NetworkSchoolCalendarRepository(
         ) {
             return cached
         }
-        onFetching()
-        val cacheGeneration = cache.beginWrite()
-        val requestContext = currentCoroutineContext()
+        val fetchMutex = fetchMutexes.getOrPut("$cacheKey|$feedUrl") { Mutex() }
+        return fetchMutex.withLock {
+            val freshCheckNow = nowProvider()
+            val refreshedCache = runInterruptibleHttp { readCache() }
+            if (!forceRefresh && refreshedCache != null &&
+                Duration.between(refreshedCache.fetchedAt, freshCheckNow).let { !it.isNegative && it <= CACHE_MAX_AGE }
+            ) {
+                return@withLock refreshedCache
+            }
+            onFetching()
+            val cacheGeneration = cache.beginWrite()
+            val requestContext = currentCoroutineContext()
 
-        val request = Request.Builder().url(feedUrl).get().build()
-        return withContext(Dispatchers.IO) {
-            client.newCall(request).executeCancellable { response ->
-                currentCoroutineContext().ensureActive()
-                if (!response.isSuccessful) {
-                    throw IOException("Calendar request failed with HTTP ${response.code}")
+            val request = Request.Builder().url(feedUrl).get().build()
+            withContext(Dispatchers.IO) {
+                client.newCall(request).executeCancellable { response ->
+                    currentCoroutineContext().ensureActive()
+                    if (!response.isSuccessful) {
+                        throw IOException("Calendar request failed with HTTP ${response.code}")
+                    }
+                    val body = response.body
+                    if (body.contentLength() > MAX_FEED_BYTES) {
+                        throw IOException("Calendar response is too large")
+                    }
+                    val bytes = readLimited(body.source())
+                    val sourceText = bytes.toString(Charsets.UTF_8)
+                    val feed = decodeFeed(sourceText)
+                    currentCoroutineContext().ensureActive()
+                    val committed = cache.commit(bytes, freshCheckNow.toEpochMilli(), cacheGeneration, requestContext)
+                    val snapshot = SchoolCalendarSnapshot(feed = feed, fetchedAt = freshCheckNow)
+                    if (committed && cacheFile.isFile) {
+                        snapshotMemoryCache[cacheKey] = CachedSnapshotEntry(
+                            raw = sourceText,
+                            lastModified = cacheFile.lastModified(),
+                            snapshot = snapshot,
+                        )
+                    }
+                    snapshot
                 }
-                val body = response.body
-                if (body.contentLength() > MAX_FEED_BYTES) {
-                    throw IOException("Calendar response is too large")
-                }
-                val bytes = readLimited(body.source())
-                val feed = decodeFeed(bytes.toString(Charsets.UTF_8))
-                currentCoroutineContext().ensureActive()
-                cache.commit(bytes, now.toEpochMilli(), cacheGeneration, requestContext)
-                SchoolCalendarSnapshot(feed = feed, fetchedAt = now)
             }
         }
     }
 
     private fun readCache(): SchoolCalendarSnapshot? {
-        if (!cacheFile.isFile || cacheFile.length() !in 1..MAX_FEED_BYTES) return null
+        if (!cacheFile.isFile) {
+            snapshotMemoryCache.remove(cacheKey)
+            return null
+        }
+        val len = cacheFile.length()
+        if (len !in 1..MAX_FEED_BYTES) {
+            snapshotMemoryCache.remove(cacheKey)
+            return null
+        }
+        val mod = cacheFile.lastModified()
         return runCatching {
-            SchoolCalendarSnapshot(
-                feed = decodeFeed(cacheFile.readText(Charsets.UTF_8)),
-                fetchedAt = Instant.ofEpochMilli(cacheFile.lastModified()),
+            val raw = cacheFile.readText(Charsets.UTF_8)
+            snapshotMemoryCache[cacheKey]?.takeIf { it.lastModified == mod && it.raw == raw }?.let {
+                return it.snapshot
+            }
+            val snapshot = SchoolCalendarSnapshot(
+                feed = decodeFeed(raw),
+                fetchedAt = Instant.ofEpochMilli(mod),
             )
+            snapshotMemoryCache[cacheKey] = CachedSnapshotEntry(raw, mod, snapshot)
+            snapshot
         }.getOrNull()
     }
 
@@ -145,10 +183,18 @@ class NetworkSchoolCalendarRepository(
         return buffer.readByteArray()
     }
 
+    private data class CachedSnapshotEntry(
+        val raw: String,
+        val lastModified: Long,
+        val snapshot: SchoolCalendarSnapshot,
+    )
+
     private companion object {
         const val CACHE_FILE_NAME = "school-calendar.ics"
         const val MAX_FEED_BYTES = 5L * 1024 * 1024
         val CACHE_MAX_AGE: Duration = Duration.ofHours(6)
+        val snapshotMemoryCache = ConcurrentHashMap<String, CachedSnapshotEntry>()
+        val fetchMutexes = ConcurrentHashMap<String, Mutex>()
     }
 }
 

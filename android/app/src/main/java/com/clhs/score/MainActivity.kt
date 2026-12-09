@@ -27,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -80,11 +82,12 @@ private const val KEY_LAUNCH_TARGET_CATEGORY = "launch_target_category"
 
 class MainActivity : androidx.fragment.app.FragmentActivity() {
     private val checkUpdateChannel = Channel<String>(Channel.BUFFERED)
-    private val routeAnalyticsChannel = Channel<Pair<String, Boolean>>(Channel.BUFFERED)
+    private val routeAnalyticsChannel = Channel<String>(Channel.BUFFERED)
     private val pendingLaunchTarget = mutableStateOf<AppLaunchTarget?>(null)
     private val isAppLocked = mutableStateOf(false)
     private val isBiometricInvalidated = mutableStateOf(false)
     private val isInitialLockResolved = mutableStateOf(false)
+    private val hasBiometricSession = mutableStateOf(false)
     private val launchSettings = mutableStateOf<AppSettings?>(null)
     private val launchSettingsFailed = mutableStateOf(false)
     private var wasInBackground = false
@@ -143,6 +146,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 if (startup.biometricInvalidated) {
                     isBiometricInvalidated.value = true
                 }
+                hasBiometricSession.value = startup.hasBiometricSession
                 if (!isInitialLockResolved.value) {
                     if (savedInstanceAppLocked) {
                         isAppLocked.value = startup.hasBiometricSession
@@ -198,7 +202,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
         super.onCreate(savedInstanceState)
         sessionStore = SessionStore(applicationContext)
-        analyticsLogger = FirebaseAnalyticsLogger(applicationContext)
+        analyticsLogger = FirebaseAnalyticsLogger.get(applicationContext)
         savedInstanceAppLocked = savedInstanceState?.getBoolean(KEY_APP_LOCKED, false) == true
         pendingLaunchTarget.value = savedInstanceState?.toLaunchTarget()
         shouldLockOnInitialReady = savedInstanceState?.getBoolean(KEY_PENDING_INITIAL_LOCK) ?: true
@@ -221,7 +225,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 }
                 if (wasInBackground && !isBiometricPromptShowing) {
                     wasInBackground = false
-                    if (hasBiometricSessionForLock()) {
+                    if (hasBiometricSession.value) {
                         isAppLocked.value = true
                     }
                 }
@@ -272,7 +276,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             }
 
             LaunchedEffect(Unit) {
-                routeAnalyticsChannel.receiveAsFlow().collect { (source, locked) ->
+                routeAnalyticsChannel.receiveAsFlow().collect { source ->
+                    val locked = isAppLocked.value || hasBiometricSession.value
                     withFrameNanos { }
                     withContext(Dispatchers.Default) {
                         analyticsLogger.logEvent(
@@ -313,7 +318,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                         }
                         if (shouldLockOnInitialReady &&
                             !pendingCleanup &&
-                            hasBiometricSessionForLock()
+                            hasBiometricSession.value
                         ) {
                             isAppLocked.value = true
                         }
@@ -327,12 +332,24 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
                 val shouldSecureWindow = appSettings.biometricEnabled ||
                     isAppLocked.value ||
-                    hasBiometricSessionForLock()
+                    hasBiometricSession.value
                 LaunchedEffect(shouldSecureWindow) {
                     applySecureWindowPolicy(shouldSecureWindow)
                 }
 
+                var previousWidgetTheme by remember {
+                    mutableStateOf<Triple<ThemeMode, Boolean, Boolean>?>(null)
+                }
                 LaunchedEffect(appSettings.themeMode, appSettings.dynamicColor, appSettings.amoledBlack) {
+                    val currentTheme = Triple(appSettings.themeMode, appSettings.dynamicColor, appSettings.amoledBlack)
+                    if (previousWidgetTheme == null) {
+                        previousWidgetTheme = currentTheme
+                        withFrameNanos { }
+                        com.clhs.score.widget.refreshScheduleWidgetPreview(applicationContext, appSettings)
+                        return@LaunchedEffect
+                    }
+                    if (currentTheme == previousWidgetTheme) return@LaunchedEffect
+                    previousWidgetTheme = currentTheme
                     com.clhs.score.widget.syncAllScheduleWidgets(applicationContext, appSettings)
                     com.clhs.score.widget.refreshScheduleWidgetPreview(applicationContext, appSettings)
                 }
@@ -345,13 +362,12 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                         onAuthenticationExpired = {
                             runOnUiThread {
                                 android.webkit.CookieManager.getInstance().removeAllCookies(null)
+                                hasBiometricSession.value = false
                                 settingsVm.setBiometricEnabled(false)
                             }
                         },
                     ),
                 )
-                val loginState by scoreVm.loginState.collectAsStateWithLifecycle()
-                val gradesState by scoreVm.gradesState.collectAsStateWithLifecycle()
                 val authState by scoreVm.authState.collectAsStateWithLifecycle()
 
                 LaunchedEffect(isAppLocked.value) {
@@ -427,6 +443,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                         },
                         onLogout = {
                             android.webkit.CookieManager.getInstance().removeAllCookies(null)
+                            hasBiometricSession.value = false
                             scoreVm.logout(AnalyticsValues.SOURCE_LOCK_SCREEN)
                             settingsVm.setBiometricEnabled(false)
                             isAppLocked.value = false
@@ -436,8 +453,6 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 } else {
                     ScoreApp(
                         scoreViewModel = scoreVm,
-                        loginState = loginState,
-                        gradesState = gradesState,
                         authState = authState,
                         settings = appSettings,
                         settingsUiState = settingsUi,
@@ -451,6 +466,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                         onReload = scoreVm::reloadStructure,
                         onLogout = {
                             android.webkit.CookieManager.getInstance().removeAllCookies(null)
+                            hasBiometricSession.value = false
                             scoreVm.logout()
                             settingsVm.setBiometricEnabled(false)
                         },
@@ -503,6 +519,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                         }
                                         sessionStore.clearBiometricSession()
                                     }.onSuccess {
+                                        hasBiometricSession.value = false
                                         settingsVm.setBiometricEnabled(false)
                                         Toast.makeText(
                                             applicationContext,
@@ -603,9 +620,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         }
 
         routeSource?.let { source ->
-            routeAnalyticsChannel.trySend(
-                source to (isAppLocked.value || hasBiometricSessionForLock()),
-            )
+            routeAnalyticsChannel.trySend(source)
         }
     }
 
@@ -767,6 +782,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                             sessionStore.saveBiometricSession(currentSession, pin, encryptCipher)
                             sessionStore.clearNormalSession()
                         }.onSuccess {
+                            hasBiometricSession.value = true
                             settingsVm.setBiometricEnabled(true)
                             Toast.makeText(
                                 this@MainActivity,
@@ -778,6 +794,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                             if (replaceInvalidatedKey) {
                                 fallBackToNormalSession(currentSession, settingsVm)
                             } else {
+                                hasBiometricSession.value = false
                                 runCatching { sessionStore.clearBiometricSession() }
                             }
                             Toast.makeText(
@@ -815,6 +832,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     ) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         try {
+            hasBiometricSession.value = false
             sessionStore.clearBiometricSession()
         } catch (_: SessionStorageException) {
             // Logout below still clears the authoritative DataStore and in-memory session.
@@ -833,6 +851,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 sessionStore.saveSession(currentSession)
                 sessionStore.clearBiometricSession()
             }.onSuccess {
+                hasBiometricSession.value = false
                 settingsVm.setBiometricEnabled(false)
                 isBiometricInvalidated.value = false
             }.onFailure { error ->
@@ -855,13 +874,6 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
-    }
-
-    private fun hasBiometricSessionForLock(): Boolean = try {
-        sessionStore.hasBiometricSession()
-    } catch (_: SessionStorageException) {
-        isBiometricInvalidated.value = true
-        true
     }
 
     private fun applyLaunchSystemBarAppearance() {
