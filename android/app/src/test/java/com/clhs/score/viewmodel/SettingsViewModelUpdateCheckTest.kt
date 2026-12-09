@@ -15,6 +15,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -63,35 +64,17 @@ class SettingsViewModelUpdateCheckTest {
         SettingsRepository(dataStore).setLastKnownUpdate(update)
         assertEquals(update, SettingsRepository(dataStore).getLastKnownUpdate())
 
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        try {
-            val viewModel = SettingsViewModel(
-                repository = SettingsRepository(dataStore),
-                updateChecker = UpdateChecker(),
-                updateApkDownloader = UpdateApkDownloader(temporaryFolder.root),
-                notificationTopicManager = NotificationTopicManager(NoOpTopicSubscriptionClient),
-                initialSettings = AppSettings(),
-            )
-            try {
-                val restoredState = withTimeout(5.seconds) {
-                    viewModel.uiState.first { it.updateState is UpdateState.UpdateAvailable }
-                }
-                assertEquals(UpdateState.UpdateAvailable(update), restoredState.updateState)
-            } finally {
-                viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+        withSettingsViewModel(SettingsRepository(dataStore), UpdateChecker()) { viewModel ->
+            val restoredState = withTimeout(5.seconds) {
+                viewModel.uiState.first { it.updateState is UpdateState.UpdateAvailable }
             }
-        } finally {
-            Dispatchers.resetMain()
+            assertEquals(UpdateState.UpdateAvailable(update), restoredState.updateState)
         }
     }
 
     @Test
     fun manualCheckRefreshesInsteadOfReturningCachedUpdate() = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
-        val server = MockWebServer()
-        server.start()
-        try {
+        MockWebServer().use { server ->
             server.enqueue(
                 MockResponse()
                     .setHeader("Content-Type", "application/json")
@@ -113,24 +96,42 @@ class SettingsViewModelUpdateCheckTest {
                     releaseNotes = "舊的快取版本",
                 ),
             )
+            val checker = UpdateChecker(latestReleaseUrl = server.url("/releases").toString())
+            withSettingsViewModel(repository, checker) { viewModel ->
+                runCurrent()
+                viewModel.uiState.first { it.updateState is UpdateState.UpdateAvailable }
+
+                viewModel.checkUpdate()
+                runCurrent()
+                val request = withContext(Dispatchers.IO) {
+                    server.takeRequest(5, TimeUnit.SECONDS)
+                }
+                assertEquals("/releases", request?.path)
+            }
+        }
+    }
+
+    private suspend fun TestScope.withSettingsViewModel(
+        repository: SettingsRepository,
+        updateChecker: UpdateChecker,
+        block: suspend (SettingsViewModel) -> Unit,
+    ) {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
             val viewModel = SettingsViewModel(
                 repository = repository,
-                updateChecker = UpdateChecker(latestReleaseUrl = server.url("/releases").toString()),
+                updateChecker = updateChecker,
                 updateApkDownloader = UpdateApkDownloader(temporaryFolder.root),
                 notificationTopicManager = NotificationTopicManager(NoOpTopicSubscriptionClient),
                 initialSettings = AppSettings(),
             )
-            runCurrent()
-            viewModel.uiState.first { it.updateState is UpdateState.UpdateAvailable }
-
-            viewModel.checkUpdate()
-            runCurrent()
-            val request = withContext(Dispatchers.IO) {
-                server.takeRequest(5, TimeUnit.SECONDS)
+            try {
+                block(viewModel)
+            } finally {
+                viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
             }
-            assertEquals("/releases", request?.path)
         } finally {
-            server.shutdown()
+            Dispatchers.resetMain()
         }
     }
 

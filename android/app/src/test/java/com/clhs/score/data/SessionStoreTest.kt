@@ -41,7 +41,10 @@ class SessionStoreTest {
                 scope = backgroundScope,
                 produceFile = { temporaryFolder.root.resolve("webview-login.preferences_pb") },
             )) {}
-            val client = SchoolGradeClient(baseUrl = server.url("/").toString())
+            val client = SchoolGradeClient(
+                baseUrl = server.url("/").toString(),
+                managedSessionAuthority = authority::isAuthorized,
+            )
             val grades = SchoolGradeRepository(client, authority, cache)
             val authorized = grades.loginWithCookies(sessionA.studentNo, sessionA.cookies)
             val schedule = NetworkScheduleRepository(
@@ -53,6 +56,31 @@ class SessionStoreTest {
             assertTrue(authorized.authorizationId.isNotBlank())
             assertEquals(listOf(ScheduleYearTermOption("115-1", "115_1")), schedule.getScheduleYears())
             assertEquals(3, server.requestCount)
+        }
+    }
+
+    @Test
+    fun staleGradeRequestCannotReplaceTheSharedClientsNewSession() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""<input name="__RequestVerificationToken" value="schedule-token">"""))
+            server.enqueue(MockResponse().setBody("""[{"Text":"115-1","Value":"115_1"}]"""))
+            val authority = store()
+            val oldSession = authority.establishSession(sessionA)
+            val client = SchoolGradeClient(
+                baseUrl = server.url("/").toString(),
+                managedSessionAuthority = authority::isAuthorized,
+            )
+            client.restoreSession(oldSession)
+            val currentSession = authority.establishSession(sessionB)
+            client.restoreSession(currentSession)
+
+            val staleRequest = runCatching { client.loadStructure(oldSession) }
+            assertTrue(staleRequest.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+            assertEquals(0, server.requestCount)
+            assertEquals(
+                listOf(ScheduleYearTermOption("115-1", "115_1")),
+                client.getScheduleYears(currentSession, authority::isAuthorized),
+            )
         }
     }
 

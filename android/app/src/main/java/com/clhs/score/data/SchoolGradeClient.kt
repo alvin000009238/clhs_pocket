@@ -47,6 +47,7 @@ class SchoolGradeClient(
     baseUrl: String = DEFAULT_BASE_URL,
     private val cookieJar: SchoolCookieJar = SchoolCookieJar(),
     okHttpClient: OkHttpClient? = null,
+    private val managedSessionAuthority: ((AuthenticatedSession) -> Boolean)? = null,
 ) {
     private val baseUrl: HttpUrl = baseUrl.ensureTrailingSlash().toHttpUrl()
     private val origin: String = "${this.baseUrl.scheme}://${this.baseUrl.host}"
@@ -73,17 +74,21 @@ class SchoolGradeClient(
     private val sessionLock = Any()
     private val scheduleTokenMutex = Mutex()
 
+    internal val requiresActivatedSession: Boolean get() = managedSessionAuthority != null
+
     private fun prepareSession(
         session: AuthenticatedSession,
         canUsePreparedSession: ((AuthenticatedSession) -> Boolean)? = null,
     ): Long =
         synchronized(sessionLock) {
-            if (canUsePreparedSession != null &&
-                (currentSession != session || !canUsePreparedSession(session))
-            ) {
-                throw CancellationException("Session changed")
-            }
-            if (currentSession != session) {
+            if (requiresActivatedSession || canUsePreparedSession != null) {
+                if (currentSession != session ||
+                    managedSessionAuthority?.invoke(session) == false ||
+                    canUsePreparedSession?.invoke(session) == false
+                ) {
+                    throw CancellationException("Session changed")
+                }
+            } else if (currentSession != session) {
                 cookieJar.replace(session.cookies, domain = baseUrl.host)
                 currentSession = session
                 sessionGeneration++
@@ -508,6 +513,7 @@ class SchoolGradeClient(
 
     fun restoreSession(session: AuthenticatedSession) {
         synchronized(sessionLock) {
+            if (managedSessionAuthority?.invoke(session) == false) throw CancellationException("Session changed")
             cookieJar.replace(session.cookies, domain = baseUrl.host)
             currentSession = session
             sessionGeneration++

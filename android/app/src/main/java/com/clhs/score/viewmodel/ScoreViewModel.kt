@@ -1349,7 +1349,7 @@ class ScoreViewModel(
                 }
                 val sessionStore = SessionStore(appContext)
                 val cookieJar = com.clhs.score.data.SchoolCookieJar()
-                val client = SchoolGradeClient(cookieJar = cookieJar)
+                val client = SchoolGradeClient(cookieJar = cookieJar, managedSessionAuthority = sessionStore::isAuthorized)
                 val repository = SchoolGradeRepository(client, sessionStore, GradeCacheStore(appContext))
                 return ScoreViewModel(
                     repository = repository,
