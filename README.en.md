@@ -13,20 +13,19 @@
   <img src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white" alt="Android 10+">
   <img src="https://img.shields.io/badge/Kotlin-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/alvin000009238/clhs_pocket" alt="MIT license"></a>
-  <a href="https://deepwiki.com/alvin000009238/clhs_pocket"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a>
 </p>
 
 > [!IMPORTANT]
 > CLHS Pocket is an unofficial third-party service independently developed by a student. It is not affiliated with CLHS or the Shin-Her Smart Campus platform.
 
-CLHS Pocket is an Android app built with Kotlin, Jetpack Compose, and Material 3 Expressive. It gives CLHS students one place to view grades, schedules, public campus information, and more.
+CLHS Pocket is an Android app built with Kotlin, Jetpack Compose, and Material 3 Expressive. CLHS students can use it to view grades, class schedules, and public campus information.
 
 ## Features
 
-- 🧭 **Overview**: See the current or next class, weather, YouBike, upcoming events, and important announcements in one place.
-- 📊 **Grades**: View weighted averages, rankings, subject statistics, historical trends, and use the score simulator to work toward a target.
+- 🧭 **Home**: See the current or next class, weather, YouBike availability, upcoming events, and important announcements.
+- 📊 **Grades**: View weighted averages, rankings, and subject statistics. Compare two exams, export grade trend charts, or use the score simulator to see what scores you need to reach a target.
 - 🗓️ **Schedule**: Check semester and weekly schedules, review schedule changes, customize subject information, and save timetable images.
-- 🏫 **Campus information**: Access school announcements, the public calendar, and the school system from one place.
+- 🏫 **Campus information**: Search school announcements and events, bookmark and pin announcements, manage personal events, and view attendance and merit or disciplinary records.
 - 📱 **Widget and reminders**: View your schedule on the home screen and opt in to announcement updates and exam information change reminders.
 - 🔒 **Local-first**: Offline cache, encrypted sessions, biometric lock, dark mode, and dynamic colors.
 
@@ -34,10 +33,10 @@ CLHS Pocket is an Android app built with Kotlin, Jetpack Compose, and Material 3
 
 <table>
   <tr>
-    <td align="center"><img src="docs/public/images/features/overview.webp" alt="Overview screen" width="220"></td>
-    <td align="center"><img src="docs/public/images/features/schedule.webp" alt="Schedule screen" width="220"></td>
-    <td align="center"><img src="docs/public/images/features/grades-overview.webp" alt="Grades summary screen" width="220"></td>
-    <td align="center"><img src="docs/public/images/features/campus.webp" alt="Campus information screen" width="220"></td>
+    <td align="center"><img src="docs/public/images/features/overview.webp" alt="Home screen with schedule changes, the next class, and countdowns" width="220"></td>
+    <td align="center"><img src="docs/public/images/features/schedule.webp" alt="Weekly schedule with class changes" width="220"></td>
+    <td align="center"><img src="docs/public/images/features/grades-overview.webp" alt="Exam weighted average, rankings, and subject scores" width="220"></td>
+    <td align="center"><img src="docs/public/images/features/campus.webp" alt="Campus screen with a pinned announcement and links to campus features" width="220"></td>
   </tr>
 </table>
 
@@ -51,9 +50,15 @@ See the [security policy](SECURITY.md), [school system integration](docs/archite
 
 ## Download
 
-[Download the latest APK](https://github.com/alvin000009238/clhs_pocket/releases/latest)
+<a href="https://github.com/alvin000009238/clhs_pocket/releases/latest">
+  <img
+    src="https://raw.githubusercontent.com/rubenpgrady/get-it-on-github/refs/heads/main/get-it-on-github.png"
+    alt="Get it on GitHub"
+    height="60"
+  />
+</a>
 
-Supports Android 10 and later. Before signing in, you can use Overview, weather, upcoming events, school announcements, and the public calendar; Schedule, Grades, and the school system guide you to sign in when needed.
+CLHS Pocket supports Android 10 and later. You can use Home, check the weather and upcoming events, read school announcements, and browse the public calendar before signing in. Schedule, Grades, and the school system prompt you to sign in when needed.
 
 ## Development
 
@@ -70,16 +75,16 @@ git clone https://github.com/alvin000009238/clhs_pocket.git
 cd clhs_pocket/android
 
 # Build a fake-data Debug APK without connecting to the school system
-.\gradlew.bat assembleDebug -PuseFakeData=true
+.\gradlew.bat :app:assembleDemoDebug
 
 # Install directly when an Android device or emulator is connected
-.\gradlew.bat installDebug -PuseFakeData=true
+.\gradlew.bat :app:installDemoDebug
 ```
 
 Fake-data mode does not require a school account, additional environment variables, a Firebase service account, or a release keystore. Run JVM tests with:
 
 ```shell
-.\gradlew.bat test
+.\gradlew.bat :app:testDemoDebugUnitTest
 ```
 
 For full setup details, see [development setup](docs/development/setup.md), [fake-data mode](docs/development/fake-data.md), [building and running](docs/development/building.md), and [testing](docs/development/testing.md).

@@ -64,7 +64,6 @@ internal fun overviewDateHeaderHeight(now: LocalDateTime, expandedWidth: Dp): Dp
     return (if (overviewDateStacked(expandedWidth, timeWidth, density.fontScale)) 96.dp else 80.dp) * density.fontScale
 }
 
-/** One surface morphs from the first content card into a floating clock; it never owns the viewport. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun OverviewDateTimeHeader(
