@@ -26,7 +26,7 @@ enum PocketTab: String, CaseIterable, Hashable {
 
 enum PocketRoute: Hashable {
     case announcements
-    case announcement(String)
+    case announcement(String, source: AnnouncementZoomSource? = nil)
     case calendar
     case attendance
     case merits
