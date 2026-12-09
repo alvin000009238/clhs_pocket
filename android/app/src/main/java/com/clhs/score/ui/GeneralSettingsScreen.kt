@@ -134,6 +134,7 @@ fun GeneralSettingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     val rootMotionScheme = MaterialTheme.motionScheme
+    var canUseBiometric by remember(context) { mutableStateOf(false) }
     var awaitingNotificationSettings by rememberSaveable { mutableStateOf(false) }
     var notificationPermissionDenied by rememberSaveable { mutableStateOf(false) }
     val currentOnSetNotificationsEnabled by rememberUpdatedState(onSetNotificationsEnabled)
@@ -186,13 +187,16 @@ fun GeneralSettingsScreen(
         ).show()
     }
 
-    DisposableEffect(lifecycleOwner, settings.notificationsEnabled) {
+    DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && awaitingNotificationSettings) {
-                awaitingNotificationSettings = false
-                val enabled = context.canPostNotifications()
-                currentOnSetNotificationsEnabled(enabled)
-                notificationPermissionDenied = !enabled
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canUseBiometric = BiometricHelper.canAuthenticate(context)
+                if (awaitingNotificationSettings) {
+                    awaitingNotificationSettings = false
+                    val enabled = context.canPostNotifications()
+                    currentOnSetNotificationsEnabled(enabled)
+                    notificationPermissionDenied = !enabled
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -377,7 +381,6 @@ fun GeneralSettingsScreen(
                                 iconTone = PocketOptionIconTone.Teal,
                                 onClick = onOpenUsageStatistics,
                             )
-                            val canUseBiometric = remember(context) { BiometricHelper.canAuthenticate(context) }
                             if (canUseBiometric) {
                                 AuthGate(
                                     authState = authState,

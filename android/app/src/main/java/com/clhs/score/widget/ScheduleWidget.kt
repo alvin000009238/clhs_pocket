@@ -329,34 +329,18 @@ suspend fun syncAllScheduleWidgets(
             var refreshFailed = false
             glanceIds.forEachIndexed { index, glanceId ->
                 try {
-                    var stateChanged = false
                     updateAppWidgetState(context, glanceId) { state ->
                         val afterLastClass = state[WidgetAfterLastClassKey] == true
                         reports?.forPreference(afterLastClass)?.let(activeReports::add)
                         val targetReportStr = if (afterLastClass) afterLastClassReport else defaultReport
-                        val beforeTeacher = state[WidgetShowTeacherKey]
-                        val beforeClassroom = state[WidgetShowClassroomKey]
-                        val beforeTime = state[WidgetShowTimeKey]
-                        val beforeTheme = state[WidgetThemeModeKey]
-                        val beforeDynamic = state[WidgetDynamicColorKey]
-                        val beforeAmoled = state[WidgetAmoledBlackKey]
-                        val beforeReport = state[WidgetScheduleReportKey]
                         state.syncScheduleWidgetState(
                             targetReportStr,
                             appSettings,
                             legacyPreferences,
                         )
-                        stateChanged = beforeTeacher != state[WidgetShowTeacherKey] ||
-                            beforeClassroom != state[WidgetShowClassroomKey] ||
-                            beforeTime != state[WidgetShowTimeKey] ||
-                            beforeTheme != state[WidgetThemeModeKey] ||
-                            beforeDynamic != state[WidgetDynamicColorKey] ||
-                            beforeAmoled != state[WidgetAmoledBlackKey] ||
-                            beforeReport != state[WidgetScheduleReportKey]
                     }
-                    if (stateChanged) {
-                        widget.update(context, glanceId)
-                    }
+                    // Time and launcher state can change independently of persisted preferences.
+                    widget.update(context, glanceId)
                     AlarmDebugLog.event(context, "widget", "update_result", "result" to "success",
                         "widgetIndex" to index, "activeGlanceIdCount" to glanceIdCount)
                 } catch (error: CancellationException) {

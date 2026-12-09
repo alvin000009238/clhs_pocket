@@ -73,8 +73,16 @@ class SchoolGradeClient(
     private val sessionLock = Any()
     private val scheduleTokenMutex = Mutex()
 
-    private fun prepareSession(session: AuthenticatedSession): Long =
+    private fun prepareSession(
+        session: AuthenticatedSession,
+        canUsePreparedSession: ((AuthenticatedSession) -> Boolean)? = null,
+    ): Long =
         synchronized(sessionLock) {
+            if (canUsePreparedSession != null &&
+                (currentSession != session || !canUsePreparedSession(session))
+            ) {
+                throw CancellationException("Session changed")
+            }
             if (currentSession != session) {
                 cookieJar.replace(session.cookies, domain = baseUrl.host)
                 currentSession = session
@@ -317,8 +325,11 @@ class SchoolGradeClient(
         }
     }
 
-    suspend fun getScheduleYears(session: AuthenticatedSession): List<ScheduleYearTermOption> = withContext(Dispatchers.IO) {
-        val generation = prepareSession(session)
+    suspend fun getScheduleYears(
+        session: AuthenticatedSession,
+        canUsePreparedSession: ((AuthenticatedSession) -> Boolean)? = null,
+    ): List<ScheduleYearTermOption> = withContext(Dispatchers.IO) {
+        val generation = prepareSession(session, canUsePreparedSession)
         val token = getSchedulePageToken(generation)
         val body = FormBody.Builder()
             .add("__RequestVerificationToken", token)
@@ -338,9 +349,10 @@ class SchoolGradeClient(
     suspend fun getScheduleClasses(
         session: AuthenticatedSession,
         year: String,
-        term: String
+        term: String,
+        canUsePreparedSession: ((AuthenticatedSession) -> Boolean)? = null,
     ): List<ScheduleClassOption> = withContext(Dispatchers.IO) {
-        val generation = prepareSession(session)
+        val generation = prepareSession(session, canUsePreparedSession)
         val token = getSchedulePageToken(generation)
         val body = buildScheduleFormDefaults(token)
             .add("Year", year)
@@ -364,8 +376,9 @@ class SchoolGradeClient(
         session: AuthenticatedSession,
         year: String,
         term: String,
+        canUsePreparedSession: ((AuthenticatedSession) -> Boolean)? = null,
     ): List<ScheduleWeekOption> = withContext(Dispatchers.IO) {
-        loadScheduleWeeks(year, term, prepareSession(session))
+        loadScheduleWeeks(year, term, prepareSession(session, canUsePreparedSession))
     }
 
     private suspend fun loadScheduleWeeks(year: String, term: String, generation: Long): List<ScheduleWeekOption> {
@@ -397,8 +410,9 @@ class SchoolGradeClient(
         classNo: String,
         scope: ScheduleScope,
         targetDate: LocalDate = LocalDate.now(SCHOOL_COURSE_ZONE),
+        canUsePreparedSession: ((AuthenticatedSession) -> Boolean)? = null,
     ): ScheduleFetchResult = withContext(Dispatchers.IO) {
-        val generation = prepareSession(session)
+        val generation = prepareSession(session, canUsePreparedSession)
 
         suspend fun semesterReportOrNull(): ScheduleReport? = try {
             fetchScheduleRequest(session, yearValue, year, term, classNo, null, generation)

@@ -57,6 +57,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
@@ -122,7 +124,6 @@ class ScoreViewModel(
     private val gradeReminderRepository: GradeReminderRepository? = null,
     private val gradeReminderScheduler: GradeReminderScheduler? = null,
     private val analyticsLogger: AnalyticsLogger = NoOpAnalyticsLogger,
-    private val onAuthenticationExpired: () -> Unit = {},
     private val demoMode: Boolean = false,
     private val analysisDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val sharedClient: SchoolGradeClient? = null,
@@ -151,6 +152,8 @@ class ScoreViewModel(
 
     private val _authState = MutableStateFlow<AuthState>(AuthState.Restoring)
     val authState: StateFlow<AuthState> = _authState
+    private val authenticationExpiredEvents = Channel<Unit>(Channel.CONFLATED)
+    internal val authenticationExpired = authenticationExpiredEvents.receiveAsFlow()
 
     private val studentRecordsOwner = StudentRecordsStateOwner(
         repository = repository,
@@ -446,7 +449,7 @@ class ScoreViewModel(
     fun handleSessionExpired() {
         if (_authState.value !is AuthState.Authenticated) return
         clearSession("登入狀態已失效")
-        onAuthenticationExpired()
+        authenticationExpiredEvents.trySend(Unit)
     }
 
     fun loginWithBiometricSession(restored: AuthenticatedSession) {
@@ -1329,7 +1332,6 @@ class ScoreViewModel(
         fun factory(
             context: Context,
             useFakeData: Boolean = false,
-            onAuthenticationExpired: () -> Unit = {},
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1342,7 +1344,6 @@ class ScoreViewModel(
                         sessionStore = SessionStore(appContext),
                         appContext = appContext,
                         analyticsLogger = FirebaseAnalyticsLogger.get(appContext),
-                        onAuthenticationExpired = onAuthenticationExpired,
                         demoMode = true,
                     ) as T
                 }
@@ -1357,7 +1358,6 @@ class ScoreViewModel(
                     gradeReminderRepository = GradeReminderRepository(appContext),
                     gradeReminderScheduler = GradeReminderScheduler(appContext),
                     analyticsLogger = FirebaseAnalyticsLogger.get(appContext),
-                    onAuthenticationExpired = onAuthenticationExpired,
                     sharedClient = client,
                 ) as T
             }

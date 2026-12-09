@@ -307,6 +307,17 @@ class OverviewReliabilityTest {
         assertEquals(reads, scheduleReads.get())
     }
 
+    @Test fun guestCompletesInitialLoadingWhenPublicSourcesFail() = runBlocking<Unit> {
+        session = null
+        auth.value = AuthState.Guest
+        val vm = viewModel(failPublicRequests = true)
+
+        val failed = awaitState(vm) { it.calendarFailed && it.announcementsFailed }
+        assertFalse(failed.isInitialLoading)
+        assertTrue(failed.items.none { it.kind.isPrivate() })
+        assertEquals(0, scheduleReads.get())
+    }
+
     @Test fun lateAccountARequestCannotOverwriteBOrRestorePrivateDataForGuest() = runBlocking<Unit> {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
@@ -582,9 +593,11 @@ class OverviewReliabilityTest {
         youBikeRepository: YouBikeRepository? = null,
         preferences: Flow<Preferences> = flowOf(emptyPreferences()),
         directory: File = temporaryFolder.newFolder(),
+        failPublicRequests: Boolean = false,
     ): OverviewViewModel {
         val publicClient = OkHttpClient.Builder().addInterceptor { chain ->
             publicRequests.incrementAndGet()
+            if (failPublicRequests) throw IOException("Public source unavailable")
             val body = if (chain.request().url.encodedPath.endsWith("ics")) ICS else ANNOUNCEMENTS
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                 .body(body.toResponseBody()).build()

@@ -192,7 +192,9 @@ class WeatherRepository internal constructor(
             }
         } ?: return null
         val (mod, raw, cachedSnapshot) = fileMetaAndRaw
-        cachedSnapshot?.let { return it }
+        cachedSnapshot?.let {
+            return if (it.locationLabel == location.name) it else it.copy(locationLabel = location.name)
+        }
         return withContext(Dispatchers.Default) {
             runCatching { parse(source, raw, Instant.ofEpochMilli(mod), location) }.getOrNull()?.also { snapshot ->
                 snapshotMemoryCache[cacheKey] = CachedWeatherEntry(raw, mod, snapshot)
@@ -336,7 +338,7 @@ class WeatherRepository internal constructor(
     }
 
     private fun cacheFor(source: WeatherSource, location: WeatherLocation): LatestCacheFile {
-        if (location != WeatherLocation.SCHOOL) {
+        if (location != WeatherLocation.SCHOOL.copy(name = location.name)) {
             val identity = "$source|${location.latitude}|${location.longitude}|${location.timezoneId}|${location.cwaDataset}|${location.cwaLocationName}"
             return locationCaches.getOrPut(identity) {
                 val digest = java.security.MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString("") { "%02x".format(it) }

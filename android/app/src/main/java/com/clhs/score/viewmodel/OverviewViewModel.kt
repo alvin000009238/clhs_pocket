@@ -42,6 +42,7 @@ import com.clhs.score.data.SettingsRepository
 import com.clhs.score.data.WeatherRepository
 import com.clhs.score.data.YouBikeRepository
 import com.clhs.score.domain.overview.OverviewCoordinator
+import com.clhs.score.domain.overview.OverviewSession
 import com.clhs.score.domain.overview.OverviewState
 import com.clhs.score.domain.overview.withPreferences
 import com.clhs.score.domain.overview.forGeneration
@@ -117,11 +118,12 @@ class OverviewViewModel(
     private val clockEnabled = MutableStateFlow(false)
     private val youBikeRefreshVersion = MutableStateFlow(0L)
     private var lastYouBikeRefreshAt: TimeMark? = null
-    private val authSessionState = MutableStateFlow(
-        ((authState.value as? AuthState.Authenticated)?.generation).let { gen ->
-            gen to if (gen != null) activeSessionProvider() else null
-        },
-    )
+    private val authSessionState = MutableStateFlow(overviewSession(authState.value))
+
+    private fun overviewSession(auth: AuthState): OverviewSession {
+        val generation = (auth as? AuthState.Authenticated)?.generation
+        return OverviewSession(generation, if (generation != null) activeSessionProvider() else null)
+    }
 
     private fun restore(key: String): List<OverviewWidgetInstance>? = savedStateHandle?.get<String>(key)?.let {
         runCatching { OverviewLayoutJson.decodeFromString<List<OverviewWidgetInstance>>(it) }.getOrNull()
@@ -286,10 +288,9 @@ class OverviewViewModel(
         retryLayout()
         viewModelScope.launch {
             authState.collect { auth ->
-                val generation = (auth as? AuthState.Authenticated)?.generation
-                val session = if (generation != null) activeSessionProvider() else null
-                authSessionState.value = generation to session
-                _uiState.value = _uiState.value.forGeneration(generation)
+                val current = overviewSession(auth)
+                authSessionState.value = current
+                _uiState.value = _uiState.value.forGeneration(current.generation.takeIf { current.session != null })
             }
         }
         viewModelScope.launch {
@@ -309,7 +310,7 @@ class OverviewViewModel(
                     weatherRefreshes = weatherRefreshVersion.map { Unit }.drop(1),
                     announcementRefreshes = announcementRefreshes,
                     personalCalendarRefreshes = personalCalendarRefreshes,
-                    sessionFlow = authSessionState.map { it.second },
+                    sessionFlow = authSessionState,
                     scheduleRefreshes = scheduleRefreshVersion.drop(1).map { Unit },
                 ),
                 settingsRepository.settings.retryWhen { error, _ ->
@@ -317,17 +318,13 @@ class OverviewViewModel(
                     delay(5_000.milliseconds)
                     true
                 },
-                authSessionState,
-            ) { state, settings, (generation, session) ->
-                val merged = if (layoutRepository == null) state.withPreferences(settings.overview).copy(authGeneration = generation)
-                else state.copy(preferences = settings.overview, authGeneration = generation)
-                Triple(merged, generation, session)
-            }.flowOn(dispatcher).collect { (state, generation, session) ->
-                val currentAuthGeneration = (authState.value as? AuthState.Authenticated)?.generation
-                // Cancellation alone cannot reject values already buffered across flowOn.
-                if (currentAuthGeneration == generation && (generation == null || activeSessionProvider() == session)) {
-                    _uiState.value = state.forGeneration(generation)
-                }
+            ) { state, settings ->
+                if (layoutRepository == null) state.withPreferences(settings.overview)
+                else state.copy(preferences = settings.overview)
+            }.flowOn(dispatcher).collect { state ->
+                val current = overviewSession(authState.value)
+                // Cancellation alone cannot reject private values already buffered across flowOn.
+                _uiState.value = state.forGeneration(current.generation.takeIf { current.session != null })
             }
         }
     }

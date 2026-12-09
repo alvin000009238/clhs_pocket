@@ -1,6 +1,8 @@
 package com.clhs.score.data
 
 import androidx.compose.runtime.Immutable
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -28,8 +30,6 @@ import java.net.URI
 import java.time.Instant
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 const val SCHOOL_ANNOUNCEMENTS_WEB_URL = "https://www.clhs.tyc.edu.tw/ischool/publish_page/0/"
 const val SCHOOL_ANNOUNCEMENT_SEARCH_MAX_LENGTH = 100
@@ -250,39 +250,55 @@ class NetworkSchoolAnnouncementsRepository(
     override suspend fun loadDetail(id: String, categoryHint: String): SchoolAnnouncementDetail {
         require(id.isNotBlank()) { "Announcement id is required" }
         val detailKey = "$cacheKey|$baseUrl|$id|$categoryHint"
-        synchronized(detailCache) { detailCache[detailKey] }?.let { return it }
-        val mutex = detailMutexes.getOrPut(detailKey) { Mutex() }
-        return mutex.withLock {
-            synchronized(detailCache) { detailCache[detailKey] }?.let { return@withLock it }
-            withContext(Dispatchers.IO) {
-                val officialUrl = announcementUrl(id, baseUrl)
-                val viewRequest = Request.Builder().url(officialUrl).get().build()
-                val viewHtml = client.newCall(viewRequest).executeCancellable { response ->
-                    currentCoroutineContext().ensureActive()
-                    readResponseLimited(response, MAX_VIEW_BYTES, "Announcement page")
-                }.toString(Charsets.UTF_8)
-                currentCoroutineContext().ensureActive()
-                val uid = UNIQUE_ID_REGEX.find(viewHtml)?.groupValues?.getOrNull(1)
-                    ?.takeIf(String::isNotBlank)
-                    ?: throw IOException("Announcement identifier is missing")
-                val contentUrl = endpoint("ischool/widget/site_news/news_query_json_content.php")
-                    .newBuilder()
-                    .addQueryParameter("nid", id)
-                    .addQueryParameter("dir", "0")
-                    .addQueryParameter("uid", uid)
-                    .build()
-                val contentRequest = Request.Builder().url(contentUrl).get().build()
-                val contentJson = client.newCall(contentRequest).executeCancellable { response ->
-                    currentCoroutineContext().ensureActive()
-                    readResponseLimited(response, MAX_DETAIL_BYTES, "Announcement detail")
-                }.toString(Charsets.UTF_8)
-                currentCoroutineContext().ensureActive()
-                SchoolAnnouncementParser.parseDetail(contentJson, id, categoryHint).also { detail ->
-                    synchronized(detailCache) { detailCache[detailKey] = detail }
-                }
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val result = CompletableDeferred<SchoolAnnouncementDetail?>()
+            val pending = detailRequests.putIfAbsent(detailKey, result)
+            if (pending != null) {
+                pending.await()?.let { return it }
+                continue
             }
+            val detail = try {
+                fetchDetail(id, categoryHint)
+            } catch (error: Throwable) {
+                detailRequests.remove(detailKey, result)
+                // An active waiter can retry if the original caller leaves the screen.
+                if (error is CancellationException) result.complete(null)
+                else result.completeExceptionally(error)
+                throw error
+            }
+            detailRequests.remove(detailKey, result)
+            result.complete(detail)
+            return detail
         }
     }
+
+    private suspend fun fetchDetail(id: String, categoryHint: String): SchoolAnnouncementDetail =
+        withContext(Dispatchers.IO) {
+            val officialUrl = announcementUrl(id, baseUrl)
+            val viewRequest = Request.Builder().url(officialUrl).get().build()
+            val viewHtml = client.newCall(viewRequest).executeCancellable { response ->
+                currentCoroutineContext().ensureActive()
+                readResponseLimited(response, MAX_VIEW_BYTES, "Announcement page")
+            }.toString(Charsets.UTF_8)
+            currentCoroutineContext().ensureActive()
+            val uid = UNIQUE_ID_REGEX.find(viewHtml)?.groupValues?.getOrNull(1)
+                ?.takeIf(String::isNotBlank)
+                ?: throw IOException("Announcement identifier is missing")
+            val contentUrl = endpoint("ischool/widget/site_news/news_query_json_content.php")
+                .newBuilder()
+                .addQueryParameter("nid", id)
+                .addQueryParameter("dir", "0")
+                .addQueryParameter("uid", uid)
+                .build()
+            val contentRequest = Request.Builder().url(contentUrl).get().build()
+            val contentJson = client.newCall(contentRequest).executeCancellable { response ->
+                currentCoroutineContext().ensureActive()
+                readResponseLimited(response, MAX_DETAIL_BYTES, "Announcement detail")
+            }.toString(Charsets.UTF_8)
+            currentCoroutineContext().ensureActive()
+            SchoolAnnouncementParser.parseDetail(contentJson, id, categoryHint)
+        }
 
     private fun endpoint(path: String): HttpUrl = baseUrl.newBuilder().addPathSegments(path).build()
 
@@ -369,7 +385,6 @@ class NetworkSchoolAnnouncementsRepository(
         const val UNITS_CACHE_FILE_NAME = "school-announcement-units.html"
         const val LIST_WIDGET_UID = "WID_549_2_3e2e399a2649fb6ba9918090490f4741fd4453bf"
         const val PAGE_SIZE = 20
-        const val DETAIL_CACHE_CAPACITY = 24
         const val MAX_LIST_BYTES = 1024L * 1024
         const val MAX_VIEW_BYTES = 2L * 1024 * 1024
         const val MAX_DETAIL_BYTES = 2L * 1024 * 1024
@@ -377,11 +392,7 @@ class NetworkSchoolAnnouncementsRepository(
         val UNIQUE_ID_REGEX = Regex("""g_news_unique_id\s*=\s*["']([^"']+)["']""")
         val pageMemoryCache = ConcurrentHashMap<String, CachedPageEntry>()
         val filterMemoryCache = ConcurrentHashMap<String, CachedFilterEntry>()
-        val detailMutexes = ConcurrentHashMap<String, Mutex>()
-        val detailCache = object : LinkedHashMap<String, SchoolAnnouncementDetail>(DETAIL_CACHE_CAPACITY, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SchoolAnnouncementDetail>): Boolean =
-                size > DETAIL_CACHE_CAPACITY
-        }
+        val detailRequests = ConcurrentHashMap<String, CompletableDeferred<SchoolAnnouncementDetail?>>()
     }
 }
 

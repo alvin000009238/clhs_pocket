@@ -313,7 +313,6 @@ internal fun OverviewDashboard(
             } },
         ) { padding ->
             OverviewClearanceContainer(
-                editing = editor.editing,
                 editProgressState = editProgressState,
                 padding = padding,
             ) {
@@ -907,21 +906,24 @@ private fun SwipeableOverviewAlert(
 
 @Composable
 private fun OverviewClearanceContainer(
-    editing: Boolean,
     editProgressState: State<Float>,
     padding: PaddingValues,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val navigationClearance = LocalNavigationClearance.current
+    val density = LocalDensity.current
     // Editing controls reserve a fixed viewport; normal navigation stays in the scroll extent.
-    CompositionLocalProvider(LocalNavigationClearance provides if (editing) 0.dp else navigationClearance) {
+    val totalPx = with(density) { navigationClearance.roundToPx().coerceAtLeast(0) }
+    val bottomPx = with(density) {
+        (navigationClearance * editProgressState.value.coerceIn(0f, 1f)).roundToPx().coerceIn(0, totalPx)
+    }
+    val scrollClearance = with(density) { (totalPx - bottomPx).toDp() }
+    CompositionLocalProvider(LocalNavigationClearance provides scrollClearance) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
                 .layout { measurable, constraints ->
-                    val bottomPx = (navigationClearance * editProgressState.value.coerceIn(0f, 1f))
-                        .roundToPx().coerceAtLeast(0)
                     val adjusted = constraints.copy(
                         minHeight = (constraints.minHeight - bottomPx).coerceAtLeast(0),
                         maxHeight = if (constraints.maxHeight == Constraints.Infinity) {

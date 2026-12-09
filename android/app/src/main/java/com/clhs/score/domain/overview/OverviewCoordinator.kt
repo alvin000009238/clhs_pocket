@@ -69,6 +69,8 @@ import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
+data class OverviewSession(val generation: Long?, val session: AuthenticatedSession?)
+
 class OverviewCoordinator(
     private val scheduleRepository: ScheduleRepository,
     private val calendarRepository: NetworkSchoolCalendarRepository,
@@ -91,7 +93,7 @@ class OverviewCoordinator(
         weatherRefreshes: Flow<Unit> = emptyFlow(),
         announcementRefreshes: Flow<Unit> = emptyFlow(),
         personalCalendarRefreshes: Flow<Unit> = emptyFlow(),
-        sessionFlow: Flow<AuthenticatedSession?>? = null,
+        sessionFlow: Flow<OverviewSession>? = null,
         scheduleRefreshes: Flow<Unit> = emptyFlow(),
     ): Flow<OverviewState> {
         if (widgets == null) return observeLegacy(
@@ -189,42 +191,34 @@ class OverviewCoordinator(
         announcementRefreshes: Flow<Unit>,
         personalCalendarRefreshes: Flow<Unit>,
         countdownBoundaries: Flow<OverviewClockTargets> = flowOf(OverviewClockTargets()),
-        sessionFlow: Flow<AuthenticatedSession?>? = null,
+        sessionFlow: Flow<OverviewSession>? = null,
         scheduleRefreshes: Flow<Unit> = emptyFlow(),
     ): Flow<OverviewState> {
         val distinctClock = clockEnabled.distinctUntilChanged()
         val visibilityResumes = distinctClock.drop(1).filter { it }.map { Unit }
-        val activeSessionFlow = (sessionFlow ?: flowOf(session)).distinctUntilChanged()
+        val activeSessionFlow = (sessionFlow ?: flowOf(OverviewSession(null, session))).distinctUntilChanged()
         return combine(
             merge(
                 channelFlow {
                     var sessionJob: Job? = null
                     var sessionSeq = 0L
-                    activeSessionFlow.collect { activeSession ->
+                    activeSessionFlow.collect { (generation, activeSession) ->
                         sessionJob?.cancel()
                         sessionJob = null
                         val seq = ++sessionSeq
-                        if (activeSession == null) {
-                            if (seq > 1L) {
-                                send(OverviewUpdate.ScheduleCleared)
-                                send(OverviewUpdate.Grades(GradeReminderState()))
-                            }
-                        } else {
-                            if (seq > 1L) {
-                                send(OverviewUpdate.ScheduleCleared)
-                                send(OverviewUpdate.Grades(GradeReminderState()))
-                            }
+                        send(OverviewUpdate.SessionChanged(seq, generation, activeSession != null))
+                        if (activeSession != null) {
                             sessionJob = launch {
                                 launch {
                                     merge(refreshes, scheduleRefreshes)
                                         .flatMapLatest { scheduleUpdates(activeSession, visibilityResumes) }
                                         .collect { update ->
-                                            if (sessionSeq == seq) send(update)
+                                            send(OverviewUpdate.PrivateResult(seq, update))
                                         }
                                 }
                                 launch {
                                     gradeUpdates(activeSession.studentNo).collect { update ->
-                                        if (sessionSeq == seq) send(update)
+                                        send(OverviewUpdate.PrivateResult(seq, update))
                                     }
                                 }
                             }
@@ -535,8 +529,12 @@ class OverviewCoordinator(
                     .thenBy { it.order }
                     .thenBy { it.eventTime ?: LocalDateTime.MAX },
             )
-        val completed = accumulator.completedSources.size
+        val pendingSources = OverviewSource.entries.any { source ->
+            source !in accumulator.completedSources &&
+                (accumulator.hasActiveSession || source !in PRIVATE_OVERVIEW_SOURCES)
+        }
         return OverviewState(
+            authGeneration = accumulator.authGeneration,
             calendarEvents = accumulator.calendarEvents,
             personalCalendarEvents = accumulator.personalCalendarEvents,
             personalCalendarFailed = accumulator.personalCalendarFailed,
@@ -545,7 +543,7 @@ class OverviewCoordinator(
             now = now,
             context = prepared?.let { overviewContext(it, now) } ?: OverviewContext.NonSchoolDay,
             items = sorted,
-            isInitialLoading = completed < OverviewSource.entries.size && sorted.isEmpty(),
+            isInitialLoading = pendingSources && sorted.isEmpty(),
             isRefreshing = accumulator.refreshingSources.isNotEmpty(),
             isScheduleRefreshing = OverviewSource.Schedule in accumulator.refreshingSources,
             scheduleFailed = OverviewSource.Schedule in accumulator.failedSources,
@@ -961,7 +959,8 @@ private data class OverviewClockTargets(
 private sealed interface OverviewUpdate {
     data class SourceStarted(val source: OverviewSource) : OverviewUpdate
     data class Schedule(val report: ScheduleReport?, val refreshing: Boolean, val failed: Boolean, val unpublished: Boolean = false) : OverviewUpdate
-    data object ScheduleCleared : OverviewUpdate
+    data class SessionChanged(val sequence: Long, val generation: Long?, val hasSession: Boolean) : OverviewUpdate
+    data class PrivateResult(val sequence: Long, val update: OverviewUpdate) : OverviewUpdate
     data class Calendar(val snapshot: SchoolCalendarSnapshot?, val refreshing: Boolean, val failed: Boolean) : OverviewUpdate
     data class PersonalCalendar(val events: List<SchoolCalendarEvent>?, val failed: Boolean) : OverviewUpdate
     data class Announcements(val page: SchoolAnnouncementPage?, val refreshing: Boolean, val failed: Boolean) : OverviewUpdate
@@ -971,7 +970,12 @@ private sealed interface OverviewUpdate {
     data object WeatherConfigurationFailed : OverviewUpdate
 }
 
+private val PRIVATE_OVERVIEW_SOURCES = setOf(OverviewSource.Schedule, OverviewSource.Grades)
+
 private data class OverviewAccumulator(
+    val sessionSequence: Long = 0,
+    val authGeneration: Long? = null,
+    val hasActiveSession: Boolean = false,
     val schedule: ScheduleReport? = null,
     val preparedSchedule: PreparedSchedule? = null,
     val scheduleUnpublished: Boolean = false,
@@ -1012,15 +1016,19 @@ private data class OverviewAccumulator(
                 preparedSchedule = nextPrepared,
             )
         }
-        is OverviewUpdate.ScheduleCleared -> sourceResult(
-            source = OverviewSource.Schedule,
-            refreshing = false,
-            failed = false,
-        ).copy(
+        is OverviewUpdate.SessionChanged -> copy(
+            sessionSequence = update.sequence,
+            authGeneration = update.generation,
+            hasActiveSession = update.hasSession,
             scheduleUnpublished = false,
             schedule = null,
             preparedSchedule = null,
+            gradeItems = emptyList(),
+            completedSources = completedSources - PRIVATE_OVERVIEW_SOURCES,
+            refreshingSources = refreshingSources - PRIVATE_OVERVIEW_SOURCES,
+            failedSources = failedSources - PRIVATE_OVERVIEW_SOURCES,
         )
+        is OverviewUpdate.PrivateResult -> if (sessionSequence == update.sequence) apply(update.update) else this
         is OverviewUpdate.Calendar -> sourceResult(
             source = OverviewSource.Calendar,
             refreshing = update.refreshing,

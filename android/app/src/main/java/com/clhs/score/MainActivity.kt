@@ -67,6 +67,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
@@ -91,6 +92,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private val launchSettings = mutableStateOf<AppSettings?>(null)
     private val launchSettingsFailed = mutableStateOf(false)
     private var wasInBackground = false
+    private var unlockGeneration = 0L
+    private var unlockJob: Job? = null
     private var shouldApplyPreferredStartOnSchedule = false
     private var shouldLockOnInitialReady = false
     private var savedInstanceAppLocked = false
@@ -234,6 +237,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 super.onStop(owner)
                 if (!isChangingConfigurations && !isBiometricPromptShowing) {
                     wasInBackground = true
+                    unlockGeneration++
                 }
             }
         })
@@ -359,16 +363,20 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     factory = ScoreViewModel.factory(
                         context = applicationContext,
                         useFakeData = useFakeData,
-                        onAuthenticationExpired = {
-                            runOnUiThread {
-                                android.webkit.CookieManager.getInstance().removeAllCookies(null)
-                                hasBiometricSession.value = false
-                                settingsVm.setBiometricEnabled(false)
-                            }
-                        },
                     ),
                 )
                 val authState by scoreVm.authState.collectAsStateWithLifecycle()
+
+                LaunchedEffect(scoreVm, settingsVm) {
+                    scoreVm.authenticationExpired.collect {
+                        unlockGeneration++
+                        android.webkit.CookieManager.getInstance().removeAllCookies(null)
+                        hasBiometricSession.value = false
+                        isBiometricInvalidated.value = false
+                        settingsVm.setBiometricEnabled(false)
+                        isAppLocked.value = false
+                    }
+                }
 
                 LaunchedEffect(isAppLocked.value) {
                     if (isAppLocked.value) {
@@ -383,6 +391,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                             showBiometricUnlockPrompt(scoreVm, settingsVm)
                         },
                         onUnlockWithPin = { pin ->
+                            if (unlockJob?.isActive == true || isBiometricPromptShowing) {
+                                return@BiometricLockScreen
+                            }
                             val remainingDelay = pinAttemptLimiter.remainingDelayMillis()
                             if (remainingDelay > 0L) {
                                 val seconds = ((remainingDelay + 999L) / 1_000L).coerceAtLeast(1L)
@@ -393,17 +404,21 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                 ).show()
                                 return@BiometricLockScreen
                             }
-                            lifecycleScope.launch {
+                            val generation = unlockGeneration
+                            unlockJob = lifecycleScope.launch {
                                 val sessionResult = runCatching { sessionStore.loadSessionWithPin(pin) }
                                 sessionResult.exceptionOrNull()?.throwIfCancellation()
                                 val session = sessionResult.getOrNull()
+                                val canApply = unlockGeneration == generation && isAppLocked.value
                                 if (sessionResult.exceptionOrNull() is SessionStorageException) {
+                                    if (!canApply) return@launch
                                     Toast.makeText(
                                         this@MainActivity,
                                         "無法讀取解鎖資訊，請登出後重新登入",
                                         Toast.LENGTH_LONG,
                                     ).show()
                                 } else if (session != null) {
+                                    if (!canApply) return@launch
                                     pinAttemptLimiter.reset()
                                     scoreVm.loginWithBiometricSession(session)
                                     analyticsLogger.logEvent(
@@ -425,6 +440,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                     }
                                 } else {
                                     val delay = pinAttemptLimiter.recordFailure()
+                                    if (!canApply) return@launch
                                     analyticsLogger.logEvent(
                                         AnalyticsEvents.BIOMETRIC_UNLOCK_RESULT,
                                         mapOf(
@@ -442,6 +458,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                             }
                         },
                         onLogout = {
+                            unlockGeneration++
                             android.webkit.CookieManager.getInstance().removeAllCookies(null)
                             hasBiometricSession.value = false
                             scoreVm.logout(AnalyticsValues.SOURCE_LOCK_SCREEN)
@@ -629,6 +646,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         settingsVm: SettingsViewModel
     ) {
         if (isBiometricPromptShowing) return
+        if (unlockJob?.isActive == true) return
         val iv = try {
             sessionStore.getBiometricIv()
         } catch (_: SessionStorageException) {
@@ -658,6 +676,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             return
         }
 
+        val generation = unlockGeneration
         val executor = ContextCompat.getMainExecutor(this)
         val callback = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
@@ -687,13 +706,15 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 isBiometricPromptShowing = false
                 val decryptCipher = result.cryptoObject?.cipher
                 if (decryptCipher != null) {
-                    lifecycleScope.launch {
+                    unlockJob = lifecycleScope.launch {
                         val session = try {
                             sessionStore.loadBiometricSession(decryptCipher)
                         } catch (_: SessionStorageException) {
+                            if (unlockGeneration != generation || !isAppLocked.value) return@launch
                             handleKeyInvalidated(scoreVm, settingsVm, "無法讀取解鎖資訊，請重新登入")
                             return@launch
                         }
+                        if (unlockGeneration != generation || !isAppLocked.value) return@launch
                         if (session != null) {
                             pinAttemptLimiter.reset()
                             scoreVm.loginWithBiometricSession(session)

@@ -1,13 +1,17 @@
 package com.clhs.score.data
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration.Companion.seconds
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,7 +21,9 @@ import org.junit.Before
 import org.junit.Test
 import java.nio.file.Files
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class SchoolAnnouncementsTest {
     private lateinit var server: MockWebServer
@@ -399,26 +405,41 @@ class SchoolAnnouncementsTest {
     }
 
     @Test
-    fun repositoryReusesInMemoryLruDetailCacheWithoutRepeatNetworkCalls() = runTest {
-        server.enqueue(
-            MockResponse()
-                .setResponseCode(200)
-                .setBody("<script>var g_news_unique_id = \"public-detail-uid\";</script>"),
-        )
-        server.enqueue(jsonResponse(RECORDED_DETAIL_JSON))
-        val cacheDirectory = Files.createTempDirectory("school-announcement-detail-lru-test").toFile()
+    fun overlappingDetailLoadsShareRequestAndReopeningReadsUpdatedContent() = runTest {
+        val releaseFirstRequest = CountDownLatch(1)
+        val viewResponse = "<script>var g_news_unique_id = \"public-detail-uid\";</script>"
+        val updatedJson = RECORDED_DETAIL_JSON.replace("%u516B", "%u4E5D")
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            private val requests = AtomicInteger()
+
+            override fun dispatch(request: RecordedRequest): MockResponse = when (requests.getAndIncrement()) {
+                0 -> if (releaseFirstRequest.await(5, TimeUnit.SECONDS)) MockResponse().setBody(viewResponse)
+                    else MockResponse().setResponseCode(503)
+                1 -> jsonResponse(RECORDED_DETAIL_JSON)
+                2 -> MockResponse().setBody(viewResponse)
+                3 -> jsonResponse(updatedJson)
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val cacheDirectory = Files.createTempDirectory("school-announcement-detail-reopen-test").toFile()
         val repository = NetworkSchoolAnnouncementsRepository(
             cacheDirectory = cacheDirectory,
             baseUrl = server.url("/"),
         )
 
         try {
-            val first = repository.loadDetail("45072", "公告")
-            val second = repository.loadDetail("45072", "公告")
+            val first = async { repository.loadDetail("45072", "公告") }
+            val request = withContext(Dispatchers.IO) { server.takeRequest(5, TimeUnit.SECONDS) }
+            assertTrue(request != null)
+            val second = async(start = CoroutineStart.UNDISPATCHED) { repository.loadDetail("45072", "公告") }
+            releaseFirstRequest.countDown()
 
-            assertEquals(first, second)
+            assertEquals(first.await(), second.await())
             assertEquals(2, server.requestCount)
+            assertEquals("九月開館時間.pdf", repository.loadDetail("45072", "公告").attachments.single().name)
+            assertEquals(4, server.requestCount)
         } finally {
+            releaseFirstRequest.countDown()
             cacheDirectory.deleteRecursively()
         }
     }

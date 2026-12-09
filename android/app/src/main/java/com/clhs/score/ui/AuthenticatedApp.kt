@@ -236,8 +236,9 @@ fun AppShell(
                 SessionStore(appContext),
             )
         } else {
+            val sharedClient = scoreViewModel.sharedSchoolGradeClient()
             NetworkScheduleRepository(
-                client = scoreViewModel.sharedSchoolGradeClient() ?: SchoolGradeClient(),
+                client = sharedClient ?: SchoolGradeClient(),
                 sessionStore = SessionStore(appContext),
                 cacheStore = GradeCacheStore(appContext),
                 activeSessionProvider = scoreViewModel::getCurrentSession,
@@ -245,6 +246,7 @@ fun AppShell(
                     scoreViewModel.authState.value is AuthState.Authenticated
                 },
                 onAuthenticationExpired = scoreViewModel::handleSessionExpired,
+                requirePreparedSession = sharedClient != null,
             )
         }
     }

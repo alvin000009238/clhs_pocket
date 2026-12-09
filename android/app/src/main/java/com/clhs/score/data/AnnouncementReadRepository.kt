@@ -122,10 +122,8 @@ class AnnouncementReadRepository internal constructor(
         require(key.isNotBlank())
         discoveryMutex.withLock {
             if (key in knownReadIds) return@withLock
-        }
-        initialize()
-        dao.markRead(AnnouncementReadState(key, true))
-        discoveryMutex.withLock {
+            initialize()
+            dao.markRead(AnnouncementReadState(key, true))
             knownDiscoveredIds += key
             knownReadIds += key
         }

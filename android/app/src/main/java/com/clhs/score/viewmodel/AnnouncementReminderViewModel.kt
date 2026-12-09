@@ -79,7 +79,8 @@ class AnnouncementReminderViewModel internal constructor(
     private var unitLoadJob: Job? = null
     private var syncJob: Job? = null
     private var unitApplyJob: Job? = null
-    private var scheduledState: Pair<Boolean, Int>? = null
+    private var scheduledInterval: Int? = null
+    private var reconciledSchedule = false
 
     init {
         readRepository?.let { reading ->
@@ -126,14 +127,15 @@ class AnnouncementReminderViewModel internal constructor(
                 true
             }.collect { reminder ->
                 _uiState.update { it.copy(reminder = reminder, isStateAvailable = true, stateLoadFailed = false) }
-                val next = reminder.enabled to reminder.intervalMinutes
-                if (scheduledState != next) {
-                    if (reminder.enabled) {
-                        schedule(reminder.intervalMinutes)
-                    } else if (scheduledState?.first == true) {
+                val nextInterval = reminder.intervalMinutes.takeIf { reminder.enabled }
+                if (!reconciledSchedule || scheduledInterval != nextInterval) {
+                    if (nextInterval == null) {
                         cancel()
+                    } else {
+                        schedule(nextInterval)
                     }
-                    scheduledState = next
+                    scheduledInterval = nextInterval
+                    reconciledSchedule = true
                 }
             }
         }

@@ -102,6 +102,7 @@ class NetworkSchoolCalendarRepository(
             if (!forceRefresh && refreshedCache != null &&
                 Duration.between(refreshedCache.fetchedAt, freshCheckNow).let { !it.isNegative && it <= CACHE_MAX_AGE }
             ) {
+                onCached(refreshedCache)
                 return@withLock refreshedCache
             }
             onFetching()
