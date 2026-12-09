@@ -10,12 +10,14 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
@@ -127,24 +129,12 @@ internal fun MonthCalendar(
     }
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(
-                onClick = hapticClick(onPickDate),
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics {
-                    heading()
-                    onClick(label = "跳至日期", action = null)
-                    customActions = listOf(
-                        CustomAccessibilityAction("上一個月") { selectMonth(monthAtPage(pager.currentPage).minusMonths(1)); true },
-                        CustomAccessibilityAction("下一個月") { selectMonth(monthAtPage(pager.currentPage).plusMonths(1)); true },
-                    )
-                },
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
-            ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    val visibleMonth = monthAtPage(pager.currentPage)
-                    Text("${visibleMonth.year} 年 ${visibleMonth.monthValue} 月", Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
-                }
-            }
+            MonthCalendarTitleButton(
+                pager = pager,
+                onPickDate = onPickDate,
+                selectMonth = selectMonth,
+                modifier = Modifier.weight(1f),
+            )
         }
         Column {
             Row(Modifier.fillMaxWidth().clearAndSetSemantics {}) {
@@ -244,8 +234,10 @@ internal fun MonthCalendar(
     }
 }
 
+@Immutable
 internal data class MonthTrackSpan(val start: Int, val end: Int, val lane: Int, val personal: Boolean, val allDay: Boolean)
 
+@Immutable
 internal data class MonthWeekTracks(val spans: List<MonthTrackSpan>, val hiddenByDay: List<Int>)
 
 internal fun calendarWeekTracks(
@@ -401,5 +393,36 @@ internal fun CalendarDatePicker(date: LocalDate, onDismiss: () -> Unit, onSelect
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     ) {
         DatePicker(state)
+    }
+}
+
+@Composable
+private fun MonthCalendarTitleButton(
+    pager: PagerState,
+    onPickDate: () -> Unit,
+    selectMonth: (YearMonth) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val visibleMonth = monthAtPage(pager.currentPage)
+    TextButton(
+        onClick = hapticClick(onPickDate),
+        modifier = modifier.heightIn(min = 48.dp).semantics {
+            heading()
+            onClick(label = "跳至日期", action = null)
+            customActions = listOf(
+                CustomAccessibilityAction("上一個月") { selectMonth(monthAtPage(pager.currentPage).minusMonths(1)); true },
+                CustomAccessibilityAction("下一個月") { selectMonth(monthAtPage(pager.currentPage).plusMonths(1)); true },
+            )
+        },
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${visibleMonth.year} 年 ${visibleMonth.monthValue} 月",
+                Modifier.weight(1f, fill = false),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
     }
 }

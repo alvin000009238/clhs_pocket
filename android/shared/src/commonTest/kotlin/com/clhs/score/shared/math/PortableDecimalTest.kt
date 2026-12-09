@@ -4,9 +4,22 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PortableDecimalTest {
+    @Test
+    fun scaledLongConversionRequiresAnExactLongResult() {
+        assertEquals(12_345L, BigDecimal("123.45").toScaledLongExactOrNull(2))
+        assertEquals(Long.MAX_VALUE, BigDecimal("92233720368547758.07").toScaledLongExactOrNull(2))
+        assertEquals(Long.MIN_VALUE, BigDecimal("-92233720368547758.08").toScaledLongExactOrNull(2))
+        assertEquals(0L, BigDecimal("0E-10000").toScaledLongExactOrNull(0))
+        assertNull(BigDecimal("1.234").toScaledLongExactOrNull(2))
+        assertNull(BigDecimal("92233720368547758.08").toScaledLongExactOrNull(2))
+        assertNull(BigDecimal("1").toScaledLongExactOrNull(-1))
+        assertNull(BigDecimal("1").toScaledLongExactOrNull(PortableDecimal.MAX_SCALE + 1))
+    }
+
     @Test
     fun arithmeticKeepsExactScale() {
         val sum = PortableDecimal("87.5").add(PortableDecimal("0.25"))

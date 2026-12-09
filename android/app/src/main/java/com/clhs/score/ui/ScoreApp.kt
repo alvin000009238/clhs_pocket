@@ -32,8 +32,8 @@ import com.clhs.score.viewmodel.AnnouncementReminderViewModel
 @Composable
 fun ScoreApp(
     scoreViewModel: com.clhs.score.viewmodel.ScoreViewModel,
-    loginState: LoginUiState,
-    gradesState: GradesUiState,
+    loginState: LoginUiState? = null,
+    gradesState: GradesUiState? = null,
     authState: AuthState,
     settings: AppSettings,
     settingsUiState: SettingsUiState,

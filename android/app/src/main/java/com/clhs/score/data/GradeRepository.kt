@@ -96,9 +96,9 @@ class SchoolGradeRepository(
     }
 
     override fun activateSession(session: AuthenticatedSession) {
-        check(sessionStore.isAuthorized(session)) { "Session authority cannot be verified" }
-        client.restoreSession(session)
         synchronized(sessionLock) {
+            check(sessionStore.isAuthorized(session)) { "Session authority cannot be verified" }
+            client.restoreSession(session)
             activeSession = session
             sessionGeneration.incrementAndGet()
         }
@@ -211,10 +211,7 @@ class SchoolGradeRepository(
         cacheStore.clearAll(preserveSubjectOverrides = true)
         val verified = client.loginWithCookies(studentNo, cookies)
         val session = sessionStore.establishSession(verified, generation)
-        synchronized(sessionLock) {
-            activeSession = session
-            sessionGeneration.incrementAndGet()
-        }
+        activateSession(session)
         return session
     }
 
@@ -224,6 +221,7 @@ class SchoolGradeRepository(
             val active = activeSession
             when {
                 active == null -> {
+                    if (client.requiresActivatedSession) throw CancellationException("Session changed")
                     client.restoreSession(session)
                     activeSession = session
                     sessionGeneration.incrementAndGet()
