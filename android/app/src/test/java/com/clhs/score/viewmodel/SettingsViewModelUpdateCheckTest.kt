@@ -16,16 +16,21 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration.Companion.seconds
-import org.junit.Assert.assertFalse
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelUpdateCheckTest {
@@ -77,6 +82,55 @@ class SettingsViewModelUpdateCheckTest {
             }
         } finally {
             Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun manualCheckRefreshesInsteadOfReturningCachedUpdate() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val server = MockWebServer()
+        server.start()
+        try {
+            server.enqueue(
+                MockResponse()
+                    .setHeader("Content-Type", "application/json")
+                    .setBody(
+                        """[{"tag_name":"v0.0.0","html_url":"https://github.com/example/release","draft":false,"prerelease":false,"assets":[]}]""",
+                    ),
+            )
+            val file = temporaryFolder.newFile("manual-update-check.preferences_pb")
+            val dataStore = PreferenceDataStoreFactory.create(
+                scope = backgroundScope,
+                produceFile = { file },
+            )
+            val repository = SettingsRepository(dataStore)
+            repository.setLastKnownUpdate(
+                UpdateResult.NewVersion(
+                    versionName = "999.0.0",
+                    htmlUrl = "https://github.com/alvin000009238/clhs_pocket/releases/tag/v999.0.0",
+                    apkAsset = null,
+                    releaseNotes = "舊的快取版本",
+                ),
+            )
+            val viewModel = SettingsViewModel(
+                repository = repository,
+                updateChecker = UpdateChecker(latestReleaseUrl = server.url("/releases").toString()),
+                updateApkDownloader = UpdateApkDownloader(temporaryFolder.root),
+                notificationTopicManager = NotificationTopicManager(NoOpTopicSubscriptionClient),
+                initialSettings = AppSettings(),
+            )
+            runCurrent()
+            viewModel.uiState.first { it.updateState is UpdateState.UpdateAvailable }
+
+            viewModel.checkUpdate()
+            runCurrent()
+            val request = withContext(Dispatchers.IO) {
+                server.takeRequest(5, TimeUnit.SECONDS)
+            }
+            assertEquals("/releases", request?.path)
+        } finally {
+            server.shutdown()
         }
     }
 

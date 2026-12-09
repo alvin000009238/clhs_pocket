@@ -240,11 +240,6 @@ class SettingsViewModel internal constructor(
     fun checkUpdate(trigger: String = AnalyticsValues.TRIGGER_MANUAL) {
         viewModelScope.launch {
             updateStateRestoreJob.join()
-            val available = _uiState.value.updateState as? UpdateState.UpdateAvailable
-            if (available != null) {
-                _uiState.update { it.copy(updateResult = available.release) }
-                return@launch
-            }
             if (_uiState.value.isCheckingUpdate) {
                 showPendingUpdateResult = true
                 return@launch
