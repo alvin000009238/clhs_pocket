@@ -121,7 +121,8 @@ class PortableDecimalParityTest {
             "92233720368547758.07" to 2,
             "-92233720368547758.08" to 2,
             "1.234" to 2,
-            "92233720368547758.08" to 2,
+            "9223372036854775807" to 1,
+            "-9223372036854775808" to 1,
         )
         for ((value, scale) in values) {
             val javaResult = runCatching {
