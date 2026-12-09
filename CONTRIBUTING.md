@@ -10,7 +10,7 @@ Set-Location clhs_pocket
 ```
 
 1. 閱讀 [架構總覽](docs/architecture/overview.md) 與 [開發環境設定](docs/development/setup.md)。
-2. 先用 `-PuseFakeData=true` 熟悉 UI；不要為了畫面驗證使用真實帳號或上傳校務資料。
+2. 先用 `demoDebug` variant（假資料）熟悉 UI；不要為了畫面驗證使用真實帳號或上傳校務資料。
 3. 先搜尋既有 screen、repository、test 與 `AGENTS.md`，沿用現有資料流和命名。
 4. 行為改動前先開 issue 或在 PR 說明問題、範圍與驗證方式。
 
@@ -27,14 +27,14 @@ Set-Location clhs_pocket
 在 `android/` 執行與改動相符的最小檢查；送 PR 前至少跑：
 
 ```powershell
-.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --warning-mode all
+.\gradlew.bat :app:testDemoDebugUnitTest :app:lintDemoDebug :app:assembleDemoDebug :app:assembleProductionDebug --warning-mode all
 ```
 
 若觸及裝置功能（Widget、通知、WebView、檔案匯出），再於模擬器或裝置驗證該流程。詳見 [測試指南](docs/development/testing.md)。
 
 ## 分支與 commit
 
-日常開發使用獨立 worktree；功能分支從 `dev` 建立並以 PR 合回 `dev`。`dev`／`main` push 與目標為這兩個分支的 PR 都會執行 Android CI。`dev` push 通過發布檢查後，自動將正式環境的簽署 `productionRelease` 發至 Firebase `dev-testers`。Worktree 命令、審閱後清理與測試版覆蓋正式版的限制見 [Release 流程](docs/development/release.md)。
+日常開發使用獨立 worktree；功能分支從 `dev` 建立並以 PR 合回 `dev`。Android CI 只在目標為 `dev` 或 `main` 的 PR 執行；`dev`／`main` push 不觸發 CI 或發布。需要測試版時，在 Actions 手動執行 **Android Release APK** 並選擇 `dev`，通過發布檢查後將正式環境的簽署 `productionRelease` 發至 Firebase `dev-testers`。Worktree 命令、審閱後清理與測試版覆蓋正式版的限制見 [Release 流程](docs/development/release.md)。
 
 交付時開啟 `dev → main` PR，等待 `Test, lint, and assemble Debug APK` 通過並保持分支最新，再以 **Create a merge commit** 合併，保留長期分支的共同歷史。一般功能 PR 可依需要 squash。合併後才依 [Release 流程](docs/development/release.md) 在 main 已包含的 commit 標記版本。
 
