@@ -30,6 +30,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 @Immutable
@@ -60,6 +61,7 @@ class WeatherRepository internal constructor(
     private val cacheDirectory = cacheDirectory
     private val openMeteoCache = LatestCacheFile(cacheDirectory, "weather-open-meteo-clhs.json")
     private val cwaCache = LatestCacheFile(cacheDirectory, "weather-cwa-zhongli-district.json")
+    private val locationCaches = ConcurrentHashMap<String, LatestCacheFile>()
 
     fun observe(source: WeatherSource, location: WeatherLocation = WeatherLocation.SCHOOL, forceRefresh: Boolean = false): Flow<WeatherRepositoryState> = flow {
         require(location.latitude.isFinite() && location.latitude in -90.0..90.0 && location.longitude.isFinite() && location.longitude in -180.0..180.0)
@@ -94,7 +96,16 @@ class WeatherRepository internal constructor(
             val fetchedAt = now()
             val snapshot = withContext(Dispatchers.Default) { parse(source, raw, fetchedAt, location) }
             withContext(Dispatchers.IO) {
-                cache.commit(raw.encodeToByteArray(), fetchedAt.toEpochMilli(), generation, currentCoroutineContext())
+                cache.commit(raw.encodeToByteArray(), fetchedAt.toEpochMilli(), generation, currentCoroutineContext()).also { didCommit ->
+                    if (didCommit && cache.file.isFile) {
+                        val key = snapshotCacheKey(cache, source, location)
+                        snapshotMemoryCache[key] = CachedWeatherEntry(
+                            raw = raw,
+                            lastModified = cache.file.lastModified(),
+                            snapshot = snapshot,
+                        )
+                    }
+                }
             }
             emit(WeatherRepositoryState(snapshot, isRefreshing = false))
         } catch (error: Exception) {
@@ -158,18 +169,44 @@ class WeatherRepository internal constructor(
         source: WeatherSource,
         location: WeatherLocation,
     ): WeatherSnapshot? {
-        val (raw, fetchedAt) = withContext(Dispatchers.IO) {
-            if (!cache.file.isFile || cache.file.length() !in 1..MAX_RESPONSE_BYTES.toLong()) return@withContext null
+        val cacheKey = snapshotCacheKey(cache, source, location)
+        val fileMetaAndRaw = withContext(Dispatchers.IO) {
+            if (!cache.file.isFile) {
+                snapshotMemoryCache.remove(cacheKey)
+                return@withContext null
+            }
+            val len = cache.file.length()
+            if (len !in 1..MAX_RESPONSE_BYTES.toLong()) {
+                snapshotMemoryCache.remove(cacheKey)
+                return@withContext null
+            }
+            val mod = cache.file.lastModified()
             try {
-                cache.file.readText() to Instant.ofEpochMilli(cache.file.lastModified())
+                val raw = cache.file.readText()
+                snapshotMemoryCache[cacheKey]?.takeIf { it.lastModified == mod && it.raw == raw }?.let { cached ->
+                    return@withContext Triple(mod, raw, cached.snapshot)
+                }
+                Triple(mod, raw, null)
             } catch (_: IOException) {
                 null
             }
         } ?: return null
+        val (mod, raw, cachedSnapshot) = fileMetaAndRaw
+        cachedSnapshot?.let {
+            return if (it.locationLabel == location.name) it else it.copy(locationLabel = location.name)
+        }
         return withContext(Dispatchers.Default) {
-            runCatching { parse(source, raw, fetchedAt, location) }.getOrNull()
+            runCatching { parse(source, raw, Instant.ofEpochMilli(mod), location) }.getOrNull()?.also { snapshot ->
+                snapshotMemoryCache[cacheKey] = CachedWeatherEntry(raw, mod, snapshot)
+            }
         }
     }
+
+    private fun snapshotCacheKey(
+        cache: LatestCacheFile,
+        source: WeatherSource,
+        location: WeatherLocation,
+    ): String = "${cache.file.canonicalPath}|$source|${location.latitude}|${location.longitude}"
 
     private fun parse(source: WeatherSource, raw: String, fetchedAt: Instant, location: WeatherLocation): WeatherSnapshot = when (source) {
         WeatherSource.OPEN_METEO -> parseOpenMeteo(raw, fetchedAt, location)
@@ -301,10 +338,12 @@ class WeatherRepository internal constructor(
     }
 
     private fun cacheFor(source: WeatherSource, location: WeatherLocation): LatestCacheFile {
-        if (location != WeatherLocation.SCHOOL) {
+        if (location != WeatherLocation.SCHOOL.copy(name = location.name)) {
             val identity = "$source|${location.latitude}|${location.longitude}|${location.timezoneId}|${location.cwaDataset}|${location.cwaLocationName}"
-            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString("") { "%02x".format(it) }
-            return LatestCacheFile(cacheDirectory, "weather-$digest.json")
+            return locationCaches.getOrPut(identity) {
+                val digest = java.security.MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString("") { "%02x".format(it) }
+                LatestCacheFile(cacheDirectory, "weather-$digest.json")
+            }
         }
         return when (source) {
             WeatherSource.OPEN_METEO -> openMeteoCache
@@ -312,10 +351,17 @@ class WeatherRepository internal constructor(
         }
     }
 
+    private data class CachedWeatherEntry(
+        val raw: String,
+        val lastModified: Long,
+        val snapshot: WeatherSnapshot,
+    )
+
     private companion object {
         const val MAX_RESPONSE_BYTES = 512 * 1024
         val FRESH_AGE: Duration = Duration.ofMinutes(30)
         val MAX_STALE_AGE: Duration = Duration.ofHours(6)
+        val snapshotMemoryCache = ConcurrentHashMap<String, CachedWeatherEntry>()
 
         val OPEN_METEO_ENDPOINT: HttpUrl = HttpUrl.Builder().scheme("https").host("api.open-meteo.com").build()
         val CWA_ENDPOINT: HttpUrl = HttpUrl.Builder().scheme("https").host("opendata.cwa.gov.tw").build()

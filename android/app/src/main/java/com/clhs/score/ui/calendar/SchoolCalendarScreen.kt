@@ -42,8 +42,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
@@ -72,6 +74,7 @@ import com.clhs.score.data.PersonalCalendarTime
 import com.clhs.score.data.SCHOOL_CALENDAR_SEARCH_MAX_LENGTH
 import com.clhs.score.data.SCHOOL_COURSE_ZONE
 import com.clhs.score.data.SchoolCalendarEvent
+import com.clhs.score.data.lastOccupiedDate
 import com.clhs.score.data.overlaps
 import com.clhs.score.ui.FloatingSubpageLayout
 import com.clhs.score.ui.OutlinedRoundedSymbol
@@ -95,10 +98,12 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+@Immutable
 private data class CalendarEntry(
     val event: SchoolCalendarEvent,
     val personal: PersonalCalendarEvent? = null,
@@ -107,10 +112,42 @@ private data class CalendarEntry(
     val key: String get() = if (local) "personal-${event.id}" else "school-${event.id}"
 }
 
-private fun List<CalendarEntry>.eventsOn(date: LocalDate): List<CalendarEntry> {
-    val start = date.atStartOfDay()
-    val end = date.plusDays(1).atStartOfDay()
-    return filter { it.event.overlaps(start, end) }
+private class CalendarDateIndex(
+    private val byDate: Map<LocalDate, List<CalendarEntry>>,
+    private val longSpanEntries: List<CalendarEntry>,
+) {
+    fun on(date: LocalDate): List<CalendarEntry> {
+        val direct = byDate[date].orEmpty()
+        if (longSpanEntries.isEmpty()) return direct
+        val start = date.atStartOfDay()
+        val end = date.plusDays(1).atStartOfDay()
+        val extra = longSpanEntries.filter { it.event.overlaps(start, end) }
+        return when {
+            extra.isEmpty() -> direct
+            direct.isEmpty() -> extra
+            else -> (direct + extra).sortedWith(entryOrder)
+        }
+    }
+}
+
+private fun List<CalendarEntry>.buildDateIndex(): CalendarDateIndex {
+    if (isEmpty()) return CalendarDateIndex(emptyMap(), emptyList())
+    val byDate = HashMap<LocalDate, MutableList<CalendarEntry>>(size * 2)
+    val longSpan = mutableListOf<CalendarEntry>()
+    for (entry in this) {
+        val first = entry.event.start.toLocalDate()
+        val last = entry.event.lastOccupiedDate()
+        if (last.isBefore(first) || ChronoUnit.DAYS.between(first, last) > 60L) {
+            longSpan += entry
+            continue
+        }
+        var current = first
+        while (!current.isAfter(last)) {
+            byDate.getOrPut(current) { mutableListOf() }.add(entry)
+            current = current.plusDays(1)
+        }
+    }
+    return CalendarDateIndex(byDate, longSpan)
 }
 
 private val entryOrder = compareByDescending<CalendarEntry> { it.event.isAllDay }
@@ -204,6 +241,7 @@ fun SchoolCalendarScreen(
     var agendaJump by rememberSaveable { mutableStateOf(today.toEpochDay().takeIf { initialListMode }) }
     var previousSearch by rememberSaveable { mutableStateOf(search) }
     val orderedEntries = remember(entries) { entries.sortedWith(entryOrder) }
+    val dateIndex = remember(orderedEntries) { orderedEntries.buildDateIndex() }
     val agendaDays = remember(agendaMode, entries, today, selected) {
         if (agendaMode) CalendarAgendaDates(entries.map { it.event }, listOf(today, selected)) else emptyList()
     }
@@ -451,9 +489,13 @@ fun SchoolCalendarScreen(
                         CalendarLoadingList()
                     }
 
-                    items(agendaDays.size, key = { "agenda:${agendaDays[it].toEpochDay()}" }) { index ->
+                    items(
+                        count = agendaDays.size,
+                        key = { "agenda:${agendaDays[it].toEpochDay()}" },
+                        contentType = { "agenda_day" },
+                    ) { index ->
                         val date = agendaDays[index]
-                        val events = remember(orderedEntries, date) { orderedEntries.eventsOn(date) }
+                        val events = remember(dateIndex, date) { dateIndex.on(date) }
                         Column {
                             if (index > 0) HorizontalDivider(
                                 Modifier.padding(top = 10.dp),
@@ -474,15 +516,19 @@ fun SchoolCalendarScreen(
                     }
                     if (agendaDays.isNotEmpty()) {
                         val lastDate = agendaDays.last()
-                        item("agenda:${lastDate.toEpochDay()}:end-space") {
-                            val lastDayMinimum = 48.dp * (1 + remember(orderedEntries, lastDate) {
-                                orderedEntries.eventsOn(lastDate).size
+                        item("agenda:${lastDate.toEpochDay()}:end-space", contentType = "agenda_spacer") {
+                            val lastDayMinimum = 48.dp * (1 + remember(dateIndex, lastDate) {
+                                dateIndex.on(lastDate).size
                             })
                             Spacer(Modifier.height((agendaViewport - lastDayMinimum).coerceAtLeast(0.dp)))
                         }
                     }
                     if (monthMode) {
-                        itemsIndexed(dayEntries, key = { _, entry -> entry.key }) { index, entry ->
+                        itemsIndexed(
+                            items = dayEntries,
+                            key = { _, entry -> entry.key },
+                            contentType = { _, _ -> "agenda_row" },
+                        ) { index, entry ->
                             CalendarAgendaRow(entry.event, date, entry.local,
                                 showDivider = dayEntries.getOrNull(index - 1)?.event?.isAllDay == false) {
                                 focus.clearFocus()
@@ -491,8 +537,14 @@ fun SchoolCalendarScreen(
                         }
                     } else {
                         searchGroups.forEachIndexed { index, (heading, events) ->
-                            item("heading-$heading") { CalendarHeading(heading, topPadding = if (index == 0) 4.dp else 20.dp) }
-                            itemsIndexed(events, key = { _, entry -> entry.key }) { _, entry ->
+                            item("heading-$heading", contentType = "search_heading") {
+                                CalendarHeading(heading, topPadding = if (index == 0) 4.dp else 20.dp)
+                            }
+                            itemsIndexed(
+                                items = events,
+                                key = { _, entry -> entry.key },
+                                contentType = { _, _ -> "search_row" },
+                            ) { _, entry ->
                                 CalendarSearchEventRow(entry) {
                                     focus.clearFocus()
                                     detailKey = entry.key
@@ -546,7 +598,7 @@ fun SchoolCalendarScreen(
                     val swipeToExpand = !sideBySide
                     val showDay: @Composable (Modifier) -> Unit = { modifier ->
                         CalendarDayPager(dayPager, selected, { dayNumber = it.toEpochDay() }, modifier) { date ->
-                            val dayEntries = remember(orderedEntries, date) { orderedEntries.eventsOn(date) }
+                            val dayEntries = remember(dateIndex, date) { dateIndex.on(date) }
                             val dayList = rememberLazyListState()
                             val panelScroll = if (swipeToExpand) Modifier.calendarPanelScroll(panel, dayList) else Modifier
                             val resetRequest = dayScrollReset.takeIf { dayListResetDate == date }
@@ -849,7 +901,7 @@ private fun CalendarModeSwitch(listMode: Boolean, width: Dp, onSelect: (Boolean)
     val direction = LocalLayoutDirection.current
     val selectedPosition = if (listMode) 1f else 0f
     var dragPosition by remember(listMode) { mutableStateOf<Float?>(null) }
-    val position by animateFloatAsState(
+    val positionState = animateFloatAsState(
         dragPosition ?: selectedPosition,
         if (dragPosition == null) PocketMotion.microVisualState() else snap(),
         label = "行事曆檢視選取",
@@ -876,7 +928,7 @@ private fun CalendarModeSwitch(listMode: Boolean, width: Dp, onSelect: (Boolean)
         }) {
             val segmentWidth = maxWidth / 2
             Box(
-                Modifier.offset(x = segmentWidth * position).width(segmentWidth)
+                Modifier.offset { IntOffset((segmentWidth * positionState.value).roundToPx(), 0) }.width(segmentWidth)
                     .fillMaxHeight().padding(horizontal = thumbInset, vertical = 6.dp)
                     .background(colors.primaryContainer, CircleShape),
             )
@@ -1200,17 +1252,21 @@ private fun LoadingBlock(
             .background(color)
             .drawWithCache {
                 val shimmerWidth = size.width * 0.55f
-                val startX = (size.width + shimmerWidth) * shimmerProgress.value - shimmerWidth
                 val shimmerBrush = Brush.linearGradient(
                     colors = listOf(
                         Color.Transparent,
                         Color.White.copy(alpha = 0.20f),
                         Color.Transparent,
                     ),
-                    start = Offset(startX, 0f),
-                    end = Offset(startX + shimmerWidth, size.height),
+                    start = Offset.Zero,
+                    end = Offset(shimmerWidth, size.height),
                 )
-                onDrawBehind { drawRect(shimmerBrush) }
+                onDrawBehind {
+                    val startX = (size.width + shimmerWidth) * shimmerProgress.value - shimmerWidth
+                    translate(left = startX, top = 0f) {
+                        drawRect(brush = shimmerBrush, size = Size(shimmerWidth, size.height))
+                    }
+                }
             },
     )
 }

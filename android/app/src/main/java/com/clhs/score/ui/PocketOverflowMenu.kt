@@ -31,6 +31,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +74,7 @@ private val OverflowMenuEdgeMargin = PocketFloatingShadowBleedBottom
 private val OverflowMenuMinWidth = 200.dp
 private val OverflowMenuMaxWidth = 280.dp
 
+@Stable
 internal class PocketOverflowMenuState(
     private val setExpanded: (Boolean) -> Unit,
 ) {
@@ -395,9 +398,13 @@ internal fun PocketOverflowMenuItem(
         state?.items?.add(item)
         onDispose { state?.items?.remove(item) }
     }
-    val hovered = enabled &&
-        state?.dragHighlightActive == true &&
-        state.pointer?.let { item.bounds().contains(it) } == true
+    val hovered by remember(state, enabled, item) {
+        derivedStateOf {
+            enabled &&
+                state?.dragHighlightActive == true &&
+                state.pointer?.let { item.bounds().contains(it) } == true
+        }
+    }
     val itemShape = MaterialTheme.shapes.medium
     val textColor = when {
         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)

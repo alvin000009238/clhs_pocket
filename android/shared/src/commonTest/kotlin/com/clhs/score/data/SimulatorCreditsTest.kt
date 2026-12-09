@@ -316,6 +316,31 @@ class SimulatorCreditsTest {
         assertEquals(0, result.visitedNodes)
     }
 
+    @Test
+    fun scaledLongAndHighPrecisionDecimalFallbackProduceVerifiedExactResults() {
+        // 4 decimal places -> scaled Long exact path
+        val fourScaleSubjects = listOf(subject("A", "85.1250"), subject("B", "72.375"), subject("C", "90.5"))
+        val fourScaleCredits = mapOf("A" to 3, "B" to 2, "C" to 4)
+        // Weighted total = 85.125*3 + 72.375*2 + 90.5*4 = 255.375 + 144.75 + 362.0 = 762.125, sumCredits = 9
+        // Average = 762.125 / 9 = 84.680555... -> rounded 2 decimals: 84.68
+        val fourScaleSummary = summary("762.125", "84.68")
+        val fourScaleResult = SimulatorCredits.infer(fourScaleSubjects, fourScaleSummary)
+        assertTrue(fourScaleCredits in fourScaleResult.candidates)
+        fourScaleResult.candidates.forEach { candidate ->
+            assertEquals(
+                SimulatorCredits.VerificationStatus.MATCHES_OFFICIAL_WEIGHTED_TOTAL,
+                SimulatorCredits.verify(fourScaleSubjects, fourScaleSummary, candidate).status,
+            )
+        }
+
+        // 8 decimal places (interval low/high reaches scale = 9) boundary parity
+        val highScaleSubjects = listOf(subject("A", "50.00000001"), subject("B", "80.00000001"))
+        val highScaleSummary = summary("210.00000003", "70.00000001")
+        val highScaleResult = SimulatorCredits.infer(highScaleSubjects, highScaleSummary)
+        assertEquals(SimulatorCredits.InferenceStatus.UNIQUE_UNDER_BOUNDS, highScaleResult.status)
+        assertEquals(mapOf("A" to 1, "B" to 2), highScaleResult.candidates.single())
+    }
+
     private fun assertDecimal(expected: String, actual: BigDecimal?) {
         assertEquals(0, BigDecimal(expected).compareTo(checkNotNull(actual)))
     }

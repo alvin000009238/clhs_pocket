@@ -690,6 +690,9 @@ internal fun announcementUnitSummary(
     return if (count > 2) "${nameSummary}等 $count 個來源" else "$nameSummary · $count 個來源"
 }
 
+private val REMINDER_TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm")
+private val REMINDER_DATE_TIME_FORMAT = DateTimeFormatter.ofPattern("M月d日 HH:mm")
+
 internal fun announcementLastCheckedLabel(
     lastCheckedAtMillis: Long,
     zoneId: ZoneId = ZoneId.systemDefault(),
@@ -698,11 +701,11 @@ internal fun announcementLastCheckedLabel(
     if (lastCheckedAtMillis <= 0L) return "尚未檢查"
     val checkedAt = runCatching { Instant.ofEpochMilli(lastCheckedAtMillis).atZone(zoneId) }
         .getOrNull() ?: return "尚未檢查"
-    val time = checkedAt.format(DateTimeFormatter.ofPattern("HH:mm"))
+    val time = checkedAt.format(REMINDER_TIME_FORMAT)
     return when (checkedAt.toLocalDate()) {
         today -> "今天 $time"
         today.minusDays(1) -> "昨天 $time"
-        else -> checkedAt.format(DateTimeFormatter.ofPattern("M月d日 HH:mm"))
+        else -> checkedAt.format(REMINDER_DATE_TIME_FORMAT)
     }
 }
 
