@@ -1,3 +1,4 @@
+import CoreSpotlight
 import SwiftUI
 
 extension View {
@@ -15,6 +16,24 @@ private struct PocketPlatformHook: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onOpenURL { PocketPlatformCoordinator.shared.handle(url: $0) }
+            .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                guard let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+                      let link = PocketSpotlight.link(forIdentifier: id) else { return }
+                PocketPlatformCoordinator.shared.handle(url: link.url)
+            }
+            .onContinueUserActivity(PocketSpotlight.screenActivityType) { activity in
+                guard let text = activity.userInfo?[PocketSpotlight.linkKey] as? String, let url = URL(string: text) else { return }
+                PocketPlatformCoordinator.shared.handle(url: url)
+            }
+            // Siri and Shortcuts answer only while App Lock is off.
+            .onChange(of: model.lock.isEnabled, initial: true) { _, enabled in
+                PocketIntentPrivacy.publish(restricted: enabled)
+            }
+            .task(id: SpotlightTrigger(visible: scenePhase == .active && !model.lock.isLocked, calendar: model.calendarItems)) {
+                guard scenePhase == .active, !model.lock.isLocked else { return }
+                PocketSpotlight.replace(.screens, with: PocketSpotlight.screens)
+                PocketSpotlight.replace(.calendar, with: PocketSpotlight.calendarEntries(model.calendarItems, now: model.now))
+            }
             .task {
                 PocketPlatformCoordinator.shared.openLink = { [weak model] in model?.open($0) }
             }
@@ -45,4 +64,9 @@ private struct PocketPlatformHook: ViewModifier {
         let locked: Bool
         let restored: Bool
     }
+}
+
+private struct SpotlightTrigger: Equatable {
+    let visible: Bool
+    let calendar: [CalendarItem]
 }

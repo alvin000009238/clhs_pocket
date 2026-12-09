@@ -102,6 +102,12 @@ struct CalendarListView: View {
             }
         }
         .sheet(item: $editor) { PersonalEventEditor(request: $0) }
+        .onChange(of: model.personalEventRequest, initial: true) {
+            guard let prefill = model.takePersonalEventRequest() else { return }
+            let day = prefill.day.map(SchoolCalendar.startOfDay) ?? selectedDay
+            selected = day
+            editor = .init(event: nil, day: day, title: prefill.title)
+        }
         .sheet(isPresented: $jumping) { jumpSheet }
         .sensoryFeedback(.selection, trigger: selected)
         .sensoryFeedback(.selection, trigger: mode)
@@ -651,6 +657,7 @@ struct PersonalEventEditor: View {
         let id = UUID()
         let event: PersonalCalendarEvent?
         let day: Date
+        var title = ""
     }
 
     private typealias Draft = PersonalEventDraft
@@ -742,7 +749,8 @@ struct PersonalEventEditor: View {
 
     private func load() {
         guard !loaded else { return }
-        let next = request.event.flatMap(Draft.init(event:)) ?? Draft(day: request.day)
+        var next = request.event.flatMap(Draft.init(event:)) ?? Draft(day: request.day)
+        if request.event == nil { next.title = request.title }
         draft = next
         initial = next
         loaded = true
