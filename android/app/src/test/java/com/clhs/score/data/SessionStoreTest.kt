@@ -14,6 +14,8 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -28,6 +30,32 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
 
 class SessionStoreTest {
+    @Test
+    fun sharedScheduleClientCanLoadYearsImmediatelyAfterWebViewLogin() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""<input name="__RequestVerificationToken" value="grade-token">"""))
+            server.enqueue(MockResponse().setBody("""<input name="__RequestVerificationToken" value="schedule-token">"""))
+            server.enqueue(MockResponse().setBody("""[{"Text":"115-1","Value":"115_1"}]"""))
+            val authority = store()
+            val cache = testGradeCacheStore(androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
+                scope = backgroundScope,
+                produceFile = { temporaryFolder.root.resolve("webview-login.preferences_pb") },
+            )) {}
+            val client = SchoolGradeClient(baseUrl = server.url("/").toString())
+            val grades = SchoolGradeRepository(client, authority, cache)
+            val authorized = grades.loginWithCookies(sessionA.studentNo, sessionA.cookies)
+            val schedule = NetworkScheduleRepository(
+                client, authority, cache,
+                activeSessionProvider = { authorized },
+                requirePreparedSession = true,
+            )
+
+            assertTrue(authorized.authorizationId.isNotBlank())
+            assertEquals(listOf(ScheduleYearTermOption("115-1", "115_1")), schedule.getScheduleYears())
+            assertEquals(3, server.requestCount)
+        }
+    }
+
     @Test fun cachedHistoricalWeeksRemainReadableWithoutNetworkOrTimestampRefresh() = runTest {
         val authority = store()
         val active = authority.establishSession(sessionA)

@@ -211,10 +211,7 @@ class SchoolGradeRepository(
         cacheStore.clearAll(preserveSubjectOverrides = true)
         val verified = client.loginWithCookies(studentNo, cookies)
         val session = sessionStore.establishSession(verified, generation)
-        synchronized(sessionLock) {
-            activeSession = session
-            sessionGeneration.incrementAndGet()
-        }
+        activateSession(session)
         return session
     }
 
