@@ -25,6 +25,7 @@ import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration.Companion.seconds
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -37,6 +38,11 @@ import java.util.concurrent.TimeUnit
 class SettingsViewModelUpdateCheckTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
 
     @Test
     fun automaticCheckIsDueOnlyAfterTwelveHours() {
@@ -117,21 +123,17 @@ class SettingsViewModelUpdateCheckTest {
         block: suspend (SettingsViewModel) -> Unit,
     ) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val viewModel = SettingsViewModel(
+            repository = repository,
+            updateChecker = updateChecker,
+            updateApkDownloader = UpdateApkDownloader(temporaryFolder.root),
+            notificationTopicManager = NotificationTopicManager(NoOpTopicSubscriptionClient),
+            initialSettings = AppSettings(),
+        )
         try {
-            val viewModel = SettingsViewModel(
-                repository = repository,
-                updateChecker = updateChecker,
-                updateApkDownloader = UpdateApkDownloader(temporaryFolder.root),
-                notificationTopicManager = NotificationTopicManager(NoOpTopicSubscriptionClient),
-                initialSettings = AppSettings(),
-            )
-            try {
-                block(viewModel)
-            } finally {
-                viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
-            }
+            block(viewModel)
         } finally {
-            Dispatchers.resetMain()
+            viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
         }
     }
 
