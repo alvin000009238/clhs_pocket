@@ -248,7 +248,6 @@ private fun TrendOverviewCard(
                                 val plotH = (size.height - padY * 2).coerceAtLeast(1f)
                                 val stepX = plotW / (exams.size - 1)
 
-                                // Subtle horizontal baseline
                                 drawLine(
                                     color = gridColor,
                                     start = Offset(padX, size.height - padY),

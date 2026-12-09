@@ -354,7 +354,6 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 val gradesState by scoreVm.gradesState.collectAsStateWithLifecycle()
                 val authState by scoreVm.authState.collectAsStateWithLifecycle()
 
-                // 監聽鎖定狀態變化，自動彈出解鎖
                 LaunchedEffect(isAppLocked.value) {
                     if (isAppLocked.value) {
                         showBiometricUnlockPrompt(scoreVm, settingsVm)

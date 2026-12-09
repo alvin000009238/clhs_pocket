@@ -25,23 +25,18 @@ import androidx.compose.ui.unit.IntOffset
  * progress, shimmer, and gesture-following animation domain-specific instead of forcing them here.
  */
 object PocketMotion {
-    /** Fast spatial motion for selections that change position, such as reordered rows. */
     @Composable
     fun <T> selection(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.fastSpatialSpec()
 
-    /** Fast effects motion for small visual feedback that leaves layout geometry unchanged. */
     @Composable
     fun <T> microVisualState(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.fastEffectsSpec()
 
-    /** Default effects motion for color, alpha, and other non-spatial state changes. */
     @Composable
     fun <T> stateChange(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.defaultEffectsSpec()
 
-    /** Default spatial motion for size changes and content reflow. */
     @Composable
     fun <T> contentReflow(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.defaultSpatialSpec()
 
-    /** Spatial and effects specs for the established top-level and child navigation hierarchy. */
     @Composable
     fun navigation(): Navigation {
         val scheme = MaterialTheme.motionScheme
@@ -55,7 +50,6 @@ object PocketMotion {
         }
     }
 
-    /** Preserve the established subject disclosure timing until a deliberate UX change is approved. */
     internal fun subjectDisclosureEnter(): EnterTransition =
         fadeIn(tween(durationMillis = 140, delayMillis = 40, easing = LinearOutSlowInEasing)) +
             expandVertically(

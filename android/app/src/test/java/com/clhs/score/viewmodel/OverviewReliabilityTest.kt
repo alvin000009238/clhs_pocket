@@ -426,7 +426,6 @@ class OverviewReliabilityTest {
             youBikeRepository = YouBikeRepository(useFakeData = true, now = { instant.plusSeconds(fetches.incrementAndGet().toLong()) }),
             preferences = preferences,
         )
-        // Initial loading ends on the first content, before all public requests finish.
         withContext(Dispatchers.Default) {
             awaitState(vm) { !it.calendarLoading && !it.announcementsLoading && !it.isRefreshing && it.calendarEvents.isNotEmpty() }
         }
