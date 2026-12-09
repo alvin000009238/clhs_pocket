@@ -671,6 +671,40 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertFalse(classTitle("高二 31 班").exists)
     }
 
+    func testScheduleDayViewAndWeekArrowLongPress() {
+        launch(onboarded: true, session: "demo")
+        tab("課表").tap()
+        XCTAssertTrue(app.staticTexts["schedule-range"].waitForExistence(timeout: 10))
+        let range = app.staticTexts["schedule-range"].label
+
+        // 單日: weekday chips with today chosen, one page per weekday. Accessibility text sizes start
+        // in 單日 until the user picks a mode.
+        let mode = app.buttons["schedule-display-mode"]
+        let weekMode = "目前整週顯示，切換為單日顯示", dayMode = "目前單日顯示，切換為整週顯示"
+        XCTAssertTrue([weekMode, dayMode].contains(mode.label))
+        if mode.label == weekMode { mode.tap() }
+        XCTAssertEqual(mode.label, dayMode)
+        let wednesday = app.buttons["schedule-day-3"]
+        XCTAssertTrue(wednesday.waitForExistence(timeout: 5))
+        XCTAssertTrue(wednesday.isSelected, "today is shown first")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '上課中'")).firstMatch.exists)
+        capture("60-schedule-day")
+        app.buttons["schedule-day-4"].tap()
+        XCTAssertTrue(app.buttons["schedule-day-4"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertFalse(wednesday.isSelected)
+
+        // A long press on a week arrow opens 選擇週次 without stepping the week.
+        app.buttons["schedule-next-week"].press(forDuration: 1.0)
+        XCTAssertTrue(app.navigationBars["選擇週次"].waitForExistence(timeout: 5))
+        app.navigationBars["選擇週次"].buttons["關閉"].tap()
+        XCTAssertEqual(app.staticTexts["schedule-range"].label, range)
+        app.buttons["schedule-next-week"].tap()
+        XCTAssertNotEqual(app.staticTexts["schedule-range"].label, range, "a tap still moves one week")
+
+        app.buttons["schedule-display-mode"].tap()
+        XCTAssertFalse(app.buttons["schedule-day-3"].exists, "整週 is back")
+    }
+
     func testScheduleTermClassAndWeekCanBeChosen() {
         launch(onboarded: true, session: "demo")
         tab("課表").tap()
