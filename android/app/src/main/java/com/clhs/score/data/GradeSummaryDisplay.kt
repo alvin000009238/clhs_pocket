@@ -1,7 +1,9 @@
 package com.clhs.score.data
 
+import androidx.compose.runtime.Immutable
 import java.math.RoundingMode
 
+@Immutable
 internal data class GradeSummaryDisplay(
     val totalText: String = "--",
     val averageText: String = "--",

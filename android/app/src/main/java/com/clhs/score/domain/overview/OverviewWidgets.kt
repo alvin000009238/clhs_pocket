@@ -13,6 +13,7 @@ import com.clhs.score.data.WeatherSource
 import com.clhs.score.data.YouBikeStation
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.encodeToString
 import java.time.Duration
 import java.time.LocalDate
@@ -24,7 +25,10 @@ import java.util.UUID
 
 internal val OverviewLayoutJson = IgnoreUnknownDefaultsJson
 
-internal fun OverviewWidgetConfig.Weather.resourceKey(): String = OverviewLayoutJson.encodeToString(this)
+internal fun OverviewWidgetConfig.Weather.resourceKey(): String =
+    "${source.name}:${location.id}:${location.name}:${location.latitude}:${location.longitude}:" +
+        "${location.timezoneId}:${location.countryCode}:${location.county}:" +
+        "${location.cwaDataset.orEmpty()}:${location.cwaLocationName.orEmpty()}"
 
 @Immutable
 @Serializable
@@ -72,7 +76,21 @@ data class OverviewWidgetInstance(
     val configuration: String = OverviewLayoutJson.encodeToString<OverviewWidgetConfig>(OverviewWidgetConfig.None),
     val ownRow: Boolean = false,
 ) {
-    fun config(): OverviewWidgetConfig? = if (configVersion != 1) null else runCatching {
+    @Transient
+    private var cachedConfigValue: OverviewWidgetConfig? = null
+    @Transient
+    @Volatile
+    private var cachedConfigInitialized: Boolean = false
+
+    fun config(): OverviewWidgetConfig? {
+        if (cachedConfigInitialized) return cachedConfigValue
+        val decoded = decodeConfig()
+        cachedConfigValue = decoded
+        cachedConfigInitialized = true
+        return decoded
+    }
+
+    private fun decodeConfig(): OverviewWidgetConfig? = if (configVersion != 1) null else runCatching {
         OverviewLayoutJson.decodeFromString<OverviewWidgetConfig>(configuration)
     }.getOrNull()?.let { config ->
         if (config is OverviewWidgetConfig.YouBike && config.station.id == YouBikeStation.SCHOOL.id &&
@@ -292,8 +310,9 @@ internal fun OverviewWidgetInstance.withMigratedCountdown(reference: OverviewWid
     if (reference != null && legacyPersonalCalendarEvent()?.id == reference.eventId) withConfig(reference) else this
 
 fun OverviewWidgetInstance.countdownItem(state: OverviewState): OverviewItem? = when (val config = config()) {
-    is OverviewWidgetConfig.SchoolEvent -> state.withPreferences(OverviewPreferences(countdownEventIds = setOf(config.eventId)))
-        .countdowns.firstOrNull()?.copy(id = id)
+    is OverviewWidgetConfig.SchoolEvent -> state.calendarEvents
+        .firstOrNull { it.id == config.eventId }
+        ?.toCountdownOverviewItem(state.now, itemId = id)
     is OverviewWidgetConfig.PersonalEvent -> state.personalCalendarEvents.firstOrNull { it.id == config.eventId }?.let { event ->
         personalCountdownItem(event.id, event.title, event.start, event.isAllDay, state.now)
     }

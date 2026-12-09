@@ -127,7 +127,8 @@ class SettingsViewModel internal constructor(
     init {
         retrySettings()
         viewModelScope.launch {
-            _uiState.update { it.copy(cwaKeyConfigured = cwaApiKeyStore?.hasKey() == true) }
+            val configured = withContext(Dispatchers.IO) { cwaApiKeyStore?.hasKey() == true }
+            _uiState.update { it.copy(cwaKeyConfigured = configured) }
         }
     }
 
@@ -518,7 +519,7 @@ class SettingsViewModel internal constructor(
                         checker,
                         UpdateApkDownloader(appContext.cacheDir),
                         NotificationTopicManager(),
-                        FirebaseAnalyticsLogger(appContext),
+                        FirebaseAnalyticsLogger.get(appContext),
                         initialSettings,
                         keyStore,
                         WeatherRepository(appContext.cacheDir, keyStore),

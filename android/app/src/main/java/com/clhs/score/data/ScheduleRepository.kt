@@ -46,6 +46,7 @@ class NetworkScheduleRepository(
     activeSessionProvider: () -> AuthenticatedSession? = { null },
     sessionAccessAllowedProvider: () -> Boolean = { true },
     private val onAuthenticationExpired: () -> Unit = {},
+    requirePreparedSession: Boolean = false,
 ) : ScheduleRepository {
     private val sessionResolver = ActiveSessionResolver(
         activeSessionProvider = activeSessionProvider,
@@ -54,17 +55,21 @@ class NetworkScheduleRepository(
         sessionAccessAllowedProvider = sessionAccessAllowedProvider,
     )
     private val fetchMutex = Mutex()
+    private val canUsePreparedSession: ((AuthenticatedSession) -> Boolean)? =
+        if (requirePreparedSession) {
+            { session -> sessionAccessAllowedProvider() && activeSessionProvider() == session && sessionStore.isAuthorized(session) }
+        } else null
 
     override suspend fun getScheduleYears(): List<ScheduleYearTermOption> {
-        return withSession(block = client::getScheduleYears)
+        return withSession { session -> client.getScheduleYears(session, canUsePreparedSession) }
     }
 
     override suspend fun getScheduleClasses(year: String, term: String): List<ScheduleClassOption> {
-        return withSession { session -> client.getScheduleClasses(session, year, term) }
+        return withSession { session -> client.getScheduleClasses(session, year, term, canUsePreparedSession) }
     }
 
     override suspend fun getScheduleWeeks(year: String, term: String): List<ScheduleWeekOption> =
-        withSession { session -> client.getScheduleWeeks(session, year, term) }
+        withSession { session -> client.getScheduleWeeks(session, year, term, canUsePreparedSession) }
 
     override suspend fun fetchSchedule(
         yearValue: String,
@@ -105,7 +110,9 @@ class NetworkScheduleRepository(
                     )
                 }
 
-                val result = client.querySchedule(session, yearValue, year, term, classNo, scope, targetDate)
+                val result = client.querySchedule(
+                    session, yearValue, year, term, classNo, scope, targetDate, canUsePreparedSession,
+                )
                 val report: ScheduleReport
                 val baseline: ScheduleReport?
                 when (result) {

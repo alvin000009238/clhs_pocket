@@ -3,10 +3,12 @@ package com.clhs.score.data
 import android.content.Context
 import androidx.room.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -204,10 +206,16 @@ internal class ScheduleSnapshotStore private constructor(
         return listOfNotNull(base, row(student, report, at, base?.id))
     }
 
-    private suspend fun decodeRow(row: ScheduleSnapshotRow): CachedScheduleReport {
-        val raw = json.decodeFromString<ScheduleReport>(row.reportJson)
-        val base = row.semesterId?.let { id -> dao.rowById(id) }?.let { json.decodeFromString<ScheduleReport>(it.reportJson) }
-        return CachedScheduleReport(raw.copy(changes = base?.let { compareScheduleItems(it.items, raw.items) }), row.capturedAt)
+    private suspend fun decodeRow(
+        row: ScheduleSnapshotRow,
+        preDecodedRaw: ScheduleReport? = null,
+    ): CachedScheduleReport {
+        val baseRow = row.semesterId?.let { id -> dao.rowById(id) }
+        return withContext(Dispatchers.Default) {
+            val raw = preDecodedRaw ?: json.decodeFromString<ScheduleReport>(row.reportJson)
+            val base = baseRow?.let { json.decodeFromString<ScheduleReport>(it.reportJson) }
+            CachedScheduleReport(raw.copy(changes = base?.let { compareScheduleItems(it.items, raw.items) }), row.capturedAt)
+        }
     }
 
     suspend fun imported(student: String): Boolean = dao.imported(student) != 0
@@ -241,41 +249,44 @@ internal class ScheduleSnapshotStore private constructor(
 
     suspend fun save(student: String, report: ScheduleReport, automatic: Boolean, shouldCommit: () -> Boolean,
         baseline: ScheduleReport? = null, capturedAt: Long = System.currentTimeMillis(), browse: Boolean = true,
-        publishToWidget: Boolean = browse || automatic) = transaction {
-        val oldWidget = if (publishToWidget) {
-            dao.pointerByPurpose("widget")?.let { pointer ->
-                dao.rowForStudentById(pointer.studentNo, pointer.snapshotId)?.let { json.decodeFromString<ScheduleReport>(it.reportJson) }
-            }
-        } else null
-        val encoded = encodedRows(student, report, capturedAt, baseline)
+        publishToWidget: Boolean = browse || automatic) {
+        val encoded = withContext(Dispatchers.Default) { encodedRows(student, report, capturedAt, baseline) }
         val version = encoded.last()
-        val updates = mutableListOf<ScheduleSnapshotPointer>()
-        if (browse) updates += ScheduleSnapshotPointer(student, "browser", version.id)
-        val now = nowProvider()
-        val replacesOverview = if (automatic) {
-            true
-        } else if (browse && report.scope == ScheduleScope.CURRENT_WEEK &&
-            report.isValidOn(now.toLocalDate()) && !report.shouldRefreshAt(now)
-        ) {
-            val oldOverview = dao.pointer(student, "overview")?.let { pointer ->
-                dao.rowForStudentById(student, pointer.snapshotId)?.let { json.decodeFromString<ScheduleReport>(it.reportJson) }
+        transaction {
+            val oldWidget = if (publishToWidget) {
+                dao.pointerByPurpose("widget")?.let { pointer ->
+                    dao.rowForStudentById(pointer.studentNo, pointer.snapshotId)?.let { json.decodeFromString<ScheduleReport>(it.reportJson) }
+                }
+            } else null
+            val updates = mutableListOf<ScheduleSnapshotPointer>()
+            if (browse) updates += ScheduleSnapshotPointer(student, "browser", version.id)
+            val now = nowProvider()
+            val replacesOverview = if (automatic) {
+                true
+            } else if (browse && report.scope == ScheduleScope.CURRENT_WEEK &&
+                report.isValidOn(now.toLocalDate()) && !report.shouldRefreshAt(now)
+            ) {
+                val oldOverview = dao.pointer(student, "overview")?.let { pointer ->
+                    dao.rowForStudentById(student, pointer.snapshotId)?.let { json.decodeFromString<ScheduleReport>(it.reportJson) }
+                }
+                oldOverview == null || oldOverview.yearTermValue != report.yearTermValue ||
+                    oldOverview.classNo != report.classNo || oldOverview.scope != ScheduleScope.CURRENT_WEEK ||
+                    (oldOverview.weekStartDate ?: "") <= (report.weekStartDate ?: "")
+            } else {
+                false
             }
-            oldOverview == null || oldOverview.yearTermValue != report.yearTermValue ||
-                oldOverview.classNo != report.classNo || oldOverview.scope != ScheduleScope.CURRENT_WEEK ||
-                (oldOverview.weekStartDate ?: "") <= (report.weekStartDate ?: "")
-        } else {
-            false
+            if (replacesOverview) {
+                updates += ScheduleSnapshotPointer(student, "overview", version.id)
+            }
+            val publishWidget = publishToWidget && report.toWidgetReportOrNull(oldWidget) != null
+            if (publishWidget) updates += ScheduleSnapshotPointer(student, "widget", version.id)
+            dao.commit(encoded, updates, null, publishWidget, shouldCommit)
+            dao.pruneRetained(student)
         }
-        if (replacesOverview) {
-            updates += ScheduleSnapshotPointer(student, "overview", version.id)
-        }
-        val publishWidget = publishToWidget && report.toWidgetReportOrNull(oldWidget) != null
-        if (publishWidget) updates += ScheduleSnapshotPointer(student, "widget", version.id)
-        dao.commit(encoded, updates, null, publishWidget, shouldCommit)
-        dao.pruneRetained(student)
     }
 
     suspend fun load(student: String, cacheKey: String, date: LocalDate? = null): CachedScheduleReport? = transaction {
+        var preDecoded: ScheduleReport? = null
         val row = if (date == null) {
             dao.latestRowForCacheKey(student, cacheKey)
         } else {
@@ -283,10 +294,16 @@ internal class ScheduleSnapshotStore private constructor(
             candidates.firstOrNull { candidate ->
                 val start = candidate.weekStart?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                 if (start != null && (date < start || date > start.plusDays(31))) return@firstOrNull false
-                json.decodeFromString<ScheduleReport>(candidate.reportJson).isValidOn(date)
+                val decoded = json.decodeFromString<ScheduleReport>(candidate.reportJson)
+                if (decoded.isValidOn(date)) {
+                    preDecoded = decoded
+                    true
+                } else {
+                    false
+                }
             }
         }
-        row?.let { decodeRow(it) }
+        row?.let { decodeRow(it, preDecodedRaw = preDecoded) }
     }
 
     suspend fun select(student: String, report: ScheduleReport, automatic: Boolean, shouldCommit: () -> Boolean, browse: Boolean = true) = transaction {
@@ -307,11 +324,11 @@ internal class ScheduleSnapshotStore private constructor(
     }
 
     suspend fun selected(student: String, purpose: String): CachedScheduleReport? = transaction {
-        val pointers = dao.pointers()
-        val selected = pointers.firstOrNull { it.studentNo == student && it.purpose == purpose } ?: return@transaction null
+        val pointers = dao.pointersForStudent(student)
+        val selected = pointers.firstOrNull { it.purpose == purpose } ?: return@transaction null
         val row = dao.rowById(selected.snapshotId) ?: return@transaction null
         if (purpose == "overview") {
-            val browseId = pointers.firstOrNull { it.studentNo == student && it.purpose == "browser" }?.snapshotId
+            val browseId = pointers.firstOrNull { it.purpose == "browser" }?.snapshotId
             val browse = browseId?.let { dao.rowById(it) }
             if (browse != null && (browse.yearTerm != row.yearTerm || browse.classNo != row.classNo)) return@transaction null
         }

@@ -125,6 +125,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -980,7 +981,10 @@ internal fun AnnouncementCard(
                 Text(unit, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             } },
         ) {
-            Text(highlightedSearchText(announcement.title, searchQuery),
+            val highlightedTitle = remember(announcement.title, searchQuery) {
+                highlightedSearchText(announcement.title, searchQuery)
+            }
+            Text(highlightedTitle,
                 style = if (searchQuery.isEmpty()) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
@@ -1118,7 +1122,11 @@ private fun AnnouncementBookmarksSheet(
                 contentPadding = PaddingValues(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                itemsIndexed(uiState.bookmarks, key = { _, item -> item.id }) { index, bookmark ->
+                itemsIndexed(
+                    items = uiState.bookmarks,
+                    key = { _, item -> item.id },
+                    contentType = { _, _ -> "bookmark-card" },
+                ) { index, bookmark ->
                     val announcement = bookmark.toAnnouncement()
                     AnnouncementCard(
                         announcement = announcement, index = index, count = uiState.bookmarks.size,
@@ -1794,17 +1802,21 @@ private fun AnnouncementLoadingBlock(
             .background(color)
             .drawWithCache {
                 val shimmerWidth = size.width * 0.55f
-                val startX = (size.width + shimmerWidth) * shimmerProgress.value - shimmerWidth
                 val shimmerBrush = Brush.linearGradient(
                     colors = listOf(
                         Color.Transparent,
                         Color.White.copy(alpha = 0.20f),
                         Color.Transparent,
                     ),
-                    start = Offset(startX, 0f),
-                    end = Offset(startX + shimmerWidth, size.height),
+                    start = Offset.Zero,
+                    end = Offset(shimmerWidth, size.height),
                 )
-                onDrawBehind { drawRect(shimmerBrush) }
+                onDrawBehind {
+                    val startX = (size.width + shimmerWidth) * shimmerProgress.value - shimmerWidth
+                    translate(left = startX, top = 0f) {
+                        drawRect(brush = shimmerBrush, size = androidx.compose.ui.geometry.Size(shimmerWidth, size.height))
+                    }
+                }
             },
     )
 }

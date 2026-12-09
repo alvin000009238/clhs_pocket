@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 
 
 
+@Immutable
 @Serializable
 data class AuthenticatedSession(
     val studentNo: String,

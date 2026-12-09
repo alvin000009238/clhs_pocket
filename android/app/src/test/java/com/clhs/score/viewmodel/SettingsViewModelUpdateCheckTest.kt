@@ -1,6 +1,7 @@
 package com.clhs.score.viewmodel
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.lifecycle.viewModelScope
 import com.clhs.score.data.AppSettings
 import com.clhs.score.data.SettingsRepository
 import com.clhs.score.data.UpdateChecker
@@ -10,8 +11,11 @@ import com.clhs.score.notifications.NotificationTopicManager
 import com.clhs.score.notifications.TopicSubscriptionClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -24,7 +28,6 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -34,11 +37,6 @@ import java.util.concurrent.TimeUnit
 class SettingsViewModelUpdateCheckTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
-
-    @After
-    fun tearDown() {
-        Dispatchers.resetMain()
-    }
 
     @Test
     fun automaticCheckIsDueOnlyAfterTwelveHours() {
@@ -52,8 +50,6 @@ class SettingsViewModelUpdateCheckTest {
 
     @Test
     fun restoresKnownUpdateAsAvailableAfterViewModelRecreation() = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
         val file = temporaryFolder.newFile("app-settings.preferences_pb")
         val dataStore = PreferenceDataStoreFactory.create(
             scope = backgroundScope,
@@ -68,26 +64,17 @@ class SettingsViewModelUpdateCheckTest {
         SettingsRepository(dataStore).setLastKnownUpdate(update)
         assertEquals(update, SettingsRepository(dataStore).getLastKnownUpdate())
 
-        val viewModel = SettingsViewModel(
-            repository = SettingsRepository(dataStore),
-            updateChecker = UpdateChecker(),
-            updateApkDownloader = UpdateApkDownloader(temporaryFolder.root),
-            notificationTopicManager = NotificationTopicManager(NoOpTopicSubscriptionClient),
-            initialSettings = AppSettings(),
-        )
-        val restoredState = withTimeout(5.seconds) {
-            viewModel.uiState.first { it.updateState is UpdateState.UpdateAvailable }
+        withSettingsViewModel(SettingsRepository(dataStore), UpdateChecker()) { viewModel ->
+            val restoredState = withTimeout(5.seconds) {
+                viewModel.uiState.first { it.updateState is UpdateState.UpdateAvailable }
+            }
+            assertEquals(UpdateState.UpdateAvailable(update), restoredState.updateState)
         }
-        assertEquals(UpdateState.UpdateAvailable(update), restoredState.updateState)
     }
 
     @Test
     fun manualCheckRefreshesInsteadOfReturningCachedUpdate() = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
-        val server = MockWebServer()
-        server.start()
-        try {
+        MockWebServer().use { server ->
             server.enqueue(
                 MockResponse()
                     .setHeader("Content-Type", "application/json")
@@ -109,24 +96,42 @@ class SettingsViewModelUpdateCheckTest {
                     releaseNotes = "舊的快取版本",
                 ),
             )
+            val checker = UpdateChecker(latestReleaseUrl = server.url("/releases").toString())
+            withSettingsViewModel(repository, checker) { viewModel ->
+                runCurrent()
+                viewModel.uiState.first { it.updateState is UpdateState.UpdateAvailable }
+
+                viewModel.checkUpdate()
+                runCurrent()
+                val request = withContext(Dispatchers.IO) {
+                    server.takeRequest(5, TimeUnit.SECONDS)
+                }
+                assertEquals("/releases", request?.path)
+            }
+        }
+    }
+
+    private suspend fun TestScope.withSettingsViewModel(
+        repository: SettingsRepository,
+        updateChecker: UpdateChecker,
+        block: suspend (SettingsViewModel) -> Unit,
+    ) {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
             val viewModel = SettingsViewModel(
                 repository = repository,
-                updateChecker = UpdateChecker(latestReleaseUrl = server.url("/releases").toString()),
+                updateChecker = updateChecker,
                 updateApkDownloader = UpdateApkDownloader(temporaryFolder.root),
                 notificationTopicManager = NotificationTopicManager(NoOpTopicSubscriptionClient),
                 initialSettings = AppSettings(),
             )
-            runCurrent()
-            viewModel.uiState.first { it.updateState is UpdateState.UpdateAvailable }
-
-            viewModel.checkUpdate()
-            runCurrent()
-            val request = withContext(Dispatchers.IO) {
-                server.takeRequest(5, TimeUnit.SECONDS)
+            try {
+                block(viewModel)
+            } finally {
+                viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
             }
-            assertEquals("/releases", request?.path)
         } finally {
-            server.shutdown()
+            Dispatchers.resetMain()
         }
     }
 

@@ -7,6 +7,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -45,6 +47,7 @@ class SchoolGradeClient(
     baseUrl: String = DEFAULT_BASE_URL,
     private val cookieJar: SchoolCookieJar = SchoolCookieJar(),
     okHttpClient: OkHttpClient? = null,
+    private val managedSessionAuthority: ((AuthenticatedSession) -> Boolean)? = null,
 ) {
     private val baseUrl: HttpUrl = baseUrl.ensureTrailingSlash().toHttpUrl()
     private val origin: String = "${this.baseUrl.scheme}://${this.baseUrl.host}"
@@ -69,10 +72,23 @@ class SchoolGradeClient(
     private var sessionClient: Pair<Long, OkHttpClient>? = null
     private var cachedScheduleToken: String? = null
     private val sessionLock = Any()
+    private val scheduleTokenMutex = Mutex()
 
-    private fun prepareSession(session: AuthenticatedSession): Long =
+    internal val requiresActivatedSession: Boolean get() = managedSessionAuthority != null
+
+    private fun prepareSession(
+        session: AuthenticatedSession,
+        canUsePreparedSession: ((AuthenticatedSession) -> Boolean)? = null,
+    ): Long =
         synchronized(sessionLock) {
-            if (currentSession != session) {
+            if (requiresActivatedSession || canUsePreparedSession != null) {
+                if (currentSession != session ||
+                    managedSessionAuthority?.invoke(session) == false ||
+                    canUsePreparedSession?.invoke(session) == false
+                ) {
+                    throw CancellationException("Session changed")
+                }
+            } else if (currentSession != session) {
                 cookieJar.replace(session.cookies, domain = baseUrl.host)
                 currentSession = session
                 sessionGeneration++
@@ -244,21 +260,27 @@ class SchoolGradeClient(
             if (sessionGeneration != generation) throw CancellationException("Session changed")
             cachedScheduleToken?.let { return it }
         }
-        val pageResponse = executeBody(
-            Request.Builder()
-                .url(resolve("ClassTableV2/ClassTable"))
-                .headers(defaultHeaders(referer = resolve("ICampus/Home/Index2").toString()))
-                .get()
-                .build(),
-            generation = generation,
-        )
-        val token = hiddenInput(pageResponse)
-            ?: throw SchoolAuthenticationException()
-        synchronized(sessionLock) {
-            if (sessionGeneration != generation) throw CancellationException("Session changed")
-            cachedScheduleToken = token
+        return scheduleTokenMutex.withLock {
+            synchronized(sessionLock) {
+                if (sessionGeneration != generation) throw CancellationException("Session changed")
+                cachedScheduleToken?.let { return@withLock it }
+            }
+            val pageResponse = executeBody(
+                Request.Builder()
+                    .url(resolve("ClassTableV2/ClassTable"))
+                    .headers(defaultHeaders(referer = resolve("ICampus/Home/Index2").toString()))
+                    .get()
+                    .build(),
+                generation = generation,
+            )
+            val token = hiddenInput(pageResponse)
+                ?: throw SchoolAuthenticationException()
+            synchronized(sessionLock) {
+                if (sessionGeneration != generation) throw CancellationException("Session changed")
+                cachedScheduleToken = token
+            }
+            token
         }
-        return token
     }
 
     private fun scheduleHeaders(): Headers =
@@ -308,8 +330,11 @@ class SchoolGradeClient(
         }
     }
 
-    suspend fun getScheduleYears(session: AuthenticatedSession): List<ScheduleYearTermOption> = withContext(Dispatchers.IO) {
-        val generation = prepareSession(session)
+    suspend fun getScheduleYears(
+        session: AuthenticatedSession,
+        canUsePreparedSession: ((AuthenticatedSession) -> Boolean)? = null,
+    ): List<ScheduleYearTermOption> = withContext(Dispatchers.IO) {
+        val generation = prepareSession(session, canUsePreparedSession)
         val token = getSchedulePageToken(generation)
         val body = FormBody.Builder()
             .add("__RequestVerificationToken", token)
@@ -329,9 +354,10 @@ class SchoolGradeClient(
     suspend fun getScheduleClasses(
         session: AuthenticatedSession,
         year: String,
-        term: String
+        term: String,
+        canUsePreparedSession: ((AuthenticatedSession) -> Boolean)? = null,
     ): List<ScheduleClassOption> = withContext(Dispatchers.IO) {
-        val generation = prepareSession(session)
+        val generation = prepareSession(session, canUsePreparedSession)
         val token = getSchedulePageToken(generation)
         val body = buildScheduleFormDefaults(token)
             .add("Year", year)
@@ -355,8 +381,9 @@ class SchoolGradeClient(
         session: AuthenticatedSession,
         year: String,
         term: String,
+        canUsePreparedSession: ((AuthenticatedSession) -> Boolean)? = null,
     ): List<ScheduleWeekOption> = withContext(Dispatchers.IO) {
-        loadScheduleWeeks(year, term, prepareSession(session))
+        loadScheduleWeeks(year, term, prepareSession(session, canUsePreparedSession))
     }
 
     private suspend fun loadScheduleWeeks(year: String, term: String, generation: Long): List<ScheduleWeekOption> {
@@ -388,8 +415,9 @@ class SchoolGradeClient(
         classNo: String,
         scope: ScheduleScope,
         targetDate: LocalDate = LocalDate.now(SCHOOL_COURSE_ZONE),
+        canUsePreparedSession: ((AuthenticatedSession) -> Boolean)? = null,
     ): ScheduleFetchResult = withContext(Dispatchers.IO) {
-        val generation = prepareSession(session)
+        val generation = prepareSession(session, canUsePreparedSession)
 
         suspend fun semesterReportOrNull(): ScheduleReport? = try {
             fetchScheduleRequest(session, yearValue, year, term, classNo, null, generation)
@@ -485,6 +513,7 @@ class SchoolGradeClient(
 
     fun restoreSession(session: AuthenticatedSession) {
         synchronized(sessionLock) {
+            if (managedSessionAuthority?.invoke(session) == false) throw CancellationException("Session changed")
             cookieJar.replace(session.cookies, domain = baseUrl.host)
             currentSession = session
             sessionGeneration++
