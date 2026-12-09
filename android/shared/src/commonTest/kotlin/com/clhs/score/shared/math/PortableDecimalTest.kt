@@ -15,7 +15,8 @@ class PortableDecimalTest {
         assertEquals(Long.MIN_VALUE, BigDecimal("-92233720368547758.08").toScaledLongExactOrNull(2))
         assertEquals(0L, BigDecimal("0E-10000").toScaledLongExactOrNull(0))
         assertNull(BigDecimal("1.234").toScaledLongExactOrNull(2))
-        assertNull(BigDecimal("92233720368547758.08").toScaledLongExactOrNull(2))
+        assertNull(BigDecimal("9223372036854775807").toScaledLongExactOrNull(1))
+        assertNull(BigDecimal("-9223372036854775808").toScaledLongExactOrNull(1))
         assertNull(BigDecimal("1").toScaledLongExactOrNull(-1))
         assertNull(BigDecimal("1").toScaledLongExactOrNull(PortableDecimal.MAX_SCALE + 1))
     }
