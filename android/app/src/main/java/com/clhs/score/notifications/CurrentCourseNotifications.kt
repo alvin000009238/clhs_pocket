@@ -38,6 +38,7 @@ import java.time.format.DateTimeFormatter
 internal class CurrentCourseNotifications private constructor(private val context: Application) {
     private val publicationLock = Any()
     private var invalidation = 0L
+    private var outputsPossiblyActive = true
     private val preferences = CourseNotificationPreferences(context)
     val state = preferences.state
     private val cache = GradeCacheStore(context)
@@ -176,6 +177,7 @@ internal class CurrentCourseNotifications private constructor(private val contex
             state.exactUserPreference, state.exactSystemAccess, purpose, Build.VERSION.SDK_INT,
         )
         var effectiveState = state
+        outputsPossiblyActive = true
         try {
             val pending = boundaryIntent(recovery = purpose == CourseAlarmPurpose.RECOVERY)
             if (precision == CourseAlarmPrecision.EXACT) {
@@ -286,6 +288,7 @@ internal class CurrentCourseNotifications private constructor(private val contex
             .setUsesChronometer(true).setChronometerCountDown(true).setTimeoutAfter(remaining)
             .build().apply { flags = flags or Notification.FLAG_NO_CLEAR }
         try {
+            outputsPossiblyActive = true
             manager.notify(ID, notification)
             AlarmDebugLog.event(context, "course_notification", "notification_result",
                 "operation" to "notify", "result" to "success", "currentCourse" to true,
@@ -340,8 +343,18 @@ internal class CurrentCourseNotifications private constructor(private val contex
     }
 
     private fun cancelOutputs(reason: String) {
+        if (!outputsPossiblyActive) return
         // Attempt both even when an OEM alarm service fails.
-        try { cancelNotification(reason) } finally { cancelAlarm(reason) }
+        var notificationCancelled = false
+        try {
+            cancelNotification(reason)
+            notificationCancelled = true
+        } finally {
+            cancelAlarm(reason)
+            if (notificationCancelled) {
+                outputsPossiblyActive = false
+            }
+        }
     }
 
     private suspend fun guarded(block: suspend () -> String?): String? = try {

@@ -182,7 +182,15 @@ fun GradesScreen(
     onOpenExamComparison: () -> Unit = {},
     onOpenExamComparisonFromSummary: () -> Unit = onOpenExamComparison,
 ) {
-    val summaryDisplay = creditState.summaryDisplay(state.report, state.studentNo, state.selectedYearValue, state.selectedExamValue)
+    val summaryDisplay = remember(
+        creditState,
+        state.report,
+        state.studentNo,
+        state.selectedYearValue,
+        state.selectedExamValue,
+    ) {
+        creditState.summaryDisplay(state.report, state.studentNo, state.selectedYearValue, state.selectedExamValue)
+    }
     val validAppliedCredits = remember(creditState, state.report, state.studentNo, state.selectedYearValue, state.selectedExamValue) {
         val report = state.report ?: return@remember emptyMap()
         if (creditState.identity == simulatorCreditIdentity(state.studentNo, state.selectedYearValue, state.selectedExamValue, report)) {

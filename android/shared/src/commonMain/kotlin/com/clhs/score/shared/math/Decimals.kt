@@ -30,6 +30,21 @@ operator fun BigDecimal.times(other: BigDecimal): BigDecimal = multiply(other)
 
 val DECIMAL_ZERO: BigDecimal get() = BigDecimal(0)
 
+/** Converts to an exact scaled integer only when the value fits in a `Long`. */
+fun BigDecimal.toScaledLongExactOrNull(scale: Int): Long? {
+    if (scale !in 0..PortableDecimal.MAX_SCALE) return null
+    if (compareTo(DECIMAL_ZERO) == 0) return 0L
+    val valueScale = this.scale()
+    if (valueScale !in -18..PortableDecimal.MAX_SCALE || precision() > 19) return null
+    val scaled = try {
+        setScale(scale, RoundingMode.DOWN)
+    } catch (_: ArithmeticException) {
+        return null
+    }
+    if (scaled.compareTo(this) != 0) return null
+    return scaled.toPlainString().replace(".", "").toLongOrNull()
+}
+
 /** Same contract as `BigDecimal.valueOf(double)`. */
 expect fun decimalValueOf(value: Double): BigDecimal
 
