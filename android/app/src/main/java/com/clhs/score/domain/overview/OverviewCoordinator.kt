@@ -1144,23 +1144,26 @@ private fun ScheduleChange.toOverviewItem(
     )
 }
 
+private const val FNV1A_64_OFFSET_BASIS = -3750763034362895579L
+private const val FNV1A_64_PRIME = 1099511628211L
+
 private fun ScheduleChange.officialChangeFingerprint(report: ScheduleReport): String {
-    var h1 = -3750763034362895579L // FNV-1a 64-bit offset basis
-    var h2 = 0x9E3779B97F4A7C15UL.toLong()
+    var fnv1aHash = FNV1A_64_OFFSET_BASIS
+    var rotatingHash = 0x9E3779B97F4A7C15UL.toLong()
 
     fun mixString(value: String?) {
         if (value == null) {
-            h1 = (h1 xor -1L) * 1099511628211L
-            h2 = (h2 xor 0xFFL) * -7046029254386353131L
+            fnv1aHash = (fnv1aHash xor -1L) * FNV1A_64_PRIME
+            rotatingHash = (rotatingHash xor 0xFFL) * -7046029254386353131L
             return
         }
-        h1 = (h1 xor value.length.toLong()) * 1099511628211L
-        h2 = (h2 xor value.length.toLong()) * -7046029254386353131L
+        fnv1aHash = (fnv1aHash xor value.length.toLong()) * FNV1A_64_PRIME
+        rotatingHash = (rotatingHash xor value.length.toLong()) * -7046029254386353131L
         for (i in 0 until value.length) {
             val ch = value[i].code.toLong()
-            h1 = (h1 xor ch) * 1099511628211L
-            h2 = ((h2 shl 7) or (h2 ushr 57)) xor ch
-            h2 *= -7046029254386353131L
+            fnv1aHash = (fnv1aHash xor ch) * FNV1A_64_PRIME
+            rotatingHash = ((rotatingHash shl 7) or (rotatingHash ushr 57)) xor ch
+            rotatingHash *= -7046029254386353131L
         }
     }
 
@@ -1174,7 +1177,7 @@ private fun ScheduleChange.officialChangeFingerprint(report: ScheduleReport): St
     mixString(report.classNo)
     mixItem(semesterItem)
     mixItem(weekItem)
-    return "%016x%016x".format(Locale.ROOT, h1, h2)
+    return "%016x%016x".format(Locale.ROOT, fnv1aHash, rotatingHash)
 }
 
 private fun ScheduleChange.modifiedDetails(displayName: (String) -> String): String? {
