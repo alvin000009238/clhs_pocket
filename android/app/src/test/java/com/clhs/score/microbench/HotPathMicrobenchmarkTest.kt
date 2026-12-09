@@ -88,7 +88,6 @@ class HotPathMicrobenchmarkTest {
         val nowLocal = LocalDateTime.of(2026, 10, 15, 10, 30)
         val today = nowLocal.toLocalDate()
 
-        // --- Fixtures ---
         val gradeJson = buildRealisticGradeJson()
         val scheduleJson = buildRealisticScheduleJson()
         val semesterSchedule = FakeScheduleData.report("114_1", "230", ScheduleScope.SEMESTER, today)
@@ -190,7 +189,6 @@ class HotPathMicrobenchmarkTest {
             matchLocalWeatherLocations(weatherLocations, "桃園 中壢")
         }
 
-        // --- Persistence / Store benchmarks (32 weeks in ScheduleSnapshotStore + DataStore file read/write) ---
         val tempDir = Files.createTempDirectory("clhs-microbench-").toFile()
         val dataStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
@@ -231,7 +229,6 @@ class HotPathMicrobenchmarkTest {
             tempDir.deleteRecursively()
         }
 
-        // Write report to android/build/microbench-results.json
         val outFile = androidRoot.resolve("build/microbench-results.json")
         Files.createDirectories(outFile.parent)
         Files.writeString(outFile, formatJsonReport(results))
@@ -257,7 +254,6 @@ class HotPathMicrobenchmarkTest {
         maxBatch: Int = 20_000,
         crossinline op: () -> Any?,
     ): BenchmarkResult {
-        // Warmup until at least warmupMs and 30 iterations
         val warmupDeadline = System.nanoTime() + warmupMs * 1_000_000L
         var warmupOps = 0
         var singleProbeNs = 0L

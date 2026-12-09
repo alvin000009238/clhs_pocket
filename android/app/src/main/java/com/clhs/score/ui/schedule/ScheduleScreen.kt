@@ -411,7 +411,6 @@ fun ScheduleScreen(
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { LoadingIndicator() }
                 }
             } else if (uiState.report == null) {
-                // Selection Screen
                 Column(
                     modifier = Modifier
                         .fillMaxSize()

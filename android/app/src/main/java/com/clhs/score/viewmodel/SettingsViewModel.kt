@@ -118,7 +118,6 @@ class SettingsViewModel internal constructor(
         restoreLastKnownUpdate()
     }
 
-    // MainActivity already loaded initialSettings before creating this ViewModel.
     private val _isReady = MutableStateFlow(initialReady)
     val isReady: StateFlow<Boolean> = _isReady.asStateFlow()
     private val _settingsLoadFailed = MutableStateFlow(false)
