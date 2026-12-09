@@ -19,6 +19,8 @@ import java.time.Duration
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 
+private val YouBikeUpdateTimeFormat = DateTimeFormatter.ofPattern("HH:mm")
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun YouBikeCard(
@@ -84,7 +86,7 @@ internal fun YouBikeCard(
                         state.failed -> "更新失敗，顯示上次資料"
                         stale -> "資料可能已過期"
                         age.toMinutes() == 0L -> "剛剛更新"
-                        else -> "更新於 ${snapshot.updatedAt.atZone(SCHOOL_ZONE).format(DateTimeFormatter.ofPattern("HH:mm"))}"
+                        else -> "更新於 ${snapshot.updatedAt.atZone(SCHOOL_ZONE).format(YouBikeUpdateTimeFormat)}"
                     }, style = MaterialTheme.typography.labelSmall)
                 }
             }

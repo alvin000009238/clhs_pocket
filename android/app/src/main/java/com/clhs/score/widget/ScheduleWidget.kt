@@ -332,12 +332,14 @@ suspend fun syncAllScheduleWidgets(
                     updateAppWidgetState(context, glanceId) { state ->
                         val afterLastClass = state[WidgetAfterLastClassKey] == true
                         reports?.forPreference(afterLastClass)?.let(activeReports::add)
+                        val targetReportStr = if (afterLastClass) afterLastClassReport else defaultReport
                         state.syncScheduleWidgetState(
-                            if (afterLastClass) afterLastClassReport else defaultReport,
+                            targetReportStr,
                             appSettings,
                             legacyPreferences,
                         )
                     }
+                    // Time and launcher state can change independently of persisted preferences.
                     widget.update(context, glanceId)
                     AlarmDebugLog.event(context, "widget", "update_result", "result" to "success",
                         "widgetIndex" to index, "activeGlanceIdCount" to glanceIdCount)

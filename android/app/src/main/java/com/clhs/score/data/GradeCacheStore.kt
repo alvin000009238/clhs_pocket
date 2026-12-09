@@ -20,9 +20,11 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -405,16 +407,20 @@ class GradeCacheStore internal constructor(
         return snapshots.load(studentNo, yearValue, targetDate)
     }
 
-    fun scheduleSubjectOverridesFlow(studentNo: String) = dataStore.data.map { prefs ->
-        val serialized = prefs[scheduleSubjectOverridesKey(studentNo)] ?: return@map emptyList()
-        runCatching { json.decodeFromString<List<ScheduleSubjectOverride>>(serialized) }
-            .onFailure { error ->
-                recordDiagnostic(
-                    "schedule subject overrides decode failed: ${error::class.simpleName ?: "unknown"}",
-                )
-            }
-            .getOrDefault(emptyList())
-    }
+    fun scheduleSubjectOverridesFlow(studentNo: String) = dataStore.data
+        .map { prefs -> prefs[scheduleSubjectOverridesKey(studentNo)] }
+        .distinctUntilChanged()
+        .map { serialized ->
+            if (serialized == null) return@map emptyList()
+            runCatching { json.decodeFromString<List<ScheduleSubjectOverride>>(serialized) }
+                .onFailure { error ->
+                    recordDiagnostic(
+                        "schedule subject overrides decode failed: ${error::class.simpleName ?: "unknown"}",
+                    )
+                }
+                .getOrDefault(emptyList())
+        }
+        .flowOn(Dispatchers.Default)
 
     suspend fun loadScheduleSubjectOverrides(studentNo: String): List<ScheduleSubjectOverride> =
         loadCacheValue("schedule subject overrides") {
@@ -513,14 +519,21 @@ class GradeCacheStore internal constructor(
     /** Widget UI treats unavailable private snapshots as empty; notification scheduling must retry I/O errors. */
     fun courseNotificationScheduleReportFlow() = scheduleReportFlow(includeSemesterFallback = true)
 
-    internal fun widgetScheduleReportsFlow() = scheduleReportFlow()
-        .map { loadWidgetScheduleReports() }
-        .catch { error ->
-            if (error is CancellationException) throw error
-            if (error !is IOException && error !is SessionStorageException) throw error
-            recordDiagnostic("PRIVATE_SNAPSHOT_UNAVAILABLE")
-            emit(null)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    internal fun widgetScheduleReportsFlow(): Flow<WidgetScheduleReports?> = privateSnapshotAllowed.flatMapLatest { allowed ->
+        if (!allowed) flowOf<WidgetScheduleReports?>(null)
+        else flow<WidgetScheduleReports?> {
+            migrateSchedules()
+            emitAll(combine<Unit, Preferences, WidgetScheduleReports?>(snapshots.changes, dataStore.data) { _, _ ->
+                loadWidgetScheduleReports()
+            })
         }
+    }.catch { error ->
+        if (error is CancellationException) throw error
+        if (error !is IOException && error !is SessionStorageException) throw error
+        recordDiagnostic("PRIVATE_SNAPSHOT_UNAVAILABLE")
+        emit(null)
+    }
 
     fun widgetScheduleReportFlow() = widgetScheduleReportsFlow().map { it?.default }
 

@@ -127,7 +127,8 @@ class SettingsViewModel internal constructor(
     init {
         retrySettings()
         viewModelScope.launch {
-            _uiState.update { it.copy(cwaKeyConfigured = cwaApiKeyStore?.hasKey() == true) }
+            val configured = withContext(Dispatchers.IO) { cwaApiKeyStore?.hasKey() == true }
+            _uiState.update { it.copy(cwaKeyConfigured = configured) }
         }
     }
 
@@ -239,11 +240,6 @@ class SettingsViewModel internal constructor(
     fun checkUpdate(trigger: String = AnalyticsValues.TRIGGER_MANUAL) {
         viewModelScope.launch {
             updateStateRestoreJob.join()
-            val available = _uiState.value.updateState as? UpdateState.UpdateAvailable
-            if (available != null) {
-                _uiState.update { it.copy(updateResult = available.release) }
-                return@launch
-            }
             if (_uiState.value.isCheckingUpdate) {
                 showPendingUpdateResult = true
                 return@launch
@@ -523,7 +519,7 @@ class SettingsViewModel internal constructor(
                         checker,
                         UpdateApkDownloader(appContext.cacheDir),
                         NotificationTopicManager(),
-                        FirebaseAnalyticsLogger(appContext),
+                        FirebaseAnalyticsLogger.get(appContext),
                         initialSettings,
                         keyStore,
                         WeatherRepository(appContext.cacheDir, keyStore),
