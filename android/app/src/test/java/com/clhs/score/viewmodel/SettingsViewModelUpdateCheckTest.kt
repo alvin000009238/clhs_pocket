@@ -1,6 +1,7 @@
 package com.clhs.score.viewmodel
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.lifecycle.viewModelScope
 import com.clhs.score.data.AppSettings
 import com.clhs.score.data.SettingsRepository
 import com.clhs.score.data.UpdateChecker
@@ -10,7 +11,9 @@ import com.clhs.score.notifications.NotificationTopicManager
 import com.clhs.score.notifications.TopicSubscriptionClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -20,7 +23,6 @@ import kotlin.time.Duration.Companion.seconds
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -29,11 +31,6 @@ import org.junit.rules.TemporaryFolder
 class SettingsViewModelUpdateCheckTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
-
-    @After
-    fun tearDown() {
-        Dispatchers.resetMain()
-    }
 
     @Test
     fun automaticCheckIsDueOnlyAfterTwelveHours() {
@@ -47,8 +44,6 @@ class SettingsViewModelUpdateCheckTest {
 
     @Test
     fun restoresKnownUpdateAsAvailableAfterViewModelRecreation() = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
         val file = temporaryFolder.newFile("app-settings.preferences_pb")
         val dataStore = PreferenceDataStoreFactory.create(
             scope = backgroundScope,
@@ -63,17 +58,26 @@ class SettingsViewModelUpdateCheckTest {
         SettingsRepository(dataStore).setLastKnownUpdate(update)
         assertEquals(update, SettingsRepository(dataStore).getLastKnownUpdate())
 
-        val viewModel = SettingsViewModel(
-            repository = SettingsRepository(dataStore),
-            updateChecker = UpdateChecker(),
-            updateApkDownloader = UpdateApkDownloader(temporaryFolder.root),
-            notificationTopicManager = NotificationTopicManager(NoOpTopicSubscriptionClient),
-            initialSettings = AppSettings(),
-        )
-        val restoredState = withTimeout(5.seconds) {
-            viewModel.uiState.first { it.updateState is UpdateState.UpdateAvailable }
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val viewModel = SettingsViewModel(
+                repository = SettingsRepository(dataStore),
+                updateChecker = UpdateChecker(),
+                updateApkDownloader = UpdateApkDownloader(temporaryFolder.root),
+                notificationTopicManager = NotificationTopicManager(NoOpTopicSubscriptionClient),
+                initialSettings = AppSettings(),
+            )
+            try {
+                val restoredState = withTimeout(5.seconds) {
+                    viewModel.uiState.first { it.updateState is UpdateState.UpdateAvailable }
+                }
+                assertEquals(UpdateState.UpdateAvailable(update), restoredState.updateState)
+            } finally {
+                viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+            }
+        } finally {
+            Dispatchers.resetMain()
         }
-        assertEquals(UpdateState.UpdateAvailable(update), restoredState.updateState)
     }
 
     private object NoOpTopicSubscriptionClient : TopicSubscriptionClient {
