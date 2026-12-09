@@ -58,7 +58,6 @@ android/app/src/demoRelease/generated/baselineProfiles/
 !SECURITY.md
 !docs/**
 !.github/PULL_REQUEST_TEMPLATE.md
-# Exclude specific JSONs but allow config templates if any
 
 # Large Files
 *.tar
@@ -89,9 +88,6 @@ public/dist/
 # bat
 *.bat
 *.ps1
-
-# Versioned, project-specific agent skill and templates
-!.agents/skills/clhs-overview-widget/**
 
 # Versioned, project-specific agent skill and templates
 !.agents/skills/clhs-overview-widget/**
