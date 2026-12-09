@@ -83,7 +83,6 @@ def parse_composables_txt(path: Path) -> dict[str, object]:
             is_skippable = "skippable" in prefixes
             is_readonly = "readonly" in prefixes
             is_inline = "inline" in prefixes
-            # Extract fun name
             fun_name = after_fun.split("(", 1)[0].strip()
             cur = {
                 "name": fun_name,

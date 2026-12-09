@@ -32,7 +32,7 @@ class WeatherLocationCatalog internal constructor(context: Context) {
     }
 }
 
-/** Matches only the supplied offline catalogue, without granting new CWA identities. */
+/** Search results carry only the CWA coverage already recorded in the catalogue. */
 internal fun matchLocalWeatherLocations(locations: List<WeatherLocation>, query: String): List<WeatherLocation> {
     val input = query.trim()
     if (input.isBlank()) return emptyList()

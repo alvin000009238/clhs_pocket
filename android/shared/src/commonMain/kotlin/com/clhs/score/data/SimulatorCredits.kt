@@ -56,7 +56,7 @@ object SimulatorCredits {
 
     /** Null rejects duplicate cleaned names instead of silently overwriting a subject. */
     fun defaultCredits(subjects: List<SubjectScore>): Map<String, Int>? =
-        names(subjects)?.associateWith { name ->
+        distinctNonBlankSubjectNames(subjects)?.associateWith { name ->
             if (isCoreSubject(name)) 4 else 2
         }
 
@@ -67,7 +67,7 @@ object SimulatorCredits {
         adjustedScores: Map<String, BigDecimal> = emptyMap(),
     ): Calculation {
         if (subjects.size > MAX_SUBJECTS) return Calculation(issue = Issue.TOO_MANY_SUBJECTS)
-        val names = names(subjects) ?: return Calculation(issue = Issue.INVALID_SUBJECT_NAMES)
+        val names = distinctNonBlankSubjectNames(subjects) ?: return Calculation(issue = Issue.INVALID_SUBJECT_NAMES)
         if (!validCredits(credits, names) || adjustedScores.keys.any { it !in names }) {
             return Calculation(issue = Issue.INVALID_CREDITS)
         }
@@ -121,7 +121,7 @@ object SimulatorCredits {
         fun unavailable(issue: Issue) = Inference(InferenceStatus.UNAVAILABLE, issue = issue)
         if (subjects.size > MAX_SUBJECTS) return unavailable(Issue.TOO_MANY_SUBJECTS)
         if (subjects.isEmpty()) return unavailable(Issue.NO_INCLUDED_SUBJECTS)
-        val names = names(subjects) ?: return unavailable(Issue.INVALID_SUBJECT_NAMES)
+        val names = distinctNonBlankSubjectNames(subjects) ?: return unavailable(Issue.INVALID_SUBJECT_NAMES)
         if (!validCredits(fixedCredits, names)) return unavailable(Issue.INVALID_CREDITS)
         val displays = summaryDisplays(summary)
             ?: return unavailable(if (summary == null) Issue.MISSING_SUMMARY else Issue.INVALID_SUMMARY)
@@ -195,7 +195,7 @@ object SimulatorCredits {
         name in setOf("國", "數", "英") ||
             listOf("國文", "國語文", "數學", "英文", "英語文").any(name::contains)
 
-    private fun names(subjects: List<SubjectScore>): List<String>? {
+    private fun distinctNonBlankSubjectNames(subjects: List<SubjectScore>): List<String>? {
         val names = subjects.map { cleanSubjectName(it.subjectName) }
         return names.takeIf { it.none(String::isBlank) && it.distinct().size == it.size }
     }
@@ -215,7 +215,6 @@ object SimulatorCredits {
     private fun validScore(score: BigDecimal): Boolean =
         score.scale() in 0..8 && score.precision() <= 18 && score >= DECIMAL_ZERO && score <= hundred
 
-    // Exponents and oversized inputs are rejected before constructing a BigDecimal.
     private fun decimal(display: String): BigDecimal? {
         if (display.length > 32) return null
         val text = display.trim()
