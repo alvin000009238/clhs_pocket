@@ -1,4 +1,5 @@
 import Charts
+import Accessibility
 import PocketShared
 import SwiftUI
 
@@ -113,6 +114,9 @@ struct SubjectTrendView: View {
         .sheet(isPresented: $showsExport) {
             TrendExportSheet(export: state.export(), chart: chart)
         }
+        .onChange(of: loadMessage) {
+            if !loadMessage.isEmpty { PocketVoiceOver.announce(loadMessage) }
+        }
     }
 
     private var metricChips: some View {
@@ -153,8 +157,12 @@ struct SubjectTrendView: View {
     @ViewBuilder private func chartSection(_ chart: PocketTrendChart, height: CGFloat) -> some View {
         PocketCard(fill: PocketColor.surface, padding: 16) {
             if loading, !state.hasReports() {
-                ProgressView().frame(maxWidth: .infinity, minHeight: 160)
-                    .accessibilityLabel("正在載入歷次趨勢")
+                VStack(alignment: .leading, spacing: 12) {
+                    RoundedRectangle(cornerRadius: 12).fill(PocketColor.surfaceLow)
+                        .frame(height: height)
+                    Text("第一次段考    第二次段考    期末考").font(.footnote)
+                }
+                .pocketPlaceholder("正在載入歷次趨勢")
             } else if let empty = state.emptyTitle() {
                 VStack(spacing: 12) {
                     Image(systemName: "chart.line.uptrend.xyaxis").font(.title).foregroundStyle(PocketColor.onSurfaceVariant)
@@ -174,8 +182,10 @@ struct SubjectTrendView: View {
                         Label(loadMessage, systemImage: "exclamationmark.triangle")
                             .font(.footnote).foregroundStyle(PocketColor.negative)
                     }
+                    PocketTipView(tip: .trendPoint)
                     TrendLineChart(chart: chart, highlighted: highlighted, selected: selection) { hit in
                         selection = hit
+                        if hit != nil { PocketTip.trendPoint.performed() }
                     }
                     .frame(height: height)
                     if state.metric != .overallSummary { legend }
@@ -583,6 +593,7 @@ struct TrendLineChart: View {
             AxisValueLabel {
                 if let label = tickLabel(value.as(Double.self)) {
                     Text(label).font(.caption2)
+                        .accessibilityShowsLargeContentViewer { Text(label).font(.title2) }
                 }
             }
         }
@@ -594,12 +605,36 @@ struct TrendLineChart: View {
     }
 
     @ViewBuilder private func overlay(_ proxy: ChartProxy, _ geometry: GeometryProxy) -> some View {
-        axisLabels(proxy, geometry)
         if let onSelect {
-            Rectangle().fill(.clear).contentShape(.rect)
+            ZStack {
+                axisLabels(proxy, geometry)
+                Rectangle().fill(.clear).contentShape(.rect)
+                largeExamLabels(proxy, geometry)
+            }
                 .onTapGesture { location in
                     onSelect(hit(at: location, proxy, geometry))
                 }
+        } else {
+            axisLabels(proxy, geometry)
+        }
+    }
+
+    private func largeExamLabels(_ proxy: ChartProxy, _ geometry: GeometryProxy) -> some View {
+        let plot = proxy.plotFrame.map { geometry[$0] } ?? .zero
+        let positions = examXs(proxy)
+        return ForEach(chart.exams.indices, id: \.self) { index in
+            let exam = chart.exams[index]
+            Color.clear
+                .frame(width: max(1, plot.width / CGFloat(max(chart.exams.count, 1))), height: labelBand)
+                .contentShape(Rectangle())
+                .accessibilityShowsLargeContentViewer {
+                    VStack {
+                        Text(exam.termLabel).font(.headline)
+                        Text(exam.examName).font(.title2)
+                    }
+                }
+                .accessibilityHidden(true)
+                .position(x: plot.minX + positions[index], y: plot.maxY + labelBand / 2)
         }
     }
 
@@ -636,7 +671,7 @@ struct TrendLineChart: View {
     }
 }
 
-private struct TrendChartDescriptor: AXChartDescriptorRepresentable {
+struct TrendChartDescriptor: AXChartDescriptorRepresentable {
     let chart: PocketTrendChart
 
     func makeChartDescriptor() -> AXChartDescriptor {
@@ -645,12 +680,28 @@ private struct TrendChartDescriptor: AXChartDescriptorRepresentable {
         let yAxis = AXNumericDataAxisDescriptor(title: "數值", range: chart.minValue...chart.maxValue, gridlinePositions: []) {
             String(format: "%.1f", $0)
         }
-        let series = chart.series.map { line in
-            AXDataSeriesDescriptor(name: line.label, isContinuous: true, dataPoints: line.points.map {
-                AXDataPoint(x: labels[Int($0.examIndex)], y: $0.value, label: $0.valueText)
-            })
+        func data(_ points: [PocketTrendChartPoint]) -> [AXDataPoint] {
+            points.compactMap { point in
+                let index = Int(point.examIndex)
+                guard labels.indices.contains(index) else { return nil }
+                return AXDataPoint(x: labels[index], y: point.value, label: point.valueText)
+            }
+        }
+        var series = chart.series.map { line in
+            AXDataSeriesDescriptor(name: line.label, isContinuous: true, dataPoints: data(line.points))
+        }
+        if !chart.classAverageOverlay.isEmpty {
+            series.append(AXDataSeriesDescriptor(name: "班級平均", isContinuous: true, dataPoints: data(chart.classAverageOverlay)))
         }
         return AXChartDescriptor(title: "歷次走勢圖", summary: chart.description_, xAxis: xAxis, yAxis: yAxis, additionalAxes: [], series: series)
+    }
+
+    func updateChartDescriptor(_ descriptor: AXChartDescriptor) {
+        let current = makeChartDescriptor()
+        descriptor.summary = current.summary
+        descriptor.xAxis = current.xAxis
+        descriptor.yAxis = current.yAxis
+        descriptor.series = current.series
     }
 }
 

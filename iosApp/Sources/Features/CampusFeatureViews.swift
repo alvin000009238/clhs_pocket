@@ -72,6 +72,7 @@ struct AnnouncementListView: View {
     @State private var orderingUnread: Set<String>?
     @State private var bookmarkTick = 0
     @State private var readAllTick = 0
+    @AccessibilityFocusState(for: .voiceOver) private var focusedAnnouncement: String?
 
     private static let topId = "announcements-top"
 
@@ -168,13 +169,28 @@ struct AnnouncementListView: View {
                 .accessibilityIdentifier("announcements-top")
             }
         }
-        .refreshable { await feed.refresh() }
+        .refreshable { await refresh(feed) }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜尋公告")
         .onChange(of: query) { _, text in feed.search(text) }
         .onChange(of: feed.searchQuery) { scrollToTop() }
         .onChange(of: feed.unitId) { scrollToTop() }
         .onChange(of: feed.categoryId) { scrollToTop() }
-        .onChange(of: filter) { scrollToTop() }
+        .onChange(of: filter) {
+            scrollToTop()
+            PocketVoiceOver.results(rows.count)
+            focusedAnnouncement = rows.first?.id
+        }
+        .onChange(of: feed.resultRevision) {
+            if let error = feed.errorMessage {
+                PocketVoiceOver.announce(error)
+            } else if !feed.isRefreshing, !feed.searchQuery.isEmpty || feed.hasFilters {
+                // Keep focus in the search field while typing.
+                PocketVoiceOver.results(rows.count)
+            }
+        }
+        .onChange(of: feed.loadMoreError) { _, error in
+            if let error { PocketVoiceOver.announce(error) }
+        }
         .sensoryFeedback(.selection, trigger: filter)
         .sensoryFeedback(.impact(weight: .light), trigger: bookmarkTick)
         .sensoryFeedback(.success, trigger: readAllTick)
@@ -189,6 +205,12 @@ struct AnnouncementListView: View {
             if self.feed == nil { self.feed = feed }
             await feed.start()
         }
+    }
+
+    private func refresh(_ feed: AnnouncementFeed) async {
+        await feed.refresh()
+        guard !Task.isCancelled, feed.errorMessage == nil else { return }
+        PocketVoiceOver.announce(feed.noticeMessage ?? "已更新")
     }
 
     private func scrollToTop(animated: Bool = false) {
@@ -308,7 +330,7 @@ struct AnnouncementListView: View {
             } description: {
                 Text(error == AnnouncementFeed.initialFailure ? "請檢查網路連線後重新整理，或前往學校網站查看。" : error)
             } actions: {
-                Button("重新整理", systemImage: "arrow.clockwise") { Task { await feed.refresh() } }
+                Button("重新整理", systemImage: "arrow.clockwise") { Task { await refresh(feed) } }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("announcements-retry")
                 Button("前往學校網站", systemImage: "safari") { openSchoolWebsite() }
@@ -322,6 +344,7 @@ struct AnnouncementListView: View {
         } else if rows.isEmpty {
             emptyState(feed)
         } else {
+            PocketTipView(tip: .announcementSwipe)
             announcementRows(rows, feed: feed)
             if filter == .all { footer(feed) }
         }
@@ -331,6 +354,8 @@ struct AnnouncementListView: View {
         ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
             let bookmarkLabel = item.isBookmarked ? "取消收藏" : "收藏公告"
             let bookmarkSymbol = item.isBookmarked ? "bookmark.slash" : "bookmark"
+            let isPinned = model.campusPinnedAnnouncementId == item.id
+            let pinTitle = isPinned ? "取消置頂" : "置頂到校園"
             Button {
                 model.push(.announcement(item.id))
             } label: {
@@ -340,26 +365,52 @@ struct AnnouncementListView: View {
             .accessibilityElement(children: .combine)
             .accessibilityValue(item.isUnread ? "未讀" : "")
             .accessibilityIdentifier("announcement-\(item.id)")
+            .accessibilityFocused($focusedAnnouncement, equals: item.id)
             .accessibilityAction(named: Text(bookmarkLabel)) { toggleBookmark(item) }
+            .accessibilityAction(named: Text(pinTitle)) { toggleCampusPin(item.id) }
             .accessibilityAction(named: Text("在瀏覽器開啟")) { openInBrowser(item, feed: feed) }
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 Button("在瀏覽器開啟", systemImage: "arrow.up.right") { openInBrowser(item, feed: feed) }
                     .tint(PocketColor.tertiary)
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                Button(bookmarkLabel, systemImage: bookmarkSymbol) { toggleBookmark(item) }
+                Button(bookmarkLabel, systemImage: bookmarkSymbol) {
+                    toggleBookmark(item)
+                    PocketTip.announcementSwipe.performed()
+                }
                     .tint(PocketColor.primary)
+                Button(pinTitle, systemImage: isPinned ? "pin.slash" : "pin") {
+                    toggleCampusPin(item.id)
+                    PocketTip.announcementSwipe.performed()
+                }
+                .tint(PocketColor.onSecondaryContainer)
+                if item.isUnread {
+                    Button("標為已讀", systemImage: "checkmark.circle") {
+                        model.markAnnouncementRead(item.id)
+                        PocketTip.announcementSwipe.performed()
+                    }
+                    .tint(PocketColor.tertiary)
+                }
             }
             .contextMenu {
                 Button(bookmarkLabel, systemImage: bookmarkSymbol) { toggleBookmark(item) }
                 Button("在瀏覽器開啟", systemImage: "safari") { openInBrowser(item, feed: feed) }
                 if item.isUnread {
-                    Button("標為已讀", systemImage: "checkmark.circle") { model.unreadAnnouncementIds.remove(item.id) }
+                    Button("標為已讀", systemImage: "checkmark.circle") { model.markAnnouncementRead(item.id) }
                 }
             }
             .onAppear {
                 if filter == .all, index >= rows.count - 3 { Task { await feed.loadMore() } }
             }
+        }
+    }
+
+    private func toggleCampusPin(_ id: String) {
+        if model.campusPinnedAnnouncementId == id {
+            model.removeCampusPin(id)
+        } else {
+            model.bookmarkedAnnouncementIds.insert(id)
+            model.pinToCampus(id)
         }
     }
 
@@ -380,7 +431,7 @@ struct AnnouncementListView: View {
                 } else if !feed.searchQuery.isEmpty {
                     Button("清除搜尋") { query = "" }.buttonStyle(.borderedProminent)
                 } else {
-                    Button("重新整理", systemImage: "arrow.clockwise") { Task { await feed.refresh() } }.buttonStyle(.borderedProminent)
+                    Button("重新整理", systemImage: "arrow.clockwise") { Task { await refresh(feed) } }.buttonStyle(.borderedProminent)
                 }
             }
         }
@@ -399,18 +450,8 @@ struct AnnouncementListView: View {
     @ViewBuilder
     private func footer(_ feed: AnnouncementFeed) -> some View {
         Group {
-            if feed.isInitialLoading {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text("正在載入學校消息")
-                }
-                .accessibilityElement(children: .combine)
-            } else if feed.isLoadingMore {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text("正在載入更多消息")
-                }
-                .accessibilityElement(children: .combine)
+            if feed.isInitialLoading || feed.isLoadingMore {
+                AnnouncementSkeleton(count: 1, label: "正在載入更多消息")
             } else if let error = feed.loadMoreError {
                 VStack(spacing: 10) {
                     Text(error)
@@ -616,34 +657,27 @@ struct BadgeFlowLayout: Layout {
 
 /// Placeholder cards shaped like announcement rows while the first page loads.
 private struct AnnouncementSkeleton: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dimmed = false
+    var count = 6
+    var label = "正在載入學校消息"
 
     var body: some View {
         VStack(spacing: 10) {
-            ForEach(0..<6, id: \.self) { index in
+            ForEach(0..<count, id: \.self) { _ in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 6) {
-                        RoundedRectangle(cornerRadius: 6).frame(width: 36, height: 18)
-                        RoundedRectangle(cornerRadius: 6).frame(width: 72, height: 18)
+                        Text("未讀").font(.caption2.weight(.semibold))
+                        Text("11/18").font(.footnote)
                     }
-                    RoundedRectangle(cornerRadius: 6).frame(height: 18)
-                    RoundedRectangle(cornerRadius: 6).frame(width: index.isMultiple(of: 2) ? 180 : 240, height: 18)
-                    RoundedRectangle(cornerRadius: 6).frame(width: 64, height: 14)
+                    Text("本週學校公告與相關注意事項").font(.headline)
+                    Text("發布單位").font(.footnote)
                 }
-                .foregroundStyle(PocketColor.surfaceHigh)
+                .foregroundStyle(PocketColor.onSurfaceVariant)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
                 .background(PocketColor.surfaceLow, in: .rect(cornerRadius: 20, style: .continuous))
             }
         }
-        .opacity(dimmed ? 0.55 : 1)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dimmed = true }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("正在載入學校消息")
+        .pocketPlaceholder(label)
         .accessibilityIdentifier("announcements-loading")
     }
 }
@@ -921,6 +955,7 @@ struct CalendarEventSheet: View {
 
 struct AnnouncementReminderView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
     @State private var options: [AnnouncementUnit] = []
     @State private var loadFailed = false
     @State private var unitQuery = ""
@@ -938,11 +973,15 @@ struct AnnouncementReminderView: View {
         Form {
             Section {
                 Toggle(isOn: Binding(
-                    get: { settings.notificationsEnabled && settings.announcements },
+                    get: { !permissionDenied && settings.notificationsEnabled && settings.announcements },
                     set: { on in
+                        guard !permissionDenied else { return }
                         settings.announcements = on
                         if on, !settings.notificationsEnabled {
-                            Task { permissionDenied = !(await model.enableNotifications()) }
+                            Task {
+                                _ = await model.enableNotifications()
+                                await checkSystemPermission()
+                            }
                         }
                     }
                 )) {
@@ -952,11 +991,9 @@ struct AnnouncementReminderView: View {
                     }
                 }
                 .accessibilityIdentifier("reminder-toggle")
+                .disabled(permissionDenied)
                 if permissionDenied {
-                    Button("請在系統設定中開啟通知", systemImage: "exclamationmark.triangle") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                    }
-                    .foregroundStyle(PocketColor.warning)
+                    NotificationPermissionHelp()
                 }
                 LabeledContent("最近檢查時間", value: settings.announcementLastCheck.map { fetchedTimeFormat.string(from: $0) } ?? "尚未檢查")
             }
@@ -999,6 +1036,16 @@ struct AnnouncementReminderView: View {
         .navigationTitle("公告更新提醒")
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadUnits() }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await checkSystemPermission()
+        }
+    }
+
+    private func checkSystemPermission() async {
+        let denied = await PocketNotificationPermission.isDenied(demo: model.dataSource.isDemo)
+        guard !Task.isCancelled else { return }
+        permissionDenied = denied
     }
 
     private func unitRow(id: String, name: String, selected: Bool, badge: String? = nil) -> some View {
