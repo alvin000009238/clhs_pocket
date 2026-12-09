@@ -194,7 +194,6 @@ internal fun SubjectCard(
                 }
             }
 
-            // Arrow at the bottom center of the card
             Box(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center,

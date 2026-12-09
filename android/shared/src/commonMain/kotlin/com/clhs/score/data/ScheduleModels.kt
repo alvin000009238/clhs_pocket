@@ -87,7 +87,7 @@ data class ScheduleWeekOption(
 @Serializable
 data class ScheduleItem(
     val dayOfWeek: Int, // 1 for Monday, 7 for Sunday
-    val period: Int,    // 1 to 9 (or more)
+    val period: Int, // 1-based; the school feed sets the last period.
     val subjectName: String,
     val teacherName: String = "",
     val classroom: String = "",
