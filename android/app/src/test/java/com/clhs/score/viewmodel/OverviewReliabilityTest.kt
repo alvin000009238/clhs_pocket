@@ -307,6 +307,17 @@ class OverviewReliabilityTest {
         assertEquals(reads, scheduleReads.get())
     }
 
+    @Test fun guestCompletesInitialLoadingWhenPublicSourcesFail() = runBlocking<Unit> {
+        session = null
+        auth.value = AuthState.Guest
+        val vm = viewModel(failPublicRequests = true)
+
+        val failed = awaitState(vm) { it.calendarFailed && it.announcementsFailed }
+        assertFalse(failed.isInitialLoading)
+        assertTrue(failed.items.none { it.kind.isPrivate() })
+        assertEquals(0, scheduleReads.get())
+    }
+
     @Test fun lateAccountARequestCannotOverwriteBOrRestorePrivateDataForGuest() = runBlocking<Unit> {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
@@ -341,6 +352,24 @@ class OverviewReliabilityTest {
             auth.value = AuthState.Guest
             assertNull(vm.uiState.value.hero)
         } finally { release.complete(Unit) }
+    }
+
+    @Test fun restoringToAuthenticatedKeepsPublicSourcesWithoutRefetching() = runBlocking<Unit> {
+        session = null
+        auth.value = AuthState.Restoring
+        val vm = viewModel()
+        val guestLoaded = awaitState(vm) {
+            it.calendarEvents.isNotEmpty() && it.items.any { item -> item.kind == OverviewItemKind.Announcement } && !it.isRefreshing
+        }
+        val requestsBeforeLogin = publicRequests.get()
+
+        session = AuthenticatedSession("A", "test", emptyMap(), authorizationId = "A-authority")
+        auth.value = AuthState.Authenticated(1)
+        val loggedIn = awaitState(vm) { it.authGeneration == 1L && it.hero?.courseName == "A" }
+
+        assertEquals(requestsBeforeLogin, publicRequests.get())
+        assertEquals(guestLoaded.calendarEvents, loggedIn.calendarEvents)
+        assertTrue(loggedIn.items.any { it.kind == OverviewItemKind.Announcement })
     }
 
     @Test fun schoolClockIgnoresDeviceAndInjectedClockZonesForCoursesCountdownsAndCacheAge() = runBlocking<Unit> {
@@ -564,9 +593,11 @@ class OverviewReliabilityTest {
         youBikeRepository: YouBikeRepository? = null,
         preferences: Flow<Preferences> = flowOf(emptyPreferences()),
         directory: File = temporaryFolder.newFolder(),
+        failPublicRequests: Boolean = false,
     ): OverviewViewModel {
         val publicClient = OkHttpClient.Builder().addInterceptor { chain ->
             publicRequests.incrementAndGet()
+            if (failPublicRequests) throw IOException("Public source unavailable")
             val body = if (chain.request().url.encodedPath.endsWith("ics")) ICS else ANNOUNCEMENTS
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                 .body(body.toResponseBody()).build()
