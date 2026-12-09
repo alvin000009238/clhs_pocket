@@ -912,7 +912,7 @@ class ScheduleViewModel(
                 }
                 return ScheduleViewModel(
                     repository,
-                    FirebaseAnalyticsLogger(appContext),
+                    FirebaseAnalyticsLogger.get(appContext),
                     settingsRepository = SettingsRepository(appContext),
                 ) as T
             }

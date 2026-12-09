@@ -92,6 +92,13 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
+private val OverviewTimeFormat = DateTimeFormatter.ofPattern("HH:mm")
+private val OverviewMonthDaySlashFormat = DateTimeFormatter.ofPattern("MM/dd")
+private val OverviewYearMonthDaySlashFormat = DateTimeFormatter.ofPattern("yyyy/MM/dd")
+private val OverviewMonthDayZhFormat = DateTimeFormatter.ofPattern("M 月 d 日")
+private val OverviewAnnouncementDatePrefix = Regex("^\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}.*")
+private val OverviewImmediateCountdownLabels = setOf("今天", "已結束", "已到期", "進行中")
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun OverviewScreen(
@@ -382,7 +389,7 @@ internal fun WeatherStrip(state: OverviewWeatherState, now: LocalDateTime, modif
                 }
                 val updateLabel = if (!state.failed && !state.isRefreshing &&
                     Duration.between(weather.fetchedAt, now.atZone(SCHOOL_ZONE).toInstant()).toMinutes() > 30
-                ) "上次更新 ${weather.fetchedAt.atZone(SCHOOL_ZONE).format(DateTimeFormatter.ofPattern("HH:mm"))}" else null
+                ) "上次更新 ${weather.fetchedAt.atZone(SCHOOL_ZONE).format(OverviewTimeFormat)}" else null
                 updateLabel?.takeIf { !compact }?.let { Text(it, style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (state.failed && expanded) Text("更新失敗，顯示上次資料", style = MaterialTheme.typography.labelSmall,
@@ -542,7 +549,7 @@ private fun OverviewListRow(item: OverviewItem, today: LocalDate, supporting: St
     val date = item.displayDate ?: if (item.kind == OverviewItemKind.Announcement) {
         runCatching { LocalDate.parse(item.supportingText.substringAfterLast(" · ").take(10).replace('/', '-')) }.getOrNull()
     } else null
-    val dateText = dateLabel ?: date?.format(DateTimeFormatter.ofPattern(if (date.year == today.year) "MM/dd" else "yyyy/MM/dd"))
+    val dateText = dateLabel ?: date?.format(if (date.year == today.year) OverviewMonthDaySlashFormat else OverviewYearMonthDaySlashFormat)
     SegmentedListItem(
         onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -792,20 +799,22 @@ internal fun OverviewItem.isVisibleForAuth(authState: AuthState): Boolean =
 
 internal fun announcementSupportingText(text: String): String {
     val rawDate = text.substringAfterLast(" · ")
-    if (!Regex("^\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}.*").matches(rawDate)) return text
+    if (!OverviewAnnouncementDatePrefix.matches(rawDate)) return text
     return text.removeSuffix(rawDate).removeSuffix(" · ")
 }
 
 internal fun OverviewItem.countdownText(): String =
-    if (label in setOf("今天", "已結束", "已到期", "進行中")) label else "${label}後"
+    if (label in OverviewImmediateCountdownLabels) label else "${label}後"
 
 private fun SchoolCalendarEvent.overviewDateRange(today: LocalDate): String {
     val startDate = start.toLocalDate()
     // All-day DTEND is exclusive; timed events retain their actual end date.
     val endDate = (if (isAllDay) endExclusive.minusNanos(1) else endExclusive).toLocalDate()
-    val formatter = DateTimeFormatter.ofPattern(
-        if (startDate.year == today.year && endDate.year == today.year) "MM/dd" else "yyyy/MM/dd",
-    )
+    val formatter = if (startDate.year == today.year && endDate.year == today.year) {
+        OverviewMonthDaySlashFormat
+    } else {
+        OverviewYearMonthDaySlashFormat
+    }
     return if (endDate.isAfter(startDate)) "${startDate.format(formatter)}\n～${endDate.format(formatter)}"
         else startDate.format(formatter)
 }
@@ -843,7 +852,7 @@ private fun CountdownTile(
     showDate: Boolean, modifier: Modifier,
 ) {
     val countdown = item.countdownText()
-    val date = item.displayDate?.format(DateTimeFormatter.ofPattern("M 月 d 日"))
+    val date = item.displayDate?.format(OverviewMonthDayZhFormat)
     Surface(
         onClick = { onOpenDestination(item.destination) },
         modifier = modifier.heightIn(min = 48.dp).semantics(mergeDescendants = true) {

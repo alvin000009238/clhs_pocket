@@ -15,7 +15,9 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +49,7 @@ import com.clhs.score.ui.OutlinedRoundedSymbol
 import com.clhs.score.analytics.AnalyticsScreenNames
 import kotlinx.serialization.Serializable
 
+@Immutable
 @Serializable
 sealed interface AppRoute : NavKey
 
@@ -73,6 +76,7 @@ data class ScoreSimulatorRoute(
 ) : AppRoute
 @Serializable data object CampusRoute : AppRoute
 @Serializable data object CampusSearchRoute : AppRoute
+@Immutable
 @Serializable
 sealed interface PersonalCalendarLaunch {
     @Serializable data object Create : PersonalCalendarLaunch
@@ -109,6 +113,7 @@ data class SchoolCalendarRoute(
 @Serializable data object PermissionsRoute : AppRoute
 @Serializable data object AccountRoute : AppRoute
 
+@Immutable
 sealed interface AppLaunchTarget {
     data object Schedule : AppLaunchTarget
     data class GradeExam(val yearValue: String, val examValue: String) : AppLaunchTarget
@@ -228,6 +233,7 @@ fun rememberAppNavigationState(onboardingRequired: Boolean = false): AppNavigati
     }
 }
 
+@Stable
 class AppNavigationState internal constructor(
     val startRoute: NavKey,
     topLevelRoute: MutableState<NavKey>,
@@ -256,6 +262,7 @@ class AppNavigationState internal constructor(
         get() = if (topLevelRoute == startRoute) listOf(startRoute) else listOf(startRoute, topLevelRoute)
 }
 
+@Stable
 class AppNavigator(private val state: AppNavigationState) {
     fun navigate(route: AppRoute) {
         val parent = route.topLevelDestination()
@@ -391,7 +398,7 @@ fun AppNavigationState.toEntries(
     }
     val flatEntries = stacksInUse.flatMap { decoratedEntries[it].orEmpty() }
     val result = remember { mutableStateListOf<NavEntry<NavKey>>() }
-    if (result.toList() != flatEntries) {
+    if (result.size != flatEntries.size || result.indices.any { result[it] != flatEntries[it] }) {
         result.clear()
         result.addAll(flatEntries)
     }
