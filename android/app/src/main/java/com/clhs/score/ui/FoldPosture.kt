@@ -3,6 +3,7 @@ package com.clhs.score.ui
 import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,6 +16,7 @@ import androidx.compose.ui.unit.dp
 
 private val MinFoldPaneWidth = 280.dp
 
+@Immutable
 internal data class FoldInset(val left: Float, val right: Float)
 
 /**
@@ -42,13 +44,16 @@ internal fun separatingVerticalHingeCenterX(): Float? = separatingVerticalHingeB
 /** In book posture, pads the wider side so this content's horizontal centre sits on the fold. */
 @Composable
 internal fun Modifier.centerOnFold(): Modifier {
+    val hingeX = separatingVerticalHingeCenterX() ?: return this
     val density = LocalDensity.current
     var bounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-    val hingeX = separatingVerticalHingeCenterX()
-    val inset = if (hingeX == null) null else bounds?.let {
+    val inset = bounds?.let {
         foldCenteringInset(it.left, it.right, hingeX, with(density) { MinFoldPaneWidth.toPx() })
     }
-    return onGloballyPositioned { bounds = it.boundsInWindow() }
+    return onGloballyPositioned { coordinates ->
+        val next = coordinates.boundsInWindow()
+        if (bounds != next) bounds = next
+    }
         .absolutePadding(
             left = with(density) { (inset?.left ?: 0f).toDp() },
             right = with(density) { (inset?.right ?: 0f).toDp() },

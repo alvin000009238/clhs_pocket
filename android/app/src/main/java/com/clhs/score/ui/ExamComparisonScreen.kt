@@ -88,10 +88,10 @@ fun ExamComparisonScreen(
     onBack: () -> Unit,
 ) {
     val state by viewModel.examComparisonState.collectAsStateWithLifecycle()
-    val gradesState by viewModel.gradesState.collectAsStateWithLifecycle()
+    val structure by viewModel.gradesStructureState.collectAsStateWithLifecycle()
     ExamComparisonContent(
         state = state,
-        structure = gradesState.structure,
+        structure = structure,
         onBack = onBack,
         onSelectBase = viewModel::selectExamComparisonBase,
         onSelectTarget = viewModel::selectExamComparisonTarget,
@@ -619,7 +619,11 @@ private fun ExamRefSelectionSheet(
                         )
                     }
                     val reversed = yearTerm.exams.asReversed()
-                    itemsIndexed(reversed, key = { _, exam -> "cmp_${yearTerm.value}_${exam.value}" }) { idx, exam ->
+                    itemsIndexed(
+                        items = reversed,
+                        key = { _, exam -> "cmp_${yearTerm.value}_${exam.value}" },
+                        contentType = { _, _ -> "exam-option" },
+                    ) { idx, exam ->
                         val ref = HistoryExamRef(yearTerm, exam)
                         val isSelected = selectedRef?.yearValue == yearTerm.value && selectedRef.examValue == exam.value
                         SegmentedListItem(

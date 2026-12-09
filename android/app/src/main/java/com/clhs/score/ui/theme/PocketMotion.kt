@@ -16,6 +16,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.IntOffset
 
@@ -66,6 +68,7 @@ object PocketMotion {
                 animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
             )
 
+    @Immutable
     class Navigation internal constructor(
         val position: FiniteAnimationSpec<IntOffset>,
         val scale: FiniteAnimationSpec<Float>,
