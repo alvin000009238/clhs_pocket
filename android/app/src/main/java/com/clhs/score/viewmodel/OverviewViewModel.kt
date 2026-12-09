@@ -42,6 +42,7 @@ import com.clhs.score.data.SettingsRepository
 import com.clhs.score.data.WeatherRepository
 import com.clhs.score.data.YouBikeRepository
 import com.clhs.score.domain.overview.OverviewCoordinator
+import com.clhs.score.domain.overview.OverviewSession
 import com.clhs.score.domain.overview.OverviewState
 import com.clhs.score.domain.overview.withPreferences
 import com.clhs.score.domain.overview.forGeneration
@@ -51,15 +52,18 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.IOException
 import kotlin.time.Duration.Companion.milliseconds
@@ -97,12 +101,29 @@ class OverviewViewModel(
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(OverviewState())
     val uiState: StateFlow<OverviewState> = _uiState.asStateFlow()
+    val campusUiState: StateFlow<OverviewState> = _uiState
+        .distinctUntilChanged { a, b ->
+            a.authGeneration == b.authGeneration &&
+                a.announcements == b.announcements &&
+                a.announcementsLoading == b.announcementsLoading &&
+                a.announcementsFailed == b.announcementsFailed &&
+                a.now.year == b.now.year &&
+                a.now.monthValue == b.now.monthValue
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, _uiState.value)
     private val refreshVersion = MutableStateFlow(0L)
+    private val scheduleRefreshVersion = MutableStateFlow(0L)
     private val announcementRefreshes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val personalCalendarRefreshes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val clockEnabled = MutableStateFlow(false)
     private val youBikeRefreshVersion = MutableStateFlow(0L)
     private var lastYouBikeRefreshAt: TimeMark? = null
+    private val authSessionState = MutableStateFlow(overviewSession(authState.value))
+
+    private fun overviewSession(auth: AuthState): OverviewSession {
+        val generation = (auth as? AuthState.Authenticated)?.generation
+        return OverviewSession(generation, if (generation != null) activeSessionProvider() else null)
+    }
 
     private fun restore(key: String): List<OverviewWidgetInstance>? = savedStateHandle?.get<String>(key)?.let {
         runCatching { OverviewLayoutJson.decodeFromString<List<OverviewWidgetInstance>>(it) }.getOrNull()
@@ -266,49 +287,54 @@ class OverviewViewModel(
     init {
         retryLayout()
         viewModelScope.launch {
-            var observation: Job? = null
             authState.collect { auth ->
-                val generation = (auth as? AuthState.Authenticated)?.generation
-                val session = if (generation != null) activeSessionProvider() else null
-                _uiState.value = _uiState.value.forGeneration(generation)
-                observation?.cancel()
-                observation = launch {
-                    combine(
-                        coordinator.observe(
-                            refreshVersion.map { Unit }, session, clockEnabled,
-                            youBikeEnabled = if (layoutRepository != null) clockEnabled else combine(clockEnabled, settingsRepository.settings) { visible, settings ->
-                                visible && settings.overview.shows("youbike")
-                            }.retryWhen { error, _ ->
-                                if (error !is IOException) throw error
-                                delay(5_000.milliseconds)
-                                true
-                            },
-                            youBikeRefreshes = youBikeRefreshVersion.map { Unit },
-                            widgets = widgetLayout.filterNotNull().takeIf { layoutRepository != null },
-                            weatherRefreshes = weatherRefreshVersion.map { Unit }.drop(1),
-                            announcementRefreshes = announcementRefreshes,
-                            personalCalendarRefreshes = personalCalendarRefreshes,
-                        ),
-                        settingsRepository.settings.retryWhen { error, _ ->
-                            if (error !is IOException) throw error
-                            delay(5_000.milliseconds)
-                            true
-                        },
-                    ) { state, settings ->
-                        if (layoutRepository == null) state.withPreferences(settings.overview).copy(authGeneration = generation) else state.copy(preferences = settings.overview, authGeneration = generation)
-                    }.flowOn(dispatcher).collect { state ->
-                        // Cancellation alone cannot reject values already buffered across flowOn.
-                        if (authState.value == auth && (generation == null || activeSessionProvider() == session)) {
-                            _uiState.value = state.forGeneration(generation)
-                        }
-                    }
-                }
+                val current = overviewSession(auth)
+                authSessionState.value = current
+                _uiState.value = _uiState.value.forGeneration(current.generation.takeIf { current.session != null })
+            }
+        }
+        viewModelScope.launch {
+            combine(
+                coordinator.observe(
+                    refreshes = refreshVersion.map { Unit },
+                    clockEnabled = clockEnabled,
+                    youBikeEnabled = if (layoutRepository != null) clockEnabled else combine(clockEnabled, settingsRepository.settings) { visible, settings ->
+                        visible && settings.overview.shows("youbike")
+                    }.retryWhen { error, _ ->
+                        if (error !is IOException) throw error
+                        delay(5_000.milliseconds)
+                        true
+                    },
+                    youBikeRefreshes = youBikeRefreshVersion.map { Unit },
+                    widgets = widgetLayout.filterNotNull().takeIf { layoutRepository != null },
+                    weatherRefreshes = weatherRefreshVersion.map { Unit }.drop(1),
+                    announcementRefreshes = announcementRefreshes,
+                    personalCalendarRefreshes = personalCalendarRefreshes,
+                    sessionFlow = authSessionState,
+                    scheduleRefreshes = scheduleRefreshVersion.drop(1).map { Unit },
+                ),
+                settingsRepository.settings.retryWhen { error, _ ->
+                    if (error !is IOException) throw error
+                    delay(5_000.milliseconds)
+                    true
+                },
+            ) { state, settings ->
+                if (layoutRepository == null) state.withPreferences(settings.overview)
+                else state.copy(preferences = settings.overview)
+            }.flowOn(dispatcher).collect { state ->
+                val current = overviewSession(authState.value)
+                // Cancellation alone cannot reject private values already buffered across flowOn.
+                _uiState.value = state.forGeneration(current.generation.takeIf { current.session != null })
             }
         }
     }
 
     fun refresh() {
         refreshVersion.value++
+    }
+
+    fun refreshSchedule() {
+        scheduleRefreshVersion.value++
     }
 
     fun refreshAnnouncements() {

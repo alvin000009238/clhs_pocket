@@ -1,6 +1,8 @@
 package com.clhs.score.analytics
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.core.content.edit
 
 enum class UsageMetric {
@@ -23,6 +25,7 @@ enum class UsageMetric {
     ANNOUNCEMENT_REMINDER_START,
 }
 
+@Immutable
 data class UsageStatistics(
     val startedAtMillis: Long?,
     val counts: Map<UsageMetric, Long>,
@@ -30,6 +33,7 @@ data class UsageStatistics(
     fun count(metric: UsageMetric): Long = counts[metric] ?: 0L
 }
 
+@Stable
 class UsageStatisticsStore(context: Context) {
     private val appContext = context.applicationContext
     private val preferences by lazy {
