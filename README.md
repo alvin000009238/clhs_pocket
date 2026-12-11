@@ -50,7 +50,7 @@
 
 ## 下載
 
-<a href="https://github.com/alvin000009238/clhs_score/releases/latest">
+<a href="https://github.com/alvin000009238/clhs_pocket/releases/latest">
   <img
     src="https://raw.githubusercontent.com/rubenpgrady/get-it-on-github/refs/heads/main/get-it-on-github.png"
     alt="Get it on GitHub"

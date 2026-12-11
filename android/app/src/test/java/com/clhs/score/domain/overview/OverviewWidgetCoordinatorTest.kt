@@ -78,7 +78,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
-/** Resource/lifecycle contracts of the instance-based coordinator path, without UI or live APIs. */
 class OverviewWidgetCoordinatorTest {
     @get:Rule val temporaryFolder = TemporaryFolder()
     private val instant = Instant.parse("2026-10-02T04:43:03Z")
@@ -396,8 +395,9 @@ class OverviewWidgetCoordinatorTest {
             val fail = CompletableDeferred<Unit>()
             val attempts = AtomicInteger()
             val settings = flow {
+                val attempt = attempts.incrementAndGet()
                 emit(WeatherConfiguration(WeatherSource.OPEN_METEO))
-                if (attempts.incrementAndGet() == 1) { fail.await(); throw IOException("temporary settings failure") }
+                if (attempt == 1) { fail.await(); throw IOException("temporary settings failure") }
                 awaitCancellation()
             }
             val config = OverviewWidgetConfig.Weather()
@@ -410,8 +410,11 @@ class OverviewWidgetCoordinatorTest {
                 val retained = failed.weatherLocations[config.resourceKey()] as? OverviewWeatherState.Available
                 assertEquals(28, retained?.snapshot?.temperatureCelsius)
                 assertTrue(retained?.failed == true)
-                observation.await { attempts.get() >= 2 && !it.hasPartialFailure &&
-                    it.weatherLocations[config.resourceKey()] is OverviewWeatherState.Available }
+                observation.await {
+                    val weather = it.weatherLocations[config.resourceKey()] as? OverviewWeatherState.Available
+                    weather != null && !weather.isRefreshing && !it.hasPartialFailure
+                }
+                assertEquals(2, attempts.get())
                 assertEquals(1, server.requestCount)
             } finally { fail.complete(Unit); observation.job.cancelAndJoin() }
         }

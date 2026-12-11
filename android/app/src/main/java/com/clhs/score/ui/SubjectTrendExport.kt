@@ -140,11 +140,13 @@ internal data class TrendExportSpec(
 
 internal fun trendExportTitle(metric: TrendMetric): String = "${metric.label}走勢圖"
 
+private val INVALID_EXPORT_FILENAME_CHARS = Regex("[\\\\:*?\"<>|\\s]+")
+
 internal fun trendExportFilename(metric: TrendMetric, format: TrendExportFormat): String {
     val safeLabel = metric.label
         .replace("/", "-")
         .replace("%", "百分比")
-        .replace(Regex("[\\\\:*?\"<>|\\s]+"), "")
+        .replace(INVALID_EXPORT_FILENAME_CHARS, "")
     return "歷次走勢圖-$safeLabel.${format.extension}"
 }
 
@@ -297,6 +299,7 @@ internal fun buildTrendExportSpec(
     )
 }
 
+@Immutable
 internal class TrendExportDocument(
     private val chart: MultiMetricChartData,
     private val metric: TrendMetric,
@@ -384,10 +387,8 @@ internal class TrendExportDocument(
             return spec.plotTop + (spec.plotBottom - spec.plotTop) * if (chart.invertY) fraction else 1f - fraction
         }
 
-        // Paper background
         fillRect(0f, 0f, width.toFloat(), height.toFloat(), paperBg)
 
-        // Header
         drawTextCentered(
             value = spec.title,
             x = spec.margin,
@@ -414,7 +415,6 @@ internal class TrendExportDocument(
             align = Paint.Align.RIGHT,
         )
 
-        // Semester header labels above plot
         val multiTerm = spec.termSpans.size > 1
         spec.termSpans.forEach { span ->
             if (span.termLabel.isNotBlank()) {
@@ -432,7 +432,6 @@ internal class TrendExportDocument(
             }
         }
 
-        // Plot container background + alternating semester bands (clipped to rounded rect)
         val plotRect = RectF(spec.left, spec.plotTop, spec.right, spec.plotBottom)
         val plotRadius = 8f
         val plotClipPath = Path().apply { addRoundRect(plotRect, plotRadius, plotRadius, Path.Direction.CW) }
@@ -450,7 +449,6 @@ internal class TrendExportDocument(
                 fillRect(spec.left, spec.plotTop, spec.right, spec.plotBottom, singleTermPlotBg)
             }
 
-            // Horizontal gridlines inside plot
             chart.yTicks.forEach { tick ->
                 val y = yFor(tick)
                 if (y > spec.plotTop + 1f && y < spec.plotBottom - 1f) {
@@ -458,13 +456,11 @@ internal class TrendExportDocument(
                 }
             }
 
-            // Vertical semester dividers inside plot
             spec.termSpans.drop(1).forEach { span ->
                 val dividerX = spec.left + spec.columnWidth * span.startIndex
                 drawLine(dividerX, spec.plotTop, dividerX, spec.plotBottom, borderStrong, stroke = 1f)
             }
 
-            // Reference line inside plot (label sits cleanly on the left Y-axis outside plot)
             chart.referenceLineValue?.let { refValue ->
                 if (refValue in chart.minValue..chart.maxValue) {
                     val refY = yFor(refValue)
@@ -472,7 +468,6 @@ internal class TrendExportDocument(
                 }
             }
 
-            // Class average overlay line & markers
             if (chart.classAverageOverlay.size >= 2) {
                 chart.classAverageOverlay.zipWithNext { a, b ->
                     drawLine(
@@ -498,7 +493,6 @@ internal class TrendExportDocument(
                 drawCircle(cx, cy, 3.6f, paint)
             }
 
-            // Series lines & markers
             chart.series.forEach { series ->
                 val color = series.color.toArgb()
                 val dashedColor = (color and 0x00FFFFFF) or (0xBF shl 24)
@@ -528,13 +522,12 @@ internal class TrendExportDocument(
             }
         }
 
-        // Plot outer border
         paint.style = Paint.Style.STROKE
         paint.color = borderStrong
         paint.strokeWidth = 1f
         canvas.drawRoundRect(plotRect, plotRadius, plotRadius, paint)
 
-        // Y-axis tick labels + left-axis reference pill (zero overlap with plot points)
+        // Reserve space on the Y axis for the reference pill by skipping nearby tick labels.
         val activeRefY = chart.referenceLineValue
             ?.takeIf { it in chart.minValue..chart.maxValue && !chart.referenceLineLabel.isNullOrBlank() }
             ?.let(::yFor)
@@ -581,7 +574,6 @@ internal class TrendExportDocument(
             )
         }
 
-        // Data table (aligned column-by-column under plot)
         val tableRect = RectF(spec.margin, spec.tableTop, spec.right, spec.tableBottom)
         val tableClipPath = Path().apply { addRoundRect(tableRect, plotRadius, plotRadius, Path.Direction.CW) }
         val tableBodyTop = spec.tableTop + spec.tableHeaderHeight
@@ -590,7 +582,6 @@ internal class TrendExportDocument(
             fillRect(spec.margin, spec.tableTop, spec.right, spec.tableBottom, paperBg)
             fillRect(spec.margin, spec.tableTop, spec.right, tableBodyTop, tableHeaderBg)
 
-            // Alternating semester column bands inside table body
             if (multiTerm) {
                 spec.termSpans.forEachIndexed { termIndex, span ->
                     if (termIndex % 2 == 0) {
@@ -601,7 +592,6 @@ internal class TrendExportDocument(
                 }
             }
 
-            // Table header row labels
             val headerCenterY = spec.tableTop + spec.tableHeaderHeight / 2f
             drawTextCentered(
                 value = "科目／圖例",
@@ -624,7 +614,6 @@ internal class TrendExportDocument(
             }
             drawLine(spec.margin, tableBodyTop, spec.right, tableBodyTop, borderStrong, stroke = 1f)
 
-            // Table rows
             spec.rows.forEachIndexed { index, row ->
                 val rowTop = tableBodyTop + spec.rowHeight * index
                 val rowCenterY = rowTop + spec.rowHeight / 2f
@@ -673,7 +662,6 @@ internal class TrendExportDocument(
                 }
             }
 
-            // Vertical column guide separating subject column & semester dividers inside table
             drawLine(spec.left, spec.tableTop, spec.left, spec.tableBottom, gridLine, stroke = 1f)
             spec.termSpans.drop(1).forEach { span ->
                 val dividerX = spec.left + spec.columnWidth * span.startIndex
@@ -681,13 +669,11 @@ internal class TrendExportDocument(
             }
         }
 
-        // Table outer border
         paint.style = Paint.Style.STROKE
         paint.color = borderStrong
         paint.strokeWidth = 1f
         canvas.drawRoundRect(tableRect, plotRadius, plotRadius, paint)
 
-        // Footer
         val footerY = spec.tableBottom + 20f
         val footnote = buildString {
             append("— 表示該場無此指標資料")
@@ -1092,7 +1078,6 @@ private fun TrendExportSheetContent(
             .fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
     ) {
-        // Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1126,7 +1111,6 @@ private fun TrendExportSheetContent(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Format selector
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1159,7 +1143,6 @@ private fun TrendExportSheetContent(
                 )
             }
 
-            // Document preview card
             val previewHeight = 236.dp
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -1208,7 +1191,6 @@ private fun TrendExportSheetContent(
                 }
             }
 
-            // Quiet caption / status feedback
             if (previewScrollState.maxValue > 0) {
                 Text(
                     text = "左右滑動預覽完整圖表",
@@ -1265,7 +1247,6 @@ private fun TrendExportSheetContent(
 
         Spacer(Modifier.height(16.dp))
 
-        // Pinned action row
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),

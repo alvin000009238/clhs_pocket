@@ -163,23 +163,24 @@ class OverviewReliabilityTest {
         } finally { result.complete(report("current")) }
     }
 
-    @Test fun overviewAdvancesAtMidnightAfterFinalClassDayAndKeepsPreparedNextWeekOnReturn() = runBlocking<Unit> {
+    @Test fun overviewAdvancesAtFridayClassEndAndKeepsPreparedNextWeekOnReturn() = runBlocking<Unit> {
         val scheduler = TestCoroutineScheduler()
         dispatcher = UnconfinedTestDispatcher(scheduler)
         Dispatchers.setMain(dispatcher)
-        val beforeEnd = Instant.parse("2026-08-24T15:59:59Z")
+        val beforeEnd = Instant.parse("2026-08-28T08:54:59Z")
         val millis = AtomicLong(beforeEnd.toEpochMilli())
         clock = object : Clock() {
             override fun getZone(): ZoneId = SCHOOL_ZONE
             override fun withZone(zone: ZoneId): Clock = this
             override fun instant(): Instant = Instant.ofEpochMilli(millis.get())
         }
-        val current = report("current")
+        val current = report("current").copy(items = listOf(ScheduleItem(5, 8, "current")))
         val next = report("next").copy(weekStartDate = "2026-08-31", weekEndDate = "2026-09-06")
         readOverviewSchedule = { CachedScheduleReport(current, beforeEnd.toEpochMilli()) }
         fetchScheduleReport = { readOverviewSchedule = { CachedScheduleReport(next, clock.millis()) }; next }
         val vm = viewModel()
         withContext(Dispatchers.Default) { awaitState(vm) { it.hasSchedule && !it.isScheduleRefreshing } }
+        assertEquals("current", vm.uiState.value.hero?.courseName)
         assertTrue(fetchTargets.isEmpty())
         millis.addAndGet(1_000)
         scheduler.advanceTimeBy(1_000)
@@ -307,6 +308,17 @@ class OverviewReliabilityTest {
         assertEquals(reads, scheduleReads.get())
     }
 
+    @Test fun guestCompletesInitialLoadingWhenPublicSourcesFail() = runBlocking<Unit> {
+        session = null
+        auth.value = AuthState.Guest
+        val vm = viewModel(failPublicRequests = true)
+
+        val failed = awaitState(vm) { it.calendarFailed && it.announcementsFailed }
+        assertFalse(failed.isInitialLoading)
+        assertTrue(failed.items.none { it.kind.isPrivate() })
+        assertEquals(0, scheduleReads.get())
+    }
+
     @Test fun lateAccountARequestCannotOverwriteBOrRestorePrivateDataForGuest() = runBlocking<Unit> {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
@@ -341,6 +353,24 @@ class OverviewReliabilityTest {
             auth.value = AuthState.Guest
             assertNull(vm.uiState.value.hero)
         } finally { release.complete(Unit) }
+    }
+
+    @Test fun restoringToAuthenticatedKeepsPublicSourcesWithoutRefetching() = runBlocking<Unit> {
+        session = null
+        auth.value = AuthState.Restoring
+        val vm = viewModel()
+        val guestLoaded = awaitState(vm) {
+            it.calendarEvents.isNotEmpty() && it.items.any { item -> item.kind == OverviewItemKind.Announcement } && !it.isRefreshing
+        }
+        val requestsBeforeLogin = publicRequests.get()
+
+        session = AuthenticatedSession("A", "test", emptyMap(), authorizationId = "A-authority")
+        auth.value = AuthState.Authenticated(1)
+        val loggedIn = awaitState(vm) { it.authGeneration == 1L && it.hero?.courseName == "A" }
+
+        assertEquals(requestsBeforeLogin, publicRequests.get())
+        assertEquals(guestLoaded.calendarEvents, loggedIn.calendarEvents)
+        assertTrue(loggedIn.items.any { it.kind == OverviewItemKind.Announcement })
     }
 
     @Test fun schoolClockIgnoresDeviceAndInjectedClockZonesForCoursesCountdownsAndCacheAge() = runBlocking<Unit> {
@@ -426,7 +456,6 @@ class OverviewReliabilityTest {
             youBikeRepository = YouBikeRepository(useFakeData = true, now = { instant.plusSeconds(fetches.incrementAndGet().toLong()) }),
             preferences = preferences,
         )
-        // Initial loading ends on the first content, before all public requests finish.
         withContext(Dispatchers.Default) {
             awaitState(vm) { !it.calendarLoading && !it.announcementsLoading && !it.isRefreshing && it.calendarEvents.isNotEmpty() }
         }
@@ -565,9 +594,11 @@ class OverviewReliabilityTest {
         youBikeRepository: YouBikeRepository? = null,
         preferences: Flow<Preferences> = flowOf(emptyPreferences()),
         directory: File = temporaryFolder.newFolder(),
+        failPublicRequests: Boolean = false,
     ): OverviewViewModel {
         val publicClient = OkHttpClient.Builder().addInterceptor { chain ->
             publicRequests.incrementAndGet()
+            if (failPublicRequests) throw IOException("Public source unavailable")
             val body = if (chain.request().url.encodedPath.endsWith("ics")) ICS else ANNOUNCEMENTS
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                 .body(body.toResponseBody()).build()

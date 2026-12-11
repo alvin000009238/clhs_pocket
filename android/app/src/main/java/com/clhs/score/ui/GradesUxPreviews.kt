@@ -306,19 +306,19 @@ private fun SubjectTrendLegendPreview() {
 @Composable
 private fun GradesReportResponsivePreview() {
     val baseReport = FakeData.latestReport()
-    val report = baseReport.copy(
-        examSummary = baseReport.examSummary?.copy(flunkCount = 0),
-        subjects = baseReport.subjects.mapIndexed { idx, subject ->
-            if (idx == 0) {
-                subject.copy(
-                    subjectName = "選修化學-化學反應與平衡一",
-                    scoreDisplay = "59.00",
-                    score = 59.0,
-                    flunk = false,
-                )
-            } else subject
-        },
+    val failingPhysics = baseReport.subjects.first().copy(
+        subjectName = "選修物理-力學",
+        scoreDisplay = "59.00",
+        score = 59.0,
+        flunk = true,
     )
+    val physicsStandard = baseReport.standards.first().copy(subjectName = failingPhysics.subjectName)
+    val duplicateName = "選修物理-電磁學"
+    val report = baseReport.copy(
+        examSummary = baseReport.examSummary?.copy(flunkCount = 2),
+        subjects = listOf(failingPhysics, failingPhysics.copy(subjectName = duplicateName)) + baseReport.subjects.drop(1),
+        standards = listOf(physicsStandard, physicsStandard.copy(subjectName = duplicateName)) + baseReport.standards.drop(1),
+    ).mergeDuplicateSubjects()
     val analysis = buildGradeAnalysis(report, FakeData.previousReport(), "第二次段考")
     val credits = com.clhs.score.data.SimulatorCredits.defaultCredits(report.subjects).orEmpty()
     ScoreTheme {

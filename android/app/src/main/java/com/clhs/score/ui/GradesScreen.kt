@@ -182,7 +182,15 @@ fun GradesScreen(
     onOpenExamComparison: () -> Unit = {},
     onOpenExamComparisonFromSummary: () -> Unit = onOpenExamComparison,
 ) {
-    val summaryDisplay = creditState.summaryDisplay(state.report, state.studentNo, state.selectedYearValue, state.selectedExamValue)
+    val summaryDisplay = remember(
+        creditState,
+        state.report,
+        state.studentNo,
+        state.selectedYearValue,
+        state.selectedExamValue,
+    ) {
+        creditState.summaryDisplay(state.report, state.studentNo, state.selectedYearValue, state.selectedExamValue)
+    }
     val validAppliedCredits = remember(creditState, state.report, state.studentNo, state.selectedYearValue, state.selectedExamValue) {
         val report = state.report ?: return@remember emptyMap()
         if (creditState.identity == simulatorCreditIdentity(state.studentNo, state.selectedYearValue, state.selectedExamValue, report)) {
@@ -1135,11 +1143,8 @@ private fun ExamReportSummary(
                     )
                     ExamRankMetric(
                         label = "類排",
-                        value = if (student.showCategoryRank) {
-                            formatRank(summary?.categoryRank, summary?.categoryRankCount, student.showCategoryRankCount)
-                        } else "--",
-                        percentile = analysis.categoryPercentile?.topPercent
-                            ?.takeIf { student.showCategoryRank }?.let { "類組前 $it%" },
+                        value = formatRank(summary?.categoryRank, summary?.categoryRankCount, showCount = true),
+                        percentile = analysis.categoryPercentile?.topPercent?.let { "類組前 $it%" },
                     )
                 }
             }

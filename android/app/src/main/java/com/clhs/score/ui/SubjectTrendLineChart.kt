@@ -97,6 +97,7 @@ internal fun examLabelBandIndex(tap: Offset, plotBottom: Float, firstTick: Float
     return if (examCount == 1) 0 else ((tap.x - firstTick) / step).roundToInt().coerceIn(0, examCount - 1)
 }
 
+@Immutable
 data class TrendPointDetail(
     val examTerm: String,
     val examName: String,
@@ -264,6 +265,12 @@ internal fun SubjectTrendLineChart(
     val avgDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
     val seriesDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f) }
     val avgPath = remember { Path() }
+    val avgStroke = remember(density, avgDashEffect) {
+        with(density) { Stroke(width = 2.dp.toPx(), pathEffect = avgDashEffect) }
+    }
+    val orderedSeries = remember(chartData.series, selectedBaseName) {
+        chartData.series.sortedBy { if (it.id == selectedBaseName) 1 else 0 }
+    }
     val paddingTop = 22.dp
     val paddingBottom = 48.dp
     val plotStart = 26.dp
@@ -446,7 +453,6 @@ internal fun SubjectTrendLineChart(
                         )
                     }
 
-                    // Horizontal grid lines aligned with fixed Y ticks
                     chartData.yTicks.forEach { tick ->
                         val y = yFor(tick)
                         drawLine(
@@ -457,7 +463,6 @@ internal fun SubjectTrendLineChart(
                         )
                     }
 
-                    // Reference line (e.g., 60 passing line or 0 baseline)
                     chartData.referenceLineValue?.let { refVal ->
                         if (refVal in chartData.minValue..chartData.maxValue) {
                             val refY = yFor(refVal)
@@ -471,7 +476,6 @@ internal fun SubjectTrendLineChart(
                         }
                     }
 
-                    // Semester dividers, term headers & X labels
                     chartData.exams.forEachIndexed { idx, exam ->
                         val x = xFor(idx)
                         if (idx > 0 && exam.first != chartData.exams[idx - 1].first) {
@@ -503,7 +507,6 @@ internal fun SubjectTrendLineChart(
                         }
                     }
 
-                    // Optional class average overlay line (dashed) for single subject in RAW_SCORE mode
                     if (chartData.classAverageOverlay.size >= 2) {
                         avgPath.rewind()
                         chartData.classAverageOverlay.forEachIndexed { i, (examIdx, avgVal) ->
@@ -514,10 +517,7 @@ internal fun SubjectTrendLineChart(
                         drawPath(
                             path = avgPath,
                             color = onSurfaceVariant.copy(alpha = 0.65f),
-                            style = Stroke(
-                                width = 2.dp.toPx(),
-                                pathEffect = avgDashEffect,
-                            ),
+                            style = avgStroke,
                         )
                     }
 
@@ -531,8 +531,6 @@ internal fun SubjectTrendLineChart(
                         )
                     }
 
-                    // Draw series lines & dots
-                    val orderedSeries = chartData.series.sortedBy { if (it.id == selectedBaseName) 1 else 0 }
                     val hasHighlight = selectedBaseName != null && metric != TrendMetric.OVERALL_SUMMARY
                     orderedSeries.forEach { s ->
                         val isHighlighted = !hasHighlight || s.id == selectedBaseName
@@ -629,6 +627,7 @@ internal fun SubjectTrendLineChart(
     }
 }
 
+@Immutable
 private data class ExamChartValue(val label: String, val value: Double, val color: Color)
 
 private object ExamCardScrollBoundary : NestedScrollConnection {

@@ -33,6 +33,7 @@ import com.clhs.score.data.YouBikeStation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -68,6 +69,8 @@ import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
+data class OverviewSession(val generation: Long?, val session: AuthenticatedSession?)
+
 class OverviewCoordinator(
     private val scheduleRepository: ScheduleRepository,
     private val calendarRepository: NetworkSchoolCalendarRepository,
@@ -90,11 +93,15 @@ class OverviewCoordinator(
         weatherRefreshes: Flow<Unit> = emptyFlow(),
         announcementRefreshes: Flow<Unit> = emptyFlow(),
         personalCalendarRefreshes: Flow<Unit> = emptyFlow(),
+        sessionFlow: Flow<OverviewSession>? = null,
+        scheduleRefreshes: Flow<Unit> = emptyFlow(),
     ): Flow<OverviewState> {
         if (widgets == null) return observeLegacy(
             refreshes, session, clockEnabled, youBikeEnabled, youBikeRefreshes,
             announcementRefreshes = announcementRefreshes,
             personalCalendarRefreshes = personalCalendarRefreshes,
+            sessionFlow = sessionFlow,
+            scheduleRefreshes = scheduleRefreshes,
         )
         val weatherStates = widgets.map { instances -> instances.filter { it.enabled }.mapNotNull { it.config() as? OverviewWidgetConfig.Weather }.distinct() }
             .distinctUntilChanged().flatMapLatest { configurations ->
@@ -160,6 +167,8 @@ class OverviewCoordinator(
             legacyPublic = false, announcementRefreshes = announcementRefreshes,
             personalCalendarRefreshes = personalCalendarRefreshes,
             countdownBoundaries = countdownBoundaries,
+            sessionFlow = sessionFlow,
+            scheduleRefreshes = scheduleRefreshes,
         )
         return combine(baseStates, widgets, weatherStates, bikeStates) { base, layout, weather, bikes ->
             base.copy(widgets = layout, weatherLocations = weather.first, manuallyRefreshingWeatherKeys = weather.second, youBikeStations = bikes,
@@ -182,15 +191,42 @@ class OverviewCoordinator(
         announcementRefreshes: Flow<Unit>,
         personalCalendarRefreshes: Flow<Unit>,
         countdownBoundaries: Flow<OverviewClockTargets> = flowOf(OverviewClockTargets()),
+        sessionFlow: Flow<OverviewSession>? = null,
+        scheduleRefreshes: Flow<Unit> = emptyFlow(),
     ): Flow<OverviewState> {
         val distinctClock = clockEnabled.distinctUntilChanged()
         val visibilityResumes = distinctClock.drop(1).filter { it }.map { Unit }
+        val activeSessionFlow = (sessionFlow ?: flowOf(OverviewSession(null, session))).distinctUntilChanged()
         return combine(
             merge(
+                channelFlow {
+                    var sessionJob: Job? = null
+                    var sessionSeq = 0L
+                    activeSessionFlow.collect { (generation, activeSession) ->
+                        sessionJob?.cancel()
+                        sessionJob = null
+                        val seq = ++sessionSeq
+                        send(OverviewUpdate.SessionChanged(seq, generation, activeSession != null))
+                        if (activeSession != null) {
+                            sessionJob = launch {
+                                launch {
+                                    merge(refreshes, scheduleRefreshes)
+                                        .flatMapLatest { scheduleUpdates(activeSession, visibilityResumes) }
+                                        .collect { update ->
+                                            send(OverviewUpdate.PrivateResult(seq, update))
+                                        }
+                                }
+                                launch {
+                                    gradeUpdates(activeSession.studentNo).collect { update ->
+                                        send(OverviewUpdate.PrivateResult(seq, update))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
                 refreshes.flatMapLatest {
                     merge(
-                        if (session != null) scheduleUpdates(session, visibilityResumes)
-                        else flowOf(OverviewUpdate.Schedule(null, false, false)),
                         calendarUpdates(visibilityResumes),
                         personalCalendarRefreshes.onStart { emit(Unit) }.flatMapLatest {
                             personalEvents.map<List<PersonalCalendarEvent>, OverviewUpdate> { events ->
@@ -204,9 +240,8 @@ class OverviewCoordinator(
                         if (legacyPublic) weatherUpdates() else emptyFlow(),
                     )
                 },
-                if (session != null) gradeUpdates(session.studentNo) else flowOf(OverviewUpdate.Grades(GradeReminderState())),
                 youBikeRepository?.takeIf { legacyPublic }?.observe(youBikeEnabled, youBikeRefreshes)?.map(OverviewUpdate::YouBike)
-                    ?: flowOf(OverviewUpdate.YouBike(YouBikeState())),
+                    ?: emptyFlow(),
             ).runningFold(OverviewAccumulator()) { current, update -> current.apply(update) },
             distinctClock, countdownBoundaries,
         ) { accumulator, enabled, boundaries -> Triple(accumulator, enabled, boundaries) }
@@ -301,7 +336,7 @@ class OverviewCoordinator(
                             break
                         }
                         val targetDate = if (needsWeeklyBootstrap) schoolNow().toLocalDate()
-                        else snapshot.report.refreshTargetDateAt(schoolNow())
+                        else snapshot.report.refreshTargetDateAt(schoolNow(), afterLastClass = true)
                         val refreshed = scheduleRepository.fetchSchedule(
                             yearValue = snapshot.report.yearTermValue,
                             year = yearTerm.first,
@@ -314,8 +349,9 @@ class OverviewCoordinator(
                             updateBrowseSelection = false,
                         )
                         cachedReport = refreshed
-                        val nextTarget = refreshed.refreshTargetDateAt(schoolNow())
-                        if (refreshed.shouldRefreshAt(schoolNow()) && nextTarget > targetDate) {
+                        val refreshedAt = schoolNow()
+                        val nextTarget = refreshed.refreshTargetDateAt(refreshedAt, afterLastClass = true)
+                        if (nextTarget > targetDate && refreshed.shouldRefreshAt(refreshedAt, afterLastClass = true)) {
                             send(OverviewUpdate.Schedule(refreshed, refreshing = true, failed = false))
                             val next = scheduleRepository.fetchSchedule(
                                 yearValue = refreshed.yearTermValue,
@@ -494,8 +530,12 @@ class OverviewCoordinator(
                     .thenBy { it.order }
                     .thenBy { it.eventTime ?: LocalDateTime.MAX },
             )
-        val completed = accumulator.completedSources.size
+        val pendingSources = OverviewSource.entries.any { source ->
+            source !in accumulator.completedSources &&
+                (accumulator.hasActiveSession || source !in PRIVATE_OVERVIEW_SOURCES)
+        }
         return OverviewState(
+            authGeneration = accumulator.authGeneration,
             calendarEvents = accumulator.calendarEvents,
             personalCalendarEvents = accumulator.personalCalendarEvents,
             personalCalendarFailed = accumulator.personalCalendarFailed,
@@ -504,7 +544,7 @@ class OverviewCoordinator(
             now = now,
             context = prepared?.let { overviewContext(it, now) } ?: OverviewContext.NonSchoolDay,
             items = sorted,
-            isInitialLoading = completed < OverviewSource.entries.size && sorted.isEmpty(),
+            isInitialLoading = pendingSources && sorted.isEmpty(),
             isRefreshing = accumulator.refreshingSources.isNotEmpty(),
             isScheduleRefreshing = OverviewSource.Schedule in accumulator.refreshingSources,
             scheduleFailed = OverviewSource.Schedule in accumulator.failedSources,
@@ -545,7 +585,7 @@ internal fun scheduleNeedsRefresh(
         val today = schoolNow.toLocalDate()
         if (today < start) return false
         val startMillis = start.atStartOfDay(SCHOOL_ZONE).toInstant().toEpochMilli()
-        return today > end || report.shouldRefreshAt(schoolNow) ||
+        return today > end || report.shouldRefreshAt(schoolNow, afterLastClass = true) ||
             fetchedAtMillis == null || fetchedAtMillis < startMillis
     }
     val fetchedAt = fetchedAtMillis?.let(Instant::ofEpochMilli) ?: return true
@@ -569,7 +609,7 @@ internal fun scheduleRefreshDelayMillis(
 ): Long {
     val weekStart = report.takeIf { it.scope == ScheduleScope.CURRENT_WEEK }?.weekStartDate
         ?.let { runCatching { LocalDate.parse(it).atStartOfDay() }.getOrNull() }
-    val boundary = weekStart?.takeIf { now.isBefore(it) } ?: report.refreshAt()
+    val boundary = weekStart?.takeIf { now.isBefore(it) } ?: report.refreshAt(afterLastClass = true)
     return boundary?.let { Duration.between(now, it).toMillis() }?.takeIf { it > 0 } ?: 0L
 }
 
@@ -920,6 +960,8 @@ private data class OverviewClockTargets(
 private sealed interface OverviewUpdate {
     data class SourceStarted(val source: OverviewSource) : OverviewUpdate
     data class Schedule(val report: ScheduleReport?, val refreshing: Boolean, val failed: Boolean, val unpublished: Boolean = false) : OverviewUpdate
+    data class SessionChanged(val sequence: Long, val generation: Long?, val hasSession: Boolean) : OverviewUpdate
+    data class PrivateResult(val sequence: Long, val update: OverviewUpdate) : OverviewUpdate
     data class Calendar(val snapshot: SchoolCalendarSnapshot?, val refreshing: Boolean, val failed: Boolean) : OverviewUpdate
     data class PersonalCalendar(val events: List<SchoolCalendarEvent>?, val failed: Boolean) : OverviewUpdate
     data class Announcements(val page: SchoolAnnouncementPage?, val refreshing: Boolean, val failed: Boolean) : OverviewUpdate
@@ -929,7 +971,12 @@ private sealed interface OverviewUpdate {
     data object WeatherConfigurationFailed : OverviewUpdate
 }
 
+private val PRIVATE_OVERVIEW_SOURCES = setOf(OverviewSource.Schedule, OverviewSource.Grades)
+
 private data class OverviewAccumulator(
+    val sessionSequence: Long = 0,
+    val authGeneration: Long? = null,
+    val hasActiveSession: Boolean = false,
     val schedule: ScheduleReport? = null,
     val preparedSchedule: PreparedSchedule? = null,
     val scheduleUnpublished: Boolean = false,
@@ -970,6 +1017,19 @@ private data class OverviewAccumulator(
                 preparedSchedule = nextPrepared,
             )
         }
+        is OverviewUpdate.SessionChanged -> copy(
+            sessionSequence = update.sequence,
+            authGeneration = update.generation,
+            hasActiveSession = update.hasSession,
+            scheduleUnpublished = false,
+            schedule = null,
+            preparedSchedule = null,
+            gradeItems = emptyList(),
+            completedSources = completedSources - PRIVATE_OVERVIEW_SOURCES,
+            refreshingSources = refreshingSources - PRIVATE_OVERVIEW_SOURCES,
+            failedSources = failedSources - PRIVATE_OVERVIEW_SOURCES,
+        )
+        is OverviewUpdate.PrivateResult -> if (sessionSequence == update.sequence) apply(update.update) else this
         is OverviewUpdate.Calendar -> sourceResult(
             source = OverviewSource.Calendar,
             refreshing = update.refreshing,
@@ -1171,23 +1231,26 @@ private fun ScheduleChange.toOverviewItem(
     )
 }
 
+private const val FNV1A_64_OFFSET_BASIS = -3750763034362895579L
+private const val FNV1A_64_PRIME = 1099511628211L
+
 private fun ScheduleChange.officialChangeFingerprint(report: ScheduleReport): String {
-    var h1 = -3750763034362895579L // FNV-1a 64-bit offset basis
-    var h2 = 0x9E3779B97F4A7C15UL.toLong()
+    var fnv1aHash = FNV1A_64_OFFSET_BASIS
+    var rotatingHash = 0x9E3779B97F4A7C15UL.toLong()
 
     fun mixString(value: String?) {
         if (value == null) {
-            h1 = (h1 xor -1L) * 1099511628211L
-            h2 = (h2 xor 0xFFL) * -7046029254386353131L
+            fnv1aHash = (fnv1aHash xor -1L) * FNV1A_64_PRIME
+            rotatingHash = (rotatingHash xor 0xFFL) * -7046029254386353131L
             return
         }
-        h1 = (h1 xor value.length.toLong()) * 1099511628211L
-        h2 = (h2 xor value.length.toLong()) * -7046029254386353131L
+        fnv1aHash = (fnv1aHash xor value.length.toLong()) * FNV1A_64_PRIME
+        rotatingHash = (rotatingHash xor value.length.toLong()) * -7046029254386353131L
         for (i in 0 until value.length) {
             val ch = value[i].code.toLong()
-            h1 = (h1 xor ch) * 1099511628211L
-            h2 = ((h2 shl 7) or (h2 ushr 57)) xor ch
-            h2 *= -7046029254386353131L
+            fnv1aHash = (fnv1aHash xor ch) * FNV1A_64_PRIME
+            rotatingHash = ((rotatingHash shl 7) or (rotatingHash ushr 57)) xor ch
+            rotatingHash *= -7046029254386353131L
         }
     }
 
@@ -1201,7 +1264,7 @@ private fun ScheduleChange.officialChangeFingerprint(report: ScheduleReport): St
     mixString(report.classNo)
     mixItem(semesterItem)
     mixItem(weekItem)
-    return "%016x%016x".format(Locale.ROOT, h1, h2)
+    return "%016x%016x".format(Locale.ROOT, fnv1aHash, rotatingHash)
 }
 
 private fun ScheduleChange.modifiedDetails(displayName: (String) -> String): String? {

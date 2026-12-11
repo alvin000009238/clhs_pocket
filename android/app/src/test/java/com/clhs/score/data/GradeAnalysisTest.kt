@@ -369,7 +369,6 @@ class GradeAnalysisTest {
             assertEquals(requireNotNull(calculation.weightedAverage).toDouble(), impact.projectedAverage, 0.0001)
         }
 
-        // Missing or empty credits return empty safely
         assertTrue(buildImprovementImpacts(analysis, emptyMap()).isEmpty())
         assertTrue(buildImprovementImpacts(analysis, mapOf("國文" to 4)).isEmpty())
     }

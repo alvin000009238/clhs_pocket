@@ -411,7 +411,6 @@ fun ScheduleScreen(
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { LoadingIndicator() }
                 }
             } else if (uiState.report == null) {
-                // Selection Screen
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -980,19 +979,23 @@ internal fun scheduleCellTemporalStatus(
     dayOfWeek: Int,
     cell: ScheduleGridCell,
     now: LocalDateTime,
+    dayDate: LocalDate? = report?.let { scheduleDayDate(it, dayOfWeek) },
 ): ScheduleTemporalStatus? {
-    if (report == null || scheduleDayDate(report, dayOfWeek) != now.toLocalDate() ||
+    if (report == null || dayDate != now.toLocalDate() ||
         cell.item == null || cell.change?.type == ScheduleChangeType.REMOVED) return null
-    val times = (cell.period until cell.period + cell.periodCount).map { period ->
-        val time = PERIOD_TIMES.getOrNull(period - 1) ?: return null
-        LocalTime.parse(time.start) to LocalTime.parse(time.end)
-    }
     val currentTime = now.toLocalTime()
-    return when {
-        times.any { (start, end) -> !currentTime.isBefore(start) && currentTime.isBefore(end) } -> ScheduleTemporalStatus.CURRENT
-        currentTime.isBefore(times.last().second) -> ScheduleTemporalStatus.UPCOMING
-        else -> ScheduleTemporalStatus.ENDED
+    var lastEnd: LocalTime? = null
+    for (period in cell.period until cell.period + cell.periodCount) {
+        val time = PERIOD_TIMES.getOrNull(period - 1) ?: return null
+        val start = time.startTime ?: return null
+        val end = time.endTime ?: return null
+        if (!currentTime.isBefore(start) && currentTime.isBefore(end)) {
+            return ScheduleTemporalStatus.CURRENT
+        }
+        lastEnd = end
     }
+    val finalEnd = lastEnd ?: return null
+    return if (currentTime.isBefore(finalEnd)) ScheduleTemporalStatus.UPCOMING else ScheduleTemporalStatus.ENDED
 }
 
 internal fun schedulePeriodLabel(cell: ScheduleGridCell): String =
@@ -1174,8 +1177,8 @@ fun ScheduleGrid(
                     }
                     val dailyCells = remember(cellsByDay, selectedDay) {
                         scheduleSinglePeriodCells(cellsByDay[selectedDay].orEmpty())
+                            .filter { it.item != null || it.change != null }
                     }
-                        .filter { it.item != null || it.change != null }
                     Column(
                         Modifier
                             .align(Alignment.CenterHorizontally)
@@ -1220,7 +1223,10 @@ fun ScheduleGrid(
                                 }
                             }
                         }
-                        if (dailyCells.isNotEmpty()) {
+                        val selectedDate = remember(report?.weekStartDate, report?.weekEndDate, report?.scope, selectedDay) {
+                        report?.let { scheduleDayDate(it, selectedDay) }
+                    }
+                    if (dailyCells.isNotEmpty()) {
                             Surface(
                                 shape = MaterialTheme.shapes.extraLarge,
                                 color = scheduleColorScheme.surfaceContainerLow,
@@ -1230,7 +1236,7 @@ fun ScheduleGrid(
                                         ScheduleDayCard(
                                             cell = cell,
                                             subjectColors = subjectColors,
-                                            temporalStatus = scheduleCellTemporalStatus(report, selectedDay, cell, now),
+                                            temporalStatus = scheduleCellTemporalStatus(report, selectedDay, cell, now, selectedDate),
                                             onClick = { onCellClick(cell) },
                                         )
                                         if (index < dailyCells.lastIndex) {
@@ -1560,8 +1566,11 @@ private fun ScheduleWeekBoard(
                 headerTextMeasurer.measure("31", headerLabelSmall).size.height).toDp() + 16.dp
         }
     }
+    val dayDates = remember(report?.weekStartDate, report?.weekEndDate, report?.scope, days) {
+        days.associateWith { day -> report?.let { scheduleDayDate(it, day) } }
+    }
     val today = currentDayOfWeek?.takeIf {
-        report?.scope == ScheduleScope.CURRENT_WEEK && scheduleDayDate(report, it) == now.toLocalDate()
+        report?.scope == ScheduleScope.CURRENT_WEEK && dayDates[it] == now.toLocalDate()
     }
     val hinge = com.clhs.score.ui.separatingVerticalHingeBounds()
     var rowBounds by remember { mutableStateOf<Pair<Float, Int>?>(null) }
@@ -1592,7 +1601,10 @@ private fun ScheduleWeekBoard(
         header = {
             Row(
                 Modifier.fillMaxWidth().height(IntrinsicSize.Min)
-                    .onGloballyPositioned { rowBounds = it.positionInWindow().x to it.size.width },
+                    .onGloballyPositioned { coordinates ->
+                        val next = (if (hinge != null) coordinates.positionInWindow().x else 0f) to coordinates.size.width
+                        if (rowBounds != next) rowBounds = next
+                    },
                 horizontalArrangement = Arrangement.spacedBy(ScheduleCellGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1601,7 +1613,7 @@ private fun ScheduleWeekBoard(
                 }
                 days.forEachIndexed { index, day ->
                     HingeGap(index)
-                    val date = report?.let { scheduleDayDate(it, day) }
+                    val date = dayDates[day]
                     val isToday = day == today
                     Box(dayModifier(index).fillMaxHeight().heightIn(min = headerHeight), contentAlignment = Alignment.Center) {
                         Column(
@@ -1663,6 +1675,7 @@ private fun ScheduleWeekBoard(
                 val dayWidth = foldWidths?.get(index) ?: evenDayWidth ?: 0.dp
                 Column(dayModifier(index)) {
                     val cells = cellsByDay.getValue(day)
+                    val dayDate = dayDates[day]
                     cells.forEachIndexed { cellIndex, cell ->
                         if (cellIndex > 0) cells[cellIndex - 1].let { previous ->
                             Spacer(Modifier.height(scheduleGapAfter(previous.period + previous.periodCount - 1)))
@@ -1671,7 +1684,7 @@ private fun ScheduleWeekBoard(
                         Box(Modifier.fillMaxWidth().height(rowHeight * cell.periodCount + inner)) {
                             if (cell.item != null || cell.change != null) {
                                 ScheduleWeekTile(day, cell, subjectColors,
-                                    scheduleCellTemporalStatus(report, day, cell, now), { onCellClick(cell) },
+                                    scheduleCellTemporalStatus(report, day, cell, now, dayDate), { onCellClick(cell) },
                                     showRoom = cell.periodCount > 1 || dayWidth >= ScheduleRoomMinimumWidth)
                             }
                         }
