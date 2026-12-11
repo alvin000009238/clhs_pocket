@@ -243,7 +243,7 @@ internal fun List<ScheduleChange>.applySubjectOverrides(
 internal fun ScheduleReport.displayChanges(): List<ScheduleChange> =
     changes.orEmpty().applySubjectOverrides(subjectOverrides)
 
-internal fun ScheduleReport.refreshAt(): LocalDateTime? {
+internal fun ScheduleReport.refreshAt(afterLastClass: Boolean = false): LocalDateTime? {
     if (scope != ScheduleScope.CURRENT_WEEK) return null
     val startDate = weekStartDate
         ?.let { value -> runCatching { LocalDate.parse(value) }.getOrNull() }
@@ -253,19 +253,26 @@ internal fun ScheduleReport.refreshAt(): LocalDateTime? {
             ?: return LocalDateTime.MIN
         startDate.with(TemporalAdjusters.nextOrSame(dayOfWeek))
     }
+    if (afterLastClass && lastClassDate != null) {
+        val lastPeriod = items.asSequence()
+            .filter { it.dayOfWeek == lastClassDate.dayOfWeek.value }
+            .maxOf { it.period }
+        val endTime = PERIOD_TIMES.getOrNull(lastPeriod - 1)?.endTime
+        if (endTime != null) return lastClassDate.atTime(endTime)
+    }
     return (lastClassDate?.plusDays(1) ?: startDate.plusWeeks(1)).atStartOfDay()
 }
 
-internal fun ScheduleReport.shouldRefreshAt(now: LocalDateTime): Boolean =
-    refreshAt()?.let { refreshAt -> !now.isBefore(refreshAt) } ?: false
+internal fun ScheduleReport.shouldRefreshAt(now: LocalDateTime, afterLastClass: Boolean = false): Boolean =
+    refreshAt(afterLastClass)?.let { refreshAt -> !now.isBefore(refreshAt) } ?: false
 
-internal fun ScheduleReport.refreshTargetDateAt(now: LocalDateTime): LocalDate {
+internal fun ScheduleReport.refreshTargetDateAt(now: LocalDateTime, afterLastClass: Boolean = false): LocalDate {
     val today = now.toLocalDate()
     val nextWeekStart = weekStartDate
         ?.let { value -> runCatching { LocalDate.parse(value) }.getOrNull() }
         ?.plusWeeks(1)
         ?: return today
-    return if (shouldRefreshAt(now) && today < nextWeekStart) nextWeekStart else today
+    return if (shouldRefreshAt(now, afterLastClass) && today < nextWeekStart) nextWeekStart else today
 }
 
 internal fun compareScheduleItems(
