@@ -6,6 +6,7 @@ import com.clhs.score.data.ScheduleScope
 import com.clhs.score.data.displayItems
 import com.clhs.score.data.getSubjectColors
 import com.clhs.score.data.occurrenceOn
+import com.clhs.score.data.refreshAt
 import com.clhs.score.data.resolveCourses
 import com.clhs.score.shared.time.LocalDate
 import com.clhs.score.shared.time.at
@@ -120,10 +121,15 @@ private fun LocalDate.startMillis(): Long = at(localTimeOf(0, 0)).schoolEpochMil
  * malformed or overlapping slots), so the widget falls back to its prompt
  * instead of showing data the Android widget would also reject.
  */
-fun buildWidgetScheduleSnapshot(report: ScheduleReport?, nowMillis: Long): WidgetScheduleSnapshot? =
-    buildWidgetScheduleSnapshot(report, nowMillis, MAX_ENTRIES)
+fun buildWidgetScheduleSnapshot(report: ScheduleReport?, nowMillis: Long, next: ScheduleReport? = null): WidgetScheduleSnapshot? =
+    buildWidgetScheduleSnapshot(report, nowMillis, MAX_ENTRIES, next)
 
-internal fun buildWidgetScheduleSnapshot(report: ScheduleReport?, nowMillis: Long, maxEntries: Int): WidgetScheduleSnapshot? {
+internal fun buildWidgetScheduleSnapshot(
+    report: ScheduleReport?,
+    nowMillis: Long,
+    maxEntries: Int,
+    next: ScheduleReport? = null,
+): WidgetScheduleSnapshot? {
     if (report == null) return null
     val first = resolveCourses(report, instantOfEpochMilli(nowMillis), remindBeforeClass = true)
     if (!first.scheduleAvailable) return null
@@ -141,16 +147,36 @@ internal fun buildWidgetScheduleSnapshot(report: ScheduleReport?, nowMillis: Lon
     } else {
         today.shiftDays(SEMESTER_HORIZON_DAYS - 1)
     }
-    val horizon = lastDay.shiftDays(1).startMillis()
+    // Android #288: after this week's last class day the widget moves on to next week once that week
+    // is loaded, at the same Taipei midnight as home and the schedule page.
+    val following = next?.takeIf { report.scope == ScheduleScope.CURRENT_WEEK && it.scope == ScheduleScope.CURRENT_WEEK }
+    val followingFirst = following?.weekStartDate?.let(::parseLocalDateOrNull)
+    val followingLast = following?.weekEndDate?.let(::parseLocalDateOrNull)
+    val switchDay = report.refreshAt()?.datePart()?.takeIf { day ->
+        following != null && followingFirst != null && followingLast != null &&
+            day.epochDay() > today.epochDay() && day.epochDay() <= lastDay.epochDay() + 1 &&
+            day.epochDay() <= followingLast.epochDay() &&
+            // Next week must pass the same checks as this one; a report the resolver rejects keeps this week.
+            resolveCourses(following, instantOfEpochMilli(day.startMillis()), remindBeforeClass = true).scheduleAvailable
+    }
+    val switchMillis = switchDay?.startMillis()
+    val segments = if (switchDay == null || following == null || followingFirst == null || followingLast == null) {
+        listOf(Triple(report, firstDay, lastDay))
+    } else {
+        listOf(Triple(report, firstDay, switchDay.shiftDays(-1)), Triple(following, if (followingFirst.epochDay() > switchDay.epochDay()) followingFirst else switchDay, followingLast))
+    }
+    val horizon = segments.last().third.shiftDays(1).startMillis()
 
-    val items = report.displayItems()
-    val colorsLight = getSubjectColors(items.map { it.subjectName }, isDarkTheme = false)
-    val colorsDark = getSubjectColors(items.map { it.subjectName }, isDarkTheme = true)
-    val dayCount = lastDay.epochDay() - firstDay.epochDay()
-    val lessons = (0..dayCount).flatMap { offset ->
-        val date = firstDay.shiftDays(offset)
-        items.filter { it.dayOfWeek == date.weekday().isoNumber }.mapNotNull { item ->
-            item.occurrenceOn(date)?.let { Triple(date, item, it) }
+    val subjects = segments.flatMap { (source, _, _) -> source.displayItems().map { it.subjectName } }
+    val colorsLight = getSubjectColors(subjects, isDarkTheme = false)
+    val colorsDark = getSubjectColors(subjects, isDarkTheme = true)
+    val lessons = segments.flatMap { (source, from, to) ->
+        val items = source.displayItems()
+        (0..(to.epochDay() - from.epochDay())).flatMap { offset ->
+            val date = from.shiftDays(offset)
+            items.filter { it.dayOfWeek == date.weekday().isoNumber }.mapNotNull { item ->
+                item.occurrenceOn(date)?.let { Triple(date, item, it) }
+            }
         }
     }.sortedBy { it.third.start }.mapIndexed { index, (date, item, occurrence) ->
         val times = PERIOD_TIMES[item.period - 1]
@@ -173,7 +199,8 @@ internal fun buildWidgetScheduleSnapshot(report: ScheduleReport?, nowMillis: Lon
     val entries = mutableListOf<WidgetTimelineEntry>()
     var at = nowMillis
     while (at < horizon && entries.size < maxEntries) {
-        val resolution = resolveCourses(report, instantOfEpochMilli(at), remindBeforeClass = true)
+        val source = if (following != null && switchMillis != null && at >= switchMillis) following else report
+        val resolution = resolveCourses(source, instantOfEpochMilli(at), remindBeforeClass = true)
         val day = schoolDateTimeAt(at).datePart()
         val dayEpoch = day.epochDay()
         val current = resolution.current?.let { c -> lessons.firstOrNull { it.startMillis == c.start.epochMillis() } }

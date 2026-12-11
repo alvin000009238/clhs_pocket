@@ -9,10 +9,15 @@ import com.clhs.score.data.gradeLevel
 import com.clhs.score.data.gradeSummaryDisplay
 import com.clhs.score.data.previousExamOf
 import com.clhs.score.data.rankDeltaText
+import com.clhs.score.data.requiredSimulatorAverage
 import com.clhs.score.data.scoreDistributions
 import com.clhs.score.data.standardFor
 import com.clhs.score.data.weightedAverageFor
 import com.clhs.score.data.weightedTotalFor
+import com.clhs.score.shared.math.BigDecimal
+import com.clhs.score.shared.math.RoundingMode
+import com.clhs.score.shared.math.decimalValueOf
+import com.clhs.score.shared.math.toDoubleValue
 import kotlin.math.roundToInt
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -299,12 +304,45 @@ class PocketSimulator internal constructor(private val report: GradeReport) {
         stored = runCatching { creditJson.decodeFromString<StoredCredits>(json) }.getOrNull() ?: stored
     }
 
+    /** The credits in use, as Android's applied credits for the analysis tab. */
+    internal val appliedCredits: Map<String, Int> get() = credits
+
+    /**
+     * Android's 目標反推: gives every included subject that is not [locked] the score that reaches
+     * [targetAverage]. Returns 0 when applied, 1 when even full marks fall short, 2 when nothing is unlocked.
+     */
+    fun applyTarget(targetAverage: Double, locked: List<String>): Int {
+        if (!targetAverage.isFinite()) return 2
+        val active = names.filter { it in included }
+        val totalCredits = active.sumOf { credits[it] ?: 1 }
+        // Decimal math as on Android, so a target that needs exactly 100 stays reachable.
+        val lockedPoints = active.filter { it in locked }.fold(BigDecimal(0)) { total, name ->
+            val score = adjusted[name] ?: subjects[names.indexOf(name)].scoreValue
+            total.add(decimalValueOf(score).multiply(BigDecimal(credits[name] ?: 1)))
+        }
+        val unlocked = active.filter { it !in locked }
+        val needed = requiredSimulatorAverage(
+            decimalValueOf(targetAverage).multiply(BigDecimal(totalCredits)),
+            lockedPoints,
+            unlocked.sumOf { credits[it] ?: 1 },
+        ) ?: return 2
+        if (needed > BigDecimal(100)) return 1
+        // Android applies the two-decimal requirement as it is, without rounding up to a whole point.
+        val score = simulatorScore(needed.toDoubleValue())
+        adjusted = adjusted + unlocked.associateWith { score }
+        return 0
+    }
+
     fun setScore(name: String, value: Double) {
         if (name !in simulatable || !value.isFinite()) return
-        adjusted = adjusted + (name to value.coerceIn(0.0, 100.0).roundToInt().toDouble())
+        adjusted = adjusted + (name to simulatorScore(value))
     }
 
     fun clearScore(name: String) { adjusted = adjusted - name }
+
+    /** Every simulated score is kept as Android's simulator keeps it: 0–100, eight decimals. */
+    private fun simulatorScore(value: Double): Double =
+        decimalValueOf(value.coerceIn(0.0, 100.0)).setScale(8, RoundingMode.HALF_UP).toDoubleValue()
 
     fun setIncluded(name: String, isIncluded: Boolean) {
         if (name in simulatable) included = if (isIncluded) included + name else included - name
@@ -369,7 +407,7 @@ class PocketSimulator internal constructor(private val report: GradeReport) {
                     credits = credits[name] ?: 1,
                     officialScoreText = subject.scoreDisplay,
                     score = score,
-                    scoreText = if (name in adjusted) score.roundToInt().toString() else subject.scoreDisplay,
+                    scoreText = if (name in adjusted) decimalValueOf(score).stripTrailingZeros().toPlainString() else subject.scoreDisplay,
                     isAdjusted = name in adjusted,
                     isIncluded = name in included,
                     canSimulate = name in simulatable,

@@ -28,9 +28,16 @@ import com.clhs.score.data.latestYearTerm
 import com.clhs.score.data.parseYearTerm
 import com.clhs.score.data.parseYearTermOrNull
 import com.clhs.score.domain.overview.WeatherSnapshot
+import com.clhs.score.data.refreshTargetDateAt
+import com.clhs.score.data.shouldRefreshAt
 import com.clhs.score.shared.time.LocalDate
+import com.clhs.score.shared.time.LocalDateTime
+import com.clhs.score.shared.time.at
+import com.clhs.score.shared.time.localTimeOf
+import com.clhs.score.shared.time.schoolNow
 import com.clhs.score.shared.time.monthNumber
 import com.clhs.score.shared.time.shiftDays
+import com.clhs.score.shared.time.parseLocalDateOrNull
 import com.clhs.score.shared.time.yearNumber
 
 /**
@@ -357,9 +364,50 @@ object PocketData {
 /** The active timetable for platform features (widget snapshot, reminders, Live Activity). */
 object PocketSchedules {
     /** This week's timetable; the semester timetable while the week is missing or not published. */
-    fun currentWeek(today: LocalDate): ScheduleReport? =
-        PocketData.current.schedule(ScheduleScope.CURRENT_WEEK, today, "")
+    fun currentWeek(today: LocalDate): ScheduleReport? {
+        val date = rolloverTarget(today, today.at(localTimeOf(0, 0)), "", "") ?: today
+        return PocketData.current.schedule(ScheduleScope.CURRENT_WEEK, date, "")
             ?: PocketData.current.schedule(ScheduleScope.SEMESTER, today, "")
+    }
+
+    /**
+     * Next week's start once [now] is past the loaded week's last class day (Android #288), or null
+     * while this week still applies or next week is not published yet (the current week is kept).
+     */
+    internal fun rolloverTarget(today: LocalDate, now: LocalDateTime, classValue: String, yearValue: String): LocalDate? {
+        val current = PocketData.current.schedule(ScheduleScope.CURRENT_WEEK, today, classValue, yearValue) ?: return null
+        if (!current.shouldRefreshAt(now)) return null
+        val target = current.refreshTargetDateAt(now).takeIf { it != today } ?: return null
+        return target.takeIf { PocketData.current.schedule(ScheduleScope.CURRENT_WEEK, it, classValue, yearValue) != null }
+    }
+
+    /**
+     * The school week offset (from today's calendar week) for the week shown [weekOffset] weeks after the
+     * automatic week. Once the week has rolled over, the automatic week is already next week.
+     */
+    /**
+     * The start date of the student's dated week once its last class day is over and next week has
+     * not loaded yet, so an app left open fetches it at Taipei 00:00; null otherwise.
+     */
+    fun weekAwaitingNext(clock: PocketClock): String? {
+        val current = PocketData.current.schedule(ScheduleScope.CURRENT_WEEK, clock.date(), "", "") ?: return null
+        if (!current.shouldRefreshAt(clock.dateTime())) return null
+        if (rolloverTarget(clock.date(), clock.dateTime(), "", "") != null) return null
+        return current.weekStartDate
+    }
+
+    /** The loaded dated week after [report]; null when it is not loaded or [report] is not a dated week. */
+    fun followingWeek(report: ScheduleReport?): ScheduleReport? {
+        if (report?.scope != ScheduleScope.CURRENT_WEEK) return null
+        val start = report.weekStartDate?.let(::parseLocalDateOrNull)?.shiftDays(7) ?: return null
+        return PocketData.current.schedule(ScheduleScope.CURRENT_WEEK, start, "")?.takeIf { it.isValidOn(start) }
+    }
+
+    fun requestWeekOffset(clock: PocketClock, weekOffset: Int, classValue: String, yearValue: String): Int =
+        weekOffset + if (rolloverTarget(clock.date(), clock.dateTime(), classValue, yearValue) != null) 1 else 0
+
+    /** Whether the loaded week has ended in Taipei time, so next week should be fetched as well. */
+    fun needsNextWeek(report: ScheduleReport): Boolean = report.shouldRefreshAt(schoolNow())
 }
 
 /**

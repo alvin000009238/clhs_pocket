@@ -35,7 +35,8 @@ object PocketPlatform {
         // The active source: the synthetic timetable in demo mode, the signed-in student's
         // loaded timetable otherwise (null until it has been fetched).
         val report = PocketSchedules.currentWeek(today)
-        return buildWidgetScheduleSnapshot(report, scheduleNowMillis)?.shiftedBy(deviceNowMillis - scheduleNowMillis)
+        return buildWidgetScheduleSnapshot(report, scheduleNowMillis, PocketSchedules.followingWeek(report))
+            ?.shiftedBy(deviceNowMillis - scheduleNowMillis)
     }
 
     fun decodeSnapshot(json: String): WidgetScheduleSnapshot? = decodeWidgetScheduleSnapshot(json)
