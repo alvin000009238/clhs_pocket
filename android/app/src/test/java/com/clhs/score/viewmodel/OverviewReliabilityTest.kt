@@ -163,23 +163,24 @@ class OverviewReliabilityTest {
         } finally { result.complete(report("current")) }
     }
 
-    @Test fun overviewAdvancesAtMidnightAfterFinalClassDayAndKeepsPreparedNextWeekOnReturn() = runBlocking<Unit> {
+    @Test fun overviewAdvancesAtFridayClassEndAndKeepsPreparedNextWeekOnReturn() = runBlocking<Unit> {
         val scheduler = TestCoroutineScheduler()
         dispatcher = UnconfinedTestDispatcher(scheduler)
         Dispatchers.setMain(dispatcher)
-        val beforeEnd = Instant.parse("2026-08-24T15:59:59Z")
+        val beforeEnd = Instant.parse("2026-08-28T08:54:59Z")
         val millis = AtomicLong(beforeEnd.toEpochMilli())
         clock = object : Clock() {
             override fun getZone(): ZoneId = SCHOOL_ZONE
             override fun withZone(zone: ZoneId): Clock = this
             override fun instant(): Instant = Instant.ofEpochMilli(millis.get())
         }
-        val current = report("current")
+        val current = report("current").copy(items = listOf(ScheduleItem(5, 8, "current")))
         val next = report("next").copy(weekStartDate = "2026-08-31", weekEndDate = "2026-09-06")
         readOverviewSchedule = { CachedScheduleReport(current, beforeEnd.toEpochMilli()) }
         fetchScheduleReport = { readOverviewSchedule = { CachedScheduleReport(next, clock.millis()) }; next }
         val vm = viewModel()
         withContext(Dispatchers.Default) { awaitState(vm) { it.hasSchedule && !it.isScheduleRefreshing } }
+        assertEquals("current", vm.uiState.value.hero?.courseName)
         assertTrue(fetchTargets.isEmpty())
         millis.addAndGet(1_000)
         scheduler.advanceTimeBy(1_000)

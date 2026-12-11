@@ -15,6 +15,7 @@ import com.clhs.score.domain.overview.OverviewItemKind
 import com.clhs.score.domain.overview.scheduleOverviewHero
 import com.clhs.score.domain.overview.scheduleOverviewItems
 import com.clhs.score.ui.theme.ScoreTheme
+import java.time.LocalDate
 import java.time.LocalDateTime
 
 @Preview(name = "精簡課程", widthDp = 390, heightDp = 500)
@@ -32,9 +33,14 @@ private fun UpcomingChangedCoursePreview() = CoursePreviewAt(LocalDateTime.of(20
 @Composable
 private fun CancelledCoursePreview() = CoursePreviewAt(LocalDateTime.of(2026, 11, 9, 9, 22))
 
+@Preview(name = "週五放學後", widthDp = 390, heightDp = 500)
 @Composable
-private fun CoursePreviewAt(now: LocalDateTime) {
-    val report = FakeScheduleData.report("115_1", "230", ScheduleScope.CURRENT_WEEK, now.toLocalDate())
+private fun FridayAfterSchoolCoursePreview() =
+    CoursePreviewAt(LocalDateTime.of(2026, 11, 13, 16, 55), scheduleDate = LocalDate.of(2026, 11, 16))
+
+@Composable
+private fun CoursePreviewAt(now: LocalDateTime, scheduleDate: LocalDate = now.toLocalDate()) {
+    val report = FakeScheduleData.report("115_1", "230", ScheduleScope.CURRENT_WEEK, scheduleDate)
     ScoreTheme {
         Surface {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {

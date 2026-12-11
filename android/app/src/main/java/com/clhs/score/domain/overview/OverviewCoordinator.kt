@@ -336,7 +336,7 @@ class OverviewCoordinator(
                             break
                         }
                         val targetDate = if (needsWeeklyBootstrap) schoolNow().toLocalDate()
-                        else snapshot.report.refreshTargetDateAt(schoolNow())
+                        else snapshot.report.refreshTargetDateAt(schoolNow(), afterLastClass = true)
                         val refreshed = scheduleRepository.fetchSchedule(
                             yearValue = snapshot.report.yearTermValue,
                             year = yearTerm.first,
@@ -349,8 +349,9 @@ class OverviewCoordinator(
                             updateBrowseSelection = false,
                         )
                         cachedReport = refreshed
-                        val nextTarget = refreshed.refreshTargetDateAt(schoolNow())
-                        if (refreshed.shouldRefreshAt(schoolNow()) && nextTarget > targetDate) {
+                        val refreshedAt = schoolNow()
+                        val nextTarget = refreshed.refreshTargetDateAt(refreshedAt, afterLastClass = true)
+                        if (nextTarget > targetDate && refreshed.shouldRefreshAt(refreshedAt, afterLastClass = true)) {
                             send(OverviewUpdate.Schedule(refreshed, refreshing = true, failed = false))
                             val next = scheduleRepository.fetchSchedule(
                                 yearValue = refreshed.yearTermValue,
@@ -584,7 +585,7 @@ internal fun scheduleNeedsRefresh(
         val today = schoolNow.toLocalDate()
         if (today < start) return false
         val startMillis = start.atStartOfDay(SCHOOL_ZONE).toInstant().toEpochMilli()
-        return today > end || report.shouldRefreshAt(schoolNow) ||
+        return today > end || report.shouldRefreshAt(schoolNow, afterLastClass = true) ||
             fetchedAtMillis == null || fetchedAtMillis < startMillis
     }
     val fetchedAt = fetchedAtMillis?.let(Instant::ofEpochMilli) ?: return true
@@ -608,7 +609,7 @@ internal fun scheduleRefreshDelayMillis(
 ): Long {
     val weekStart = report.takeIf { it.scope == ScheduleScope.CURRENT_WEEK }?.weekStartDate
         ?.let { runCatching { LocalDate.parse(it).atStartOfDay() }.getOrNull() }
-    val boundary = weekStart?.takeIf { now.isBefore(it) } ?: report.refreshAt()
+    val boundary = weekStart?.takeIf { now.isBefore(it) } ?: report.refreshAt(afterLastClass = true)
     return boundary?.let { Duration.between(now, it).toMillis() }?.takeIf { it > 0 } ?: 0L
 }
 
