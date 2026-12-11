@@ -12,7 +12,7 @@ class PocketDashboardTabletTest {
     @Test
     fun widgetsUseTheSharedPackingOnPhoneGrids() {
         val layout = PocketDashboard.defaultLayout()
-        val instances = PocketDashboard.instances(layout).filter { it.enabled }
+        val instances = PocketDashboard.instances(layout).filter { it.enabled && it.type != "alerts" }
         for (columns in listOf(2, 4)) {
             val expected = OverviewLayoutEngine.pack(instances, columns).associate { it.id to listOf(it.column, it.row, it.columns, it.rows) }
             val actual = PocketDashboard.widgets(layout, columns, clock, signedIn = true, unreadIds = emptySet(), bookmarkedIds = emptySet())
@@ -58,18 +58,6 @@ class PocketDashboardTabletTest {
         }
     }
 
-    /** A guest's locked list is a one-line note: it spans the row instead of matching a tall list. */
-    @Test
-    fun lockedListSpansTheRowAtOneRowHigh() {
-        // Android's default layout no longer includes the alert widget; add it explicitly.
-        val layout = PocketDashboard.add(PocketDashboard.defaultLayout(), "alerts", clock)
-        for (columns in listOf(6, 8)) {
-            val alerts = PocketDashboard.widgets(layout, columns, clock, signedIn = false, unreadIds = emptySet(), bookmarkedIds = emptySet())
-                .first { it.type == "alerts" }
-            assertEquals(listOf(columns, 1), listOf(alerts.columns, alerts.rows), "columns=$columns")
-        }
-    }
-
     private fun wide(layout: String, columns: Int, signedIn: Boolean) =
         PocketDashboard.widgets(layout, columns, clock, signedIn = signedIn, unreadIds = emptySet(), bookmarkedIds = emptySet())
 
@@ -87,6 +75,54 @@ class PocketDashboardTabletTest {
     }
 
     /** Reading the grid top to bottom never meets a widget before one that precedes it in the edit order. */
+    /** Hiding this week's change in a slot must not hide next week's change in the same slot. */
+    @Test
+    fun scheduleChangeAlertIdsIncludeTheDate() {
+        fun ids(at: PocketClock) = PocketDashboard.alerts(at, signedIn = true)
+            .filter { it.destination == PocketAlertRow.SCHEDULE }.map { it.id }
+        val thisWeek = ids(clock)
+        assertTrue(thisWeek.isNotEmpty())
+        assertTrue(ids(clock.copy(day = clock.day + 7)).none { it in thisWeek })
+    }
+
+    /** A school week listed from Sunday: the same change keeps its id from Sunday to Monday. */
+    @Test
+    fun scheduleChangeAlertIdsFollowTheLessonDateInASundayWeek() {
+        val sunday = PocketClock(2026, 11, 22, 7, 600)
+        val monday = PocketClock(2026, 11, 23, 1, 600)
+        val week = com.clhs.score.data.FakeScheduleData.report(
+            "115_1", "230", com.clhs.score.data.ScheduleScope.CURRENT_WEEK, monday.date(),
+        ).copy(weekStartDate = "2026-11-22", weekEndDate = "2026-11-28")
+        PocketData.useLive()
+        try {
+            PocketLive.clearAll()
+            PocketLive.putSchedule("", week)
+            fun alerts(at: PocketClock) = PocketDashboard.alerts(at, signedIn = true)
+                .filter { it.destination == PocketAlertRow.SCHEDULE }
+            val onSunday = alerts(sunday)
+            assertTrue(onSunday.isNotEmpty())
+            assertEquals(onSunday.map { it.id }, alerts(monday).map { it.id })
+            assertTrue(onSunday.all { it.date in setOf("2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27") })
+        } finally {
+            PocketLive.clearAll()
+            PocketData.useDemo()
+        }
+    }
+
+    /** The alert panel floats above the grid, so a move position never counts its stored widget. */
+    @Test
+    fun movesCountOnlyTheGridNotTheAlertPanel() {
+        // Android's default layout no longer includes the alert widget; add it so the panel is present.
+        val layout = PocketDashboard.add(PocketDashboard.defaultLayout(), "alerts", clock)
+        assertTrue(PocketDashboard.instances(layout).any { it.enabled && it.type == "alerts" })
+        fun shown(value: String) = PocketDashboard.widgets(value, 4, clock, signedIn = true, unreadIds = emptySet(), bookmarkedIds = emptySet())
+            .map { it.id }
+        val visible = shown(layout)
+        for (index in visible.indices) {
+            assertEquals(visible.last(), shown(PocketDashboard.move(layout, visible.last(), index))[index], "index $index")
+        }
+    }
+
     @Test
     fun aSwitchedOffSingleWidgetCanBeAddedBackAndDoesNotShiftMoves() {
         run {
@@ -94,7 +130,7 @@ class PocketDashboardTabletTest {
             val off = all.first { com.clhs.score.domain.overview.OverviewWidgetDefinitions[it.type]?.multiple == false }
             // As imported from Android: the widget is stored but switched off.
             val layout = PocketDashboard.layout(all.map { if (it.id == off.id) it.copy(enabled = false) else it })
-            fun shown(value: String) = PocketDashboard.instances(value).filter { it.enabled }.map { it.id }
+            fun shown(value: String) = PocketDashboard.instances(value).filter { it.enabled && it.type != "alerts" }.map { it.id }
 
             assertTrue(PocketDashboard.widgetTypes(layout).first { it.type == off.type }.canAdd)
             val added = PocketDashboard.instances(PocketDashboard.add(layout, off.type, clock))

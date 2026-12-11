@@ -3,10 +3,10 @@ import UIKit
 
 /// Pocket colour roles, mirroring `ScoreTheme.kt` on Android.
 enum PocketColor {
-    static let background = dynamic(0xF8F9FF, 0x111418)
-    static let surfaceLow = dynamic(0xF2F3FA, 0x191C20)
-    static let surface = dynamic(0xECEEF4, 0x1D2024)
-    static let surfaceHigh = dynamic(0xE6E8EE, 0x272A2F)
+    static let background = dynamic(0xF8F9FF, 0x111418, black: 0x000000)
+    static let surfaceLow = dynamic(0xF2F3FA, 0x191C20, black: 0x0E1013)
+    static let surface = dynamic(0xECEEF4, 0x1D2024, black: 0x15171A)
+    static let surfaceHigh = dynamic(0xE6E8EE, 0x272A2F, black: 0x1F2226)
     static let onSurface = dynamic(0x191C20, 0xE1E2E8)
     static let onSurfaceVariant = dynamic(0x43474E, 0xC3C7CF)
     static let outline = dynamic(0xC3C7CF, 0x43474E)
@@ -25,9 +25,10 @@ enum PocketColor {
     static let negative = dynamic(0xBA1A1A, 0xFFB4AB)
     static let warning = dynamic(0x946C00, 0xFDE293)
 
-    static func dynamic(_ light: UInt32, _ dark: UInt32) -> Color {
+    static func dynamic(_ light: UInt32, _ dark: UInt32, black: UInt32? = nil) -> Color {
         Color(uiColor: UIColor { traits in
-            UIColor(rgb: traits.userInterfaceStyle == .dark ? dark : light)
+            guard traits.userInterfaceStyle == .dark else { return UIColor(rgb: light) }
+            return UIColor(rgb: traits[PocketPureBlackTrait.self] ? black ?? dark : dark)
         })
     }
 
@@ -35,6 +36,24 @@ enum PocketColor {
     static func subject(light: Int64, dark: Int64) -> Color {
         dynamic(UInt32(truncatingIfNeeded: light) & 0xFFFFFF, UInt32(truncatingIfNeeded: dark) & 0xFFFFFF)
     }
+}
+
+/// Carries the pure black choice into dynamic colours, which resolve from traits.
+struct PocketPureBlackTrait: UITraitDefinition {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var pocketPureBlack: Bool {
+        get { self[PocketPureBlackKey.self] }
+        set { self[PocketPureBlackKey.self] = newValue }
+    }
+}
+
+struct PocketPureBlackKey: UITraitBridgedEnvironmentKey {
+    static let defaultValue = false
+    static func read(from traitCollection: UITraitCollection) -> Bool { traitCollection[PocketPureBlackTrait.self] }
+    static func write(to mutableTraits: inout UIMutableTraits, value: Bool) { mutableTraits[PocketPureBlackTrait.self] = value }
 }
 
 private extension UIColor {
