@@ -488,16 +488,22 @@ private struct WidgetView: View {
                     }
                 } trailing: { EmptyView() }
             case "calendar":
+                let events = HomeCalendarRows.rows(widget: widget, model: model)
                 HomeSection(title: widget.title) {
-                    if widget.events.isEmpty {
+                    if events.isEmpty {
                         EmptyLine(text: "近期沒有行程")
                     } else {
-                        ForEach(Array(widget.events.enumerated()), id: \.element.id) { index, event in
+                        ForEach(Array(events.enumerated()), id: \.element.id) { index, event in
                             EventTile(event: event)
-                                .background(PocketColor.surfaceLow, in: HomeShape.segment(index, of: widget.events.count))
+                                .background(PocketColor.surfaceLow, in: HomeShape.segment(index, of: events.count))
                         }
                     }
-                } trailing: { PocketMoreLink(value: PocketRoute.calendar) }
+                } trailing: {
+                    HStack(spacing: 12) {
+                        HomeAddEventButton()
+                        PocketMoreLink(value: PocketRoute.calendar)
+                    }
+                }
             case "announcements":
                 HomeSection(title: widget.title) {
                     if widget.announcements.isEmpty {
@@ -683,15 +689,40 @@ private struct DateBadge: View {
     }
 }
 
+/// 「新增個人行程」 on the home calendar section.
+private struct HomeAddEventButton: View {
+    @Environment(AppModel.self) private var model
+    @State private var request: PersonalEventEditor.Request?
+
+    var body: some View {
+        Button { request = .init(event: nil, day: model.now) } label: {
+            Image(systemName: "plus")
+                .font(.subheadline.weight(.semibold))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .padding(.vertical, -12)
+        .accessibilityLabel("新增個人行程")
+            .disabled(model.personalCalendar.readFailed)
+            .accessibilityIdentifier("home-add-event")
+            .sheet(item: $request) { PersonalEventEditor(request: $0) }
+    }
+}
+
 private struct EventTile: View {
     @Environment(AppModel.self) private var model
     @State private var selectedEvent: PocketEventDetail?
+    @State private var personalItem: CalendarItem?
+    @State private var editor: PersonalEventEditor.Request?
     let event: PocketEventRow
 
     var body: some View {
         Group {
             // Open the tapped event itself; fall back to the calendar when its detail is unavailable.
-            if let detail = PocketAnnouncementFeed.shared.eventDetail(clock: model.clock, id: event.id) {
+            if event.id.hasPrefix(CalendarItem.personalPrefix),
+               let item = model.calendarItems.first(where: { $0.id == event.id }) {
+                Button { personalItem = item } label: { row }
+            } else if let detail = PocketAnnouncementFeed.shared.eventDetail(clock: model.clock, id: event.id) {
                 Button { selectedEvent = detail } label: { row }
             } else {
                 NavigationLink(value: PocketRoute.calendar) { row }
@@ -700,6 +731,13 @@ private struct EventTile: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .sheet(item: $selectedEvent) { CalendarEventSheet(detail: $0) }
+        .sheet(item: $personalItem) { item in
+            CalendarItemSheet(item: item) { event in
+                personalItem = nil
+                editor = .init(event: event, day: item.start)
+            }
+        }
+        .sheet(item: $editor) { PersonalEventEditor(request: $0) }
     }
 
     private var row: some View {

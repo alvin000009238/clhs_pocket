@@ -191,12 +191,19 @@ object PocketAnnouncementFeed {
             .map { DemoCampus.announcementRow(it, unreadIds, bookmarkedIds) }
     }
 
-    /** Upcoming calendar events whose title or location contains every search word. */
+    /** Whether every space-separated term of [query] appears, ignoring case, in at least one of [fields]. */
+    fun matchesEveryTerm(query: String, fields: List<String?>): Boolean {
+        val texts = fields.mapNotNull { it?.lowercase() }
+        return query.lowercase().split(SEARCH_TERM_SEPARATOR).filter { it.isNotEmpty() }
+            .all { term -> texts.any { term in it } }
+    }
+
+    /** Upcoming calendar events whose title or location contains every search term. */
     fun searchEvents(clock: PocketClock, query: String): List<PocketEventRow> {
-        val words = normalizedQuery(query).lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val text = normalizedQuery(query)
         return DemoCampus.upcomingEvents(clock)
             .sortedWith { a, b -> a.start.compareTo(b.start) }
-            .filter { event -> "${event.title} ${event.location.orEmpty()}".lowercase().let { text -> words.all { it in text } } }
+            .filter { matchesEveryTerm(text, listOf(it.title, it.location)) }
             .map { DemoCampus.eventRow(it, clock.date(), clock.dateTime()) }
     }
 
@@ -231,3 +238,5 @@ object PocketAnnouncementFeed {
     internal fun event(clock: PocketClock, id: String): SchoolCalendarEvent? =
         DemoCampus.sharedEvents(clock).firstOrNull { it.id == id }
 }
+
+private val SEARCH_TERM_SEPARATOR = Regex("[\\s\\u3000]+")
