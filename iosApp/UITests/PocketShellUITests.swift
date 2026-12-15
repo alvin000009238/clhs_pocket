@@ -1496,14 +1496,46 @@ final class PocketShellUITests: XCTestCase {
         capture("50-announcements")
 
         // A trailing swipe bookmarks a row without opening it.
-        let swiped = announcementRow("announcement-45049")
+        let swiped = app.buttons["announcement-45049"]
+        let window = app.windows.firstMatch.frame
+        let filterControl = announcementFilterControl
+        let searchField = app.searchFields["搜尋公告"]
+        func swipeViewport() -> ClosedRange<CGFloat> {
+            let top = max(window.minY + 120, filterControl.isHittable ? filterControl.frame.maxY : 0,
+                          searchField.isHittable ? searchField.frame.maxY : 0)
+            return top...max(top, window.maxY - 110)
+        }
+        func visibleSwipeHeight(_ frame: CGRect) -> ClosedRange<CGFloat>? {
+            let viewport = swipeViewport()
+            let start = max(viewport.lowerBound, frame.minY)
+            let end = min(viewport.upperBound, frame.maxY)
+            return end - start >= 24 ? start...end : nil
+        }
+        for _ in 0..<16 {
+            let frame = swiped.exists ? swiped.frame : .null
+            if !frame.isNull, visibleSwipeHeight(frame) != nil { break }
+            let viewport = swipeViewport()
+            let top = (viewport.lowerBound + 12 - window.minY) / window.height
+            let bottom = (viewport.upperBound - 12 - window.minY) / window.height
+            let upper = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: top))
+            let lower = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: bottom))
+            if !frame.isNull, frame.midY < viewport.lowerBound {
+                upper.press(forDuration: 0.05, thenDragTo: lower, withVelocity: .slow, thenHoldForDuration: 0.1)
+            } else {
+                lower.press(forDuration: 0.05, thenDragTo: upper, withVelocity: .slow, thenHoldForDuration: 0.1)
+            }
+        }
         XCTAssertTrue(swiped.exists)
-        reveal(swiped)
         let swipeBookmark = app.buttons["收藏公告"].firstMatch
         // The swipe action can report a zero frame while it settles; swipe again until it can be tapped.
         for _ in 0..<3 where !(swipeBookmark.exists && swipeBookmark.isHittable) {
-            swiped.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5))
-                .press(forDuration: 0.1, thenDragTo: swiped.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)))
+            let frame = swiped.frame
+            guard let visible = visibleSwipeHeight(frame) else {
+                return XCTFail("The announcement must have an unobscured area for the bookmark swipe.")
+            }
+            let y = ((visible.lowerBound + visible.upperBound) / 2 - frame.minY) / frame.height
+            swiped.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: y))
+                .press(forDuration: 0.1, thenDragTo: swiped.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: y)))
             _ = waitUntil(timeout: 5) { swipeBookmark.exists && swipeBookmark.isHittable }
         }
         XCTAssertTrue(swipeBookmark.isHittable)
