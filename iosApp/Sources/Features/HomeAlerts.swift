@@ -21,6 +21,8 @@ struct HomeAlertPanel: View {
     @State private var swipes: [String: CGFloat] = [:]
     @State private var width: CGFloat = 0
     @State private var contentHeight: CGFloat = 0
+    @State private var firstCardHeight: CGFloat = 0
+    @State private var stackControlHeight: CGFloat = 0
     @State private var atTop = true
 
     private static let depth: CGFloat = 6
@@ -29,10 +31,11 @@ struct HomeAlertPanel: View {
     private static let gap: CGFloat = 8
     private var hasStackControl: Bool { alerts.count > 1 }
     private var collapsed: Bool { stacked && hasStackControl }
+    private var listHeightLimit: CGFloat { max(maxListHeight, firstCardHeight) }
     /// A list taller than its cap scrolls; then only a downward drag at its top belongs to the stack.
-    private var scrollable: Bool { !collapsed && contentHeight > maxListHeight }
+    private var scrollable: Bool { !collapsed && contentHeight > listHeightLimit }
     private var shownExpansion: CGFloat { dragExpansion ?? expansion }
-    private var controlInset: CGFloat { hasStackControl ? (typeSize.isAccessibilitySize ? 30 : 18) : 0 }
+    private var controlInset: CGFloat { hasStackControl ? (typeSize.isAccessibilitySize ? stackControlHeight : 18) : 0 }
     private func motion(_ animation: Animation) -> Animation? { reduceMotion ? nil : animation }
 
     var body: some View {
@@ -50,11 +53,12 @@ struct HomeAlertPanel: View {
                 atTop = top
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: collapsed ? contentHeight : min(contentHeight, maxListHeight))
+            .frame(height: collapsed ? contentHeight : min(contentHeight, listHeightLimit))
             .padding(.bottom, controlInset)
             .simultaneousGesture(verticalDrag)
             if hasStackControl {
                 stackControl
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stackControlHeight = $0 }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -85,6 +89,9 @@ struct HomeAlertPanel: View {
             contentOpacity: isTop ? 1 : shownExpansion
         ) {
             if isTop && collapsed { stacked = false } else { onOpen(alert) }
+        }
+        .onGeometryChange(for: CGFloat?.self) { isTop ? $0.size.height : nil } action: {
+            if let height = $0 { firstCardHeight = height }
         }
         .disabled(back || dragExpansion != nil)
         .offset(x: swipe)

@@ -9,7 +9,7 @@ final class HomeAlertsUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(session: String = "demo") {
+    private func launch(session: String = "demo", contentSize: String? = nil) {
         let appearance = ProcessInfo.processInfo.environment["APPEARANCE"] ?? "light"
         app.launchArguments = [
             "-disableTips",
@@ -18,6 +18,9 @@ final class HomeAlertsUITests: XCTestCase {
             "-dataMode", "demo", "-demoClock", "2026-11-18T10:35", "-lockAuth", "succeed",
             "-platform.liveActivity", "NO",
         ]
+        if let contentSize {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", contentSize]
+        }
         // Xcode can pre-launch the app with only the scheme's arguments (see PocketShellUITests).
         app.terminate()
         app.launch()
@@ -84,6 +87,25 @@ final class HomeAlertsUITests: XCTestCase {
         // iPad shows the tabs in a top bar, not a tab bar.
         let grades = app.tabBars.firstMatch.exists ? app.tabBars.buttons["成績"] : app.buttons["成績"].firstMatch
         XCTAssertTrue(grades.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    }
+
+    func testExpandedListShowsTheWholeFirstAlertAtMaximumTextSize() {
+        XCUIDevice.shared.orientation = .portrait
+        launch(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
+        XCTAssertTrue(control.waitForExistence(timeout: 10))
+        let first = cards.firstMatch
+        let firstCardHeight = first.frame.height
+        XCTAssertGreaterThan(firstCardHeight, 44)
+        control.tap()
+        XCTAssertTrue(control.wait(for: \.label, toEqual: "顯示較少", timeout: 3))
+        let list = panel.scrollViews.firstMatch
+        XCTAssertTrue(list.exists)
+        XCTAssertGreaterThanOrEqual(list.frame.height + 1, firstCardHeight)
+        XCTAssertTrue(list.frame.insetBy(dx: -1, dy: -1).contains(first.frame))
+        XCTAssertLessThanOrEqual(first.frame.maxY, control.frame.minY + 1)
+        if let dir = ProcessInfo.processInfo.environment["SHOT_DIR"] {
+            try? app.windows.firstMatch.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir + "/expanded.png"))
+        }
     }
 
     func testBellRestoresAHiddenBackCard() throws {
