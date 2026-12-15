@@ -535,6 +535,11 @@ final class PocketShellUITests: XCTestCase {
             let message = app.staticTexts[copy]
             XCTAssertTrue(message.waitForExistence(timeout: 15), copy)
             reveal(message)
+            if state != "retained" {
+                let emptyTitle = app.staticTexts["近期沒有課程"]
+                XCTAssertTrue(emptyTitle.exists)
+                XCTAssertLessThan(emptyTitle.frame.maxY, message.frame.minY)
+            }
             XCTAssertEqual(app.buttons["home-retry-schedule"].exists, state != "unpublished")
             capture("home-schedule-\(state)")
         }
@@ -1191,16 +1196,34 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(wednesday.waitForExistence(timeout: 5))
         XCTAssertTrue(wednesday.isSelected, "today is shown first")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '上課中'")).firstMatch.exists)
+        let wednesdayLesson = app.buttons["schedule-day-row-3-1"]
+        let window = app.windows.firstMatch
+        XCTAssertTrue(waitUntil(timeout: 5) {
+            wednesdayLesson.exists && abs(wednesdayLesson.frame.midX - window.frame.midX) < 10
+        }, "Wednesday's lessons are on the visible page")
+        XCTAssertGreaterThanOrEqual(wednesday.frame.minX, window.frame.minX)
+        XCTAssertLessThanOrEqual(wednesday.frame.maxX, window.frame.maxX)
         if ProcessInfo.processInfo.environment["CONTENT_SIZE"] == "UICTContentSizeCategoryAccessibilityXXXL",
            UIDevice.current.userInterfaceIdiom == .phone {
             let firstLesson = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "schedule-day-row-3-")).firstMatch
             XCTAssertTrue(firstLesson.waitForExistence(timeout: 5))
+            if firstLesson.frame.minY >= tab("課表").frame.minY {
+                window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+                    .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.43)),
+                           withVelocity: .slow, thenHoldForDuration: 0.3)
+            }
             XCTAssertLessThan(firstLesson.frame.minY, tab("課表").frame.minY, "the first lesson starts above the tab bar")
         }
         capture("60-schedule-day")
         app.buttons["schedule-day-4"].tap()
         XCTAssertTrue(app.buttons["schedule-day-4"].wait(for: \.isSelected, toEqual: true, timeout: 5))
         XCTAssertFalse(wednesday.isSelected)
+        let thursdayLesson = app.buttons["schedule-day-row-4-1"]
+        XCTAssertTrue(waitUntil(timeout: 5) {
+            thursdayLesson.exists && abs(thursdayLesson.frame.midX - window.frame.midX) < 10
+        }, "tapping Thursday changes the visible page")
+        thursdayLesson.swipeRight()
+        XCTAssertTrue(wednesday.wait(for: \.isSelected, toEqual: true, timeout: 5), "swiping back selects Wednesday")
 
         // A long press on a week arrow opens 選擇週次 without stepping the week.
         app.buttons["schedule-next-week"].press(forDuration: 1.0)

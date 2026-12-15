@@ -575,21 +575,33 @@ struct ScheduleView: View {
                                         if let offset { weekOffset = offset }
                                         showsWeekPicker = false
                                     } label: {
-                                        HStack(spacing: 12) {
+                                        let layout = typeSize.isAccessibilitySize
+                                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                            : AnyLayout(HStackLayout(spacing: 12))
+                                        layout {
                                             VStack(alignment: .leading, spacing: 2) {
                                                 Text(week.title).font(.body.weight(.semibold))
                                                 Text(week.detail).font(.subheadline).monospacedDigit()
                                                     .foregroundStyle(PocketColor.onSurfaceVariant)
                                             }
-                                            Spacer(minLength: 8)
-                                            if offset == 0 {
-                                                Text("本週").font(.caption.weight(.semibold)).foregroundStyle(PocketColor.primary)
+                                            .lineLimit(typeSize.isAccessibilitySize ? 1 : nil)
+                                            .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.85 : 1)
+                                            if !typeSize.isAccessibilitySize {
+                                                Spacer(minLength: 8)
                                             }
-                                            if offset == weekOffset {
-                                                Image(systemName: "checkmark").foregroundStyle(PocketColor.primary)
-                                                    .accessibilityHidden(true)
+                                            if offset == 0 || offset == weekOffset {
+                                                HStack(spacing: 12) {
+                                                    if offset == 0 {
+                                                        Text("本週").font(.caption.weight(.semibold)).foregroundStyle(PocketColor.primary)
+                                                    }
+                                                    if offset == weekOffset {
+                                                        Image(systemName: "checkmark").foregroundStyle(PocketColor.primary)
+                                                            .accessibilityHidden(true)
+                                                    }
+                                                }
                                             }
                                         }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
                                         .padding(.vertical, 12)
                                         .padding(.horizontal, 16)
                                         .contentShape(.rect)

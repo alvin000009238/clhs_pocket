@@ -6,6 +6,8 @@ import SwiftUI
 struct ScheduleDayView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pagePosition = ScrollPosition(idType: Int32.self)
+    @State private var chipPosition = ScrollPosition(idType: Int32.self)
     let schedule: PocketSchedule
     let clock: PocketClock
     @Binding var selectedDay: Int32?
@@ -37,7 +39,20 @@ struct ScheduleDayView: View {
             }
             .scrollTargetBehavior(.paging)
             .scrollIndicators(.hidden)
-            .scrollPosition(id: Binding(get: { shownDay }, set: { if let day = $0 { selectedDay = day } }))
+            .scrollPosition($pagePosition, anchor: .center)
+            .onChange(of: shownDay, initial: true) { alignPage() }
+            .onChange(of: schedule.days) { alignPage() }
+            .onScrollPhaseChange { previous, phase, context in
+                guard phase == .idle, previous == .interacting || previous == .decelerating else { return }
+                let geometry = context.geometry
+                let pageWidth = geometry.containerSize.width
+                guard pageWidth > 0 else { return }
+                let page = Int(((geometry.contentOffset.x + geometry.contentInsets.leading) / pageWidth).rounded())
+                guard schedule.days.indices.contains(page) else { return }
+                let day = schedule.days[page].dayOfWeek
+                guard day != shownDay else { return }
+                selectedDay = day
+            }
             .accessibilityIdentifier("schedule-day-pages")
         }
         .frame(maxWidth: sizeClass == .regular ? 760 : .infinity)
@@ -52,9 +67,20 @@ struct ScheduleDayView: View {
                 chipRow(cellsByDay)
                     .scrollTargetLayout()
             }
-            .scrollPosition(id: Binding(get: { shownDay }, set: { _ in }))
+            .scrollPosition($chipPosition, anchor: .center)
+            .onChange(of: shownDay, initial: true) { _, day in
+                if let day {
+                    withAnimation(reduceMotion ? nil : .snappy) { chipPosition.scrollTo(id: day, anchor: .center) }
+                }
+            }
             .defaultScrollAnchor(.center, for: .alignment)
             .scrollIndicators(.hidden)
+        }
+    }
+
+    private func alignPage() {
+        if let shownDay, pagePosition.viewID(type: Int32.self) != shownDay {
+            pagePosition.scrollTo(id: shownDay, anchor: .center)
         }
     }
 
