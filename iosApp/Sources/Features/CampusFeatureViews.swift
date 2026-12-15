@@ -52,47 +52,62 @@ private let fetchedTimeFormat: DateFormatter = {
 
 // MARK: - Announcements
 
+extension EnvironmentValues {
+    @Entry var announcementContentWidth: CGFloat = 0
+}
+
+struct AnnouncementPresentation {
+    var selection: String?
+
+    static func usesSplit(contentWidth: CGFloat, isRegular: Bool, isAccessibility: Bool) -> Bool {
+        isRegular && contentWidth >= 780 && !isAccessibility
+    }
+
+    func compactDetail(showsSplit: Bool, isDirectLink: Bool) -> String? {
+        showsSplit || isDirectLink ? nil : selection
+    }
+
+    mutating func dismissCompactDetail(showsSplit: Bool) {
+        if !showsSplit { selection = nil }
+    }
+}
+
 struct AdaptiveAnnouncementView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var dynamicType
-    @State private var width: CGFloat = 0
-    @State private var selection: String?
-    @State private var compactPushID: String?
+    @Environment(\.announcementContentWidth) private var contentWidth
+    @State private var presentation: AnnouncementPresentation
     @State private var browsing = AnnouncementBrowseState()
     private let initialSelection: String?
     private let source: AnnouncementZoomSource?
 
     private var showsSplit: Bool {
-        announcementUsesSplit(width: width, sizeClass: sizeClass, dynamicType: dynamicType)
+        AnnouncementPresentation.usesSplit(
+            contentWidth: contentWidth, isRegular: sizeClass == .regular, isAccessibility: dynamicType.isAccessibilitySize
+        )
     }
 
     init(initialSelection: String? = nil, source: AnnouncementZoomSource? = nil) {
         self.initialSelection = initialSelection
         self.source = source
-        _selection = State(initialValue: initialSelection)
+        _presentation = State(initialValue: AnnouncementPresentation(selection: initialSelection))
     }
 
     var body: some View {
-        Group {
+        ZStack {
             if showsSplit {
-                AnnouncementSplitView(selection: $selection, browsing: browsing)
+                AnnouncementSplitView(selection: $presentation.selection, browsing: browsing)
                     .toolbar(.hidden, for: .navigationBar)
             } else if let initialSelection {
-                let id = selection ?? initialSelection
+                let id = presentation.selection ?? initialSelection
                 AnnouncementDetailView(id: id)
                     .id(id)
                     .modifier(AnnouncementZoom(destination: id, source: id == initialSelection ? source : nil))
             } else {
-                AnnouncementListView(selection: Binding {
-                    selection
-                } set: {
-                    selection = $0
-                    compactPushID = $0
-                }, startsFeed: false, browsing: browsing)
+                AnnouncementListView(selection: $presentation.selection, startsFeed: false, browsing: browsing)
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task(id: initialSelection == nil || showsSplit || browsing.feed != nil) {
             guard initialSelection == nil || showsSplit || browsing.feed != nil else { return }
             let feed = browsing.feed ?? model.makeAnnouncementListFeed()
@@ -100,45 +115,17 @@ struct AdaptiveAnnouncementView: View {
             await feed.start()
         }
         .navigationDestination(item: compactPresentation) { id in
-            CompactAnnouncementDetail(id: id) {
-                compactPushID = nil
-            }
-        }
-        .onChange(of: showsSplit) {
-            guard initialSelection == nil else { return }
-            compactPushID = showsSplit ? nil : selection
+            AnnouncementDetailView(id: id)
+                .modifier(AnnouncementZoom(destination: id, source: .feed))
         }
     }
 
     private var compactPresentation: Binding<String?> {
         Binding {
-            compactPushID
+            presentation.compactDetail(showsSplit: showsSplit, isDirectLink: initialSelection != nil)
         } set: { id in
-            guard compactPushID != id else { return }
-            compactPushID = id
-            selection = id
+            if id == nil { presentation.dismissCompactDetail(showsSplit: showsSplit) }
         }
-    }
-}
-
-private func announcementUsesSplit(width: CGFloat, sizeClass: UserInterfaceSizeClass?, dynamicType: DynamicTypeSize) -> Bool {
-    sizeClass == .regular && width >= 820 && !dynamicType.isAccessibilitySize
-}
-
-private struct CompactAnnouncementDetail: View {
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.dynamicTypeSize) private var dynamicType
-    let id: String
-    let onExpand: () -> Void
-
-    var body: some View {
-        AnnouncementDetailView(id: id)
-            .modifier(AnnouncementZoom(destination: id, source: .feed))
-            .onGeometryChange(for: Bool.self) {
-                announcementUsesSplit(width: $0.size.width, sizeClass: sizeClass, dynamicType: dynamicType)
-            } action: { showsSplit in
-                if showsSplit { onExpand() }
-            }
     }
 }
 

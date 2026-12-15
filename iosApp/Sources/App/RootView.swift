@@ -86,6 +86,7 @@ struct RootView: View {
 struct PocketShell: View {
     @Environment(AppModel.self) private var model
     @Namespace private var announcementZoom
+    @State private var announcementContentWidths: [PocketTab: CGFloat] = [:]
 
     var body: some View {
         @Bindable var model = model
@@ -109,6 +110,10 @@ struct PocketShell: View {
                                 }
                             }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                        announcementContentWidths[tab] = width
+                    }
+                    .environment(\.announcementContentWidth, announcementContentWidths[tab, default: 0])
                 }
             }
         }
