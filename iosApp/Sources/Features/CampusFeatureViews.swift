@@ -100,7 +100,7 @@ struct AdaptiveAnnouncementView: View {
         }
     }
 
-    private static func fitsSplit(_ width: CGFloat) -> Bool { width >= 800 }
+    nonisolated private static func fitsSplit(_ width: CGFloat) -> Bool { width >= 800 }
 
     private var compactPresentation: Binding<String?> {
         Binding {
