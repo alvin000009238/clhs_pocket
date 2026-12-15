@@ -160,15 +160,12 @@ final class PocketShellUITests: XCTestCase {
     }
 
     func testHomeClockDocksWhileScrolling() {
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            XCUIDevice.shared.orientation = .landscapeLeft
-        }
+        let orientation: UIDeviceOrientation = UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft : .portrait
         defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = orientation
         launch(onboarded: true, session: "demo")
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            let window = app.windows.firstMatch
-            XCTAssertTrue(waitUntil { window.frame.width > window.frame.height })
-        }
+        let window = app.windows.firstMatch
+        XCTAssertTrue(waitUntil { (window.frame.width > window.frame.height) == (orientation == .landscapeLeft) })
         let compactClock = app.staticTexts["home-compact-clock"]
         let home = app.scrollViews.firstMatch
         XCTAssertTrue(app.buttons["home-edit"].waitForExistence(timeout: 10))
@@ -180,6 +177,7 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertFalse(compactClock.exists)
         home.swipeUp()
         XCTAssertTrue(compactClock.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(compactClock.frame.width, 42, "The docked clock must have room for all four digits.")
         home.swipeDown(velocity: .fast)
         XCTAssertTrue(waitUntil { !compactClock.exists })
     }

@@ -438,16 +438,19 @@ struct HomeView: View {
 
     @ViewBuilder
     private var leadingTitle: some View {
-        if dateHeaderVisible {
-            if !isEditingInPlace { PocketBrandMark() }
-        } else {
-            compactClock
+        if !dateHeaderVisible || !isEditingInPlace {
+            ZStack(alignment: .leading) {
+                PocketBrandMark()
+                    .opacity(dateHeaderVisible ? 1 : 0)
+                    .accessibilityHidden(!dateHeaderVisible)
+                if !dateHeaderVisible { compactClock }
+            }
         }
     }
 
     private var compactClock: some View {
         HomeTime(clock: model.clock, font: .system(size: 17, weight: .semibold))
-            .lineLimit(1)
+            .fixedSize()
             .accessibilityIdentifier("home-compact-clock")
     }
 
