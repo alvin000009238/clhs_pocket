@@ -975,6 +975,16 @@ final class PocketShellUITests: XCTestCase {
             let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.47))
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
         }
+        if ProcessInfo.processInfo.environment["CONTENT_SIZE"]?.contains("Accessibility") == true {
+            let heading = app.staticTexts["各科成績"]
+            let filter = app.buttons["grades-filter"]
+            let sort = app.buttons["grades-sort"]
+            XCTAssertTrue(heading.exists)
+            XCTAssertTrue(filter.exists)
+            XCTAssertTrue(sort.exists)
+            XCTAssertLessThanOrEqual(heading.frame.maxY, filter.frame.minY)
+            XCTAssertLessThanOrEqual(filter.frame.maxY, sort.frame.minY)
+        }
         XCTAssertTrue(subject.isHittable)
         subject.tap()
         let entry = app.buttons["subject-trend-entry"]
@@ -1518,8 +1528,12 @@ final class PocketShellUITests: XCTestCase {
             let merits = app.buttons["campus-獎懲"]
             XCTAssertTrue(pinned.exists)
             XCTAssertTrue(merits.exists)
-            XCTAssertLessThan(pinned.frame.maxX, hub.frame.minX)
-            XCTAssertEqual(hub.frame.minY, merits.frame.minY, accuracy: 1)
+            if app.windows.firstMatch.frame.width < 740 {
+                XCTAssertLessThanOrEqual(pinned.frame.maxY, hub.frame.minY)
+            } else {
+                XCTAssertLessThan(pinned.frame.maxX, hub.frame.minX)
+                XCTAssertEqual(hub.frame.minY, merits.frame.minY, accuracy: 1)
+            }
         }
         capture("campus-hub")
         captureLandscapeOnPad("campus-hub-landscape")

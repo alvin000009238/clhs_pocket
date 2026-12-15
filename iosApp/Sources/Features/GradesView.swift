@@ -320,7 +320,10 @@ struct GradesView: View {
         let visible = sort.apply(items.filter(filter.includes))
         let flunks = items.filter(\.isFailing).count
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
+            let headerLayout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            headerLayout {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("各科成績")
                         .font(PocketFont.cardTitle)
@@ -333,7 +336,7 @@ struct GradesView: View {
                             .foregroundStyle(PocketColor.onSurfaceVariant)
                     }
                 }
-                Spacer(minLength: 8)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                 Menu {
                     Picker("篩選", selection: $filter) {
                         ForEach(GradeSubjectFilter.allCases) { option in
