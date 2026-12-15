@@ -702,7 +702,8 @@ struct CalendarItemRows: View {
                     }
                 }
                 .foregroundStyle(accent(item.source))
-                .frame(width: 18, height: 24)
+                .fixedSize()
+                .frame(minWidth: 18, minHeight: 24, alignment: .top)
                 .accessibilityHidden(true)
             } else if usesTimeColumn {
                 VStack(alignment: .leading, spacing: 2) {

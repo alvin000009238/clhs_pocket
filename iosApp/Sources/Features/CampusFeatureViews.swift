@@ -53,6 +53,7 @@ private let fetchedTimeFormat: DateFormatter = {
 // MARK: - Announcements
 
 struct AdaptiveAnnouncementView: View {
+    @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var dynamicType
     @State private var width: CGFloat = 0
@@ -88,10 +89,16 @@ struct AdaptiveAnnouncementView: View {
                 } set: {
                     selection = $0
                     compactPushID = $0
-                }, browsing: browsing)
+                }, startsFeed: false, browsing: browsing)
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .task(id: initialSelection == nil || showsSplit || browsing.feed != nil) {
+            guard initialSelection == nil || showsSplit || browsing.feed != nil else { return }
+            let feed = browsing.feed ?? model.makeAnnouncementListFeed()
+            browsing.feed = feed
+            await feed.start()
+        }
         .navigationDestination(item: compactPresentation) { id in
             CompactAnnouncementDetail(id: id) {
                 compactPushID = nil
@@ -142,7 +149,7 @@ private struct AnnouncementSplitView: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: .constant(.all)) {
-            AnnouncementListView(selection: $selection, onBack: { dismiss() }, browsing: browsing)
+            AnnouncementListView(selection: $selection, onBack: { dismiss() }, startsFeed: false, browsing: browsing)
                 .background(PocketColor.background)
                 .navigationSplitViewColumnWidth(min: 300, ideal: 350, max: 420)
                 .toolbar(removing: .sidebarToggle)
@@ -170,6 +177,15 @@ final class AnnouncementBrowseState {
     var filter: PocketAnnouncementFilter = .all
 }
 
+private extension AppModel {
+    func makeAnnouncementListFeed() -> AnnouncementFeed {
+        AnnouncementFeed(loader: makeAnnouncementLoader(), unreadIds: { [self] in
+            await syncUnread()
+            return unreadAnnouncementIds
+        })
+    }
+}
+
 struct AnnouncementListView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
@@ -180,6 +196,7 @@ struct AnnouncementListView: View {
     var selection: Binding<String?>? = nil
     /// Set in the iPad split view, whose trailing sidebar items sit under the floating tab bar.
     var onBack: (() -> Void)? = nil
+    var startsFeed = true
     @State var browsing = AnnouncementBrowseState()
     @State private var showingFilters = false
     @State private var scrollRequest = 0
@@ -202,10 +219,7 @@ struct AnnouncementListView: View {
 
     var body: some View {
         @Bindable var browsing = browsing
-        let feed = browsing.feed ?? AnnouncementFeed(loader: model.makeAnnouncementLoader(), unreadIds: { [model] in
-            await model.syncUnread()
-            return model.unreadAnnouncementIds
-        })
+        let feed = browsing.feed ?? model.makeAnnouncementListFeed()
         let firstPage = PocketCampusStore.shared.announcements(
             clock: model.clock, category: "全部", query: "", filter: .all,
             unreadIds: model.unreadAnnouncementIds, bookmarkedIds: model.bookmarkedAnnouncementIds
@@ -355,6 +369,7 @@ struct AnnouncementListView: View {
             AnnouncementFilterSheet(feed: feed)
         }
         .task {
+            guard startsFeed else { return }
             if browsing.feed == nil { browsing.feed = feed }
             await feed.start()
         }
@@ -966,6 +981,7 @@ struct CampusSearchView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(\.verticalSizeClass) private var heightClass
     @FocusState private var searchFocused: Bool
     @State private var query = ""
     @State private var didFocus = false
@@ -986,6 +1002,7 @@ struct CampusSearchView: View {
 
     private static let quickTerms = ["期中考", "期末考", "校慶", "補考"]
     private var trimmed: String { PocketAnnouncementFeed.shared.normalizedQuery(query: query) }
+    private var automaticallyShowsKeyboard: Bool { heightClass != .compact && !dynamicType.isAccessibilitySize }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -1040,7 +1057,7 @@ struct CampusSearchView: View {
         .sensoryFeedback(.selection, trigger: source)
         .task {
             if !didFocus {
-                searchFocused = true
+                searchFocused = automaticallyShowsKeyboard
                 didFocus = true
             }
         }
@@ -1085,7 +1102,7 @@ struct CampusSearchView: View {
             if !query.isEmpty {
                 Button("清除搜尋", systemImage: "xmark.circle.fill") {
                     query = ""
-                    searchFocused = true
+                    if automaticallyShowsKeyboard { searchFocused = true }
                 }
                 .labelStyle(.iconOnly)
                 .frame(minWidth: 44, minHeight: 44)

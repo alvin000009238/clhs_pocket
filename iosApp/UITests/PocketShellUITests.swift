@@ -1483,7 +1483,9 @@ final class PocketShellUITests: XCTestCase {
 
     func testCampusAdaptiveAnnouncementAndCalendar() {
         XCUIDevice.shared.orientation = .portrait
-        launch(onboarded: true, session: "demo", extra: ["-demoPersonalEvents", "YES", "-demoSchoolSystemCard", "YES"])
+        launch(onboarded: true, session: "demo", extra: [
+            "-demoPersonalEvents", "YES", "-demoSchoolSystemCard", "YES", "-demoAnnouncementDelayMs", "750",
+        ])
         tab("校園").tap()
         let hub = app.buttons["campus-公告"]
         XCTAssertTrue(hub.waitForExistence(timeout: 10))
@@ -1511,7 +1513,7 @@ final class PocketShellUITests: XCTestCase {
         let filter = announcementFilter()
         XCTAssertTrue(filter.waitForExistence(timeout: 10))
         let first = announcementRow("announcement-45055")
-        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        XCTAssertTrue(first.waitForExistence(timeout: 10), "The initial load survives switching from the provisional list to the split view")
         capture("announcements-list")
         XCTAssertTrue(filter.isHittable)
         XCTAssertTrue(app.searchFields.firstMatch.isHittable)
@@ -1784,6 +1786,23 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["清除搜尋"].tap()
         XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
         XCTAssertFalse(sources.exists)
+    }
+
+    func testCampusSearchShortScreenLeavesQuickSearchVisible() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else {
+            throw XCTSkip("Phone landscape exercises the compact-height search layout.")
+        }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        launch(onboarded: true, session: "demo")
+        tab("校園").tap()
+        app.buttons["campus-search"].tap()
+        let suggestion = app.buttons["quick-期中考"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+        XCTAssertTrue(suggestion.isHittable)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        app.textFields["campus-search-field"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
     }
 
     func testCalendarMonthPagingSelectsFirstOfMonthAndThenToday() {
