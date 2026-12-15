@@ -702,7 +702,8 @@ struct CalendarItemRows: View {
                     }
                 }
                 .foregroundStyle(accent(item.source))
-                .frame(width: 18, height: 24)
+                .fixedSize()
+                .frame(minWidth: 18, minHeight: 24, alignment: .top)
                 .accessibilityHidden(true)
             } else if usesTimeColumn {
                 VStack(alignment: .leading, spacing: 2) {
@@ -870,6 +871,7 @@ struct PersonalEventEditor: View {
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicType
     let request: Request
     var onSaved: ((PersonalCalendarEvent) -> Void)? = nil
     @State private var draft = Draft()
@@ -902,10 +904,10 @@ struct PersonalEventEditor: View {
                 Section {
                     Toggle("全天", isOn: $draft.allDay)
                         .accessibilityIdentifier("editor-all-day")
-                    DatePicker("開始", selection: Binding(get: { draft.start }, set: { draft.moveStart(to: $0) }), displayedComponents: draft.allDay ? .date : [.date, .hourAndMinute])
-                        .accessibilityIdentifier("editor-start")
-                    DatePicker("結束", selection: $draft.end, displayedComponents: draft.allDay ? .date : [.date, .hourAndMinute])
-                        .accessibilityIdentifier("editor-end")
+                    dateField("開始", timeTitle: "開始時間",
+                              selection: Binding(get: { draft.start }, set: { draft.moveStart(to: $0) }),
+                              identifier: "editor-start")
+                    dateField("結束", timeTitle: "結束時間", selection: $draft.end, identifier: "editor-end")
                 } header: {
                     Text("日期與時間")
                 } footer: {
@@ -984,6 +986,31 @@ struct PersonalEventEditor: View {
                 Text(failure ?? "")
             }
             .onAppear(perform: load)
+        }
+    }
+
+    @ViewBuilder
+    private func dateField(_ title: LocalizedStringKey, timeTitle: LocalizedStringKey,
+                           selection: Binding<Date>, identifier: String) -> some View {
+        if dynamicType.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true)
+                DatePicker(title, selection: selection, displayedComponents: .date)
+                    .labelsHidden()
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                    .accessibilityIdentifier(identifier)
+                if !draft.allDay {
+                    DatePicker(timeTitle, selection: selection, displayedComponents: .hourAndMinute)
+                        .labelsHidden()
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                        .accessibilityIdentifier("\(identifier)-time")
+                }
+            }
+        } else {
+            DatePicker(title, selection: selection, displayedComponents: draft.allDay ? .date : [.date, .hourAndMinute])
+                .accessibilityIdentifier(identifier)
         }
     }
 

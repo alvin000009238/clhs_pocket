@@ -53,6 +53,7 @@ enum PocketTab: String, CaseIterable, Hashable {
 enum PocketRoute: Hashable {
     case announcements
     case announcement(String, source: AnnouncementZoomSource? = nil)
+    case compactAnnouncement(String)
     case calendar
     case attendance
     case merits
@@ -169,7 +170,18 @@ final class AppModel {
     var selectedTab: PocketTab
     private(set) var homeReselection = 0
     private(set) var didFinishStartup = false
-    var paths: [PocketTab: [PocketRoute]] = [:]
+    var paths: [PocketTab: [PocketRoute]] = [:] {
+        didSet {
+            for tab in Array(announcementNavigationByTab.keys) {
+                let oldPath = oldValue[tab, default: []]
+                let newPath = paths[tab, default: []]
+                if oldPath != newPath {
+                    announcementNavigationByTab[tab]?.pathChanged(from: oldPath, to: newPath)
+                }
+            }
+        }
+    }
+    private var announcementNavigationByTab: [PocketTab: AnnouncementNavigation] = [:]
     private(set) var gradesRootReselection = 0
     private(set) var scheduleReselection = 0
     var showingPersonal = false
@@ -820,6 +832,24 @@ final class AppModel {
             get: { self.paths[tab] ?? [] },
             set: { self.paths[tab] = $0 }
         )
+    }
+
+    func announcementNavigation(for tab: PocketTab) -> AnnouncementNavigation {
+        announcementNavigationByTab[tab, default: AnnouncementNavigation()]
+    }
+
+    func selectAnnouncement(_ id: String?, in tab: PocketTab) {
+        let path = paths[tab, default: []]
+        guard path.last == .announcements else { return }
+        let nextPath = announcementNavigationByTab[tab, default: AnnouncementNavigation()].select(id, in: path)
+        if nextPath != path { paths[tab] = nextPath }
+    }
+
+    func resizeAnnouncements(showsSplit: Bool, visibleRoute: PocketRoute, in tab: PocketTab) {
+        let path = paths[tab, default: []]
+        guard path.last == visibleRoute else { return }
+        let nextPath = announcementNavigationByTab[tab, default: AnnouncementNavigation()].resize(showsSplit: showsSplit, in: path)
+        if nextPath != path { paths[tab] = nextPath }
     }
 
     /// Selecting the active tab again returns its own stack to the root.

@@ -2,6 +2,48 @@ import XCTest
 @testable import CLHSPocket
 @preconcurrency import PocketShared
 
+final class AnnouncementNavigationTests: XCTestCase {
+    func testSidebarResizeRetainsSelectionAcrossCompactAndSplitLayouts() {
+        var navigation = AnnouncementNavigation()
+        let list: [PocketRoute] = [.announcements]
+        let detail = list + [.compactAnnouncement("45055")]
+        XCTAssertEqual(navigation.resize(showsSplit: true, in: list), list)
+        var path = navigation.select("45055", in: list)
+        XCTAssertEqual(path, list)
+        for (showsSplit, expected) in [(false, detail), (true, list), (true, list), (false, detail), (true, list)] {
+            let previous = path
+            path = navigation.resize(showsSplit: showsSplit, in: path)
+            navigation.pathChanged(from: previous, to: path)
+            XCTAssertEqual(path, expected)
+            XCTAssertEqual(navigation.selection, "45055")
+        }
+    }
+
+    func testNativeBackClearsSelectionWithoutRemovingListRoute() {
+        var navigation = AnnouncementNavigation()
+        let list: [PocketRoute] = [.announcements]
+        let detail = navigation.select("45055", in: list)
+        XCTAssertEqual(detail, list + [.compactAnnouncement("45055")])
+        navigation.pathChanged(from: detail, to: list)
+        XCTAssertNil(navigation.selection)
+        XCTAssertEqual(navigation.resize(showsSplit: false, in: list), list)
+        XCTAssertEqual(navigation.resize(showsSplit: true, in: list), list)
+        navigation.pathChanged(from: list, to: [])
+        XCTAssertFalse(navigation.showsSplit)
+    }
+
+    func testPortraitMiniAndAccessibilityTextStayCompact() {
+        for (width, isRegular, isAccessibility, expected) in [
+            (744.0, true, false, false), (930, true, true, false), (800, false, false, false), (800, true, false, true),
+        ] {
+            XCTAssertEqual(
+                AnnouncementNavigation.usesSplit(contentWidth: width, isRegular: isRegular, isAccessibility: isAccessibility),
+                expected
+            )
+        }
+    }
+}
+
 /// The demo archive behind a switch that makes the next request fail, like a dropped connection.
 @MainActor
 private final class FlakyLoader: AnnouncementPageLoading {

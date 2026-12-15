@@ -226,7 +226,7 @@ struct AnnouncementDetailView: View {
                                     ForEach(Array(detail.attachments.enumerated()), id: \.offset) { index, file in
                                         if index > 0 { PocketRowDivider().padding(.leading, 60) }
                                         Button {
-                                            if let url = AnnouncementFeed.externalWebURL(file.url) {
+                                            if model.usesLiveData, let url = AnnouncementFeed.externalWebURL(file.url) {
                                                 openURL(url)
                                             } else {
                                                 attachmentNotice = true
@@ -242,7 +242,7 @@ struct AnnouncementDetailView: View {
                                                     }
                                                 }
                                                 Spacer(minLength: 0)
-                                                Image(systemName: "arrow.up.right.square")
+                                                Image(systemName: model.usesLiveData ? "arrow.up.right.square" : "info.circle")
                                                     .foregroundStyle(PocketColor.primary)
                                                     .accessibilityHidden(true)
                                             }
@@ -253,7 +253,7 @@ struct AnnouncementDetailView: View {
                                         }
                                         .buttonStyle(.plain)
                                         .accessibilityElement(children: .combine)
-                                        .accessibilityHint("開啟附件")
+                                        .accessibilityHint(model.usesLiveData ? "開啟附件" : "查看示範附件說明")
                                         .accessibilityIdentifier("attachment-\(index)")
                                     }
                                 }
@@ -285,7 +285,7 @@ struct AnnouncementDetailView: View {
             Button("好") {}
         } message: {
             Text(model.usesLiveData ? "這個附件沒有有效的網址，請到學校網站查看這則公告。"
-                : "示範資料不含實際檔案；使用真實資料時會開啟學校網站上的附件。")
+                : "沒有實際檔案。")
         }
         .overlay(alignment: .bottom) {
             if let pinMessage {
