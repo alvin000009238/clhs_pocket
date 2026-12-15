@@ -472,6 +472,13 @@ final class PocketShellUITests: XCTestCase {
         for _ in 0..<3 where !app.buttons["dashboard-cancel"].isHittable { app.swipeDown() }
         XCTAssertTrue(app.buttons["dashboard-undo"].isEnabled)
         app.buttons["dashboard-cancel"].tap()
+        let prompt = app.alerts["要儲存首頁的變更嗎？"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        let keepEditing = prompt.buttons["繼續編輯"]
+        XCTAssertTrue(keepEditing.isHittable)
+        keepEditing.tap()
+        XCTAssertTrue(app.buttons["dashboard-undo"].isEnabled, "continuing must preserve the draft")
+        app.buttons["dashboard-cancel"].tap()
         let discard = app.buttons["dashboard-discard"].firstMatch
         XCTAssertTrue(discard.waitForExistence(timeout: 5))
         capture("28-dashboard-discard-dialog")
@@ -881,7 +888,15 @@ final class PocketShellUITests: XCTestCase {
         let signOut = app.buttons["sign-out"]
         XCTAssertTrue(signOut.waitForExistence(timeout: 5), "one tap should open the Personal sheet")
         signOut.tap()
-        app.buttons["sign-out-confirm"].firstMatch.tap()
+        let confirm = app.alerts.buttons["sign-out-confirm"].firstMatch
+        let cancel = app.alerts.buttons["sign-out-cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["示範帳號 DEMO-000"].exists, "cancelling must preserve the account")
+        signOut.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
         XCTAssertTrue(app.staticTexts["訪客模式"].waitForExistence(timeout: 5))
         let closePersonal = app.navigationBars["個人"].buttons["完成"]
         XCTAssertTrue(closePersonal.waitForExistence(timeout: 5))
@@ -2013,9 +2028,12 @@ final class PocketShellUITests: XCTestCase {
         open("settings-排程暫停時段")
         XCTAssertTrue(app.staticTexts["開始時間"].exists, "the pause window can be set while paused checks are disabled")
         XCTAssertTrue(app.staticTexts["結束時間"].exists)
+        let pauseMessage = app.staticTexts["pause-message"]
+        XCTAssertTrue(pauseMessage.label.hasPrefix("目前未暫停背景檢查"))
         capture("63a-settings-pause-off")
         toggle("pause-enabled")
         XCTAssertTrue(app.staticTexts["開始時間"].waitForExistence(timeout: 5))
+        XCTAssertTrue(pauseMessage.label.hasPrefix("每天"))
         capture("63-settings-pause")
         app.navigationBars.buttons.firstMatch.tap()
 
@@ -2114,6 +2132,12 @@ final class PocketShellUITests: XCTestCase {
         reveal(delete)
         delete.tap()
         let confirm = app.buttons["data-delete-confirm"].firstMatch
+        let cancel = app.alerts.buttons["data-delete-cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["資料管理"].exists, "cancelling must leave Data Settings open")
+        delete.tap()
         guard confirm.waitForExistence(timeout: 5) else {
             captureDeleteAllFailure()
             return XCTFail("Delete-all confirmation did not appear")
@@ -2164,12 +2188,38 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["personal-button"].firstMatch.tap()
         capture("60-personal-axxxxl")
 
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let settings = app.scrollViews.containing(.button, identifier: "settings-App 鎖定").firstMatch
+            XCTAssertGreaterThan(settings.frame.height, app.windows.firstMatch.frame.height * 0.65,
+                                 "Personal settings should use most of the iPad window, not a short form sheet")
+            captureLandscapeOnPad("60-personal-axxxxl-landscape")
+        }
+
         let appLock = app.buttons["settings-App 鎖定"]
         reveal(appLock)
         XCTAssertTrue(appLock.label.contains("開啟 App 時需要驗證"))
         XCTAssertTrue(appLock.label.contains("已開啟"))
-        XCTAssertLessThan(appLock.frame.height, app.windows.firstMatch.frame.height / 2, "the status must not squeeze the copy into a narrow column")
         capture("65b-personal-lock-enabled-axxxxl")
+        XCTAssertLessThan(appLock.frame.height, app.windows.firstMatch.frame.height / 2, "the status must not squeeze the copy into a narrow column")
+    }
+
+    func testBackupActionsFitAtLargestAccessibilityTextSize() {
+        launch(onboarded: true, session: "guest", extra: [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
+        ])
+        let personal = app.buttons["personal-button"].firstMatch
+        XCTAssertTrue(personal.waitForExistence(timeout: 10))
+        personal.tap()
+        open("settings-資料管理")
+
+        let export = app.buttons["data-export"]
+        let restore = app.buttons["data-import"]
+        XCTAssertTrue(export.waitForExistence(timeout: 5))
+        XCTAssertTrue(restore.waitForExistence(timeout: 5))
+        XCTAssertEqual(export.label, "儲存備份")
+        XCTAssertEqual(restore.label, "從檔案還原")
+        XCTAssertEqual(restore.frame.height, export.frame.height, accuracy: 2,
+                       "the restore action should fit on one line like the save action")
     }
 
     func testGeneralSettingsUsageAndDeveloperOptions() {

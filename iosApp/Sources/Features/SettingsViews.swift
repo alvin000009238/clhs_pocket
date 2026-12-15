@@ -333,7 +333,9 @@ struct BackgroundPauseView: View {
                 let range = "\(SettingsFormat.time(model.pauseStart))–\(SettingsFormat.time(model.pauseEnd))"
                 let overnight = model.pauseEnd < model.pauseStart ? "（隔天）" : ""
                 Text(sameTimeRejected ? "開始與結束不能是同一時間，已保留原本的設定。"
-                    : "每天 \(range)\(overnight)，暫停已啟用的成績與學校公告背景檢查，到時段結束後恢復。")
+                    : model.pauseEnabled
+                        ? "每天 \(range)\(overnight)，暫停已啟用的成績與學校公告背景檢查，到時段結束後恢復。"
+                        : "目前未暫停背景檢查。開啟後將每天在 \(range)\(overnight) 暫停檢查。")
                     .foregroundStyle(sameTimeRejected ? PocketColor.negative : PocketColor.onSurfaceVariant)
                     .accessibilityIdentifier("pause-message")
             }
@@ -499,6 +501,7 @@ struct AppLockSettingsView: View {
 
 struct DataSettingsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var importing = false
     @State private var exporting = false
     @State private var exported: PocketSettingsFile?
@@ -519,6 +522,19 @@ struct DataSettingsView: View {
     private func show(_ error: PocketError) {
         message = error.message
         settingsDamaged = Self.requiresSettingsReset(error)
+    }
+
+    private func backupLabel(_ title: LocalizedStringKey, icon: String) -> some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                Text(title)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Label(title, systemImage: icon)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 36)
     }
 
     var body: some View {
@@ -542,16 +558,15 @@ struct DataSettingsView: View {
                             }
                         }
                     } label: {
-                        Label("儲存備份", systemImage: "square.and.arrow.up")
-                            .frame(maxWidth: .infinity, minHeight: 36)
+                        backupLabel("儲存備份", icon: "square.and.arrow.up")
+                            .foregroundStyle(PocketColor.onPrimary)
                     }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("data-export")
                     Button {
                         importing = true
                     } label: {
-                        Label("從檔案還原", systemImage: "square.and.arrow.down")
-                            .frame(maxWidth: .infinity, minHeight: 36)
+                        backupLabel("從檔案還原", icon: "square.and.arrow.down")
                     }
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("data-import")
@@ -632,7 +647,7 @@ struct DataSettingsView: View {
                 Button("刪除這台裝置上的資料", systemImage: "trash", role: .destructive) { confirmingDelete = true }
                     .disabled(busy)
                     .accessibilityIdentifier("data-delete")
-                .confirmationDialog("刪除這台裝置上的所有資料？", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                .alert("刪除這台裝置上的所有資料？", isPresented: $confirmingDelete) {
                     Button("刪除資料", role: .destructive) {
                         settingsDamaged = false
                         message = nil
@@ -640,6 +655,7 @@ struct DataSettingsView: View {
                     }
                     .accessibilityIdentifier("data-delete-confirm")
                     Button("取消", role: .cancel) {}
+                        .accessibilityIdentifier("data-delete-cancel")
                 } message: {
                     Text("這個動作無法復原。")
                 }
@@ -728,11 +744,35 @@ struct SettingsJSONEditorView: View {
     @FocusState private var editing: Bool
 
     var body: some View {
+        GeometryReader { viewport in
+            editorForm(height: min(420, max(112, viewport.size.height * 0.45)))
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("完成") { editing = false }
+            }
+        }
+        .onChange(of: message) { _, message in
+            if let message { AccessibilityNotification.Announcement(message).post() }
+        }
+        .task { await load() }
+        .sheet(item: $pendingImport) { pending in
+            ImportPreviewView(pending: pending) { includeSubjects, authority in
+                try await model.importSettings(pending.text, includeSubjects: includeSubjects, authority: authority)
+                await load()
+                message = "已套用設定。"
+            }
+        }
+    }
+
+    private func editorForm(height: CGFloat) -> some View {
         SettingsForm(title: "JSON 編輯") {
             Section {
                 TextEditor(text: $draft)
                     .font(.footnote.monospaced())
-                    .frame(minHeight: 240, maxHeight: 420)
+                    .frame(height: height)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .focused($editing)
@@ -756,24 +796,6 @@ struct SettingsJSONEditorView: View {
                     .accessibilityIdentifier("json-reset")
             }
             .disabled(working)
-        }
-        .scrollDismissesKeyboard(.interactively)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("完成") { editing = false }
-            }
-        }
-        .onChange(of: message) { _, message in
-            if let message { AccessibilityNotification.Announcement(message).post() }
-        }
-        .task { await load() }
-        .sheet(item: $pendingImport) { pending in
-            ImportPreviewView(pending: pending) { includeSubjects, authority in
-                try await model.importSettings(pending.text, includeSubjects: includeSubjects, authority: authority)
-                await load()
-                message = "已套用設定。"
-            }
         }
     }
 

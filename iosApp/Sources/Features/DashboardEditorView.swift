@@ -83,7 +83,7 @@ struct DashboardEditorView: View {
                     Button("完成") { close(save: true) }.accessibilityIdentifier("dashboard-done")
                 }
             }
-            .confirmationDialog("要儲存首頁的變更嗎？", isPresented: $confirmingCancel, titleVisibility: .visible) {
+            .alert("要儲存首頁的變更嗎？", isPresented: $confirmingCancel) {
                 Button("儲存") { close(save: true) }
                 Button("捨棄變更", role: .destructive) { close(save: false) }
                     .accessibilityIdentifier("dashboard-discard")
