@@ -98,7 +98,7 @@ struct PocketShell: View {
                             .pocketScrollEdge()
                             .background(PocketColor.background.ignoresSafeArea())
                             .navigationDestination(for: PocketRoute.self) { route in
-                                destination(for: route)
+                                destination(for: route, in: tab)
                                     .pocketScrollEdge()
                                     .background(PocketColor.background.ignoresSafeArea())
                             }
@@ -132,18 +132,18 @@ struct PocketShell: View {
     }
 
     @ViewBuilder
-    private func destination(for route: PocketRoute) -> some View {
+    private func destination(for route: PocketRoute, in tab: PocketTab) -> some View {
         switch route {
         case .announcements:
             if UIDevice.current.userInterfaceIdiom == .pad {
-                AdaptiveAnnouncementView()
+                AdaptiveAnnouncementView(tab: tab)
             } else {
                 AnnouncementListView()
             }
         case .calendar: CalendarListView()
         case .announcement(let id, let source):
             if UIDevice.current.userInterfaceIdiom == .pad {
-                AdaptiveAnnouncementView(initialSelection: id, source: source)
+                AdaptiveAnnouncementView(tab: tab, initialSelection: id, source: source)
             } else {
                 AnnouncementDetailView(id: id)
                     .modifier(AnnouncementZoom(destination: id, source: source))
@@ -151,7 +151,7 @@ struct PocketShell: View {
         case .compactAnnouncement(let id):
             AnnouncementDetailView(id: id)
                 .modifier(AnnouncementContentWidth { showsSplit in
-                    model.resizeAnnouncements(showsSplit: showsSplit, visibleRoute: route)
+                    model.resizeAnnouncements(showsSplit: showsSplit, visibleRoute: route, in: tab)
                 })
         case .attendance: StudentRecordsView(kind: .attendance)
         case .merits: StudentRecordsView(kind: .merits)

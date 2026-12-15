@@ -114,19 +114,21 @@ struct AdaptiveAnnouncementView: View {
     @State private var directSelection: String?
     @State private var directShowsSplit = false
     @State private var browsing = AnnouncementBrowseState()
+    private let tab: PocketTab
     private let initialSelection: String?
     private let source: AnnouncementZoomSource?
 
     private var showsSplit: Bool {
-        initialSelection == nil ? model.announcementNavigation.showsSplit : directShowsSplit
+        initialSelection == nil ? model.announcementNavigation(for: tab).showsSplit : directShowsSplit
     }
 
     private var selection: Binding<String?> {
         if initialSelection != nil { return $directSelection }
-        return Binding(get: { model.announcementNavigation.selection }, set: { model.selectAnnouncement($0) })
+        return Binding(get: { model.announcementNavigation(for: tab).selection }, set: { model.selectAnnouncement($0, in: tab) })
     }
 
-    init(initialSelection: String? = nil, source: AnnouncementZoomSource? = nil) {
+    init(tab: PocketTab, initialSelection: String? = nil, source: AnnouncementZoomSource? = nil) {
+        self.tab = tab
         self.initialSelection = initialSelection
         self.source = source
         _directSelection = State(initialValue: initialSelection)
@@ -148,7 +150,7 @@ struct AdaptiveAnnouncementView: View {
         }
         .modifier(AnnouncementContentWidth { showsSplit in
             if initialSelection == nil {
-                model.resizeAnnouncements(showsSplit: showsSplit, visibleRoute: .announcements)
+                model.resizeAnnouncements(showsSplit: showsSplit, visibleRoute: .announcements, in: tab)
             } else {
                 directShowsSplit = showsSplit
             }

@@ -172,14 +172,16 @@ final class AppModel {
     private(set) var didFinishStartup = false
     var paths: [PocketTab: [PocketRoute]] = [:] {
         didSet {
-            let oldPath = oldValue[.campus, default: []]
-            let newPath = paths[.campus, default: []]
-            if oldPath != newPath {
-                announcementNavigation.pathChanged(from: oldPath, to: newPath)
+            for tab in Array(announcementNavigationByTab.keys) {
+                let oldPath = oldValue[tab, default: []]
+                let newPath = paths[tab, default: []]
+                if oldPath != newPath {
+                    announcementNavigationByTab[tab]?.pathChanged(from: oldPath, to: newPath)
+                }
             }
         }
     }
-    private(set) var announcementNavigation = AnnouncementNavigation()
+    private var announcementNavigationByTab: [PocketTab: AnnouncementNavigation] = [:]
     private(set) var gradesRootReselection = 0
     private(set) var scheduleReselection = 0
     var showingPersonal = false
@@ -832,18 +834,22 @@ final class AppModel {
         )
     }
 
-    func selectAnnouncement(_ id: String?) {
-        let path = paths[.campus, default: []]
-        guard path.last == .announcements else { return }
-        let nextPath = announcementNavigation.select(id, in: path)
-        if nextPath != path { paths[.campus] = nextPath }
+    func announcementNavigation(for tab: PocketTab) -> AnnouncementNavigation {
+        announcementNavigationByTab[tab, default: AnnouncementNavigation()]
     }
 
-    func resizeAnnouncements(showsSplit: Bool, visibleRoute: PocketRoute) {
-        let path = paths[.campus, default: []]
+    func selectAnnouncement(_ id: String?, in tab: PocketTab) {
+        let path = paths[tab, default: []]
+        guard path.last == .announcements else { return }
+        let nextPath = announcementNavigationByTab[tab, default: AnnouncementNavigation()].select(id, in: path)
+        if nextPath != path { paths[tab] = nextPath }
+    }
+
+    func resizeAnnouncements(showsSplit: Bool, visibleRoute: PocketRoute, in tab: PocketTab) {
+        let path = paths[tab, default: []]
         guard path.last == visibleRoute else { return }
-        let nextPath = announcementNavigation.resize(showsSplit: showsSplit, in: path)
-        if nextPath != path { paths[.campus] = nextPath }
+        let nextPath = announcementNavigationByTab[tab, default: AnnouncementNavigation()].resize(showsSplit: showsSplit, in: path)
+        if nextPath != path { paths[tab] = nextPath }
     }
 
     /// Selecting the active tab again returns its own stack to the root.

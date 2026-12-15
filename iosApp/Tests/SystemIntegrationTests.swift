@@ -72,6 +72,25 @@ final class SystemIntegrationTests: XCTestCase {
         XCTAssertNil(model.takePersonalEventRequest(), "the editor opens once")
     }
 
+    func testAdaptiveAnnouncementsOpenAndResizeInTheirOwnTab() {
+        let model = AppModel(platformCoordinator: PocketPlatformCoordinator(), usesDemoData: true)
+        model.paths = [.home: [.announcements], .campus: [.announcements]]
+
+        model.selectAnnouncement("45055", in: .home)
+        XCTAssertEqual(model.paths[.home], [.announcements, .compactAnnouncement("45055")])
+        XCTAssertEqual(model.paths[.campus], [.announcements])
+
+        model.selectAnnouncement("45072", in: .campus)
+        model.resizeAnnouncements(showsSplit: true, visibleRoute: .compactAnnouncement("45055"), in: .home)
+        XCTAssertEqual(model.paths[.home], [.announcements])
+        XCTAssertEqual(model.announcementNavigation(for: .home).selection, "45055")
+        XCTAssertEqual(model.paths[.campus], [.announcements, .compactAnnouncement("45072")])
+
+        model.path(for: .campus).wrappedValue.removeLast()
+        XCTAssertNil(model.announcementNavigation(for: .campus).selection)
+        XCTAssertEqual(model.announcementNavigation(for: .home).selection, "45055")
+    }
+
     func testQuickActionsUseTheLinkRouter() {
         XCTAssertEqual(PocketQuickAction.allCases.map(\.link), [.schedule, .announcements, .calendar, .newPersonalEvent])
         let declared = (Bundle.main.object(forInfoDictionaryKey: "UIApplicationShortcutItems") as? [[String: Any]] ?? [])
