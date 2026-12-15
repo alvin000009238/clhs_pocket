@@ -940,10 +940,12 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertLessThanOrEqual(rawScore.frame.maxY, years.frame.minY, "學期範圍 must not share the metric row")
         XCTAssertLessThanOrEqual(rawScore.frame.maxY, subjects.frame.minY, "選擇科目 must not share the metric row")
         let windowWidth = app.windows.firstMatch.frame.width
+        let chartViewport = app.scrollViews["trend-chart-viewport"]
         if (700..<940).contains(windowWidth) {
-            let chartViewport = app.scrollViews["trend-chart-viewport"]
             XCTAssertTrue(chartViewport.exists)
             XCTAssertGreaterThan(chartViewport.frame.width, windowWidth * 0.8, "At iPad mini portrait widths, filters must not narrow the chart")
+        } else if app.windows.firstMatch.frame.height >= 820, chartViewport.exists, years.frame.minX >= chartViewport.frame.maxX {
+            XCTAssertGreaterThan(chartViewport.frame.height, 350, "On tall two-column layouts the chart should use the available space")
         }
         let legend = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'trend-legend-'"))
         XCTAssertEqual(legend.count, 3)

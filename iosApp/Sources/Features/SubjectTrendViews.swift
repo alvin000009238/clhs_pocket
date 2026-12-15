@@ -42,6 +42,7 @@ struct SubjectTrendView: View {
     @State private var showsSubjects = false
     @State private var showsExport = false
     @State private var viewport = Viewport.compact
+    @State private var wideChartHeight: CGFloat = 310
 
     private enum Viewport {
         case compact, medium, wide
@@ -75,7 +76,7 @@ struct SubjectTrendView: View {
                 metricChips
                 layout {
                     VStack(spacing: 12) {
-                        chartSection(chart, height: viewport == .compact ? 264 : 310)
+                        chartSection(chart, height: split ? wideChartHeight : viewport == .compact ? 264 : 310)
                         detail
                     }
                     .frame(maxWidth: .infinity)
@@ -89,6 +90,7 @@ struct SubjectTrendView: View {
             .pocketPage()
         }
         .onGeometryChange(for: Viewport.self) { Viewport(width: $0.size.width) } action: { viewport = $0 }
+        .onGeometryChange(for: CGFloat.self) { min(480, max(310, $0.size.height * 0.52)) } action: { wideChartHeight = $0 }
         .background(PocketColor.background)
         .navigationTitle("歷次走勢圖")
         .navigationBarTitleDisplayMode(.inline)
