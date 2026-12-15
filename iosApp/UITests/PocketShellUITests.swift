@@ -1622,6 +1622,53 @@ final class PocketShellUITests: XCTestCase {
         }
     }
 
+    func testAnnouncementsKeepSearchAndFiltersWhenIPadLayoutChanges() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        XCUIDevice.shared.orientation = .portrait
+        launch(onboarded: true, session: "demo")
+        let window = app.windows.firstMatch
+        XCTAssertTrue(waitUntil { window.frame.height > window.frame.width })
+        try XCTSkipUnless(window.frame.width < 800 && window.frame.height >= 800,
+                          "Requires a portrait window that crosses the announcement split breakpoint on rotation.")
+        defer { XCUIDevice.shared.orientation = .portrait }
+
+        tab("校園").tap()
+        app.buttons["campus-公告"].tap()
+        XCTAssertTrue(app.buttons["announcement-45055"].waitForExistence(timeout: 10))
+        app.buttons["announcements-menu"].tap()
+        app.buttons["announcements-filters"].tap()
+        XCTAssertTrue(app.buttons["filter-unit"].waitForExistence(timeout: 5))
+        app.buttons["filter-unit"].tap()
+        app.buttons["教學組"].tap()
+        app.buttons["filter-apply"].tap()
+        let unitFilter = app.buttons["announcements-clear-filters"]
+        XCTAssertTrue(unitFilter.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["announcement-45055"].exists)
+
+        let search = app.searchFields["搜尋公告"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("獎助")
+        let searchFilter = app.buttons["announcements-clear-search"]
+        XCTAssertTrue(searchFilter.waitForExistence(timeout: 5))
+        XCTAssertTrue(searchFilter.label.contains("獎助"))
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(waitUntil { window.frame.width > window.frame.height })
+        let splitPlaceholder = app.staticTexts["選擇一則公告"]
+        XCTAssertTrue(splitPlaceholder.waitForExistence(timeout: 5))
+        XCTAssertTrue(unitFilter.waitForExistence(timeout: 5), "The applied unit filter survives the switch to split view")
+        XCTAssertTrue(searchFilter.exists, "The applied search survives the switch to split view")
+        XCTAssertTrue(searchFilter.label.contains("獎助"))
+
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(waitUntil { window.frame.height > window.frame.width })
+        XCTAssertTrue(splitPlaceholder.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(unitFilter.waitForExistence(timeout: 5))
+        XCTAssertTrue(searchFilter.exists)
+        XCTAssertTrue(searchFilter.label.contains("獎助"))
+    }
+
     func testAnnouncementsScrollEveryPageFilterSearchAndRemind() {
         launch(onboarded: true, session: "demo", extra: ["-demoAnnouncementLoadMoreFailure", "YES"])
         tab("校園").tap()
