@@ -43,7 +43,8 @@ struct ScheduleDayView: View {
             .onChange(of: shownDay, initial: true) { alignPage() }
             .onChange(of: schedule.days) { alignPage() }
             .onScrollPhaseChange { previous, phase, context in
-                guard phase == .idle, previous == .interacting || previous == .decelerating else { return }
+                guard phase == .idle,
+                      previous == .interacting || previous == .decelerating || previous == .animating else { return }
                 let geometry = context.geometry
                 let pageWidth = geometry.containerSize.width
                 guard pageWidth > 0 else { return }
