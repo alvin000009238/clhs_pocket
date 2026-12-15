@@ -42,6 +42,14 @@ struct ScheduleDayView: View {
             .scrollPosition($pagePosition, anchor: .center)
             .onChange(of: shownDay, initial: true) { alignPage() }
             .onChange(of: schedule.days) { alignPage() }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.width } action: { oldWidth, width in
+                guard width > 0, abs(width - oldWidth) > 0.5, let shownDay else { return }
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    pagePosition.scrollTo(id: shownDay, anchor: .center)
+                }
+            }
             .onScrollPhaseChange { previous, phase, context in
                 guard phase == .idle,
                       previous == .interacting || previous == .decelerating || previous == .animating else { return }

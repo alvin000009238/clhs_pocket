@@ -31,7 +31,7 @@ struct ScheduleView: View {
     @State private var loadingOptions = false
     @State private var optionsError: String?
     @State private var showsWeekPicker = false
-    @State private var visiblePickerWeek: String?
+    @State private var pickerPosition = ScrollPosition(idType: String.self)
     @State private var showsCustomSubjects = false
     @State private var showsCourseReminders = false
     @State private var confirmsRestoreAll = false
@@ -261,7 +261,7 @@ struct ScheduleView: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $showsWeekPicker, onDismiss: { visiblePickerWeek = nil }) {
+        .sheet(isPresented: $showsWeekPicker) {
             weekPicker
                 .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
                 .presentationDragIndicator(.visible)
@@ -567,7 +567,7 @@ struct ScheduleView: View {
                         PocketScheduleStore.shared.weekOffset(clock: model.clock, startDate: $0.id)?.intValue == weekOffset
                     }
                     ScrollView {
-                        LazyVStack(spacing: 0) {
+                        VStack(spacing: 0) {
                             ForEach(weeks, id: \.id) { week in
                                 let offset = PocketScheduleStore.shared.weekOffset(clock: model.clock, startDate: week.id)?.intValue
                                 VStack(spacing: 0) {
@@ -618,8 +618,10 @@ struct ScheduleView: View {
                         .background(PocketColor.surfaceLow, in: RoundedRectangle(cornerRadius: 20))
                         .padding(16)
                     }
-                    .scrollPosition(id: Binding(get: { visiblePickerWeek ?? selected?.id },
-                                                set: { visiblePickerWeek = $0 }), anchor: .center)
+                    .scrollPosition($pickerPosition, anchor: .center)
+                    .onChange(of: selected?.id, initial: true) { _, id in
+                        if let id { pickerPosition.scrollTo(id: id, anchor: .center) }
+                    }
                 } else if weeks != nil {
                     Text("學校尚未提供可選週次")
                         .foregroundStyle(PocketColor.onSurfaceVariant)

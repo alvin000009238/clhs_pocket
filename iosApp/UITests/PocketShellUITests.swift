@@ -1242,6 +1242,12 @@ final class PocketShellUITests: XCTestCase {
             waitUntil(timeout: 5, { rangeText.label != range }),
             "a tap after the long press still moves one week"
         )
+        app.buttons["schedule-next-week"].press(forDuration: 1.0)
+        let selectedWeek = app.buttons["schedule-week-2026-11-23"]
+        XCTAssertTrue(selectedWeek.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(selectedWeek.isSelected, "reopening the picker shows the selected week, not just this week")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
 
         app.buttons["schedule-display-mode"].tap()
         XCTAssertFalse(app.buttons["schedule-day-3"].exists, "整週 is back")
