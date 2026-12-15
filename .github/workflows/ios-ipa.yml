@@ -1,0 +1,103 @@
+name: iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev, main]
+    tags:
+      - 'ios-v*'
+    paths:
+      - 'android/shared/**'
+      - 'android/app/src/main/assets/weather_locations.json'
+      - 'android/settings.gradle.kts'
+      - 'android/build.gradle.kts'
+      - 'android/gradle.properties'
+      - 'android/gradle/libs.versions.toml'
+      - 'android/gradle/wrapper/**'
+      - 'android/gradlew'
+      - 'iosApp/**'
+      - '.github/workflows/kmp-ios.yml'
+      - '.github/scripts/ios_release_launch_check.py'
+      - '.github/workflows/ios-ipa.yml'
+      - '.github/scripts/package_ios_ipa.sh'
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - '.github/workflows/ios-ipa.yml'
+      - '.github/scripts/package_ios_ipa.sh'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  ipa:
+    name: Build unsigned iOS IPA
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install Android SDK packages and XcodeGen
+        run: |
+          # macos-26 already includes modern Android command-line tools.
+          # setup-android@v3 attempts to install the removed legacy 'tools' package.
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
+          brew install xcodegen
+      - name: Select the newest installed Xcode 26
+        run: |
+          # Runner images rotate Xcode point releases; never pin one that may be removed.
+          XCODE="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -vi beta | sort -V | tail -n 1)"
+          sudo xcode-select --switch "${XCODE:-/Applications/Xcode.app}/Contents/Developer"
+          xcodebuild -version
+      - name: Generate native Xcode project
+        working-directory: iosApp
+        run: xcodegen generate
+      - name: Build and package the IPA
+        run: bash .github/scripts/package_ios_ipa.sh
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: CLHSPocket-ipa
+          path: |
+            CLHSPocket-*.ipa
+            CLHSPocket-*.ipa.sha256
+          retention-days: 30
+          if-no-files-found: error
+
+  release:
+    name: Publish iOS IPA release
+    needs: ipa
+    if: startsWith(github.ref, 'refs/tags/ios-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: CLHSPocket-ipa
+          path: release-artifact
+      - name: Create or update the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#ios-v}"
+          IPA_PATH="release-artifact/CLHSPocket-${VERSION}.ipa"
+          SHA_PATH="${IPA_PATH}.sha256"
+          test -f "$IPA_PATH"
+          test -f "$SHA_PATH"
+          TITLE="CLHS Pocket iOS ${VERSION}"
+          NOTES="此 IPA 為未經 App Store 簽署的 ad-hoc 版本，適用於 iOS 18 以上，請使用 AltStore 側載安裝。"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$IPA_PATH" "$SHA_PATH" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$IPA_PATH" "$SHA_PATH" \
+              --title "$TITLE" --notes "$NOTES" --prerelease
+          fi
