@@ -1338,6 +1338,7 @@ final class PocketShellUITests: XCTestCase {
         attachment.tap()
         let notice = app.alerts["示範附件"]
         XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        XCTAssertTrue(notice.staticTexts["沒有實際檔案。"].exists)
         notice.buttons["好"].tap()
         XCTAssertTrue(attachment.isHittable)
     }

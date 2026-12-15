@@ -285,7 +285,7 @@ struct AnnouncementDetailView: View {
             Button("好") {}
         } message: {
             Text(model.usesLiveData ? "這個附件沒有有效的網址，請到學校網站查看這則公告。"
-                : "示範資料不含實際檔案；使用真實資料時會開啟學校網站上的附件。")
+                : "沒有實際檔案。")
         }
         .overlay(alignment: .bottom) {
             if let pinMessage {
