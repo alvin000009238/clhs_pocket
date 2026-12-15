@@ -664,9 +664,10 @@ private struct GuestHeroCard: View {
 }
 
 /// Signed in, but no lesson to show: still loading, or a day or holiday without classes.
-private struct NoLessonCard: View {
+private struct NoLessonCard<Status: View>: View {
     @Environment(AppModel.self) private var model
     var compact = false
+    @ViewBuilder var status: Status
 
     var body: some View {
         HomeSurface(shape: HomeShape.hero, fill: PocketColor.primaryContainer, padding: compact ? 16 : 24) {
@@ -682,11 +683,11 @@ private struct NoLessonCard: View {
                     Text("近期沒有課程")
                         .font(PocketFont.display(compact ? 20 : 24, relativeTo: .title2))
                 }
+                status
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .foregroundStyle(PocketColor.onPrimaryContainer)
         }
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -952,6 +953,7 @@ private struct WidgetView: View {
         .accessibilityIdentifier("widget-\(widget.type)")
     }
 
+    @ViewBuilder
     private var scheduleCard: some View {
         let clock = model.clock
         let report = model.account.flatMap { _ in
@@ -963,36 +965,47 @@ private struct WidgetView: View {
         case "failed", "retained": .failed
         default: model.account?.homeScheduleStatus
         }
-        return VStack(alignment: .leading, spacing: 6) {
-            switch status {
-            case .unpublished:
-                scheduleStatus(hasReport ? "學校尚未提供目標週課表，保留目前資料" : "學校尚未提供目標週課表")
-            case .failed:
-                HStack {
-                    scheduleStatus(hasReport ? "更新失敗，顯示上次課表" : "課表載入失敗", color: PocketColor.negative)
-                    Spacer(minLength: 0)
-                    Button("課表更新失敗，點擊重試", systemImage: "arrow.clockwise") {
-                        if let live = model.account {
-                            let choice = live.scheduleChoice
-                            Task { await live.loadSchedule(classValue: choice.classValue, yearValue: choice.yearValue) }
-                        }
-                        demoSchedule = nil
-                    }
-                    .labelStyle(.iconOnly)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .accessibilityIdentifier("home-retry-schedule")
-                }
-            case nil: EmptyView()
-            }
-            if report?.scope == .semester {
-                scheduleStatus("依學期固定安排，實際課程以週課表為準")
-            }
-            if let hero = widget.hero, demoSchedule == nil || hasReport {
+        if let hero = widget.hero, demoSchedule == nil || hasReport {
+            VStack(alignment: .leading, spacing: 6) {
+                scheduleNotes(status, hasReport: hasReport, isSemester: report?.scope == .semester)
                 Button { model.select(.schedule) } label: { CourseHeroCard(hero: hero, compact: isShort) }
                     .buttonStyle(.plain)
                     .pocketHover()
-            } else {
-                NoLessonCard(compact: isShort)
+            }
+        } else {
+            NoLessonCard(compact: isShort) {
+                scheduleNotes(status, hasReport: hasReport, isSemester: report?.scope == .semester)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func scheduleNotes(_ status: HomeScheduleStatus?, hasReport: Bool, isSemester: Bool) -> some View {
+        if status != nil || isSemester {
+            VStack(alignment: .leading, spacing: 6) {
+                switch status {
+                case .unpublished:
+                    scheduleStatus(hasReport ? "學校尚未提供目標週課表，保留目前資料" : "學校尚未提供目標週課表")
+                case .failed:
+                    HStack {
+                        scheduleStatus(hasReport ? "更新失敗，顯示上次課表" : "課表載入失敗", color: PocketColor.negative)
+                        Spacer(minLength: 0)
+                        Button("課表更新失敗，點擊重試", systemImage: "arrow.clockwise") {
+                            if let live = model.account {
+                                let choice = live.scheduleChoice
+                                Task { await live.loadSchedule(classValue: choice.classValue, yearValue: choice.yearValue) }
+                            }
+                            demoSchedule = nil
+                        }
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .accessibilityIdentifier("home-retry-schedule")
+                    }
+                case nil: EmptyView()
+                }
+                if isSemester {
+                    scheduleStatus("依學期固定安排，實際課程以週課表為準")
+                }
             }
         }
     }

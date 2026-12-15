@@ -21,6 +21,7 @@ struct HomeAlertPanel: View {
     @State private var swipes: [String: CGFloat] = [:]
     @State private var width: CGFloat = 0
     @State private var contentHeight: CGFloat = 0
+    @State private var frontCardHeight: CGFloat = 0
     @State private var atTop = true
 
     private static let depth: CGFloat = 6
@@ -30,7 +31,10 @@ struct HomeAlertPanel: View {
     private var hasStackControl: Bool { alerts.count > 1 }
     private var collapsed: Bool { stacked && hasStackControl }
     /// A list taller than its cap scrolls; then only a downward drag at its top belongs to the stack.
-    private var scrollable: Bool { !collapsed && contentHeight > maxListHeight }
+    private var listHeightLimit: CGFloat {
+        typeSize.isAccessibilitySize ? max(maxListHeight, frontCardHeight + Self.depth * CGFloat(Self.peeks)) : maxListHeight
+    }
+    private var scrollable: Bool { !collapsed && contentHeight > listHeightLimit }
     private var shownExpansion: CGFloat { dragExpansion ?? expansion }
     private var controlInset: CGFloat { hasStackControl ? (typeSize.isAccessibilitySize ? 30 : 18) : 0 }
     private func motion(_ animation: Animation) -> Animation? { reduceMotion ? nil : animation }
@@ -50,7 +54,7 @@ struct HomeAlertPanel: View {
                 atTop = top
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(contentHeight, maxListHeight))
+            .frame(height: min(contentHeight, listHeightLimit))
             .padding(.bottom, controlInset)
             .simultaneousGesture(verticalDrag)
             if hasStackControl {
@@ -84,6 +88,9 @@ struct HomeAlertPanel: View {
             containerOpacity: hasStackControl ? 1 - 0.1 * shownExpansion : 0.9
         ) {
             if isTop && collapsed { stacked = false } else { onOpen(alert) }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            if isTop { frontCardHeight = height }
         }
         .disabled(back || dragExpansion != nil)
         .offset(x: swipe)
@@ -248,6 +255,7 @@ private struct AlertStackLayout: Layout {
 }
 
 struct HomeAlertCard: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .headline) private var iconSize: CGFloat = 40
     let alert: PocketAlertRow
     var arrowOpacity: CGFloat = 1
@@ -256,48 +264,79 @@ struct HomeAlertCard: View {
 
     // A gesture rather than a Button, so a sideways swipe never also opens the alert.
     var body: some View {
-        HStack(spacing: 12) {
-                Image(systemName: alert.symbol)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(PocketColor.onSecondaryContainer)
-                    .frame(width: iconSize, height: iconSize)
-                    .background(PocketColor.secondaryContainer, in: .circle)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(alert.title)
-                        .font(.headline)
-                        .foregroundStyle(PocketColor.onSurface)
-                        .lineLimit(2)
-                    if !alert.detail.isEmpty {
-                        Text(alert.detail)
-                            .font(.subheadline)
-                            .foregroundStyle(PocketColor.onSurfaceVariant)
-                            .lineLimit(1)
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .top, spacing: 12) {
+                        icon
+                        title.frame(maxWidth: .infinity, alignment: .leading)
+                        arrow
                     }
+                    detail
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(PocketColor.onSurfaceVariant)
-                    .opacity(arrowOpacity)
-                    .accessibilityHidden(true)
+            } else {
+                HStack(spacing: 12) {
+                    icon
+                    VStack(alignment: .leading, spacing: 2) {
+                        title
+                        detail
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    arrow
+                }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .frame(minHeight: 64)
-            .background(
-                PocketColor.surfaceHigh.opacity(containerOpacity),
-                in: .rect(cornerRadius: 20, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(PocketColor.outline.opacity(0.55), lineWidth: 1)
-            )
-            .contentShape(.rect(cornerRadius: 20, style: .continuous))
-            .onTapGesture(perform: action)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { action() }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(minHeight: 64)
+        .background(
+            PocketColor.surfaceHigh.opacity(containerOpacity),
+            in: .rect(cornerRadius: 20, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(PocketColor.outline.opacity(0.55), lineWidth: 1)
+        )
+        .contentShape(.rect(cornerRadius: 20, style: .continuous))
+        .onTapGesture(perform: action)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { action() }
+    }
+
+    private var icon: some View {
+        let iconWidth = typeSize.isAccessibilitySize ? min(iconSize, 44) : iconSize
+        return Image(systemName: alert.symbol)
+            .font(typeSize.isAccessibilitySize ? .system(size: 22, weight: .medium) : .body.weight(.medium))
+            .foregroundStyle(PocketColor.onSecondaryContainer)
+            .frame(width: iconWidth, height: iconWidth)
+            .background(PocketColor.secondaryContainer, in: .circle)
+            .accessibilityHidden(true)
+    }
+
+    private var title: some View {
+        Text(alert.title)
+            .font(.headline)
+            .foregroundStyle(PocketColor.onSurface)
+            .lineLimit(2)
+    }
+
+    @ViewBuilder private var detail: some View {
+        if !alert.detail.isEmpty {
+            Text(alert.detail)
+                .font(.subheadline)
+                .foregroundStyle(PocketColor.onSurfaceVariant)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var arrow: some View {
+        Image(systemName: "chevron.right")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(PocketColor.onSurfaceVariant)
+            .opacity(arrowOpacity)
+            .accessibilityHidden(true)
     }
 }
 
