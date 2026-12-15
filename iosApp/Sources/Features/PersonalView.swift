@@ -106,6 +106,7 @@ struct PersonalView: View {
                 }
             }
         }
+        .presentationSizing(.page)
         .preferredColorScheme(model.appearance.colorScheme)
         .environment(\.pocketPureBlack, model.pureBlack)
         .onAppear { model.usage.record(.personalOpen) }
@@ -148,7 +149,9 @@ struct PersonalView: View {
 
     private func settingLabel(_ icon: String, _ title: String, subtitle: String? = nil, status: String? = nil) -> some View {
         HStack(spacing: 14) {
-            PocketIconTile(systemImage: icon, size: 40, semantic: true)
+            if typeSize < .accessibility4 {
+                PocketIconTile(systemImage: icon, size: 40, semantic: true)
+            }
             settingText(title, subtitle: subtitle, status: status)
         }
     }
@@ -244,9 +247,9 @@ struct PersonalView: View {
             if let data = model.profilePhoto, let image = UIImage(data: data) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else if let initial = profile.studentName.first {
-                Text(String(initial)).font(PocketFont.display(28, relativeTo: .title))
+                Text(String(initial)).font(.custom(PocketFont.displayFamily, fixedSize: 28))
             } else {
-                Image(systemName: "person.fill").font(.title)
+                Image(systemName: "person.fill").font(.system(size: 28))
             }
         }
         .foregroundStyle(PocketColor.onPrimary)
@@ -255,7 +258,7 @@ struct PersonalView: View {
         .clipShape(.circle)
         .overlay(alignment: .bottomTrailing) {
             Image(systemName: "camera.fill")
-                .font(.caption2)
+                .font(.system(size: 12))
                 .foregroundStyle(PocketColor.onSurface)
                 .padding(5)
                 .background(PocketColor.surface, in: .circle)
@@ -313,7 +316,6 @@ struct PersonalView: View {
                         Text(profile.studentName.isEmpty ? "學生帳號" : profile.studentName)
                             .font(PocketFont.display(26, relativeTo: .title))
                             .foregroundStyle(PocketColor.onSecondaryContainer)
-                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                         Text(Self.classLine(profile))
                             .font(.subheadline)
                             .foregroundStyle(PocketColor.onSecondaryContainer.opacity(0.85))
