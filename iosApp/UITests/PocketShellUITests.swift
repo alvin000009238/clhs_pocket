@@ -496,12 +496,18 @@ final class PocketShellUITests: XCTestCase {
         let edit = app.buttons["home-edit"]
         XCTAssertTrue(edit.waitForExistence(timeout: 10))
         edit.tap()
+        let done = app.buttons["dashboard-done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
         let add = app.buttons["add-widget-youbike"]
         reveal(add)
         XCTAssertTrue(add.isEnabled && add.isHittable)
         add.tap()
-        app.buttons["dashboard-done"].tap()
+        let undo = app.buttons["dashboard-undo"]
+        XCTAssertTrue(undo.wait(for: \.isEnabled, toEqual: true, timeout: 10), "Adding YouBike should change the draft")
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 15), "Saving should dismiss the editor")
         let bike = app.descendants(matching: .any)["widget-youbike"].firstMatch
+        XCTAssertTrue(bike.waitForExistence(timeout: 15), "The saved YouBike widget should appear without a swipe")
         let frame = app.windows.firstMatch.frame
         XCTAssertTrue(waitUntil {
             bike.exists && bike.frame.midY > frame.minY + 100 && bike.frame.midY < frame.maxY - 90
