@@ -1943,17 +1943,17 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertFalse(suggestion.exists)
         capture("campus-search-all")
 
-        let isAccessibilityText = ProcessInfo.processInfo.environment["CONTENT_SIZE"]?.contains("Accessibility") == true
-        let sources = isAccessibilityText
-            ? app.buttons["campus-search-source"]
-            : app.segmentedControls["campus-search-source"]
-        XCTAssertTrue(sources.exists)
+        let sourceMenu = app.buttons["campus-search-source"]
+        let sourceSegments = app.segmentedControls["campus-search-source"]
+        XCTAssertTrue(waitUntil { sourceMenu.isHittable || sourceSegments.isHittable })
         func selectSource(_ label: String) {
-            if isAccessibilityText {
-                sources.tap()
-                app.buttons[label].tap()
+            if sourceMenu.isHittable {
+                sourceMenu.tap()
+                let item = app.buttons[label].firstMatch
+                XCTAssertTrue(item.waitForExistence(timeout: 5))
+                item.tap()
             } else {
-                sources.buttons[label].tap()
+                sourceSegments.buttons[label].tap()
             }
         }
         selectSource("學校公告")
@@ -1966,7 +1966,8 @@ final class PocketShellUITests: XCTestCase {
         capture("campus-search-calendar")
         app.buttons["清除搜尋"].tap()
         XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
-        XCTAssertFalse(sources.exists)
+        XCTAssertFalse(sourceMenu.exists)
+        XCTAssertFalse(sourceSegments.exists)
     }
 
     func testCampusSearchShortScreenLeavesQuickSearchVisible() throws {
