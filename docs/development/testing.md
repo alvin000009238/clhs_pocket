@@ -10,6 +10,27 @@ JVM 測試撰寫不需先操作裝置。需要撰寫或修改裝置測試時，�
 
 Coroutine 自有 timer 使用同一 test scheduler 與虛擬時間；實際 HTTP／thread 邊界保留真實同步與有上限的等待。MockWebServer 請求可共用 `data/MockWebServerRequests.kt` 的 `awaitRequest()`，逾時應明確失敗。保留 server、DataStore scope、ViewModel job 與全域 dispatcher／timezone 的清理。
 
+## iOS
+
+Kotlin 共用測試位於 `android/shared/src/commonTest/`；Swift unit tests 位於 `iosApp/Tests/` 與 `iosApp/Widgets/Tests/`，Simulator UI flows 位於 `iosApp/UITests/`。`kmp-ios.yml` 在 `macos-26` 使用 Xcode 26，執行 Kotlin/Native Simulator tests 與 framework link，接著分開跑 Swift unit tests 和 UI tests，最後建置 Release Simulator app 並檢查不帶參數的新啟動。
+
+在 macOS、完成 `xcodegen generate` 後，從 repository root 執行以下命令；完整前置需求、示範啟動參數與截圖輸出見 [iOS 開發指南](../../iosApp/README.md)。
+
+```sh
+(cd android && ./gradlew :shared:iosSimulatorArm64Test \
+  :shared:linkDebugFrameworkIosSimulatorArm64 --no-configuration-cache --warning-mode all)
+(cd iosApp && xcodegen generate)
+xcodebuild -project iosApp/CLHSPocket.xcodeproj -scheme CLHSPocket \
+  -destination 'platform=iOS Simulator,name=iPhone 17' \
+  CODE_SIGN_IDENTITY=- -only-testing:CLHSPocketTests test
+TEST_RUNNER_SHOT_DIR="$TMPDIR/pocket-shots" xcodebuild \
+  -project iosApp/CLHSPocket.xcodeproj -scheme CLHSPocket \
+  -destination 'platform=iOS Simulator,name=iPhone 17' \
+  CODE_SIGN_IDENTITY=- -only-testing:CLHSPocketUITests test
+```
+
+Linux 無法執行 Xcode、Apple framework link 或 iOS Simulator tests；可在 Linux 執行 `:shared:compileCommonMainKotlinMetadata` 與 `:shared:testAndroidHostTest` 驗證共用程式碼。iOS build、unit/UI tests 與 IPA packaging 必須在 macOS workflow 驗證。
+
 ## 分層
 
 | 類型 | 位置／命令 | 目的 |
