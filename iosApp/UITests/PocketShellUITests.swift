@@ -160,15 +160,12 @@ final class PocketShellUITests: XCTestCase {
     }
 
     func testHomeClockDocksWhileScrolling() {
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            XCUIDevice.shared.orientation = .landscapeLeft
-        }
+        let orientation: UIDeviceOrientation = UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft : .portrait
         defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = orientation
         launch(onboarded: true, session: "demo")
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            let window = app.windows.firstMatch
-            XCTAssertTrue(waitUntil { window.frame.width > window.frame.height })
-        }
+        let window = app.windows.firstMatch
+        XCTAssertTrue(waitUntil { (window.frame.width > window.frame.height) == (orientation == .landscapeLeft) })
         let compactClock = app.staticTexts["home-compact-clock"]
         let home = app.scrollViews.firstMatch
         XCTAssertTrue(app.buttons["home-edit"].waitForExistence(timeout: 10))
@@ -180,6 +177,7 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertFalse(compactClock.exists)
         home.swipeUp()
         XCTAssertTrue(compactClock.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(compactClock.frame.width, 42, "The docked clock must have room for all four digits.")
         home.swipeDown(velocity: .fast)
         XCTAssertTrue(waitUntil { !compactClock.exists })
     }
@@ -301,6 +299,8 @@ final class PocketShellUITests: XCTestCase {
         greeting.press(forDuration: 0.9)
         let done = app.buttons["home-edit-done"]
         XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["home-compact-clock"].exists, "日期仍可見時，編輯工具列不應再顯示縮小的時鐘")
+        XCTAssertTrue(app.buttons["home-edit-advanced"].isHittable, "在原地編輯時仍可進入調整尺寸的進階編輯")
         let remove = app.buttons["home-remove-widget-schedule"]
         XCTAssertTrue(remove.waitForExistence(timeout: 5))
         reveal(remove)
@@ -1367,6 +1367,54 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.buttons["schedule-choice-cancel"].waitForExistence(timeout: 5))
         app.buttons["schedule-choice-cancel"].tap()
         XCTAssertTrue(waitUntil { range.label == "114 學年度 第 2 學期" }, range.label)
+    }
+
+    func testUnavailableSchoolSystemDoesNotAppearToBeLoading() {
+        launch(onboarded: true, session: "demo", extra: ["-demoSchoolSystemCard", "YES"])
+        tab("校園").tap()
+        let school = app.buttons["campus-school-system"]
+        reveal(school)
+        school.tap()
+        XCTAssertTrue(app.staticTexts["無法開啟校務系統"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["正在載入…"].exists)
+        XCTAssertTrue(app.buttons["關閉"].isHittable)
+        capture("school-demo-unavailable")
+    }
+
+    func testHomeAnnouncementWrapsAtLargestAccessibilityTextSize() {
+        XCUIDevice.shared.orientation = .portrait
+        launch(onboarded: true, session: "demo",
+               extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let widget = app.descendants(matching: .any)["widget-announcements"].firstMatch
+        let row = widget.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "announcement-", "中央研究院高中生命科學研究人才培育計畫"
+        )).firstMatch
+        reveal(row)
+        XCTAssertTrue(row.isHittable)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertGreaterThan(row.frame.height, 140, "The long title needs more than two lines at AX-largest")
+        }
+        capture("home-announcement-ax-largest")
+    }
+
+    func testSchoolWebHeaderGivesTheHostItsOwnRowAtLargestAccessibilityTextSize() {
+        XCUIDevice.shared.orientation = .portrait
+        launch(onboarded: true, session: "demo", extra: [
+            "-demoSchoolSystemCard", "YES",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ])
+        tab("校園").tap()
+        let school = app.buttons["campus-school-system"]
+        reveal(school)
+        school.tap()
+        let host = app.staticTexts["shcloud2.k12ea.gov.tw"]
+        XCTAssertTrue(host.waitForExistence(timeout: 5))
+        let close = app.buttons["關閉"]
+        let reload = app.buttons["重新載入"]
+        XCTAssertTrue(close.isHittable)
+        XCTAssertTrue(reload.isHittable)
+        XCTAssertGreaterThanOrEqual(host.frame.minY, max(close.frame.maxY, reload.frame.maxY))
+        capture("school-host-ax-largest")
     }
 
     func testCampusAnnouncementsCalendarAndRecords() {

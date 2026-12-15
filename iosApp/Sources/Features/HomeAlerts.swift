@@ -21,7 +21,8 @@ struct HomeAlertPanel: View {
     @State private var swipes: [String: CGFloat] = [:]
     @State private var width: CGFloat = 0
     @State private var contentHeight: CGFloat = 0
-    @State private var frontCardHeight: CGFloat = 0
+    @State private var firstCardHeight: CGFloat = 0
+    @State private var stackControlHeight: CGFloat = 0
     @State private var atTop = true
 
     private static let depth: CGFloat = 6
@@ -30,13 +31,11 @@ struct HomeAlertPanel: View {
     private static let gap: CGFloat = 8
     private var hasStackControl: Bool { alerts.count > 1 }
     private var collapsed: Bool { stacked && hasStackControl }
+    private var listHeightLimit: CGFloat { max(maxListHeight, firstCardHeight) }
     /// A list taller than its cap scrolls; then only a downward drag at its top belongs to the stack.
-    private var listHeightLimit: CGFloat {
-        typeSize.isAccessibilitySize ? max(maxListHeight, frontCardHeight + Self.depth * CGFloat(Self.peeks)) : maxListHeight
-    }
     private var scrollable: Bool { !collapsed && contentHeight > listHeightLimit }
     private var shownExpansion: CGFloat { dragExpansion ?? expansion }
-    private var controlInset: CGFloat { hasStackControl ? (typeSize.isAccessibilitySize ? 30 : 18) : 0 }
+    private var controlInset: CGFloat { hasStackControl ? (typeSize.isAccessibilitySize ? stackControlHeight : 18) : 0 }
     private func motion(_ animation: Animation) -> Animation? { reduceMotion ? nil : animation }
 
     var body: some View {
@@ -54,11 +53,12 @@ struct HomeAlertPanel: View {
                 atTop = top
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(contentHeight, listHeightLimit))
+            .frame(height: collapsed ? contentHeight : min(contentHeight, listHeightLimit))
             .padding(.bottom, controlInset)
             .simultaneousGesture(verticalDrag)
             if hasStackControl {
                 stackControl
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stackControlHeight = $0 }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -85,12 +85,13 @@ struct HomeAlertPanel: View {
         return HomeAlertCard(
             alert: alert,
             arrowOpacity: hasStackControl ? shownExpansion : 1,
-            containerOpacity: hasStackControl ? 1 - 0.1 * shownExpansion : 0.9
+            containerOpacity: hasStackControl ? 1 - 0.1 * shownExpansion : 0.9,
+            contentOpacity: isTop ? 1 : shownExpansion
         ) {
             if isTop && collapsed { stacked = false } else { onOpen(alert) }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-            if isTop { frontCardHeight = height }
+        .onGeometryChange(for: CGFloat?.self) { isTop ? $0.size.height : nil } action: {
+            if let height = $0 { firstCardHeight = height }
         }
         .disabled(back || dragExpansion != nil)
         .offset(x: swipe)
@@ -230,7 +231,7 @@ private struct AlertStackLayout: Layout {
         var offsets: [CGFloat] = []
         var stackedBottom = top
         for (index, height) in heights.enumerated() {
-            let stackedY = index == 0 ? 0 : max(0, top + depth * CGFloat(min(index, peeks)) - height)
+            let stackedY = index == 0 ? 0 : top + depth * CGFloat(min(index, peeks)) - height
             offsets.append(stackedY + (nextY - stackedY) * expansion)
             if index > 0 { stackedBottom = max(stackedBottom, stackedY + height) }
             nextY += height + gap
@@ -256,10 +257,10 @@ private struct AlertStackLayout: Layout {
 
 struct HomeAlertCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .headline) private var iconSize: CGFloat = 40
     let alert: PocketAlertRow
     var arrowOpacity: CGFloat = 1
     var containerOpacity: CGFloat = 0.9
+    var contentOpacity: CGFloat = 1
     let action: () -> Void
 
     // A gesture rather than a Button, so a sideways swipe never also opens the alert.
@@ -286,6 +287,7 @@ struct HomeAlertCard: View {
                 }
             }
         }
+        .opacity(contentOpacity)
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
         .frame(minHeight: 64)
@@ -305,11 +307,10 @@ struct HomeAlertCard: View {
     }
 
     private var icon: some View {
-        let iconWidth = typeSize.isAccessibilitySize ? min(iconSize, 44) : iconSize
-        return Image(systemName: alert.symbol)
-            .font(typeSize.isAccessibilitySize ? .system(size: 22, weight: .medium) : .body.weight(.medium))
+        Image(systemName: alert.symbol)
+            .font(.system(size: 20, weight: .medium))
             .foregroundStyle(PocketColor.onSecondaryContainer)
-            .frame(width: iconWidth, height: iconWidth)
+            .frame(width: 40, height: 40)
             .background(PocketColor.secondaryContainer, in: .circle)
             .accessibilityHidden(true)
     }
@@ -318,7 +319,7 @@ struct HomeAlertCard: View {
         Text(alert.title)
             .font(.headline)
             .foregroundStyle(PocketColor.onSurface)
-            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var detail: some View {
@@ -326,14 +327,13 @@ struct HomeAlertCard: View {
             Text(alert.detail)
                 .font(.subheadline)
                 .foregroundStyle(PocketColor.onSurfaceVariant)
-                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var arrow: some View {
         Image(systemName: "chevron.right")
-            .font(.footnote.weight(.semibold))
+            .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(PocketColor.onSurfaceVariant)
             .opacity(arrowOpacity)
             .accessibilityHidden(true)

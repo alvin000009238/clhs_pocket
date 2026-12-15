@@ -710,11 +710,27 @@ struct SchoolWebLoadFailure: View {
 /// Title, host and controls above a school web view. The host is always visible so the student can
 /// see which site receives the password.
 struct SchoolWebHeader: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let page: SchoolWebPageState
     let onClose: () -> Void
     let onReload: () -> Void
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            controls
+            if typeSize.isAccessibilitySize {
+                host
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .foregroundStyle(PocketColor.onSurface)
+        .buttonStyle(PersonalPressStyle())
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(PocketColor.surface)
+    }
+
+    private var controls: some View {
         HStack(spacing: 12) {
             Button(action: onClose) {
                 Image(systemName: "xmark")
@@ -728,10 +744,9 @@ struct SchoolWebHeader: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(PocketColor.onSurface)
                     .lineLimit(1)
-                Label(SchoolWebPolicy.host, systemImage: "lock.fill")
-                    .font(.caption)
-                    .foregroundStyle(PocketColor.onSurfaceVariant)
-                    .lineLimit(1)
+                if !typeSize.isAccessibilitySize {
+                    host.lineLimit(1)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: onReload) {
@@ -742,10 +757,25 @@ struct SchoolWebHeader: View {
             }
             .accessibilityLabel("重新載入")
         }
-        .foregroundStyle(PocketColor.onSurface)
-        .buttonStyle(PersonalPressStyle())
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(PocketColor.surface)
+    }
+
+    private var host: some View {
+        let domain = SchoolWebPolicy.host
+        return Label {
+            if typeSize.isAccessibilitySize, let separator = domain.firstIndex(of: ".") {
+                ViewThatFits(in: .horizontal) {
+                    Text(verbatim: domain)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Text(verbatim: "\(domain[...separator])\n\(domain[domain.index(after: separator)...])")
+                }
+                .accessibilityLabel(domain)
+            } else {
+                Text(verbatim: domain)
+            }
+        } icon: {
+            Image(systemName: "lock.fill")
+        }
+        .font(.caption)
+        .foregroundStyle(PocketColor.onSurfaceVariant)
     }
 }

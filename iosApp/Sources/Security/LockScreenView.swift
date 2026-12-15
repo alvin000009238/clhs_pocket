@@ -64,6 +64,7 @@ struct LockScreenView: View {
                     }
                     .accessibilityHidden(true)
                 }
+                .foregroundStyle(PocketColor.onPrimary)
                 .multilineTextAlignment(.center)
                 .frame(minHeight: 44)
             }
