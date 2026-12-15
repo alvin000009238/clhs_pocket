@@ -1337,6 +1337,42 @@ final class PocketShellUITests: XCTestCase {
         capture("school-demo-unavailable")
     }
 
+    func testHomeAnnouncementWrapsAtLargestAccessibilityTextSize() {
+        XCUIDevice.shared.orientation = .portrait
+        launch(onboarded: true, session: "demo",
+               extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let widget = app.descendants(matching: .any)["widget-announcements"].firstMatch
+        let row = widget.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "announcement-", "中央研究院高中生命科學研究人才培育計畫"
+        )).firstMatch
+        reveal(row)
+        XCTAssertTrue(row.isHittable)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertGreaterThan(row.frame.height, 140, "The long title needs more than two lines at AX-largest")
+        }
+        capture("home-announcement-ax-largest")
+    }
+
+    func testSchoolWebHeaderGivesTheHostItsOwnRowAtLargestAccessibilityTextSize() {
+        XCUIDevice.shared.orientation = .portrait
+        launch(onboarded: true, session: "demo", extra: [
+            "-demoSchoolSystemCard", "YES",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ])
+        tab("校園").tap()
+        let school = app.buttons["campus-school-system"]
+        reveal(school)
+        school.tap()
+        let host = app.staticTexts["shcloud2.k12ea.gov.tw"]
+        XCTAssertTrue(host.waitForExistence(timeout: 5))
+        let close = app.buttons["關閉"]
+        let reload = app.buttons["重新載入"]
+        XCTAssertTrue(close.isHittable)
+        XCTAssertTrue(reload.isHittable)
+        XCTAssertGreaterThanOrEqual(host.frame.minY, max(close.frame.maxY, reload.frame.maxY))
+        capture("school-host-ax-largest")
+    }
+
     func testCampusAnnouncementsCalendarAndRecords() {
         launch(onboarded: true, session: "demo")
         tab("校園").tap()

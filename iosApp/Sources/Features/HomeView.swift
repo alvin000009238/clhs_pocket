@@ -1302,6 +1302,7 @@ private struct EventTile: View {
 }
 
 private struct AnnouncementTile: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let item: PocketAnnouncement
 
     var body: some View {
@@ -1312,7 +1313,8 @@ private struct AnnouncementTile: View {
                     Text(item.title)
                         .font(.body.weight(item.isUnread ? .semibold : .regular))
                         .foregroundStyle(PocketColor.onSurface)
-                        .lineLimit(2)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                        .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
                         .multilineTextAlignment(.leading)
                     HStack(spacing: 6) {
                         Text(item.unit)
