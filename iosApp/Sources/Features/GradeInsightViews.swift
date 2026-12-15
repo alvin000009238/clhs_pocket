@@ -263,7 +263,7 @@ struct ExamComparisonView: View {
                 if typeSize.isAccessibilitySize {
                     VStack(spacing: 8) { slots(comparison) }
                 } else {
-                    HStack(spacing: 8) { slots(comparison) }
+                    HStack(alignment: .top, spacing: 8) { slots(comparison) }
                 }
                 if !comparison.ranks.isEmpty {
                     HStack(alignment: .top, spacing: 24) {
@@ -296,7 +296,7 @@ struct ExamComparisonView: View {
                     Spacer()
                     Image(systemName: "chevron.down").font(.caption.weight(.semibold))
                 }
-                Text(label).font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? nil : 2).multilineTextAlignment(.leading)
+                Text(label).font(.subheadline).multilineTextAlignment(.leading)
                 Text(score).font(PocketFont.display(28, relativeTo: .title)).monospacedDigit()
                     .contentTransition(.numericText())
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: score)
@@ -304,7 +304,7 @@ struct ExamComparisonView: View {
             .foregroundStyle(ink)
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(fill, in: .rect(cornerRadius: PocketMetrics.innerRadius, style: .continuous))
         }
         .buttonStyle(GradePressStyle())

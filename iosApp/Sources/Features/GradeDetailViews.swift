@@ -99,6 +99,7 @@ private struct SubjectScoreCard: View {
                         stat("年級排名", detail.yearRankText, "")
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 20)
             }
         }
@@ -256,6 +257,7 @@ private struct GradeSimulatorContent: View {
     @State private var targetText = ""
     @State private var notice: String?
     @State private var resetUndo: ResetUndo?
+    @State private var subjectsFitColumns = false
     let examValue: String
 
     private struct ResetUndo {
@@ -311,31 +313,30 @@ private struct GradeSimulatorContent: View {
                 .accessibilityIdentifier("simulator-mode")
                 if mode == 1 { targetCard(state) }
                 if mode == 2 { groupCard(state) }
-                PocketColumns {
-                    creditCheck(state)
-                } trailing: {
-                    PocketSectionHeader(title: "調整各科分數") {
-                        Text("共 \(state.totalCredits) 學分")
-                            .font(.footnote)
-                            .monospacedDigit()
-                            .foregroundStyle(PocketColor.onSurfaceVariant)
-                    }
-                    PocketCard(padding: 8) {
-                        VStack(spacing: 0) {
-                            ForEach(Array(state.rows.enumerated()), id: \.element.name) { index, row in
-                                if index > 0 { PocketRowDivider().padding(.leading, 12) }
-                                SimulatorRow(
-                                    row: row, index: index, edit: edit,
-                                    isLocked: mode == 1 ? locked.contains(row.name) : nil
-                                ) {
-                                    resetUndo = nil
-                                    if locked.contains(row.name) { locked.remove(row.name) } else { locked.insert(row.name) }
-                                }
+                creditCheck(state)
+                PocketSectionHeader(title: "調整各科分數") {
+                    Text("共 \(state.totalCredits) 學分")
+                        .font(.footnote)
+                        .monospacedDigit()
+                        .foregroundStyle(PocketColor.onSurfaceVariant)
+                }
+                let columnCount = subjectsFitColumns && !typeSize.isAccessibilitySize ? 2 : 1
+                let column = GridItem(.flexible(), spacing: PocketMetrics.cardSpacing, alignment: .top)
+                LazyVGrid(columns: Array(repeating: column, count: columnCount), spacing: PocketMetrics.cardSpacing) {
+                    ForEach(Array(state.rows.enumerated()), id: \.element.name) { index, row in
+                        PocketCard(padding: 8) {
+                            SimulatorRow(
+                                row: row, index: index, edit: edit,
+                                isLocked: mode == 1 ? locked.contains(row.name) : nil
+                            ) {
+                                resetUndo = nil
+                                if locked.contains(row.name) { locked.remove(row.name) } else { locked.insert(row.name) }
                             }
                         }
                     }
                 }
             }
+            .onGeometryChange(for: Bool.self) { $0.size.width >= 732 } action: { subjectsFitColumns = $0 }
             .pocketPage()
         }
         .background(PocketColor.background.ignoresSafeArea())

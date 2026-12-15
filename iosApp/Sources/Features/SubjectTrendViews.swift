@@ -27,7 +27,6 @@ private var trendMetrics: [PocketTrendMetric] {
 struct SubjectTrendView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppModel.self) private var model
-    @Environment(\.horizontalSizeClass) private var sizeClass
     let subject: String?
     let year: String?
 
@@ -42,6 +41,18 @@ struct SubjectTrendView: View {
     @State private var showsYears = false
     @State private var showsSubjects = false
     @State private var showsExport = false
+    @State private var viewport = Viewport.compact
+    @State private var wideChartHeight: CGFloat = 310
+
+    private enum Viewport {
+        case compact, medium, wide
+
+        init(width: CGFloat) {
+            if width >= 940 { self = .wide }
+            else if width >= 640 { self = .medium }
+            else { self = .compact }
+        }
+    }
 
     private func update(_ change: () -> Void) {
         change()
@@ -56,23 +67,30 @@ struct SubjectTrendView: View {
     var body: some View {
         let _ = revision
         let chart = state.chart()
-        let split = sizeClass == .regular
+        let split = viewport == .wide && !typeSize.isAccessibilitySize
+        let layout = split
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
         ScrollView {
-            Group {
-                if split {
-                    HStack(alignment: .top, spacing: 16) {
-                        VStack(spacing: 12) { metricChips; chartSection(chart, height: 310); detail; summaries }
-                            .frame(maxWidth: .infinity)
-                        filters.frame(width: 320)
+            VStack(spacing: 12) {
+                metricChips
+                layout {
+                    VStack(spacing: 12) {
+                        chartSection(chart, height: split ? wideChartHeight : viewport == .compact ? 264 : 310)
+                        detail
                     }
-                } else {
-                    VStack(spacing: 12) { metricChips; chartSection(chart, height: 264); detail; filters; summaries }
+                    .frame(maxWidth: .infinity)
+                    VStack(spacing: 12) {
+                        filters
+                        summaries
+                    }
+                    .frame(width: split ? 304 : nil)
                 }
             }
-            .padding(.horizontal, PocketMetrics.screenPadding)
-            .padding(.top, 8)
-            .padding(.bottom, 32)
+            .pocketPage()
         }
+        .onGeometryChange(for: Viewport.self) { Viewport(width: $0.size.width) } action: { viewport = $0 }
+        .onGeometryChange(for: CGFloat.self) { min(480, max(310, $0.size.height * 0.52)) } action: { wideChartHeight = $0 }
         .background(PocketColor.background)
         .navigationTitle("歷次走勢圖")
         .navigationBarTitleDisplayMode(.inline)
@@ -138,7 +156,7 @@ struct SubjectTrendView: View {
                 }
             }
         }
-        .scrollClipDisabled()
+        .accessibilityIdentifier("trend-metrics")
     }
 
     private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -146,10 +164,10 @@ struct SubjectTrendView: View {
             Label { Text(title) } icon: { if selected { Image(systemName: "checkmark") } }
                 .font(.subheadline.weight(.medium))
                 .padding(.horizontal, 12)
-                .frame(minHeight: 36)
+                .frame(minHeight: 44)
                 .foregroundStyle(selected ? PocketColor.onSecondaryContainer : PocketColor.onSurfaceVariant)
                 .background(selected ? PocketColor.secondaryContainer : .clear, in: .rect(cornerRadius: 8))
-                .overlay { if !selected { RoundedRectangle(cornerRadius: 8).stroke(PocketColor.outline) } }
+                .overlay { if !selected { RoundedRectangle(cornerRadius: 8).strokeBorder(PocketColor.outline) } }
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -187,6 +205,7 @@ struct SubjectTrendView: View {
                     PocketTipView(tip: .trendPoint)
                     GeometryReader { geometry in
                         let axisWidth: CGFloat = 38
+                        let axisTopInset: CGFloat = 12
                         let width = max(geometry.size.width - axisWidth, CGFloat(chart.exams.count) * 54)
                         HStack(spacing: 0) {
                             Color.clear.frame(width: axisWidth).accessibilityHidden(true)
@@ -198,11 +217,13 @@ struct SubjectTrendView: View {
                                     }
                                     selection = hit
                                 }
-                                .frame(width: width, height: height)
+                                .frame(width: width, height: height - axisTopInset)
+                                .padding(.top, axisTopInset)
                             }
                             .scrollBounceBehavior(.basedOnSize)
-                            .defaultScrollAnchor(.trailing)
+                            .defaultScrollAnchor(.trailing, for: .initialOffset)
                             .id(ChartViewport(metric: state.metric, examCount: chart.exams.count))
+                            .accessibilityIdentifier("trend-chart-viewport")
                         }
                         .overlayPreferenceValue(TrendPlotBounds.self) { anchor in
                             GeometryReader { local in

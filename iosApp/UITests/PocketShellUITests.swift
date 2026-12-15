@@ -938,22 +938,41 @@ final class PocketShellUITests: XCTestCase {
             ).firstMatch
             XCTAssertTrue(strength.exists)
             capture("33a-analysis-strengths")
-            for _ in 0..<4 where !card.isHittable { app.swipeDown() }
+            for _ in 0..<8 where !card.exists || card.frame.minY < app.frame.minY + 120 {
+                app.swipeDown(velocity: .slow)
+            }
         }
-        reveal(card)
-        card.tap()
+        XCTAssertTrue(card.isHittable)
+        card.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 24, dy: 24)).tap()
 
         XCTAssertTrue(app.navigationBars["歷次走勢圖"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["trend-chart"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["trend-subjects"].exists, "加權平均 needs no subject choice")
         capture("34-trend")
-        app.buttons["trend-metric-RAW_SCORE"].tap()
-        XCTAssertTrue(app.buttons["trend-subjects"].waitForExistence(timeout: 5))
+        let rawScore = app.buttons["trend-metric-RAW_SCORE"]
+        let metrics = app.scrollViews["trend-metrics"]
+        for _ in 0..<4 where !rawScore.isHittable { metrics.swipeLeft() }
+        XCTAssertTrue(rawScore.isHittable)
+        rawScore.tap()
+        let subjects = app.buttons["trend-subjects"]
+        XCTAssertTrue(subjects.waitForExistence(timeout: 5))
+        let years = app.buttons["trend-years"]
+        XCTAssertLessThanOrEqual(rawScore.frame.maxY, years.frame.minY, "學期範圍 must not share the metric row")
+        XCTAssertLessThanOrEqual(rawScore.frame.maxY, subjects.frame.minY, "選擇科目 must not share the metric row")
+        let windowWidth = app.windows.firstMatch.frame.width
+        let chartViewport = app.scrollViews["trend-chart-viewport"]
+        if (700..<940).contains(windowWidth) {
+            XCTAssertTrue(chartViewport.exists)
+            XCTAssertGreaterThan(chartViewport.frame.width, windowWidth * 0.8, "At iPad mini portrait widths, filters must not narrow the chart")
+        } else if app.windows.firstMatch.frame.height >= 820, chartViewport.exists, years.frame.minX >= chartViewport.frame.maxX {
+            XCTAssertGreaterThan(chartViewport.frame.height, 350, "On tall two-column layouts the chart should use the available space")
+        }
         let legend = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'trend-legend-'"))
         XCTAssertEqual(legend.count, 3)
         // As Android, the button counts the subjects in the legend, not their member names.
         XCTAssertTrue(app.buttons["trend-subjects"].label.contains("（3）"), app.buttons["trend-subjects"].label)
         capture("35-trend-raw")
+        captureLandscapeOnPad("35-trend-raw-landscape")
         app.buttons["trend-export"].tap()
         XCTAssertTrue(app.images["trend-export-preview"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["trend-export-share"].waitForExistence(timeout: 5))
@@ -972,7 +991,23 @@ final class PocketShellUITests: XCTestCase {
         if gradesSegment.waitForExistence(timeout: 5) { gradesSegment.tap() }
         let subject = app.buttons["subject-0"]
         XCTAssertTrue(subject.waitForExistence(timeout: 10))
-        reveal(subject)
+        let subjectWindow = app.windows.firstMatch.frame
+        for _ in 0..<10 where subject.frame.minY > subjectWindow.midY {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.47))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
+        }
+        if ProcessInfo.processInfo.environment["CONTENT_SIZE"]?.contains("Accessibility") == true {
+            let heading = app.staticTexts["各科成績"]
+            let filter = app.buttons["grades-filter"]
+            let sort = app.buttons["grades-sort"]
+            XCTAssertTrue(heading.exists)
+            XCTAssertTrue(filter.exists)
+            XCTAssertTrue(sort.exists)
+            XCTAssertLessThanOrEqual(heading.frame.maxY, filter.frame.minY)
+            XCTAssertLessThanOrEqual(filter.frame.maxY, sort.frame.minY)
+        }
+        XCTAssertTrue(subject.isHittable)
         subject.tap()
         let entry = app.buttons["subject-trend-entry"]
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
@@ -997,22 +1032,19 @@ final class PocketShellUITests: XCTestCase {
         if ProcessInfo.processInfo.environment["CONTENT_SIZE"]?.contains("Accessibility") != true {
             XCTAssertEqual(picker.frame.midY, previous.frame.midY, accuracy: 2)
             XCTAssertEqual(picker.frame.midY, next.frame.midY, accuracy: 2)
+        } else if app.windows.firstMatch.frame.width <= 375 {
+            XCTAssertGreaterThan(picker.frame.height, 64, "The full exam name must wrap instead of truncating")
         }
         capture("28-grades")
         picker.tap()
         capture("28b-exam-picker")
         let finals = app.buttons.matching(NSPredicate(format: "label == %@", "期末考"))
-        // The native menu only exposes on-screen entries at accessibility sizes.
+        // Accessibility can expose menu entries below the visible scroll viewport.
         let olderFinal = finals.matching(NSPredicate(format: "isSelected == false")).firstMatch
-        if !olderFinal.exists {
-            let currentFinal = finals.matching(NSPredicate(format: "isSelected == true")).firstMatch
-            XCTAssertTrue(currentFinal.exists)
-            let row = currentFinal.frame
-            let bounds = app.frame
-            let start = app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: row.midX - bounds.minX, dy: row.midY - bounds.minY))
-            let end = start.withOffset(CGVector(dx: 0, dy: -180))
-            for _ in 0..<3 where !olderFinal.exists {
+        if !olderFinal.isHittable {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.82))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.46))
+            for _ in 0..<5 where !olderFinal.isHittable {
                 start.press(forDuration: 0.05, thenDragTo: end)
             }
         }
@@ -1039,6 +1071,12 @@ final class PocketShellUITests: XCTestCase {
         comparison.tap()
         let common = app.switches["comparison-only-common"]
         XCTAssertTrue(common.waitForExistence(timeout: 5))
+        let window = app.windows.firstMatch.frame
+        if window.width >= 700, window.height > window.width {
+            let base = app.buttons["comparison-base"]
+            XCTAssertTrue(base.exists)
+            XCTAssertLessThan(base.frame.height, window.height / 2, "The exam selector should fit its content, not stretch down alongside the scores")
+        }
         capture("29-comparison")
         reveal(common)
         common.tap()
