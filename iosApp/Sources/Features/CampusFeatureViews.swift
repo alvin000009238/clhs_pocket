@@ -208,6 +208,70 @@ private extension AppModel {
     }
 }
 
+@MainActor
+private final class AnnouncementListScroll {
+    weak var view: UIView?
+    private var savedOffset: CGFloat?
+
+    private var scrollView: UICollectionView? {
+        var parent = view?.superview
+        while let current = parent {
+            if let list = collection(in: current) { return list }
+            parent = current.superview
+        }
+        return nil
+    }
+
+    private func collection(in view: UIView) -> UICollectionView? {
+        if let list = view as? UICollectionView { return list }
+        for child in view.subviews {
+            if let list = collection(in: child) { return list }
+        }
+        return nil
+    }
+
+    func save() {
+        guard let scrollView else { return }
+        savedOffset = scrollView.contentOffset.y + scrollView.adjustedContentInset.top
+    }
+
+    func restore() {
+        guard let offset = savedOffset else { return }
+        savedOffset = nil
+        var responder: UIResponder? = view
+        while let current = responder {
+            if let controller = current as? UIViewController, let transition = controller.transitionCoordinator,
+               transition.animate(alongsideTransition: nil, completion: { [weak self] context in
+                   if !context.isCancelled { self?.restore(offset) }
+               }) { return }
+            responder = current.next
+        }
+        Task { @MainActor [weak self] in self?.restore(offset) }
+    }
+
+    private func restore(_ offset: CGFloat) {
+        guard let scrollView else { return }
+        let inset = scrollView.adjustedContentInset
+        let top = -inset.top
+        let bottom = max(top, scrollView.contentSize.height - scrollView.bounds.height + inset.bottom)
+        scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: min(bottom, max(top, offset - inset.top))), animated: false)
+    }
+}
+
+private struct AnnouncementListScrollProbe: UIViewRepresentable {
+    let scroll: AnnouncementListScroll
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        scroll.view = view
+    }
+}
+
 struct AnnouncementListView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
@@ -233,6 +297,7 @@ struct AnnouncementListView: View {
     @State private var orderingUnread: Set<String>?
     @State private var bookmarkTick = 0
     @State private var readAllTick = 0
+    @State private var listScroll = AnnouncementListScroll()
     @AccessibilityFocusState(for: .voiceOver) private var focusedAnnouncement: String?
 
     private static let topId = "announcements-top"
@@ -277,6 +342,9 @@ struct AnnouncementListView: View {
                 .listRowInsets(EdgeInsets(top: 4, leading: rowInset, bottom: 4, trailing: rowInset))
             }
             .listStyle(.plain)
+            .background {
+                if selection != nil && onBack == nil { AnnouncementListScrollProbe(scroll: listScroll) }
+            }
             .scrollContentBackground(.hidden)
             .accessibilityRotor("未讀") {
                 ForEach(rows.filter(\.isUnread), id: \.id) { item in
@@ -396,6 +464,7 @@ struct AnnouncementListView: View {
             await feed.start()
         }
         .onDisappear { feed.cancelSearch() }
+        .onAppear { listScroll.restore() }
     }
 
     private func filterPicker(unread: Int) -> some View {
@@ -568,6 +637,7 @@ struct AnnouncementListView: View {
             let isSelected = onBack != nil && selection?.wrappedValue == item.id
             Button {
                 if let selection {
+                    if onBack == nil { listScroll.save() }
                     selection.wrappedValue = item.id
                 } else {
                     model.push(.announcement(item.id, source: .feed))

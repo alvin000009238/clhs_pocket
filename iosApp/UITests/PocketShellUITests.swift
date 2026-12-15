@@ -1799,8 +1799,10 @@ final class PocketShellUITests: XCTestCase {
         if !announcementMenu.isHittable {
             leaveAnnouncements()
             guard waitUntil({ late.isHittable && abs(late.frame.midY - lateFrame.midY) < 24 }) else {
-                return XCTFail("Back must restore the same later-page row at its previous scroll position")
+                capture("72b-announcements-returned-to-later-page")
+                return XCTFail("Back must restore \(lateID) at its previous scroll position (before: \(lateFrame), after: \(late.exists ? late.frame : .null))")
             }
+            capture("72b-announcements-returned-to-later-page")
             late.tap()
             XCTAssertTrue(app.buttons["announcement-bookmark"].waitForExistence(timeout: 5))
         }
