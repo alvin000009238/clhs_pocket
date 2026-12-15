@@ -84,4 +84,15 @@ shasum -a 256 -c CLHSPocket-<version>.ipa.sha256
 
 校務系統只接受臺灣 IP，真實登入及登入後資料仍需在可連線的環境驗證。此專案目前沒有 Apple Developer team 簽署流程或 `PrivacyInfo.xcprivacy`，尚未準備好 App Store 或 TestFlight 發佈。
 
+### AltStore Classic 與免費 Apple ID
+
+AltStore Classic 重新簽署時會把 Bundle ID 改為 `com.clhs.pocket.ios.<TEAMID>`（Widget 為 `com.clhs.pocket.ios.<TEAMID>.widgets`），App Group 改為 `group.com.clhs.pocket.ios.<TEAMID>`，並把新的群組寫入 App 與 Widget 兩個 Info.plist 的 `ALTAppGroups`。`PocketPlatformID.appGroup`（`Widgets/Shared/ScheduleSnapshot.swift`）會優先使用 `ALTAppGroups` 中可開啟的群組，因此 App、Widget、Live Activity 與控制中心仍共用同一份快照。不要移除這段解析，也不要在其他程式碼硬寫群組名稱。一般簽署沒有 `ALTAppGroups`，會使用宣告的 `group.com.clhs.pocket.ios`。
+
+使用免費 Apple ID 側載時：
+
+- 本 App 需要 2 個 App ID（App 與 Widget extension），計入 Apple 每 7 天 10 個 App ID 的限制。同時啟用的側載 App 最多 3 個；iOS 13.5 以上 extension 不另外佔名額。
+- 簽署 7 天後到期，需要在 AltStore 重新整理；到期後 App 與 Widget 都無法使用。
+- 免費帳號不能使用遠端推播、Time Sensitive 通知與 SiriKit。本 App 不依賴這些能力：通知由本機排程，Live Activity 由 App 在本機更新，App Intents 與 App Shortcuts 不需要 Siri capability。Background Modes 可以使用，但背景更新的時機仍由系統決定。
+- 改用不同 Apple ID 重新簽署會得到新的 Bundle ID 與 App Group，系統視為另一個 App；登入狀態、本機設定與 Widget 快照不會沿用，需要重新登入。
+
 Widget 使用 App Group 快照；快照 entitlement 必須嵌入才有效。建置或測試不要關閉 code signing，否則 Widget 與 App Group 功能無法驗證。完整平台與隱私邊界見 [iOS 架構](../docs/architecture/ios.md)。
