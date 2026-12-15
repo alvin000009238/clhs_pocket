@@ -927,13 +927,28 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["trend-chart"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["trend-subjects"].exists, "加權平均 needs no subject choice")
         capture("34-trend")
-        app.buttons["trend-metric-RAW_SCORE"].tap()
-        XCTAssertTrue(app.buttons["trend-subjects"].waitForExistence(timeout: 5))
+        let rawScore = app.buttons["trend-metric-RAW_SCORE"]
+        let metrics = app.scrollViews["trend-metrics"]
+        for _ in 0..<4 where !rawScore.isHittable { metrics.swipeLeft() }
+        XCTAssertTrue(rawScore.isHittable)
+        rawScore.tap()
+        let subjects = app.buttons["trend-subjects"]
+        XCTAssertTrue(subjects.waitForExistence(timeout: 5))
+        let years = app.buttons["trend-years"]
+        XCTAssertLessThanOrEqual(rawScore.frame.maxY, years.frame.minY, "學期範圍 must not share the metric row")
+        XCTAssertLessThanOrEqual(rawScore.frame.maxY, subjects.frame.minY, "選擇科目 must not share the metric row")
+        let windowWidth = app.windows.firstMatch.frame.width
+        if (700..<940).contains(windowWidth) {
+            let chartViewport = app.scrollViews["trend-chart-viewport"]
+            XCTAssertTrue(chartViewport.exists)
+            XCTAssertGreaterThan(chartViewport.frame.width, windowWidth * 0.8, "At iPad mini portrait widths, filters must not narrow the chart")
+        }
         let legend = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'trend-legend-'"))
         XCTAssertEqual(legend.count, 3)
         // As Android, the button counts the subjects in the legend, not their member names.
         XCTAssertTrue(app.buttons["trend-subjects"].label.contains("（3）"), app.buttons["trend-subjects"].label)
         capture("35-trend-raw")
+        captureLandscapeOnPad("35-trend-raw-landscape")
         app.buttons["trend-export"].tap()
         XCTAssertTrue(app.images["trend-export-preview"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["trend-export-share"].waitForExistence(timeout: 5))
@@ -1019,6 +1034,12 @@ final class PocketShellUITests: XCTestCase {
         comparison.tap()
         let common = app.switches["comparison-only-common"]
         XCTAssertTrue(common.waitForExistence(timeout: 5))
+        let window = app.windows.firstMatch.frame
+        if window.width >= 700, window.height > window.width {
+            let base = app.buttons["comparison-base"]
+            XCTAssertTrue(base.exists)
+            XCTAssertLessThan(base.frame.height, window.height / 2, "The exam selector should fit its content, not stretch down alongside the scores")
+        }
         capture("29-comparison")
         reveal(common)
         common.tap()
@@ -1373,7 +1394,7 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.buttons["announcement-bookmark"].waitForExistence(timeout: 5))
         app.buttons["announcement-bookmark"].tap()
         capture("52-announcement-detail")
-        if UIDevice.current.userInterfaceIdiom != .pad { leaveAnnouncements() }
+        if !app.buttons["announcements-menu"].exists { leaveAnnouncements() }
         let filter = announcementFilter()
         XCTAssertTrue(filter.isHittable, app.debugDescription)
         XCTAssertNotEqual(filter.buttons.element(boundBy: 1).label, unreadBefore)
@@ -1382,7 +1403,7 @@ final class PocketShellUITests: XCTestCase {
         capture("53-announcements-bookmarked")
         app.segmentedControls["announcement-filter"].buttons["全部"].tap()
 
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        if app.buttons["BackButton"].isHittable {
             leaveAnnouncements()
         } else {
             tab("校園").tap()
@@ -1516,7 +1537,9 @@ final class PocketShellUITests: XCTestCase {
         let firstTitle = title.label
         capture("announcements-detail")
         XCTAssertTrue(app.descendants(matching: .any)["announcement-share"].exists)
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        let hasSideBySideAnnouncements = UIDevice.current.userInterfaceIdiom == .pad
+            && app.windows.firstMatch.frame.width >= 800 && !isAccessibilityText
+        if hasSideBySideAnnouncements {
             XCTAssertTrue(filter.isHittable, "opening the detail leaves the filters visible")
             XCTAssertLessThan(filter.frame.maxX, title.frame.minX)
             let second = announcementRow("announcement-45072")
@@ -1526,7 +1549,7 @@ final class PocketShellUITests: XCTestCase {
             XCTAssertTrue(filter.isHittable)
             leaveAnnouncements()
         } else {
-            XCTAssertFalse(filter.isHittable, "the phone pushes the detail")
+            XCTAssertFalse(filter.isHittable, "The detail takes the full page in narrow windows or at accessibility text sizes")
             leaveAnnouncements()
             XCTAssertTrue(filter.waitForExistence(timeout: 5))
             if isAccessibilityText {
@@ -1608,7 +1631,7 @@ final class PocketShellUITests: XCTestCase {
         late?.tap()
         XCTAssertTrue(app.buttons["announcement-bookmark"].waitForExistence(timeout: 5))
         app.buttons["announcement-bookmark"].tap()
-        if UIDevice.current.userInterfaceIdiom != .pad { leaveAnnouncements() }
+        if !app.buttons["announcements-menu"].exists { leaveAnnouncements() }
         // Beside an open detail, the split view exposes the floating button without the button trait.
         let top = app.descendants(matching: .any)["announcements-top"].firstMatch
         XCTAssertTrue(top.waitForExistence(timeout: 5))

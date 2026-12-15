@@ -53,9 +53,10 @@ private let fetchedTimeFormat: DateFormatter = {
 // MARK: - Announcements
 
 struct AdaptiveAnnouncementView: View {
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicType
     @State private var selection: String?
     @State private var compactPushID: String?
+    @State private var hasRoomForSplit = false
     private let initialSelection: String?
     private let source: AnnouncementZoomSource?
 
@@ -65,9 +66,11 @@ struct AdaptiveAnnouncementView: View {
         _selection = State(initialValue: initialSelection)
     }
 
+    private var usesSplit: Bool { hasRoomForSplit && !dynamicType.isAccessibilitySize }
+
     var body: some View {
         Group {
-            if sizeClass == .regular {
+            if usesSplit {
                 AnnouncementSplitView(selection: $selection)
                     .toolbar(.hidden, for: .navigationBar)
             } else if let initialSelection {
@@ -84,16 +87,20 @@ struct AdaptiveAnnouncementView: View {
                 })
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: Bool.self) { Self.fitsSplit($0.size.width) } action: { hasRoomForSplit = $0 }
         .navigationDestination(item: compactPresentation) { id in
-            CompactAnnouncementDetail(id: id) {
-                compactPushID = nil
-            }
+            AnnouncementDetailView(id: id)
+                .modifier(AnnouncementZoom(destination: id, source: .feed))
+                .onGeometryChange(for: Bool.self) { Self.fitsSplit($0.size.width) } action: { hasRoomForSplit = $0 }
         }
-        .onChange(of: sizeClass, initial: true) {
+        .onChange(of: usesSplit, initial: true) {
             guard initialSelection == nil else { return }
-            compactPushID = sizeClass == .regular ? nil : selection
+            compactPushID = usesSplit ? nil : selection
         }
     }
+
+    private static func fitsSplit(_ width: CGFloat) -> Bool { width >= 800 }
 
     private var compactPresentation: Binding<String?> {
         Binding {
@@ -103,20 +110,6 @@ struct AdaptiveAnnouncementView: View {
             compactPushID = id
             selection = id
         }
-    }
-}
-
-private struct CompactAnnouncementDetail: View {
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    let id: String
-    let onExpand: () -> Void
-
-    var body: some View {
-        AnnouncementDetailView(id: id)
-            .modifier(AnnouncementZoom(destination: id, source: .feed))
-            .onChange(of: sizeClass, initial: true) {
-                if sizeClass == .regular { onExpand() }
-            }
     }
 }
 

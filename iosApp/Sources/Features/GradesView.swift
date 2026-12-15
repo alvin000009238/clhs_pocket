@@ -24,6 +24,7 @@ struct GradesView: View {
     /// Android's 成績／分析 tabs; scene storage keeps the tab when returning to the page.
     @SceneStorage("grades-tab") private var tab = 0
     @State private var visitedTabs: Set<Int> = []
+    @State private var reportFitsColumns = false
     @State private var filter = GradeSubjectFilter.all
     @State private var sort = GradeSubjectSort.school
     @State private var creditsJson: String?
@@ -88,17 +89,7 @@ struct GradesView: View {
                     } else {
                         Section {
                             if page == 0 {
-                                PocketColumns {
-                                    GradeReportSummary(
-                                        report: report,
-                                        needsCredits: needsCredits(report),
-                                        hasPreviousExam: PocketGradeInsights.shared.adjacent(examValue: report.examValue).previous != nil
-                                    ) {
-                                        creditsExam = CreditsExam(examValue: report.examValue)
-                                    }
-                                } trailing: {
-                                    subjectList(report)
-                                }
+                                reportContent(report)
                             } else {
                                 analysis(report)
                             }
@@ -117,6 +108,28 @@ struct GradesView: View {
                 withAnimation(reduceMotion ? nil : .smooth) { proxy.scrollTo("grades-top", anchor: .top) }
             }
         }
+    }
+
+    private func reportContent(_ report: PocketGradeReport) -> some View {
+        let summary = GradeReportSummary(
+            report: report,
+            needsCredits: needsCredits(report),
+            hasPreviousExam: PocketGradeInsights.shared.adjacent(examValue: report.examValue).previous != nil
+        ) {
+            creditsExam = CreditsExam(examValue: report.examValue)
+        }
+        return Group {
+            if reportFitsColumns && !typeSize.isAccessibilitySize {
+                PocketColumns { summary } trailing: { subjectList(report) }
+            } else {
+                VStack(alignment: .leading, spacing: PocketMetrics.sectionSpacing) {
+                    summary
+                    subjectList(report)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 720 } action: { reportFitsColumns = $0 }
     }
 
     private func analysis(_ report: PocketGradeReport) -> some View {
