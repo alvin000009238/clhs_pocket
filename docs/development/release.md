@@ -2,6 +2,14 @@
 
 功能從獨立 worktree 開發，以 PR 合併 `dev`。`dev` push 不觸發發布；需要測試版時，手動執行 **Android Release APK** 並選擇 `dev`，通過發布流程後將使用真實環境的 `productionRelease` 發給 Firebase App Distribution 測試群組。正式版仍由 main 已包含的 `vMAJOR.MINOR.PATCH` tag 自動發布至 GitHub Releases。
 
+## iOS IPA
+
+`.github/workflows/ios-ipa.yml` 建置可用 AltStore 側載的 iOS IPA。Workflow 可手動執行；`dev`、`main` push 會依 iOS/KMP source 與建置檔案路徑篩選；`ios-vX.Y.Z` tag 會建置指定版本並建立 GitHub prerelease。PR 只在 IPA workflow 或 `.github/scripts/package_ios_ipa.sh` 變更時執行驗證，避免所有 PR 都重複建立 IPA。
+
+建置使用 `macos-26`、Xcode 26 與 JDK 25，不使用 Apple Developer signing certificate 或 repository secrets。輸出為含 App 與 Widget extension 的 arm64、iOS 18.0+ ad-hoc IPA；工作流程檢查兩個 executable 的 arm64 架構、MinimumOSVersion、App Group entitlements 與簽署後的 bundle。`CLHSPocket-ipa` artifact 同時包含 IPA 與 SHA-256 sidecar，保留 30 天。`ios-vX.Y.Z` tag 會把相同檔案附加到 prerelease；tag run 已存在時更新附件。
+
+此包供 AltStore 側載測試，不是 App Store 或 TestFlight 發佈包。下載與本機驗證方式見 [iOS 開發指南](../../iosApp/README.md)。
+
 ## 從功能 worktree 交付
 
 在主要 checkout 執行，將範例名稱換成這次功能。

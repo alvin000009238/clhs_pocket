@@ -1,14 +1,15 @@
 # 壢中 Pocket iOS
 
-原生 SwiftUI App，最低支援 iOS 18.0；業務與示範資料來自 Kotlin Multiplatform 的 `PocketShared` framework（`android/shared`）。目前進度與已知缺口見 [iOS 移植狀態](../docs/migration/ios-status.md)。
+原生 SwiftUI App，支援 iPhone 與 iPad，最低支援 iOS 18.0。顯示名稱為「壢中 Pocket」，Bundle ID 為 `com.clhs.pocket.ios`；Widget extension 為 `com.clhs.pocket.ios.widgets`。共用模型與業務規則由 `android/shared` 編譯成 `PocketShared`。架構與安全界線見 [iOS 架構](../docs/architecture/ios.md)。
 
 ## 需求
 
-- Xcode 26 以上（Liquid Glass API 需要 iOS 26 SDK；iOS 18–25 走 `#available` 後備樣式）
-- JDK 25、Android SDK（`platforms;android-37.0`、`build-tools;37.0.0`）
-- [XcodeGen](https://github.com/yonaskolb/XcodeGen) 2.40 以上
+- macOS 與 Xcode 26
+- JDK 25
+- Android SDK Platform 37、Build Tools 37.0.0
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen) 2.40.0 以上（產生 Xcode project）
 
-`CLHSPocket.xcodeproj` 由 `project.yml` 產生，不納入版本控制。
+`iosApp/CLHSPocket.xcodeproj` 由 `iosApp/project.yml` 產生，不納入版本控制。
 
 ## 建置與執行
 
@@ -17,74 +18,70 @@ cd iosApp
 xcodegen generate
 xcodebuild -project CLHSPocket.xcodeproj -scheme CLHSPocket \
   -destination 'platform=iOS Simulator,name=iPhone 17' \
-  CODE_SIGN_IDENTITY=- build
+  CODE_SIGN_IDENTITY=- -derivedDataPath "$TMPDIR/pocket-ios" build
+open -a Simulator
+open -a Xcode CLHSPocket.xcodeproj
 ```
 
-Xcode 的 build phase 會執行 `./gradlew :shared:embedAndSignAppleFrameworkForXcode`，不需另外先編譯 framework。
+若名稱不同，將 destination 改為本機已安裝的 Simulator。在 Xcode 選擇 `CLHSPocket` scheme 與相同 Simulator 後按 Run。Xcode build phase 會執行 `:shared:embedAndSignAppleFrameworkForXcode`，不需手動先產生 framework。App Lock、示範登入等啟動參數僅供 Debug 使用，不是正式登入方式。
 
 ## 測試
 
 ```sh
-# 共用 Kotlin 邏輯（Kotlin/Native）
-cd android && ./gradlew :shared:iosSimulatorArm64Test
+# Kotlin/Native common tests 與 framework
+cd android
+./gradlew :shared:iosSimulatorArm64Test :shared:linkDebugFrameworkIosSimulatorArm64 \
+  --no-configuration-cache --warning-mode all
 
-# UI 流程，並把每個畫面的截圖寫到 SHOT_DIR
-cd iosApp && TEST_RUNNER_SHOT_DIR=/tmp/pocket-shots xcodebuild \
-  -project CLHSPocket.xcodeproj -scheme CLHSPocket \
-  -destination 'platform=iOS Simulator,name=iPhone 17' test
-```
+# 產生 Xcode project
+cd ../iosApp
+xcodegen generate
 
-加上 `TEST_RUNNER_CONTENT_SIZE=UICTContentSizeCategoryAccessibilityXL` 可用輔助使用字級跑同一組流程。
-
-兩個正式模式的流程（訪客首頁的公開小工具、開啟校務登入頁）會連到學校、天氣與 YouBike 的伺服器，預設略過；加上 `TEST_RUNNER_LIVE_NETWORK=1` 才執行。CI 不執行這兩個流程。
-
-測試不要加 `CODE_SIGNING_ALLOWED=NO`（Keychain 單元測試需要簽署的測試主程式）；只跑 UI 流程可加 `-only-testing:CLHSPocketUITests`。
-
-單元測試與 UI 流程建議分兩次執行（`-only-testing:CLHSPocketTests`、`-only-testing:CLHSPocketUITests`）：同一次執行時，單元測試的宿主 App 偶爾會在連上測試執行器之前停住。CI 也是分兩次跑。
-
-UI 變更必須在 Simulator 檢視淺色與深色截圖；只通過建置不算視覺驗證。
-
-## 小工具、通知與即時動態
-
-範圍、限制與驗證結果見 [iOS 小工具、通知、即時動態與背景更新](../docs/migration/ios-widgets-notifications.md)。
-
-小工具透過 App Group 讀取快照，entitlement 必須嵌入才有效。建置與測試一律使用 ad-hoc 簽署（`CODE_SIGN_IDENTITY=-`），不要加 `CODE_SIGNING_ALLOWED=NO`；否則 App 仍可執行，但小工具只會顯示「開啟 App 查看課表」。
-
-```sh
-# 只跑單元測試
+# Swift 單元測試
 xcodebuild -project CLHSPocket.xcodeproj -scheme CLHSPocket \
   -destination 'platform=iOS Simulator,name=iPhone 17' \
   CODE_SIGN_IDENTITY=- -only-testing:CLHSPocketTests test
+
+# UI 流程與截圖
+TEST_RUNNER_SHOT_DIR="$TMPDIR/pocket-shots" xcodebuild \
+  -project CLHSPocket.xcodeproj -scheme CLHSPocket \
+  -destination 'platform=iOS Simulator,name=iPhone 17' \
+  CODE_SIGN_IDENTITY=- -only-testing:CLHSPocketUITests \
+  -resultBundlePath "$TMPDIR/pocket-ui-$(date +%s).xcresult" test
 ```
 
-## 啟動參數
+`kmp-ios.yml` 也會在 `macos-26` 建置 Release Simulator app 並驗證不帶啟動參數時可正常啟動。Linux 可執行 `:shared` 的 metadata 與 Android host tests，但不能執行 Xcode、iOS framework link 或 iOS Simulator 測試。UI 流程支援 `TEST_RUNNER_CONTENT_SIZE=UICTContentSizeCategoryAccessibilityXL`。
+
+正式模式的訪客首頁與校務登入頁 UI 流程會連到學校、天氣與 YouBike 服務，預設略過；只有設定 `TEST_RUNNER_LIVE_NETWORK=1` 才執行，CI 不執行這些外部網路流程。測試須保留 ad-hoc signing（`CODE_SIGN_IDENTITY=-`）；不要設定 `CODE_SIGNING_ALLOWED=NO`，Keychain 測試與 App Group entitlement 需要簽署。
+
+UI 變更後應在 Simulator 檢視淺色與深色畫面；建置或測試通過不代表完成視覺驗收。
+
+## Debug 示範啟動參數
+
+在 Xcode scheme 的 **Run → Arguments Passed On Launch** 設定。這些參數只在 Debug 建置生效，Release 不使用測試或示範參數。
 
 | 參數 | 用途 |
 | --- | --- |
-| `-demoClock 2026-11-18T10:35` | 固定示範時間，讓截圖與測試可重現 |
+| `-dataMode demo` | 使用示範資料；未指定時使用正式模式。 |
+| `-session guest` / `demo` | 示範模式下以訪客或示範帳號啟動。 |
+| `-demoClock 2026-11-18T10:35` | 固定示範時間。 |
 | `-hasCompletedOnboarding NO` | 重新顯示歡迎畫面 |
-| `-dataMode demo` | 使用示範資料；不加這個參數就是正式模式（訪客可看公開資料，登入走校務系統） |
-| `-session guest` / `demo` | 示範模式下以訪客或示範帳號啟動 |
-| `-lockAuth succeed` / `manual` / `relock` | 以固定結果取代 Face ID／密碼驗證；`manual` 會停在鎖定畫面等待點按，`relock` 啟動時解鎖、之後回到前景都維持鎖定 |
-| `-appLockEnabled YES` | 啟動時開啟 App 鎖定 |
-| `-platform.liveActivity NO` | 不啟動即時動態 |
-| `-appearance system` / `light` / `dark` | 外觀 |
-| `-disableTips` | 關閉操作提示，供 UI 測試與截圖使用 |
-| `-resetLocalState YES` | 啟動時清除本機偏好（UI 測試每次都從乾淨狀態開始） |
-| `-UIPreferredContentSizeCategoryName <類別>` | 系統參數，指定動態字級，例如 `UICTContentSizeCategoryAccessibilityXL` |
+| `-lockAuth succeed` / `manual` / `relock` | Debug 中以固定結果取代系統驗證。 |
+| `-appLockEnabled YES` | 啟動時開啟 App Lock。 |
+| `-platform.liveActivity NO` | 關閉 Live Activity。 |
+| `-appearance system` / `light` / `dark` | 指定外觀。 |
+| `-disableTips` / `-resetLocalState YES` | 隱藏操作提示／重設本機偏好，供測試使用。 |
 
-## 結構
+## 取得與安裝 IPA
 
-| 路徑 | 內容 |
-| --- | --- |
-| `Sources/App/` | `AppModel`（session、分頁、各分頁獨立導覽堆疊、本機偏好）、`RootView`、`LiveData`（正式模式的資料載入與登入狀態）、`PocketAppServices`（示範模式的登入與通知權限、UI 測試用的固定驗證結果） |
-| `Sources/Theme/` | Pocket 色彩、字體、卡片與 Liquid Glass 後備 |
-| `Sources/Features/` | 歡迎與登入、首頁與小工具編輯、課表、成績（明細、模擬器）、校園（公告、行事曆、在校紀錄）、個人與設定 |
-| `Sources/Platform/` | 小工具快照發布、通知、即時動態、背景更新、Deep Link |
-| `Widgets/Extension/` | WidgetKit extension：課表小工具與即時動態 |
-| `Widgets/Shared/` | App 與 extension 共用的快照模型 |
-| `Widgets/Tests/` | `CLHSPocketTests` 單元測試 |
-| `UITests/` | 端到端流程與截圖 |
-| `../android/shared/src/commonMain/kotlin/com/clhs/score/shared/app/` | Swift 使用的入口：`PocketDataSource`、`PocketDashboard`、`PocketGrades`、`PocketScheduleStore`、`PocketCampusStore` |
+GitHub Actions 執行 **iOS IPA** workflow 後，從該次 run 的 artifact 下載 `CLHSPocket-ipa`；artifact 保留 30 天。`ios-vX.Y.Z` tag 會產生對應版本的 GitHub prerelease。一般分支或手動執行以 commit 短 SHA 作為版本，tag run 則使用 tag 中的 `X.Y.Z`；Build Number 使用 GitHub Actions `GITHUB_RUN_NUMBER`。
 
-SwiftUI 只呈現 `PocketDataSource` 回傳的顯示用快照；計算（加權平均、排名、學分驗證與推算、課表合併與異動、小工具排版、倒數、公告篩選）都留在共用 Kotlin。
+Artifact 是未使用 Apple Developer team 發佈簽署的 ad-hoc IPA，供 AltStore 側載，不是 App Store 發佈包。下載 `.ipa` 與 `.sha256` 後，可在 macOS 驗證：
+
+```sh
+shasum -a 256 -c CLHSPocket-<version>.ipa.sha256
+```
+
+校務系統只接受臺灣 IP，真實登入及登入後資料仍需在可連線的環境驗證。此專案目前沒有 Apple Developer team 簽署流程或 `PrivacyInfo.xcprivacy`，尚未準備好 App Store 或 TestFlight 發佈。
+
+Widget 使用 App Group 快照；快照 entitlement 必須嵌入才有效。建置或測試不要關閉 code signing，否則 Widget 與 App Group 功能無法驗證。完整平台與隱私邊界見 [iOS 架構](../docs/architecture/ios.md)。
