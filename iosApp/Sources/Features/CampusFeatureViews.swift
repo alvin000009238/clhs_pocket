@@ -54,10 +54,17 @@ private let fetchedTimeFormat: DateFormatter = {
 
 struct AdaptiveAnnouncementView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicType
+    @State private var width: CGFloat = 0
     @State private var selection: String?
     @State private var compactPushID: String?
+    @State private var browsing = AnnouncementBrowseState()
     private let initialSelection: String?
     private let source: AnnouncementZoomSource?
+
+    private var showsSplit: Bool {
+        announcementUsesSplit(width: width, sizeClass: sizeClass, dynamicType: dynamicType)
+    }
 
     init(initialSelection: String? = nil, source: AnnouncementZoomSource? = nil) {
         self.initialSelection = initialSelection
@@ -67,8 +74,8 @@ struct AdaptiveAnnouncementView: View {
 
     var body: some View {
         Group {
-            if sizeClass == .regular {
-                AnnouncementSplitView(selection: $selection)
+            if showsSplit {
+                AnnouncementSplitView(selection: $selection, browsing: browsing)
                     .toolbar(.hidden, for: .navigationBar)
             } else if let initialSelection {
                 let id = selection ?? initialSelection
@@ -81,17 +88,18 @@ struct AdaptiveAnnouncementView: View {
                 } set: {
                     selection = $0
                     compactPushID = $0
-                })
+                }, browsing: browsing)
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .navigationDestination(item: compactPresentation) { id in
             CompactAnnouncementDetail(id: id) {
                 compactPushID = nil
             }
         }
-        .onChange(of: sizeClass, initial: true) {
+        .onChange(of: showsSplit) {
             guard initialSelection == nil else { return }
-            compactPushID = sizeClass == .regular ? nil : selection
+            compactPushID = showsSplit ? nil : selection
         }
     }
 
@@ -106,16 +114,23 @@ struct AdaptiveAnnouncementView: View {
     }
 }
 
+private func announcementUsesSplit(width: CGFloat, sizeClass: UserInterfaceSizeClass?, dynamicType: DynamicTypeSize) -> Bool {
+    sizeClass == .regular && width >= 820 && !dynamicType.isAccessibilitySize
+}
+
 private struct CompactAnnouncementDetail: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicType
     let id: String
     let onExpand: () -> Void
 
     var body: some View {
         AnnouncementDetailView(id: id)
             .modifier(AnnouncementZoom(destination: id, source: .feed))
-            .onChange(of: sizeClass, initial: true) {
-                if sizeClass == .regular { onExpand() }
+            .onGeometryChange(for: Bool.self) {
+                announcementUsesSplit(width: $0.size.width, sizeClass: sizeClass, dynamicType: dynamicType)
+            } action: { showsSplit in
+                if showsSplit { onExpand() }
             }
     }
 }
@@ -123,24 +138,36 @@ private struct CompactAnnouncementDetail: View {
 private struct AnnouncementSplitView: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var selection: String?
+    let browsing: AnnouncementBrowseState
 
     var body: some View {
-        NavigationSplitView {
-            AnnouncementListView(selection: $selection, onBack: { dismiss() })
+        NavigationSplitView(columnVisibility: .constant(.all)) {
+            AnnouncementListView(selection: $selection, onBack: { dismiss() }, browsing: browsing)
                 .background(PocketColor.background)
                 .navigationSplitViewColumnWidth(min: 300, ideal: 350, max: 420)
+                .toolbar(removing: .sidebarToggle)
         } detail: {
-            if let selection {
-                AnnouncementDetailView(id: selection, showsNavigationTitle: true)
-                    .id(selection)
-            } else {
-                ContentUnavailableView("選擇一則公告", systemImage: "megaphone")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(PocketColor.background)
+            Group {
+                if let selection {
+                    AnnouncementDetailView(id: selection, showsNavigationTitle: true)
+                        .id(selection)
+                } else {
+                    ContentUnavailableView("選擇一則公告", systemImage: "megaphone")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(PocketColor.background)
+                }
             }
+            .toolbar(removing: .sidebarToggle)
         }
         .navigationSplitViewStyle(.balanced)
     }
+}
+
+@MainActor @Observable
+final class AnnouncementBrowseState {
+    var feed: AnnouncementFeed?
+    var query = ""
+    var filter: PocketAnnouncementFilter = .all
 }
 
 struct AnnouncementListView: View {
@@ -153,9 +180,7 @@ struct AnnouncementListView: View {
     var selection: Binding<String?>? = nil
     /// Set in the iPad split view, whose trailing sidebar items sit under the floating tab bar.
     var onBack: (() -> Void)? = nil
-    @State private var feed: AnnouncementFeed?
-    @State private var query = ""
-    @State private var filter: PocketAnnouncementFilter = .all
+    @State var browsing = AnnouncementBrowseState()
     @State private var showingFilters = false
     @State private var scrollRequest = 0
     @State private var animatesScroll = false
@@ -172,9 +197,12 @@ struct AnnouncementListView: View {
     @AccessibilityFocusState(for: .voiceOver) private var focusedAnnouncement: String?
 
     private static let topId = "announcements-top"
+    private var query: String { browsing.query }
+    private var filter: PocketAnnouncementFilter { browsing.filter }
 
     var body: some View {
-        let feed = feed ?? AnnouncementFeed(loader: model.makeAnnouncementLoader(), unreadIds: { [model] in
+        @Bindable var browsing = browsing
+        let feed = browsing.feed ?? AnnouncementFeed(loader: model.makeAnnouncementLoader(), unreadIds: { [model] in
             await model.syncUnread()
             return model.unreadAnnouncementIds
         })
@@ -284,7 +312,7 @@ struct AnnouncementListView: View {
                     .background(PocketColor.background)
             }
         }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜尋公告")
+        .searchable(text: $browsing.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜尋公告")
         .onChange(of: query) { _, text in feed.search(text) }
         .onChange(of: feed.searchQuery) { scrollToTop() }
         .onChange(of: feed.unitId) { scrollToTop() }
@@ -327,19 +355,27 @@ struct AnnouncementListView: View {
             AnnouncementFilterSheet(feed: feed)
         }
         .task {
-            if self.feed == nil { self.feed = feed }
+            if browsing.feed == nil { browsing.feed = feed }
             await feed.start()
         }
         .onDisappear { feed.cancelSearch() }
     }
 
     private func filterPicker(unread: Int) -> some View {
-        Picker("顯示", selection: $filter) {
+        @Bindable var browsing = browsing
+        let picker = Picker("顯示", selection: $browsing.filter) {
             Text("全部").tag(PocketAnnouncementFilter.all)
             Text(unread > 0 ? "未讀 \(unread)" : "未讀").tag(PocketAnnouncementFilter.unread)
             Text("收藏").tag(PocketAnnouncementFilter.bookmarked)
         }
-        .pickerStyle(.segmented)
+        return Group {
+            if dynamicType.isAccessibilitySize {
+                picker.pickerStyle(.menu)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                picker.pickerStyle(.segmented)
+            }
+        }
         .accessibilityIdentifier("announcement-filter")
     }
 
@@ -383,7 +419,7 @@ struct AnnouncementListView: View {
             }
             .disabled(model.unreadAnnouncementIds.isEmpty)
             .accessibilityIdentifier("announcements-read-all")
-            Button(bookmarks > 0 ? "已收藏公告（\(bookmarks)）" : "已收藏公告", systemImage: "bookmark") { filter = .bookmarked }
+            Button(bookmarks > 0 ? "已收藏公告（\(bookmarks)）" : "已收藏公告", systemImage: "bookmark") { browsing.filter = .bookmarked }
                 .accessibilityIdentifier("announcements-bookmarks")
             Button(feed.hasFilters ? "篩選公告（已套用）" : "篩選公告", systemImage: "line.3.horizontal.decrease.circle") {
                 showingFilters = true
@@ -409,7 +445,7 @@ struct AnnouncementListView: View {
         if searching || filtered {
             BadgeFlowLayout(spacing: 8) {
                 if searching {
-                    clearChip("搜尋：\(feed.searchQuery)", systemImage: "magnifyingglass") { query = "" }
+                    clearChip("搜尋：\(feed.searchQuery)", systemImage: "magnifyingglass") { browsing.query = "" }
                         .accessibilityLabel("清除搜尋：\(feed.searchQuery)")
                         .accessibilityIdentifier("announcements-clear-search")
                 }
@@ -492,7 +528,7 @@ struct AnnouncementListView: View {
             let bookmarkSymbol = item.isBookmarked ? "bookmark.slash" : "bookmark"
             let isPinned = model.campusPinnedAnnouncementId == item.id
             let pinTitle = isPinned ? "取消置頂" : "置頂到校園"
-            let isSelected = selection?.wrappedValue == item.id
+            let isSelected = onBack != nil && selection?.wrappedValue == item.id
             Button {
                 if let selection {
                     selection.wrappedValue = item.id
@@ -508,7 +544,7 @@ struct AnnouncementListView: View {
                                 .allowsHitTesting(false)
                         }
                     }
-                    .announcementZoomSource(item.id, source: .feed, in: selection == nil ? announcementZoom : nil)
+                    .announcementZoomSource(item.id, source: .feed, in: onBack == nil ? announcementZoom : nil)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
@@ -574,13 +610,13 @@ struct AnnouncementListView: View {
             switch filter {
             case .unread, .bookmarked:
                 if query.isEmpty {
-                    Button("查看全部公告") { filter = .all }.buttonStyle(.bordered)
+                    Button("查看全部公告") { browsing.filter = .all }.buttonStyle(.bordered)
                 }
             default:
                 if feed.hasFilters {
                     Button("清除篩選") { Task { await feed.clearFilters() } }.buttonStyle(.borderedProminent)
                 } else if !feed.searchQuery.isEmpty {
-                    Button("清除搜尋") { query = "" }.buttonStyle(.borderedProminent)
+                    Button("清除搜尋") { browsing.query = "" }.buttonStyle(.borderedProminent)
                 } else {
                     Button("重新整理", systemImage: "arrow.clockwise") { Task { await refresh(feed) } }.buttonStyle(.borderedProminent)
                 }

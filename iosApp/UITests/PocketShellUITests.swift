@@ -1344,7 +1344,7 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.buttons["campus-公告"].waitForExistence(timeout: 5))
 
         app.buttons["campus-公告"].tap()
-        XCTAssertTrue(app.segmentedControls["announcement-filter"].waitForExistence(timeout: 5))
+        XCTAssertTrue(announcementFilterControl.waitForExistence(timeout: 5))
         capture("50-announcements")
 
         // A trailing swipe bookmarks a row without opening it.
@@ -1368,19 +1368,20 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertFalse(app.buttons["announcement-bookmark"].exists, "the swipe must not open the announcement")
 
         // Opening an announcement marks it read; bookmarking it fills the 收藏 filter.
-        let unreadBefore = announcementFilter().buttons.element(boundBy: 1).label
+        let unreadBefore = unreadAnnouncementFilterLabel()
         announcementRow("announcement-45055").tap()
         XCTAssertTrue(app.buttons["announcement-bookmark"].waitForExistence(timeout: 5))
         app.buttons["announcement-bookmark"].tap()
         capture("52-announcement-detail")
-        if UIDevice.current.userInterfaceIdiom != .pad { leaveAnnouncements() }
+        let keepsAnnouncementList = announcementMenu.isHittable
+        if !keepsAnnouncementList { leaveAnnouncements() }
         let filter = announcementFilter()
         XCTAssertTrue(filter.isHittable, app.debugDescription)
-        XCTAssertNotEqual(filter.buttons.element(boundBy: 1).label, unreadBefore)
-        filter.buttons["收藏"].tap()
+        XCTAssertNotEqual(unreadAnnouncementFilterLabel(), unreadBefore)
+        selectAnnouncementFilter("收藏")
         XCTAssertTrue(app.buttons["announcement-45055"].waitForExistence(timeout: 5))
         capture("53-announcements-bookmarked")
-        app.segmentedControls["announcement-filter"].buttons["全部"].tap()
+        selectAnnouncementFilter("全部")
 
         if UIDevice.current.userInterfaceIdiom == .pad {
             leaveAnnouncements()
@@ -1487,7 +1488,9 @@ final class PocketShellUITests: XCTestCase {
         let hub = app.buttons["campus-公告"]
         XCTAssertTrue(hub.waitForExistence(timeout: 10))
         let isAccessibilityText = ProcessInfo.processInfo.environment["CONTENT_SIZE"]?.contains("Accessibility") == true
-        if UIDevice.current.userInterfaceIdiom == .pad && !isAccessibilityText {
+        let usesWideLayout = UIDevice.current.userInterfaceIdiom == .pad
+            && app.windows.firstMatch.frame.width >= 820 && !isAccessibilityText
+        if usesWideLayout {
             let pinned = app.buttons["campus-pinned"]
             let merits = app.buttons["campus-獎懲"]
             XCTAssertTrue(pinned.exists)
@@ -1510,13 +1513,16 @@ final class PocketShellUITests: XCTestCase {
         let first = announcementRow("announcement-45055")
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         capture("announcements-list")
+        XCTAssertTrue(filter.isHittable)
+        XCTAssertTrue(app.searchFields.firstMatch.isHittable)
+        XCTAssertTrue(announcementMenu.isHittable)
         first.tap()
         let title = app.staticTexts["announcement-title"]
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         let firstTitle = title.label
         capture("announcements-detail")
         XCTAssertTrue(app.descendants(matching: .any)["announcement-share"].exists)
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        if usesWideLayout {
             XCTAssertTrue(filter.isHittable, "opening the detail leaves the filters visible")
             XCTAssertLessThan(filter.frame.maxX, title.frame.minX)
             let second = announcementRow("announcement-45072")
@@ -1526,7 +1532,17 @@ final class PocketShellUITests: XCTestCase {
             XCTAssertTrue(filter.isHittable)
             leaveAnnouncements()
         } else {
-            XCTAssertFalse(filter.isHittable, "the phone pushes the detail")
+            XCTAssertFalse(filter.isHittable, "a narrow or accessibility layout pushes the detail")
+            if UIDevice.current.userInterfaceIdiom == .pad,
+               app.windows.firstMatch.frame.width == 744, !isAccessibilityText {
+                XCUIDevice.shared.orientation = .landscapeLeft
+                XCTAssertTrue(waitUntil { filter.isHittable && title.isHittable }, "expanding shows both panels")
+                XCTAssertEqual(title.label, firstTitle, "expanding retains the selected announcement")
+                XCTAssertLessThan(filter.frame.maxX, title.frame.minX)
+                XCUIDevice.shared.orientation = .portrait
+                XCTAssertTrue(waitUntil { !filter.isHittable && title.isHittable }, "shrinking keeps the selected detail open")
+                XCTAssertEqual(title.label, firstTitle)
+            }
             leaveAnnouncements()
             XCTAssertTrue(filter.waitForExistence(timeout: 5))
             if isAccessibilityText {
@@ -1580,14 +1596,17 @@ final class PocketShellUITests: XCTestCase {
         }
     }
 
+    private var announcementMenu: XCUIElement { app.buttons["announcements-menu"].firstMatch }
+
     func testAnnouncementsScrollEveryPageFilterSearchAndRemind() {
+        XCUIDevice.shared.orientation = .portrait
         launch(onboarded: true, session: "demo", extra: ["-demoAnnouncementLoadMoreFailure", "YES"])
         tab("校園").tap()
         XCTAssertTrue(app.buttons["campus-公告"].waitForExistence(timeout: 10))
         capture("70-campus-hub")
         app.buttons["campus-公告"].tap()
-        XCTAssertTrue(app.segmentedControls["announcement-filter"].waitForExistence(timeout: 10))
-        XCTAssertTrue(announcementRow("announcement-45055").exists)
+        XCTAssertTrue(announcementFilterControl.waitForExistence(timeout: 10))
+        XCTAssertTrue(announcementRow("announcement-45055").waitForExistence(timeout: 10))
 
         // The second page fails once: the footer offers a retry instead of loading in a loop.
         let retry = app.buttons["announcements-load-more-retry"]
@@ -1608,7 +1627,7 @@ final class PocketShellUITests: XCTestCase {
         late?.tap()
         XCTAssertTrue(app.buttons["announcement-bookmark"].waitForExistence(timeout: 5))
         app.buttons["announcement-bookmark"].tap()
-        if UIDevice.current.userInterfaceIdiom != .pad { leaveAnnouncements() }
+        if !announcementMenu.isHittable { leaveAnnouncements() }
         // Beside an open detail, the split view exposes the floating button without the button trait.
         let top = app.descendants(matching: .any)["announcements-top"].firstMatch
         XCTAssertTrue(top.waitForExistence(timeout: 5))
@@ -1630,10 +1649,10 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["announcements-clear-filters"].tap()
         XCTAssertTrue(announcementRow("announcement-45055").exists)
 
-        announcementFilter().buttons["收藏"].tap()
+        selectAnnouncementFilter("收藏")
         XCTAssertGreaterThanOrEqual(rows.count, 1, "the later-page bookmark is listed")
         capture("76-announcements-bookmarks")
-        app.segmentedControls["announcement-filter"].buttons["全部"].tap()
+        selectAnnouncementFilter("全部")
 
         app.buttons["announcements-menu"].tap()
         app.buttons["announcements-reminders"].tap()
@@ -1649,7 +1668,7 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertEqual(allUnits.value as? String, "未選取")
         capture("77-announcement-reminders")
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(app.segmentedControls["announcement-filter"].waitForExistence(timeout: 5))
+        XCTAssertTrue(announcementFilterControl.waitForExistence(timeout: 5))
         leaveAnnouncements()
 
         let searchButton = app.buttons["搜尋公告與行事曆"].firstMatch
@@ -1834,7 +1853,7 @@ final class PocketShellUITests: XCTestCase {
         tab("校園").tap()
         XCTAssertTrue(app.buttons["campus-公告"].waitForExistence(timeout: 10))
         app.buttons["campus-公告"].tap()
-        XCTAssertTrue(app.segmentedControls["announcement-filter"].waitForExistence(timeout: 5))
+        XCTAssertTrue(announcementFilterControl.waitForExistence(timeout: 5))
         announcementRow("announcement-45055").tap()
         let bookmark = app.buttons["announcement-bookmark"]
         let pin = app.buttons["announcement-pin"]
@@ -2366,13 +2385,40 @@ final class PocketShellUITests: XCTestCase {
 
     /// At accessibility text sizes the taller cards can leave the list scrolled past its filter.
     private func announcementFilter() -> XCUIElement {
-        let filter = app.segmentedControls["announcement-filter"]
+        let filter = announcementFilterControl
         let list = app.collectionViews.firstMatch
         for _ in 0..<8 where !filter.isHittable {
             guard list.exists else { break }
             list.swipeDown()
         }
         return filter
+    }
+
+    private var announcementFilterControl: XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == %@", "announcement-filter"))
+            .firstMatch
+    }
+
+    private func selectAnnouncementFilter(_ label: String) {
+        let filter = announcementFilter()
+        if filter.elementType == .button {
+            filter.tap()
+            app.buttons[label].firstMatch.tap()
+        } else {
+            filter.buttons[label].tap()
+        }
+    }
+
+    private func unreadAnnouncementFilterLabel() -> String {
+        let filter = announcementFilter()
+        if filter.elementType == .button {
+            filter.tap()
+            let label = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "未讀")).firstMatch.label
+            app.tap()
+            return label
+        }
+        return filter.buttons.element(boundBy: 1).label
     }
 
     private func reveal(_ element: XCUIElement) {

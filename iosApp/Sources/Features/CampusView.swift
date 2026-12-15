@@ -18,7 +18,7 @@ struct CampusView: View {
 
     private var wideCampus: Bool {
         UIDevice.current.userInterfaceIdiom == .pad && sizeClass == .regular
-            && pageWidth >= 740 && !dynamicType.isAccessibilitySize
+            && pageWidth >= 820 && !dynamicType.isAccessibilitySize
     }
 
     var body: some View {
