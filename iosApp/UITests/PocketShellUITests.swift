@@ -1325,6 +1325,23 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(waitUntil { range.label == "114 學年度 第 2 學期" }, range.label)
     }
 
+    func testDemoAnnouncementAttachmentShowsNoticeWithoutLeavingApp() {
+        XCUIDevice.shared.orientation = .portrait
+        launch(onboarded: true, session: "demo")
+        tab("校園").tap()
+        let pinned = app.buttons["campus-pinned"]
+        XCTAssertTrue(pinned.waitForExistence(timeout: 5))
+        pinned.tap()
+        let attachment = app.descendants(matching: .any)["attachment-0"].firstMatch
+        reveal(attachment)
+        XCTAssertTrue(attachment.isHittable)
+        attachment.tap()
+        let notice = app.alerts["示範附件"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        notice.buttons["好"].tap()
+        XCTAssertTrue(attachment.isHittable)
+    }
+
     func testCampusAnnouncementsCalendarAndRecords() {
         launch(onboarded: true, session: "demo")
         tab("校園").tap()
