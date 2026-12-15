@@ -1742,7 +1742,6 @@ final class PocketShellUITests: XCTestCase {
         add.tap()
         XCTAssertTrue(app.textFields["editor-title"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["日期與時間"].exists)
-        XCTAssertTrue(app.staticTexts["行程細節"].exists)
         if isAccessibilityText, UIDevice.current.userInterfaceIdiom == .phone {
             let start = app.descendants(matching: .any)["editor-start"].firstMatch
             reveal(start)
@@ -1752,6 +1751,10 @@ final class PocketShellUITests: XCTestCase {
             XCTAssertLessThan(start.frame.maxX, window.maxX - 16)
         }
         capture("calendar-editor")
+        let details = app.staticTexts["行程細節"]
+        reveal(details)
+        XCTAssertTrue(details.isHittable)
+        capture("calendar-editor-details")
     }
 
     private func leaveAnnouncements() {
