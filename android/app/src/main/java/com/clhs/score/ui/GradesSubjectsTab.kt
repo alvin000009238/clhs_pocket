@@ -124,8 +124,8 @@ internal fun CompactSubjectsList(
             gradeSubjectsForDisplay(analyses, GradeSubjectSort.SchoolOrder, it).size
         }
     }
-    val flunkCount = maxOf(reportedFlunkCount, filterCounts.getValue(GradeSubjectFilter.Flunked))
-    val countShownByFilter = filter == GradeSubjectFilter.Flunked && visibleSubjects.size == flunkCount
+    val listedFlunkCount = filterCounts.getValue(GradeSubjectFilter.Flunked)
+    val flunkCount = if (listedFlunkCount > 0) listedFlunkCount else reportedFlunkCount
 
     Column(Modifier.testTag("gradeReportSubjects")) {
         FlowRow(
@@ -142,7 +142,7 @@ internal fun CompactSubjectsList(
                     modifier = Modifier.semantics { heading() },
                     style = MaterialTheme.typography.titleLarge,
                 )
-                if (flunkCount > 0 && !countShownByFilter) {
+                if (flunkCount > 0 && !(filter == GradeSubjectFilter.Flunked && listedFlunkCount > 0)) {
                     Text(
                         text = "$flunkCount 科未及格",
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),

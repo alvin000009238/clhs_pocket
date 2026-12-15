@@ -5,7 +5,7 @@
 ## Session 與 cookie
 
 - `SessionStore` 將一般與段考更新提醒 session 加密保存，並使用不同 AAD；生物識別 session 另有 PIN 與硬體金鑰保護流程。
-- 目前版本不以舊版 `EncryptedSharedPreferences` 還原登入狀態；找不到 `has_completed_onboarding_v2` 時重新進入首次設定並要求重新登入，舊版資料只由清理路徑處理。
+- 目前版本不以舊版 `EncryptedSharedPreferences` 還原登入狀態；找不到 `has_completed_onboarding_v2` 時原子清空 `app_settings` 並重新進入首次設定，舊版資料只由清理路徑處理。既有新格式 VALID session 不受旗標重設影響，仍正常還原。
 - `SchoolGradeClient.prepareSession(session)` 是校務 API 使用 session/cookie 的唯一準備路徑；不要在每個 API 方法直接覆寫 cookie jar。
 - `SchoolCookieJar` 的讀、寫、取代與清除都必須同步，避免平行請求互相覆蓋。
 - Client 以完整 session 判斷授權更替，不只比較學號；每條請求鏈固定 generation。舊 token／回應不得提交，CookieJar 的 generation view 不允許舊請求寫入新 Cookie 或在 redirect 中借用新 Cookie。每個 generation 的衍生 client 共用原 dispatcher 與連線池，保留四個請求上限。

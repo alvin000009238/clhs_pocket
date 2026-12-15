@@ -43,7 +43,7 @@ Coroutine 自有 timer 使用同一 test scheduler 與虛擬時間；實際 HTTP
 5. 啟動失敗先確認 emulator process 與錯誤，不重複啟動同一 AVD。需要額外日誌時捕捉 stdout／stderr；Windows 背景程序使用 `Start-Process -WindowStyle Hidden`。若報 RAM commit 不足，先備份 AVD 設定，再降低該測試 AVD RAM；不要用 Wipe Data 解決。舊 session 鎖定時核對 session 建立時間與裝置是否已重啟，僅關閉確認失效的 session。
 6. 留存必要截圖、日誌或其他驗證證據，分別回報 APK、AVD／serial、Android 版本、操作結果、crash 與未驗證項目。測試後還原字體、尺寸與主題等臨時設定。單一模擬器流程通過不等同全面視覺、無障礙或實機驗收。
 
-CI 在 `dev`／`main` push，以及目標為兩者的 PR 執行 `:app:testDemoDebugUnitTest :app:testProductionDebugUnitTest --tests com.clhs.score.FlavorConfigurationTest :app:lintDemoDebug :app:assembleDemoDebug :app:assembleProductionDebug --warning-mode all`。固定 check 名稱為 `Test, lint, and assemble Debug APK`；沒有 workflow path filter 或 job 條件跳過，文件 PR 也會回報。CI 使用 JDK 25、Android API 37、contents read 權限，不讀取 release secrets；它不是裝置測試的替代品。
+CI 只在目標為 `dev` 或 `main` 的 PR 執行 `:app:testDemoDebugUnitTest :app:testProductionDebugUnitTest --tests com.clhs.score.FlavorConfigurationTest :app:lintDemoDebug :app:assembleDemoDebug :app:assembleProductionDebug --warning-mode all`；分支 push 不觸發此 workflow。固定 check 名稱為 `Test, lint, and assemble Debug APK`；沒有 workflow path filter 或 job 條件跳過，文件 PR 也會回報。CI 使用 JDK 25、Android API 37、contents read 權限，不讀取 release secrets；它不是裝置測試的替代品。
 
 上述 `--tests` 是 Production test task 的選項，Demo 仍執行完整 JVM suite；它不是全域篩選器。若需要驗證 Production 的完整 suite，省略該 task 的 `--tests`。
 

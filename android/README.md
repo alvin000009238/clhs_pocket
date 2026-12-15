@@ -8,7 +8,7 @@
 
 - Kotlin + Jetpack Compose + Material 3 Expressive
 - OkHttp 直連 `https://shcloud2.k12ea.gov.tw/CLHSTYC`
-- Jsoup 解析登入頁 hidden token 與 captcha 資訊
+- Jsoup 解析成績頁 `__RequestVerificationToken` hidden input 與公告 HTML
 - kotlinx.serialization-json 解析學校端 JSON
 - Proto DataStore、Android Keystore 與 AES-256-GCM 保存短期 session 密文
 - MockWebServer、JUnit、Compose UI Test 做測試
@@ -20,8 +20,8 @@
 - minSdk: 29
 - targetSdk: 37
 - compileSdk: 37
-- Android Gradle Plugin: 9.4.0
-- Gradle wrapper: 9.7.1
+- Android Gradle Plugin: 9.4.1
+- Gradle wrapper: 9.9.3
 - Compose BOM: 2026.09.00
 
 
@@ -32,7 +32,7 @@
 - 首頁：集中顯示現在或下一節課、天氣、近期行程與重要公告
 - 科目：精簡科目卡，點擊後展開五標落點、分佈摘要與上一考比較
 - 進階：雷達分析、成績比較、五標分析、分數分布
-- 歷次趨勢：同學期目前考試往前抓兩考，背景載入，不阻塞本次成績顯示
+- 歷次趨勢：同學期各次考試背景載入組成走勢，不阻塞本次成績顯示；科目趨勢頁支援跨學期多維度檢視
 - 登出：清除 session 密文、cookie 與 token
 
 ## 資料與安全策略
@@ -65,8 +65,8 @@ Compose UI
 - `data/GradeRepository.kt`: session restore、login、logout、structure loading、grade fetching
 - `data/SessionStore.kt`: Proto DataStore 原子讀寫、session lifecycle 與 legacy migration 協調
 - `data/SessionCrypto.kt`: Android Keystore key lifecycle 與 AES-256-GCM authenticated encryption
-- `data/LegacySessionMigration.kt`: 舊 EncryptedSharedPreferences reader 與 biometric 密文儲存
-- `data/GradeAnalysis.kt`: 成績分析、上一考比較、近三次趨勢、本地洞察與排名粗估
+- `data/LegacySessionMigration.kt`: 舊 `score_session` preferences 整份刪除與 biometric 密文儲存
+- `data/GradeAnalysis.kt`: 成績分析、上一考比較、同學期歷次趨勢、本地洞察與排名粗估
 - `viewmodel/ScoreViewModel.kt`: UI state、背景比較與趨勢載入
 - `ui/`: Login、結果頁、圖表與 Material 3 Expressive theme
 
@@ -90,7 +90,7 @@ android/app/build/outputs/apk/demo/debug/app-demo-debug.apk
 有 emulator 或實機連線時可再跑：
 
 ```powershell
-.\gradlew.bat connectedDebugAndroidTest
+.\gradlew.bat :app:connectedDemoDebugAndroidTest
 ```
 
 ## 安裝到實機
@@ -104,6 +104,6 @@ android/app/build/outputs/apk/demo/debug/app-demo-debug.apk
 安裝 debug APK：
 
 ```powershell
-& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r .\app\build\outputs\apk\debug\app-debug.apk
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r .\app\build\outputs\apk\demo\debug\app-demo-debug.apk
 ```
 

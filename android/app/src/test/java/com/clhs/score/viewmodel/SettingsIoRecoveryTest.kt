@@ -4,7 +4,9 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import com.clhs.score.data.AnnouncementReminderRepository
 import com.clhs.score.data.AppSettings
 import com.clhs.score.data.NetworkSchoolAnnouncementsRepository
@@ -17,15 +19,19 @@ import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
-import org.junit.After
+import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -36,13 +42,32 @@ class SettingsIoRecoveryTest {
     @get:Rule val temporaryFolder = TemporaryFolder()
     private val viewModels = ViewModelStore()
 
-    @After fun tearDown() {
-        viewModels.clear()
-        Dispatchers.resetMain()
+    private var viewModelJob: Job? = null
+
+    private fun runViewModelTest(block: suspend TestScope.() -> Unit) = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            block()
+        } finally {
+            try {
+                withContext(NonCancellable) { clearViewModel() }
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
     }
 
-    @Test fun announcementFailurePreservesScheduleAndRetriesUntilCancelled() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    private fun registerViewModel(viewModel: ViewModel) {
+        viewModelJob = viewModel.viewModelScope.coroutineContext.job
+        viewModels.put("settings", viewModel)
+    }
+
+    private suspend fun clearViewModel() {
+        viewModels.clear()
+        viewModelJob?.join()
+    }
+
+    @Test fun announcementFailurePreservesScheduleAndRetriesUntilCancelled() = runViewModelTest {
         val failAfterEmission = CompletableDeferred<Unit>()
         var reads = 0
         var available = true
@@ -64,7 +89,7 @@ class SettingsIoRecoveryTest {
             schedule = { scheduled += it },
             cancel = { cancellations++ },
         )
-        viewModels.put("announcements", vm)
+        registerViewModel(vm)
         runCurrent()
         assertEquals(listOf(60), scheduled)
         available = false
@@ -84,15 +109,14 @@ class SettingsIoRecoveryTest {
         assertTrue(vm.uiState.value.isStateAvailable)
         assertFalse(vm.uiState.value.stateLoadFailed)
         assertEquals(0, cancellations)
-        viewModels.clear()
+        clearViewModel()
         val beforeCancel = reads
         advanceTimeBy(10_000)
         runCurrent()
         assertEquals(beforeCancel, reads)
     }
 
-    @Test fun settingsFailureKeepsBiometricStateAndRequiresSuccessfulRetry() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    @Test fun settingsFailureKeepsBiometricStateAndRequiresSuccessfulRetry() = runViewModelTest {
         var available = false
         val failAfterEmission = CompletableDeferred<Unit>()
         val store = TestStore {
@@ -109,7 +133,7 @@ class SettingsIoRecoveryTest {
             }),
             initialSettings = AppSettings(biometricEnabled = true),
         )
-        viewModels.put("settings", vm)
+        registerViewModel(vm)
         runCurrent()
         assertTrue(vm.settingsLoadFailed.value)
         assertFalse(vm.isReady.value)
@@ -150,8 +174,7 @@ class SettingsIoRecoveryTest {
         assertFalse(repository.loadForStartup().hasCompletedOnboarding)
     }
 
-    @Test fun pauseSaveFailurePreservesSettingsAndCanRetry() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    @Test fun pauseSaveFailurePreservesSettingsAndCanRetry() = runViewModelTest {
         var writable = false
         val preferences = kotlinx.coroutines.flow.MutableStateFlow<Preferences>(mutablePreferencesOf())
         val store = object : DataStore<Preferences> {
@@ -168,7 +191,7 @@ class SettingsIoRecoveryTest {
                 override fun unsubscribe(topic: String) = Unit
             }),
         )
-        viewModels.put("pause", vm)
+        registerViewModel(vm)
         runCurrent()
         val desired = com.clhs.score.data.BackgroundPause(true, 1320, 390)
         assertFalse(vm.saveBackgroundPause(desired))

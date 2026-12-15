@@ -10,6 +10,7 @@ import com.clhs.score.shared.time.datePart
 import com.clhs.score.shared.time.dayOfWeekOf
 import com.clhs.score.shared.time.epochDay
 import com.clhs.score.shared.time.hourNumber
+import com.clhs.score.shared.time.localDateOfEpochDay
 import com.clhs.score.shared.time.localTimeOf
 import com.clhs.score.shared.time.minuteNumber
 import com.clhs.score.shared.time.nextOrSame
@@ -207,7 +208,7 @@ fun List<ScheduleChange>.applySubjectOverrides(
 fun ScheduleReport.displayChanges(): List<ScheduleChange> =
     changes.orEmpty().applySubjectOverrides(subjectOverrides)
 
-fun ScheduleReport.refreshAt(): LocalDateTime? {
+fun ScheduleReport.refreshAt(afterLastClass: Boolean = false): LocalDateTime? {
     if (scope != ScheduleScope.CURRENT_WEEK) return null
     val startDate = weekStartDate
         ?.let { value -> runCatching { parseLocalDate(value) }.getOrNull() }
@@ -217,20 +218,35 @@ fun ScheduleReport.refreshAt(): LocalDateTime? {
             ?: return LOCAL_DATE_TIME_MIN
         startDate.nextOrSame(dayOfWeek).epochDay()
     }
+    if (afterLastClass && lastClassDate != null) {
+        val lastPeriod = items.asSequence()
+            .filter { item ->
+                startDate.nextOrSame(dayOfWeekOf(item.dayOfWeek)).epochDay() == lastClassDate
+            }
+            .maxOfOrNull { it.period }
+        val endTime = lastPeriod?.let { PERIOD_TIMES.getOrNull(it - 1)?.endTime }
+        if (endTime != null) return localDateOfEpochDay(lastClassDate).at(endTime)
+    }
     return (lastClassDate?.let { startDate.shiftDays(it - startDate.epochDay() + 1) } ?: startDate.shiftDays(7))
         .at(localTimeOf(0, 0))
 }
 
-fun ScheduleReport.shouldRefreshAt(now: LocalDateTime): Boolean =
-    refreshAt()?.let { refreshAt -> now >= refreshAt } ?: false
+fun ScheduleReport.shouldRefreshAt(
+    now: LocalDateTime,
+    afterLastClass: Boolean = false,
+): Boolean =
+    refreshAt(afterLastClass)?.let { refreshAt -> now >= refreshAt } ?: false
 
-fun ScheduleReport.refreshTargetDateAt(now: LocalDateTime): LocalDate {
+fun ScheduleReport.refreshTargetDateAt(
+    now: LocalDateTime,
+    afterLastClass: Boolean = false,
+): LocalDate {
     val today = now.datePart()
     val nextWeekStart = weekStartDate
         ?.let { value -> runCatching { parseLocalDate(value) }.getOrNull() }
         ?.shiftDays(7)
         ?: return today
-    return if (shouldRefreshAt(now) && today < nextWeekStart) nextWeekStart else today
+    return if (shouldRefreshAt(now, afterLastClass) && today < nextWeekStart) nextWeekStart else today
 }
 
 fun compareScheduleItems(

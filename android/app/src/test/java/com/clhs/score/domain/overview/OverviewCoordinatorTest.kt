@@ -362,7 +362,7 @@ class OverviewCoordinatorTest {
     }
 
     @Test
-    fun currentWeekRefreshDelayUsesSaturdayMidnightWhenFridayHasTheLastClass() {
+    fun currentWeekRefreshStartsAtTheLastClassEndOnFriday() {
         val report = ScheduleReport(
             yearTermValue = "114_2",
             classNo = "230",
@@ -372,18 +372,16 @@ class OverviewCoordinatorTest {
             items = listOf(ScheduleItem(dayOfWeek = 5, period = 8, subjectName = "國文")),
         )
 
-        assertEquals(
-            8 * 60 * 60 * 1_000L,
-            scheduleRefreshDelayMillis(report, LocalDateTime.parse("2026-09-04T16:00")),
-        )
-        assertEquals(
-            0L,
-            scheduleRefreshDelayMillis(report, LocalDateTime.parse("2026-09-05T00:00")),
-        )
+        val end = LocalDateTime.parse("2026-09-04T16:55")
+        val fetchedAt = end.minusHours(1).atZone(SCHOOL_ZONE).toInstant().toEpochMilli()
+        assertEquals(1_000L, scheduleRefreshDelayMillis(report, end.minusSeconds(1)))
+        assertFalse(scheduleNeedsRefresh(report, fetchedAt, end.minusSeconds(1)))
+        assertEquals(0L, scheduleRefreshDelayMillis(report, end))
+        assertTrue(scheduleNeedsRefresh(report, fetchedAt, end))
     }
 
     @Test
-    fun preloadedWeekConfirmsAtWeekStartThenWaitsUntilMidnightAfterLastClassDay() {
+    fun preloadedWeekConfirmsAtWeekStartThenWaitsUntilLastClassEnds() {
         val report = ScheduleReport("115_1", "230", ScheduleScope.CURRENT_WEEK,
             weekStartDate = "2026-11-16", weekEndDate = "2026-11-22",
             items = listOf(ScheduleItem(5, 8, "Math")))
@@ -396,7 +394,7 @@ class OverviewCoordinatorTest {
         assertTrue(scheduleNeedsRefresh(report, old, start))
         assertTrue(scheduleNeedsRefresh(report, null, start))
         assertFalse(scheduleNeedsRefresh(report, confirmed, start))
-        val rollover = LocalDateTime.parse("2026-11-21T00:00:00")
+        val rollover = LocalDateTime.parse("2026-11-20T16:55")
         assertEquals(java.time.Duration.between(start, rollover).toMillis(), scheduleRefreshDelayMillis(report, start))
         assertTrue(scheduleNeedsRefresh(report, confirmed, rollover))
     }

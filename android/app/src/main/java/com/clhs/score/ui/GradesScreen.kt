@@ -1143,11 +1143,8 @@ private fun ExamReportSummary(
                     )
                     ExamRankMetric(
                         label = "類排",
-                        value = if (student.showCategoryRank) {
-                            formatRank(summary?.categoryRank, summary?.categoryRankCount, student.showCategoryRankCount)
-                        } else "--",
-                        percentile = analysis.categoryPercentile?.topPercent
-                            ?.takeIf { student.showCategoryRank }?.let { "類組前 $it%" },
+                        value = formatRank(summary?.categoryRank, summary?.categoryRankCount, showCount = true),
+                        percentile = analysis.categoryPercentile?.topPercent?.let { "類組前 $it%" },
                     )
                 }
             }

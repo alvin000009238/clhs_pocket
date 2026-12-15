@@ -328,6 +328,52 @@ class SchoolGradeClientTest {
     }
 
     @Test
+    fun currentWeekCanRefreshAtTheEndOfItsLastClass() {
+        val report = ScheduleReport(
+            "115_4",
+            "230",
+            ScheduleScope.CURRENT_WEEK,
+            weekStartDate = "2026-07-19",
+            weekEndDate = "2026-07-25",
+            items = listOf(
+                ScheduleItem(dayOfWeek = 4, period = 8, subjectName = "英文"),
+                ScheduleItem(dayOfWeek = 5, period = 4, subjectName = "國文"),
+            ),
+        )
+
+        assertEquals(
+            LocalDateTime.parse("2026-07-24T12:00"),
+            report.refreshAt(afterLastClass = true),
+        )
+        assertFalse(
+            report.shouldRefreshAt(
+                LocalDateTime.parse("2026-07-24T11:59:59"),
+                afterLastClass = true,
+            ),
+        )
+        assertEquals(
+            LocalDate.parse("2026-07-24"),
+            report.refreshTargetDateAt(
+                LocalDateTime.parse("2026-07-24T11:59:59"),
+                afterLastClass = true,
+            ),
+        )
+        assertTrue(
+            report.shouldRefreshAt(
+                LocalDateTime.parse("2026-07-24T12:00"),
+                afterLastClass = true,
+            ),
+        )
+        assertEquals(
+            LocalDate.parse("2026-07-26"),
+            report.refreshTargetDateAt(
+                LocalDateTime.parse("2026-07-24T12:00"),
+                afterLastClass = true,
+            ),
+        )
+    }
+
+    @Test
     fun currentWeekRefreshBoundaryHandlesWeekendClassesEmptyAndInvalidWeeks() {
         val saturdayClass = ScheduleReport(
             "115_4",
