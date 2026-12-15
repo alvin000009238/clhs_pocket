@@ -52,72 +52,109 @@ private let fetchedTimeFormat: DateFormatter = {
 
 // MARK: - Announcements
 
-struct AnnouncementPresentation {
-    enum Layout: Equatable {
-        case split, compactList, compactDetail(String)
+struct AnnouncementNavigation {
+    private(set) var selection: String?
+    private(set) var showsSplit = false
+
+    static func usesSplit(contentWidth: CGFloat, isRegular: Bool, isAccessibility: Bool) -> Bool {
+        isRegular && contentWidth >= 780 && !isAccessibility
     }
 
-    var selection: String?
+    mutating func select(_ id: String?, in path: [PocketRoute]) -> [PocketRoute] {
+        selection = id
+        guard !showsSplit, let id else { return path }
+        return path + [.compactAnnouncement(id)]
+    }
 
-    func layout(contentWidth: CGFloat, isRegular: Bool, isAccessibility: Bool) -> Layout {
-        if isRegular && contentWidth >= 780 && !isAccessibility { return .split }
-        if let selection { return .compactDetail(selection) }
-        return .compactList
+    mutating func resize(showsSplit: Bool, in path: [PocketRoute]) -> [PocketRoute] {
+        self.showsSplit = showsSplit
+        switch path.last {
+        case .compactAnnouncement where showsSplit: return Array(path.dropLast())
+        case .announcements where !showsSplit:
+            guard let selection else { return path }
+            return path + [.compactAnnouncement(selection)]
+        default: return path
+        }
+    }
+
+    mutating func pathChanged(from previous: [PocketRoute], to current: [PocketRoute]) {
+        if !current.contains(.announcements) {
+            self = AnnouncementNavigation()
+        } else if !showsSplit, case .compactAnnouncement = previous.last,
+                  previous.last != current.last {
+            selection = nil
+        }
+    }
+}
+
+struct AnnouncementContentWidth: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicType
+    @State private var width: CGFloat = 0
+    let onLayout: (Bool) -> Void
+
+    private var showsSplit: Bool {
+        AnnouncementNavigation.usesSplit(
+            contentWidth: width, isRegular: sizeClass == .regular, isAccessibility: dynamicType.isAccessibilitySize
+        )
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .onChange(of: width > 0 ? showsSplit : nil) { _, showsSplit in
+                if let showsSplit { onLayout(showsSplit) }
+            }
     }
 }
 
 struct AdaptiveAnnouncementView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.dynamicTypeSize) private var dynamicType
-    @State private var contentWidth: CGFloat = 0
-    @State private var presentation: AnnouncementPresentation
+    @State private var directSelection: String?
+    @State private var directShowsSplit = false
     @State private var browsing = AnnouncementBrowseState()
     private let initialSelection: String?
     private let source: AnnouncementZoomSource?
 
-    private var layout: AnnouncementPresentation.Layout {
-        presentation.layout(
-            contentWidth: contentWidth, isRegular: sizeClass == .regular, isAccessibility: dynamicType.isAccessibilitySize
-        )
+    private var showsSplit: Bool {
+        initialSelection == nil ? model.announcementNavigation.showsSplit : directShowsSplit
+    }
+
+    private var selection: Binding<String?> {
+        if initialSelection != nil { return $directSelection }
+        return Binding(get: { model.announcementNavigation.selection }, set: { model.selectAnnouncement($0) })
     }
 
     init(initialSelection: String? = nil, source: AnnouncementZoomSource? = nil) {
         self.initialSelection = initialSelection
         self.source = source
-        _presentation = State(initialValue: AnnouncementPresentation(selection: initialSelection))
+        _directSelection = State(initialValue: initialSelection)
     }
 
     var body: some View {
         ZStack {
-            switch layout {
-            case .split:
-                AnnouncementSplitView(selection: $presentation.selection, browsing: browsing)
+            if showsSplit {
+                AnnouncementSplitView(selection: selection, browsing: browsing)
                     .toolbar(.hidden, for: .navigationBar)
-            case .compactDetail(let id):
-                let detail = AnnouncementDetailView(id: id).id(id)
-                if let initialSelection {
-                    detail.modifier(AnnouncementZoom(destination: id, source: id == initialSelection ? source : nil))
-                } else {
-                    detail
-                        .navigationBarBackButtonHidden()
-                        .toolbar {
-                            ToolbarItem(placement: .topBarLeading) {
-                                Button("返回", systemImage: "chevron.backward") { presentation.selection = nil }
-                                    .labelStyle(.iconOnly)
-                                    .accessibilityIdentifier("BackButton")
-                            }
-                        }
-                        .accessibilityAction(.escape) { presentation.selection = nil }
-                }
-            case .compactList:
-                AnnouncementListView(selection: $presentation.selection, startsFeed: false, browsing: browsing)
+            } else if let initialSelection {
+                let id = directSelection ?? initialSelection
+                AnnouncementDetailView(id: id)
+                    .id(id)
+                    .modifier(AnnouncementZoom(destination: id, source: id == initialSelection ? source : nil))
+            } else {
+                AnnouncementListView(selection: selection, startsFeed: false, browsing: browsing)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
-        .task(id: initialSelection == nil || layout == .split || browsing.feed != nil) {
-            guard initialSelection == nil || layout == .split || browsing.feed != nil else { return }
+        .modifier(AnnouncementContentWidth { showsSplit in
+            if initialSelection == nil {
+                model.resizeAnnouncements(showsSplit: showsSplit, visibleRoute: .announcements)
+            } else {
+                directShowsSplit = showsSplit
+            }
+        })
+        .task(id: initialSelection == nil || showsSplit || browsing.feed != nil) {
+            guard initialSelection == nil || showsSplit || browsing.feed != nil else { return }
             let feed = browsing.feed ?? model.makeAnnouncementListFeed()
             browsing.feed = feed
             await feed.start()
@@ -542,7 +579,7 @@ struct AnnouncementListView: View {
                                 .allowsHitTesting(false)
                         }
                     }
-                    .announcementZoomSource(item.id, source: .feed, in: onBack == nil ? announcementZoom : nil)
+                    .announcementZoomSource(item.id, source: .feed, in: selection == nil ? announcementZoom : nil)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)

@@ -1567,8 +1567,12 @@ final class PocketShellUITests: XCTestCase {
                 XCTAssertEqual(title.label, firstTitle)
                 XCUIDevice.shared.orientation = .portrait
                 XCTAssertTrue(waitUntil { !filter.isHittable && title.isHittable })
+                let window = app.windows.firstMatch
+                window.coordinate(withNormalizedOffset: CGVector(dx: 0.004, dy: 0.5))
+                    .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)))
+            } else {
+                leaveAnnouncements()
             }
-            leaveAnnouncements()
             XCTAssertTrue(filter.waitForExistence(timeout: 5))
             if isAccessibilityText {
                 XCTAssertTrue(filter.isHittable, "the filter stays available at the restored scroll position")
@@ -1647,10 +1651,21 @@ final class PocketShellUITests: XCTestCase {
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "announcement-4"))
 
         // A notice from a later page opens and can be bookmarked.
-        let late = rows.allElementsBoundByIndex.last { $0.isHittable }
-        XCTAssertNotNil(late)
-        late?.tap()
+        guard let lateID = rows.allElementsBoundByIndex.last(where: { $0.isHittable })?.identifier else {
+            return XCTFail("Expected a later-page announcement")
+        }
+        let late = app.buttons[lateID]
+        let lateFrame = late.frame
+        late.tap()
         XCTAssertTrue(app.buttons["announcement-bookmark"].waitForExistence(timeout: 5))
+        if !announcementMenu.isHittable {
+            leaveAnnouncements()
+            guard waitUntil({ late.isHittable && abs(late.frame.midY - lateFrame.midY) < 24 }) else {
+                return XCTFail("Back must restore the same later-page row at its previous scroll position")
+            }
+            late.tap()
+            XCTAssertTrue(app.buttons["announcement-bookmark"].waitForExistence(timeout: 5))
+        }
         app.buttons["announcement-bookmark"].tap()
         if !announcementMenu.isHittable { leaveAnnouncements() }
         // Beside an open detail, the split view exposes the floating button without the button trait.

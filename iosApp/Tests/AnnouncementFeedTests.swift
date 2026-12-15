@@ -2,36 +2,43 @@ import XCTest
 @testable import CLHSPocket
 @preconcurrency import PocketShared
 
-final class AnnouncementPresentationTests: XCTestCase {
+final class AnnouncementNavigationTests: XCTestCase {
     func testSidebarResizeRetainsSelectionAcrossCompactAndSplitLayouts() {
-        var presentation = AnnouncementPresentation(selection: "45055")
-
-        let resize: [(CGFloat, Bool, AnnouncementPresentation.Layout)] = [
-            (930, true, .split),
-            (570, false, .compactDetail("45055")),
-            (800, true, .split),
-            (930, true, .split),
-            (570, false, .compactDetail("45055")),
-            (930, true, .split),
-        ]
-        for (width, isRegular, expectedLayout) in resize {
-            XCTAssertEqual(
-                presentation.layout(contentWidth: width, isRegular: isRegular, isAccessibility: false),
-                expectedLayout
-            )
-            XCTAssertEqual(presentation.selection, "45055")
+        var navigation = AnnouncementNavigation()
+        let list: [PocketRoute] = [.announcements]
+        let detail = list + [.compactAnnouncement("45055")]
+        XCTAssertEqual(navigation.resize(showsSplit: true, in: list), list)
+        var path = navigation.select("45055", in: list)
+        XCTAssertEqual(path, list)
+        for (showsSplit, expected) in [(false, detail), (true, list), (true, list), (false, detail), (true, list)] {
+            let previous = path
+            path = navigation.resize(showsSplit: showsSplit, in: path)
+            navigation.pathChanged(from: previous, to: path)
+            XCTAssertEqual(path, expected)
+            XCTAssertEqual(navigation.selection, "45055")
         }
+    }
 
-        presentation.selection = nil
-        XCTAssertEqual(presentation.layout(contentWidth: 570, isRegular: false, isAccessibility: false), .compactList)
+    func testNativeBackClearsSelectionWithoutRemovingListRoute() {
+        var navigation = AnnouncementNavigation()
+        let list: [PocketRoute] = [.announcements]
+        let detail = navigation.select("45055", in: list)
+        XCTAssertEqual(detail, list + [.compactAnnouncement("45055")])
+        navigation.pathChanged(from: detail, to: list)
+        XCTAssertNil(navigation.selection)
+        XCTAssertEqual(navigation.resize(showsSplit: false, in: list), list)
+        XCTAssertEqual(navigation.resize(showsSplit: true, in: list), list)
+        navigation.pathChanged(from: list, to: [])
+        XCTAssertFalse(navigation.showsSplit)
     }
 
     func testPortraitMiniAndAccessibilityTextStayCompact() {
-        let directLink = AnnouncementPresentation(selection: "45055")
-        for (width, isRegular, isAccessibility) in [(744.0, true, false), (930, true, true), (800, false, false)] {
+        for (width, isRegular, isAccessibility, expected) in [
+            (744.0, true, false, false), (930, true, true, false), (800, false, false, false), (800, true, false, true),
+        ] {
             XCTAssertEqual(
-                directLink.layout(contentWidth: width, isRegular: isRegular, isAccessibility: isAccessibility),
-                .compactDetail("45055")
+                AnnouncementNavigation.usesSplit(contentWidth: width, isRegular: isRegular, isAccessibility: isAccessibility),
+                expected
             )
         }
     }

@@ -148,6 +148,11 @@ struct PocketShell: View {
                 AnnouncementDetailView(id: id)
                     .modifier(AnnouncementZoom(destination: id, source: source))
             }
+        case .compactAnnouncement(let id):
+            AnnouncementDetailView(id: id)
+                .modifier(AnnouncementContentWidth { showsSplit in
+                    model.resizeAnnouncements(showsSplit: showsSplit, visibleRoute: route)
+                })
         case .attendance: StudentRecordsView(kind: .attendance)
         case .merits: StudentRecordsView(kind: .merits)
         case .subject(let exam, let name): SubjectDetailView(examValue: exam, name: name)

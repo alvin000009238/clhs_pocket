@@ -53,6 +53,7 @@ enum PocketTab: String, CaseIterable, Hashable {
 enum PocketRoute: Hashable {
     case announcements
     case announcement(String, source: AnnouncementZoomSource? = nil)
+    case compactAnnouncement(String)
     case calendar
     case attendance
     case merits
@@ -169,7 +170,16 @@ final class AppModel {
     var selectedTab: PocketTab
     private(set) var homeReselection = 0
     private(set) var didFinishStartup = false
-    var paths: [PocketTab: [PocketRoute]] = [:]
+    var paths: [PocketTab: [PocketRoute]] = [:] {
+        didSet {
+            let oldPath = oldValue[.campus, default: []]
+            let newPath = paths[.campus, default: []]
+            if oldPath != newPath {
+                announcementNavigation.pathChanged(from: oldPath, to: newPath)
+            }
+        }
+    }
+    private(set) var announcementNavigation = AnnouncementNavigation()
     private(set) var gradesRootReselection = 0
     private(set) var scheduleReselection = 0
     var showingPersonal = false
@@ -820,6 +830,20 @@ final class AppModel {
             get: { self.paths[tab] ?? [] },
             set: { self.paths[tab] = $0 }
         )
+    }
+
+    func selectAnnouncement(_ id: String?) {
+        let path = paths[.campus, default: []]
+        guard path.last == .announcements else { return }
+        let nextPath = announcementNavigation.select(id, in: path)
+        if nextPath != path { paths[.campus] = nextPath }
+    }
+
+    func resizeAnnouncements(showsSplit: Bool, visibleRoute: PocketRoute) {
+        let path = paths[.campus, default: []]
+        guard path.last == visibleRoute else { return }
+        let nextPath = announcementNavigation.resize(showsSplit: showsSplit, in: path)
+        if nextPath != path { paths[.campus] = nextPath }
     }
 
     /// Selecting the active tab again returns its own stack to the root.
