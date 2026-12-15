@@ -7,6 +7,7 @@ struct OnboardingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @State private var step = Step.welcome
@@ -27,32 +28,36 @@ struct OnboardingView: View {
     }
 
     var body: some View {
-        GeometryReader { viewport in
-            let page = step
-            OnboardingPageScroll(offset: scrollOffsets[page, default: 0]) { offset in
-                if step == page { scrollOffsets[page] = offset }
-            } content: {
-                VStack(alignment: .leading, spacing: 0) {
-                    content
-                    if verticalSizeClass == .compact {
-                        footer
-                            .padding(.top, 24)
+        GeometryReader { available in
+            let minimumPinnedHeight: CGFloat = typeSize.isAccessibilitySize ? 520 : 360
+            let pinsFooter = verticalSizeClass != .compact && available.size.height >= minimumPinnedHeight
+            GeometryReader { viewport in
+                let page = step
+                OnboardingPageScroll(offset: scrollOffsets[page, default: 0]) { offset in
+                    if step == page { scrollOffsets[page] = offset }
+                } content: {
+                    VStack(alignment: .leading, spacing: 0) {
+                        content
+                        if !pinsFooter {
+                            footer
+                                .padding(.top, 24)
+                        }
                     }
+                    .frame(maxWidth: 520, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 24)
+                    .frame(minHeight: step == .welcome && pinsFooter ? viewport.size.height : 0)
                 }
-                .frame(maxWidth: 520, alignment: .leading)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 24)
-                .frame(minHeight: step == .welcome && verticalSizeClass != .compact ? viewport.size.height : 0)
+                .id(page)
+                .transition(reduceMotion ? .identity : .push(from: movingForward ? .trailing : .leading))
             }
-            .id(page)
-            .transition(reduceMotion ? .identity : .push(from: movingForward ? .trailing : .leading))
+            .clipped()
+            .safeAreaInset(edge: .bottom) {
+                if pinsFooter { footer.padding(.horizontal, 24) }
+            }
         }
-        .clipped()
         .safeAreaInset(edge: .top) { header }
-        .safeAreaInset(edge: .bottom) {
-            if verticalSizeClass != .compact { footer.padding(.horizontal, 24) }
-        }
         .background(PocketColor.background.ignoresSafeArea())
         .sensoryFeedback(.selection, trigger: step)
         .sensoryFeedback(.selection, trigger: model.appearance)
@@ -103,8 +108,15 @@ struct OnboardingView: View {
         }
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, headerInset)
         .background(PocketColor.background)
+    }
+
+    private var headerInset: CGFloat {
+        if #available(iOS 26.0, *), UIDevice.current.userInterfaceIdiom == .pad {
+            return 56
+        }
+        return 12
     }
 
     @ViewBuilder

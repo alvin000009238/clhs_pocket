@@ -50,7 +50,7 @@ struct HomeAlertPanel: View {
                 atTop = top
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(contentHeight, maxListHeight))
+            .frame(height: collapsed ? contentHeight : min(contentHeight, maxListHeight))
             .padding(.bottom, controlInset)
             .simultaneousGesture(verticalDrag)
             if hasStackControl {
@@ -81,7 +81,8 @@ struct HomeAlertPanel: View {
         return HomeAlertCard(
             alert: alert,
             arrowOpacity: hasStackControl ? shownExpansion : 1,
-            containerOpacity: hasStackControl ? 1 - 0.1 * shownExpansion : 0.9
+            containerOpacity: hasStackControl ? 1 - 0.1 * shownExpansion : 0.9,
+            contentOpacity: isTop ? 1 : shownExpansion
         ) {
             if isTop && collapsed { stacked = false } else { onOpen(alert) }
         }
@@ -223,7 +224,7 @@ private struct AlertStackLayout: Layout {
         var offsets: [CGFloat] = []
         var stackedBottom = top
         for (index, height) in heights.enumerated() {
-            let stackedY = index == 0 ? 0 : max(0, top + depth * CGFloat(min(index, peeks)) - height)
+            let stackedY = index == 0 ? 0 : top + depth * CGFloat(min(index, peeks)) - height
             offsets.append(stackedY + (nextY - stackedY) * expansion)
             if index > 0 { stackedBottom = max(stackedBottom, stackedY + height) }
             nextY += height + gap
@@ -248,40 +249,41 @@ private struct AlertStackLayout: Layout {
 }
 
 struct HomeAlertCard: View {
-    @ScaledMetric(relativeTo: .headline) private var iconSize: CGFloat = 40
     let alert: PocketAlertRow
     var arrowOpacity: CGFloat = 1
     var containerOpacity: CGFloat = 0.9
+    var contentOpacity: CGFloat = 1
     let action: () -> Void
 
     // A gesture rather than a Button, so a sideways swipe never also opens the alert.
     var body: some View {
         HStack(spacing: 12) {
                 Image(systemName: alert.symbol)
-                    .font(.body.weight(.medium))
+                    .font(.system(size: 20, weight: .medium))
                     .foregroundStyle(PocketColor.onSecondaryContainer)
-                    .frame(width: iconSize, height: iconSize)
+                    .frame(width: 40, height: 40)
                     .background(PocketColor.secondaryContainer, in: .circle)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(alert.title)
                         .font(.headline)
                         .foregroundStyle(PocketColor.onSurface)
-                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                     if !alert.detail.isEmpty {
                         Text(alert.detail)
                             .font(.subheadline)
                             .foregroundStyle(PocketColor.onSurfaceVariant)
-                            .lineLimit(1)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(PocketColor.onSurfaceVariant)
                     .opacity(arrowOpacity)
                     .accessibilityHidden(true)
             }
+            .opacity(contentOpacity)
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
             .frame(minHeight: 64)

@@ -301,6 +301,8 @@ final class PocketShellUITests: XCTestCase {
         greeting.press(forDuration: 0.9)
         let done = app.buttons["home-edit-done"]
         XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["home-compact-clock"].exists, "日期仍可見時，編輯工具列不應再顯示縮小的時鐘")
+        XCTAssertTrue(app.buttons["home-edit-advanced"].isHittable, "在原地編輯時仍可進入調整尺寸的進階編輯")
         let remove = app.buttons["home-remove-widget-schedule"]
         XCTAssertTrue(remove.waitForExistence(timeout: 5))
         reveal(remove)

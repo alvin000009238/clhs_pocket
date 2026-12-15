@@ -9,6 +9,7 @@ struct HomeView: View {
     @State private var pageHeight: CGFloat = 0
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var width: CGFloat = 0
     @State private var columns = 4
     @State private var editing: PocketWidget?
@@ -48,7 +49,7 @@ struct HomeView: View {
                     .accessibilityIdentifier("home-greeting")
                     .onScrollVisibilityChange(threshold: 0.1) { dateHeaderVisible = $0 }
                 if isEditingInPlace, !widgets.isEmpty {
-                    Text("長按拖曳排列，從小工具選單調整大小")
+                    Text("長按拖曳排列，在進階編輯調整大小")
                         .font(.footnote)
                         .foregroundStyle(PocketColor.onSurfaceVariant)
                 }
@@ -135,6 +136,7 @@ struct HomeView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("進階編輯", systemImage: "slider.horizontal.3") { openAdvancedEditor() }
                         .labelStyle(.iconOnly)
+                        .accessibilityIdentifier("home-edit-advanced")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { isEditingInPlace = false }
@@ -424,7 +426,9 @@ struct HomeView: View {
 
     @ToolbarContentBuilder
     private var brandItem: some ToolbarContent {
-        if #available(iOS 26.0, *) {
+        if !dateHeaderVisible, horizontalSizeClass == .compact, UIDevice.current.userInterfaceIdiom == .pad {
+            ToolbarItem(placement: .principal) { compactClock }
+        } else if #available(iOS 26.0, *) {
             ToolbarItem(placement: .topBarLeading) { leadingTitle }
                 .sharedBackgroundVisibility(.hidden)
         } else {
@@ -434,14 +438,17 @@ struct HomeView: View {
 
     @ViewBuilder
     private var leadingTitle: some View {
-        if dateHeaderVisible && !isEditingInPlace {
-            PocketBrandMark()
+        if dateHeaderVisible {
+            if !isEditingInPlace { PocketBrandMark() }
         } else {
-            HomeTime(clock: model.clock, font: .headline)
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
-                .accessibilityIdentifier("home-compact-clock")
+            compactClock
         }
+    }
+
+    private var compactClock: some View {
+        HomeTime(clock: model.clock, font: .system(size: 17, weight: .semibold))
+            .lineLimit(1)
+            .accessibilityIdentifier("home-compact-clock")
     }
 
     private var isRefreshing: Bool {
