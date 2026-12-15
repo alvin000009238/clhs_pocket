@@ -266,11 +266,13 @@ struct GradesView: View {
             }
         } label: {
             HStack(spacing: 10) {
-                Text("\(report.compactTermTitle) · \(report.examTitle)")
+                Text(typeSize.isAccessibilitySize
+                    ? "\(report.compactTermTitle)\n\(report.examTitle)"
+                    : "\(report.compactTermTitle) · \(report.examTitle)")
                     .font(PocketFont.cardTitle)
                     .foregroundStyle(PocketColor.onSurface)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    .minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.footnote.weight(.semibold))
@@ -549,9 +551,12 @@ private struct TrendOverviewCard: View {
         let overview = PocketSubjectTrendState.companion.overview(examKey: examValue)
         let points = overview.drawable
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
+            let headingLayout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            headingLayout {
                 Text("本學期加權平均").font(.headline)
-                Spacer(minLength: 8)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                 HStack(spacing: 2) {
                     Text("歷次走勢")
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold))
@@ -624,9 +629,12 @@ private struct TrendOverviewCard: View {
                 let latest = index == points.count - 1
                 let rank = point.classRank.map { "班排 \($0)" }
                 if stacked {
-                    HStack {
+                    let rowLayout = typeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                        : AnyLayout(HStackLayout())
+                    rowLayout {
                         Text(point.examName).font(.footnote)
-                        Spacer(minLength: 8)
+                        if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                         Text(point.averageText).font(.subheadline.weight(latest ? .bold : .medium)).monospacedDigit()
                         if let rank { Text(rank).font(.caption) }
                     }
@@ -841,6 +849,7 @@ private struct AnalysisToolRow: View {
 }
 
 private struct SubjectGradeRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let subject: PocketSubjectGrade
     var context = ""
 
@@ -851,14 +860,17 @@ private struct SubjectGradeRow: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            layout {
                 Text(subject.name)
                     .font(.body.weight(.medium))
                     .foregroundStyle(PocketColor.onSurface)
                 if subject.isFlunk {
                     PocketChip(text: "不及格", foreground: PocketColor.negative, background: PocketColor.negative.opacity(0.12))
                 }
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer() }
                 Text(subject.diffText)
                     .font(.footnote.weight(.semibold))
                     .monospacedDigit()
@@ -886,12 +898,12 @@ private struct SubjectGradeRow: View {
             }
             .frame(height: 12)
             }
-            HStack {
+            layout {
                 Text("班平均 \(subject.classAverageText)")
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer() }
                 if !context.isEmpty {
                     Text(context).fontWeight(.semibold).foregroundStyle(PocketColor.onSurface)
-                    Spacer()
+                    if !typeSize.isAccessibilitySize { Spacer() }
                 }
                 Text("班排 \(subject.classRankText)")
             }

@@ -918,10 +918,12 @@ final class PocketShellUITests: XCTestCase {
             ).firstMatch
             XCTAssertTrue(strength.exists)
             capture("33a-analysis-strengths")
-            for _ in 0..<4 where !card.isHittable { app.swipeDown() }
+            for _ in 0..<8 where !card.exists || card.frame.minY < app.frame.minY + 120 {
+                app.swipeDown(velocity: .slow)
+            }
         }
-        reveal(card)
-        card.tap()
+        XCTAssertTrue(card.isHittable)
+        card.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 24, dy: 24)).tap()
 
         XCTAssertTrue(app.navigationBars["歷次走勢圖"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["trend-chart"].waitForExistence(timeout: 10))
@@ -967,7 +969,13 @@ final class PocketShellUITests: XCTestCase {
         if gradesSegment.waitForExistence(timeout: 5) { gradesSegment.tap() }
         let subject = app.buttons["subject-0"]
         XCTAssertTrue(subject.waitForExistence(timeout: 10))
-        reveal(subject)
+        let subjectWindow = app.windows.firstMatch.frame
+        for _ in 0..<10 where subject.frame.minY > subjectWindow.midY {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.47))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
+        }
+        XCTAssertTrue(subject.isHittable)
         subject.tap()
         let entry = app.buttons["subject-trend-entry"]
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
@@ -992,22 +1000,19 @@ final class PocketShellUITests: XCTestCase {
         if ProcessInfo.processInfo.environment["CONTENT_SIZE"]?.contains("Accessibility") != true {
             XCTAssertEqual(picker.frame.midY, previous.frame.midY, accuracy: 2)
             XCTAssertEqual(picker.frame.midY, next.frame.midY, accuracy: 2)
+        } else if app.windows.firstMatch.frame.width <= 375 {
+            XCTAssertGreaterThan(picker.frame.height, 64, "The full exam name must wrap instead of truncating")
         }
         capture("28-grades")
         picker.tap()
         capture("28b-exam-picker")
         let finals = app.buttons.matching(NSPredicate(format: "label == %@", "期末考"))
-        // The native menu only exposes on-screen entries at accessibility sizes.
+        // Accessibility can expose menu entries below the visible scroll viewport.
         let olderFinal = finals.matching(NSPredicate(format: "isSelected == false")).firstMatch
-        if !olderFinal.exists {
-            let currentFinal = finals.matching(NSPredicate(format: "isSelected == true")).firstMatch
-            XCTAssertTrue(currentFinal.exists)
-            let row = currentFinal.frame
-            let bounds = app.frame
-            let start = app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: row.midX - bounds.minX, dy: row.midY - bounds.minY))
-            let end = start.withOffset(CGVector(dx: 0, dy: -180))
-            for _ in 0..<3 where !olderFinal.exists {
+        if !olderFinal.isHittable {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.82))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.46))
+            for _ in 0..<5 where !olderFinal.isHittable {
                 start.press(forDuration: 0.05, thenDragTo: end)
             }
         }
