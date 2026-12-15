@@ -635,7 +635,7 @@ struct DataSettingsView: View {
                 Button("刪除這台裝置上的資料", systemImage: "trash", role: .destructive) { confirmingDelete = true }
                     .disabled(busy)
                     .accessibilityIdentifier("data-delete")
-                .confirmationDialog("刪除這台裝置上的所有資料？", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                .alert("刪除這台裝置上的所有資料？", isPresented: $confirmingDelete) {
                     Button("刪除資料", role: .destructive) {
                         settingsDamaged = false
                         message = nil
@@ -643,6 +643,7 @@ struct DataSettingsView: View {
                     }
                     .accessibilityIdentifier("data-delete-confirm")
                     Button("取消", role: .cancel) {}
+                        .accessibilityIdentifier("data-delete-cancel")
                 } message: {
                     Text("這個動作無法復原。")
                 }

@@ -284,6 +284,12 @@ final class PocketShellUITests: XCTestCase {
         capture("18-personal")
         app.buttons["sign-out"].tap()
         let confirm = app.buttons["sign-out-confirm"].firstMatch
+        let cancel = app.alerts.buttons["sign-out-cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["示範帳號 DEMO-000"].exists, "cancelling must preserve the account")
+        app.buttons["sign-out"].tap()
         XCTAssertTrue(confirm.waitForExistence(timeout: 5), "signing out must ask for confirmation first")
         XCTAssertTrue(app.staticTexts["示範帳號 DEMO-000"].exists, "the account is still signed in until confirmed")
         capture("18b-sign-out-confirm")
@@ -2124,6 +2130,12 @@ final class PocketShellUITests: XCTestCase {
         reveal(delete)
         delete.tap()
         let confirm = app.buttons["data-delete-confirm"].firstMatch
+        let cancel = app.alerts.buttons["data-delete-cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["資料管理"].exists, "cancelling must leave Data Settings open")
+        delete.tap()
         guard confirm.waitForExistence(timeout: 5) else {
             captureDeleteAllFailure()
             return XCTFail("Delete-all confirmation did not appear")

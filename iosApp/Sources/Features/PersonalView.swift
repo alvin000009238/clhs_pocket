@@ -292,13 +292,14 @@ struct PersonalView: View {
         }
         .buttonStyle(PersonalPressStyle())
         .accessibilityIdentifier("sign-out")
-        .confirmationDialog(
+        .alert(
             model.session == .demo ? "登出示範帳號？" : "登出校務帳號？",
-            isPresented: $confirmingSignOut, titleVisibility: .visible
+            isPresented: $confirmingSignOut
         ) {
             Button("登出", role: .destructive) { model.signOut() }
                 .accessibilityIdentifier("sign-out-confirm")
             Button("取消", role: .cancel) {}
+                .accessibilityIdentifier("sign-out-cancel")
         } message: {
             Text(model.session == .demo ? "示範資料會清除，可以隨時再進入示範。" : "這台裝置上的成績、課表與快取會一併清除。")
         }
