@@ -284,12 +284,6 @@ final class PocketShellUITests: XCTestCase {
         capture("18-personal")
         app.buttons["sign-out"].tap()
         let confirm = app.buttons["sign-out-confirm"].firstMatch
-        let cancel = app.alerts.buttons["sign-out-cancel"].firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
-        cancel.tap()
-        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["示範帳號 DEMO-000"].exists, "cancelling must preserve the account")
-        app.buttons["sign-out"].tap()
         XCTAssertTrue(confirm.waitForExistence(timeout: 5), "signing out must ask for confirmation first")
         XCTAssertTrue(app.staticTexts["示範帳號 DEMO-000"].exists, "the account is still signed in until confirmed")
         capture("18b-sign-out-confirm")
@@ -894,7 +888,15 @@ final class PocketShellUITests: XCTestCase {
         let signOut = app.buttons["sign-out"]
         XCTAssertTrue(signOut.waitForExistence(timeout: 5), "one tap should open the Personal sheet")
         signOut.tap()
-        app.buttons["sign-out-confirm"].firstMatch.tap()
+        let confirm = app.alerts.buttons["sign-out-confirm"].firstMatch
+        let cancel = app.alerts.buttons["sign-out-cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["示範帳號 DEMO-000"].exists, "cancelling must preserve the account")
+        signOut.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
         XCTAssertTrue(app.staticTexts["訪客模式"].waitForExistence(timeout: 5))
         let closePersonal = app.navigationBars["個人"].buttons["完成"]
         XCTAssertTrue(closePersonal.waitForExistence(timeout: 5))
