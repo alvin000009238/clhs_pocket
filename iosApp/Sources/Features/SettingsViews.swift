@@ -501,6 +501,7 @@ struct AppLockSettingsView: View {
 
 struct DataSettingsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var importing = false
     @State private var exporting = false
     @State private var exported: PocketSettingsFile?
@@ -521,6 +522,19 @@ struct DataSettingsView: View {
     private func show(_ error: PocketError) {
         message = error.message
         settingsDamaged = Self.requiresSettingsReset(error)
+    }
+
+    private func backupLabel(_ title: LocalizedStringKey, icon: String) -> some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                Text(title)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Label(title, systemImage: icon)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 36)
     }
 
     var body: some View {
@@ -544,17 +558,15 @@ struct DataSettingsView: View {
                             }
                         }
                     } label: {
-                        Label("儲存備份", systemImage: "square.and.arrow.up")
+                        backupLabel("儲存備份", icon: "square.and.arrow.up")
                             .foregroundStyle(PocketColor.onPrimary)
-                            .frame(maxWidth: .infinity, minHeight: 36)
                     }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("data-export")
                     Button {
                         importing = true
                     } label: {
-                        Label("從檔案還原", systemImage: "square.and.arrow.down")
-                            .frame(maxWidth: .infinity, minHeight: 36)
+                        backupLabel("從檔案還原", icon: "square.and.arrow.down")
                     }
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("data-import")

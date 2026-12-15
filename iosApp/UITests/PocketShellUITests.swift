@@ -2203,6 +2203,25 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertLessThan(appLock.frame.height, app.windows.firstMatch.frame.height / 2, "the status must not squeeze the copy into a narrow column")
     }
 
+    func testBackupActionsFitAtLargestAccessibilityTextSize() {
+        launch(onboarded: true, session: "guest", extra: [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
+        ])
+        let personal = app.buttons["personal-button"].firstMatch
+        XCTAssertTrue(personal.waitForExistence(timeout: 10))
+        personal.tap()
+        open("settings-資料管理")
+
+        let export = app.buttons["data-export"]
+        let restore = app.buttons["data-import"]
+        XCTAssertTrue(export.waitForExistence(timeout: 5))
+        XCTAssertTrue(restore.waitForExistence(timeout: 5))
+        XCTAssertEqual(export.label, "儲存備份")
+        XCTAssertEqual(restore.label, "從檔案還原")
+        XCTAssertEqual(restore.frame.height, export.frame.height, accuracy: 2,
+                       "the restore action should fit on one line like the save action")
+    }
+
     func testGeneralSettingsUsageAndDeveloperOptions() {
         launch(onboarded: true, session: "demo")
         XCTAssertTrue(app.buttons["personal-button"].firstMatch.waitForExistence(timeout: 10))
