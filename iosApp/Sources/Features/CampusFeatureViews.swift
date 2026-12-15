@@ -53,10 +53,9 @@ private let fetchedTimeFormat: DateFormatter = {
 // MARK: - Announcements
 
 struct AdaptiveAnnouncementView: View {
-    @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selection: String?
     @State private var compactPushID: String?
-    @State private var hasRoomForSplit = false
     private let initialSelection: String?
     private let source: AnnouncementZoomSource?
 
@@ -66,12 +65,10 @@ struct AdaptiveAnnouncementView: View {
         _selection = State(initialValue: initialSelection)
     }
 
-    private var usesSplit: Bool { hasRoomForSplit && !dynamicType.isAccessibilitySize }
-
     var body: some View {
-        AnnouncementListScope(showsList: initialSelection == nil || usesSplit) { feed, query, filter in
-            if usesSplit {
-                AnnouncementSplitView(selection: $selection, feed: feed, query: query, filter: filter)
+        Group {
+            if sizeClass == .regular {
+                AnnouncementSplitView(selection: $selection)
                     .toolbar(.hidden, for: .navigationBar)
             } else if let initialSelection {
                 let id = selection ?? initialSelection
@@ -79,7 +76,7 @@ struct AdaptiveAnnouncementView: View {
                     .id(id)
                     .modifier(AnnouncementZoom(destination: id, source: id == initialSelection ? source : nil))
             } else {
-                AnnouncementListContent(feed: feed, query: query, filter: filter, selection: Binding {
+                AnnouncementListView(selection: Binding {
                     selection
                 } set: {
                     selection = $0
@@ -87,20 +84,16 @@ struct AdaptiveAnnouncementView: View {
                 })
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onGeometryChange(for: Bool.self) { Self.fitsSplit($0.size.width) } action: { hasRoomForSplit = $0 }
         .navigationDestination(item: compactPresentation) { id in
-            AnnouncementDetailView(id: id)
-                .modifier(AnnouncementZoom(destination: id, source: .feed))
-                .onGeometryChange(for: Bool.self) { Self.fitsSplit($0.size.width) } action: { hasRoomForSplit = $0 }
+            CompactAnnouncementDetail(id: id) {
+                compactPushID = nil
+            }
         }
-        .onChange(of: usesSplit, initial: true) {
+        .onChange(of: sizeClass, initial: true) {
             guard initialSelection == nil else { return }
-            compactPushID = usesSplit ? nil : selection
+            compactPushID = sizeClass == .regular ? nil : selection
         }
     }
-
-    nonisolated private static func fitsSplit(_ width: CGFloat) -> Bool { width >= 800 }
 
     private var compactPresentation: Binding<String?> {
         Binding {
@@ -113,16 +106,27 @@ struct AdaptiveAnnouncementView: View {
     }
 }
 
+private struct CompactAnnouncementDetail: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    let id: String
+    let onExpand: () -> Void
+
+    var body: some View {
+        AnnouncementDetailView(id: id)
+            .modifier(AnnouncementZoom(destination: id, source: .feed))
+            .onChange(of: sizeClass, initial: true) {
+                if sizeClass == .regular { onExpand() }
+            }
+    }
+}
+
 private struct AnnouncementSplitView: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var selection: String?
-    let feed: AnnouncementFeed?
-    @Binding var query: String
-    @Binding var filter: PocketAnnouncementFilter
 
     var body: some View {
         NavigationSplitView {
-            AnnouncementListContent(feed: feed, query: $query, filter: $filter, selection: $selection, onBack: { dismiss() })
+            AnnouncementListView(selection: $selection, onBack: { dismiss() })
                 .background(PocketColor.background)
                 .navigationSplitViewColumnWidth(min: 300, ideal: 350, max: 420)
         } detail: {
@@ -140,51 +144,18 @@ private struct AnnouncementSplitView: View {
 }
 
 struct AnnouncementListView: View {
-    var body: some View {
-        AnnouncementListScope { feed, query, filter in
-            AnnouncementListContent(feed: feed, query: query, filter: filter)
-        }
-    }
-}
-
-private struct AnnouncementListScope<Content: View>: View {
-    @Environment(AppModel.self) private var model
-    @State private var feed: AnnouncementFeed?
-    @State private var query = ""
-    @State private var filter: PocketAnnouncementFilter = .all
-    var showsList = true
-    @ViewBuilder var content: (AnnouncementFeed?, Binding<String>, Binding<PocketAnnouncementFilter>) -> Content
-
-    var body: some View {
-        ZStack {
-            content(feed, $query, $filter)
-        }
-        .onChange(of: showsList, initial: true) {
-            guard showsList, feed == nil else { return }
-            feed = AnnouncementFeed(loader: model.makeAnnouncementLoader(), unreadIds: { [model] in
-                await model.syncUnread()
-                return model.unreadAnnouncementIds
-            })
-        }
-        .task(id: feed != nil) { [feed] in await feed?.start() }
-        .onChange(of: query) { _, text in feed?.search(text) }
-        .onDisappear { feed?.cancelSearch() }
-    }
-}
-
-private struct AnnouncementListContent: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var dynamicType
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.announcementZoom) private var announcementZoom
     @Namespace private var unreadRotor
-    let feed: AnnouncementFeed?
-    @Binding var query: String
-    @Binding var filter: PocketAnnouncementFilter
     var selection: Binding<String?>? = nil
     /// Set in the iPad split view, whose trailing sidebar items sit under the floating tab bar.
     var onBack: (() -> Void)? = nil
+    @State private var feed: AnnouncementFeed?
+    @State private var query = ""
+    @State private var filter: PocketAnnouncementFilter = .all
     @State private var showingFilters = false
     @State private var scrollRequest = 0
     @State private var animatesScroll = false
@@ -203,14 +174,10 @@ private struct AnnouncementListContent: View {
     private static let topId = "announcements-top"
 
     var body: some View {
-        if let feed {
-            announcementList(feed)
-        } else {
-            ProgressView()
-        }
-    }
-
-    private func announcementList(_ feed: AnnouncementFeed) -> some View {
+        let feed = feed ?? AnnouncementFeed(loader: model.makeAnnouncementLoader(), unreadIds: { [model] in
+            await model.syncUnread()
+            return model.unreadAnnouncementIds
+        })
         let firstPage = PocketCampusStore.shared.announcements(
             clock: model.clock, category: "全部", query: "", filter: .all,
             unreadIds: model.unreadAnnouncementIds, bookmarkedIds: model.bookmarkedAnnouncementIds
@@ -220,7 +187,7 @@ private struct AnnouncementListContent: View {
             (feed.hasFilters ? [] : firstPage.map(\.id)) + feed.items.map(\.id), unreadIds: model.unreadAnnouncementIds
         )
         let rows = rows(feed)
-        return ScrollViewReader { proxy in
+        ScrollViewReader { proxy in
             List {
                 if dynamicType.isAccessibilitySize {
                     Color.clear.frame(height: 0)
@@ -318,6 +285,7 @@ private struct AnnouncementListContent: View {
             }
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜尋公告")
+        .onChange(of: query) { _, text in feed.search(text) }
         .onChange(of: feed.searchQuery) { scrollToTop() }
         .onChange(of: feed.unitId) { scrollToTop() }
         .onChange(of: feed.categoryId) { scrollToTop() }
@@ -358,6 +326,11 @@ private struct AnnouncementListContent: View {
         .sheet(isPresented: $showingFilters) {
             AnnouncementFilterSheet(feed: feed)
         }
+        .task {
+            if self.feed == nil { self.feed = feed }
+            await feed.start()
+        }
+        .onDisappear { feed.cancelSearch() }
     }
 
     private func filterPicker(unread: Int) -> some View {

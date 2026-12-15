@@ -1409,7 +1409,7 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.buttons["announcement-bookmark"].waitForExistence(timeout: 5))
         app.buttons["announcement-bookmark"].tap()
         capture("52-announcement-detail")
-        if !app.buttons["announcements-menu"].exists { leaveAnnouncements() }
+        if UIDevice.current.userInterfaceIdiom != .pad { leaveAnnouncements() }
         let filter = announcementFilter()
         XCTAssertTrue(filter.isHittable, app.debugDescription)
         XCTAssertNotEqual(filter.buttons.element(boundBy: 1).label, unreadBefore)
@@ -1418,7 +1418,7 @@ final class PocketShellUITests: XCTestCase {
         capture("53-announcements-bookmarked")
         app.segmentedControls["announcement-filter"].buttons["全部"].tap()
 
-        if app.buttons["BackButton"].isHittable {
+        if UIDevice.current.userInterfaceIdiom == .pad {
             leaveAnnouncements()
         } else {
             tab("校園").tap()
@@ -1528,12 +1528,8 @@ final class PocketShellUITests: XCTestCase {
             let merits = app.buttons["campus-獎懲"]
             XCTAssertTrue(pinned.exists)
             XCTAssertTrue(merits.exists)
-            if app.windows.firstMatch.frame.width < 740 {
-                XCTAssertLessThanOrEqual(pinned.frame.maxY, hub.frame.minY)
-            } else {
-                XCTAssertLessThan(pinned.frame.maxX, hub.frame.minX)
-                XCTAssertEqual(hub.frame.minY, merits.frame.minY, accuracy: 1)
-            }
+            XCTAssertLessThan(pinned.frame.maxX, hub.frame.minX)
+            XCTAssertEqual(hub.frame.minY, merits.frame.minY, accuracy: 1)
         }
         capture("campus-hub")
         captureLandscapeOnPad("campus-hub-landscape")
@@ -1556,9 +1552,7 @@ final class PocketShellUITests: XCTestCase {
         let firstTitle = title.label
         capture("announcements-detail")
         XCTAssertTrue(app.descendants(matching: .any)["announcement-share"].exists)
-        let hasSideBySideAnnouncements = UIDevice.current.userInterfaceIdiom == .pad
-            && app.windows.firstMatch.frame.width >= 800 && !isAccessibilityText
-        if hasSideBySideAnnouncements {
+        if UIDevice.current.userInterfaceIdiom == .pad {
             XCTAssertTrue(filter.isHittable, "opening the detail leaves the filters visible")
             XCTAssertLessThan(filter.frame.maxX, title.frame.minX)
             let second = announcementRow("announcement-45072")
@@ -1568,7 +1562,7 @@ final class PocketShellUITests: XCTestCase {
             XCTAssertTrue(filter.isHittable)
             leaveAnnouncements()
         } else {
-            XCTAssertFalse(filter.isHittable, "The detail takes the full page in narrow windows or at accessibility text sizes")
+            XCTAssertFalse(filter.isHittable, "the phone pushes the detail")
             leaveAnnouncements()
             XCTAssertTrue(filter.waitForExistence(timeout: 5))
             if isAccessibilityText {
@@ -1622,53 +1616,6 @@ final class PocketShellUITests: XCTestCase {
         }
     }
 
-    func testAnnouncementsKeepSearchAndFiltersWhenIPadLayoutChanges() throws {
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
-        XCUIDevice.shared.orientation = .portrait
-        launch(onboarded: true, session: "demo")
-        let window = app.windows.firstMatch
-        XCTAssertTrue(waitUntil { window.frame.height > window.frame.width })
-        try XCTSkipUnless(window.frame.width < 800 && window.frame.height >= 800,
-                          "Requires a portrait window that crosses the announcement split breakpoint on rotation.")
-        defer { XCUIDevice.shared.orientation = .portrait }
-
-        tab("校園").tap()
-        app.buttons["campus-公告"].tap()
-        XCTAssertTrue(app.buttons["announcement-45055"].waitForExistence(timeout: 10))
-        app.buttons["announcements-menu"].tap()
-        app.buttons["announcements-filters"].tap()
-        XCTAssertTrue(app.buttons["filter-unit"].waitForExistence(timeout: 5))
-        app.buttons["filter-unit"].tap()
-        app.buttons["教學組"].tap()
-        app.buttons["filter-apply"].tap()
-        let unitFilter = app.buttons["announcements-clear-filters"]
-        XCTAssertTrue(unitFilter.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["announcement-45055"].exists)
-
-        let search = app.searchFields["搜尋公告"]
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
-        search.tap()
-        search.typeText("獎助")
-        let searchFilter = app.buttons["announcements-clear-search"]
-        XCTAssertTrue(searchFilter.waitForExistence(timeout: 5))
-        XCTAssertTrue(searchFilter.label.contains("獎助"))
-
-        XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(waitUntil { window.frame.width > window.frame.height })
-        let splitPlaceholder = app.staticTexts["選擇一則公告"]
-        XCTAssertTrue(splitPlaceholder.waitForExistence(timeout: 5))
-        XCTAssertTrue(unitFilter.waitForExistence(timeout: 5), "The applied unit filter survives the switch to split view")
-        XCTAssertTrue(searchFilter.exists, "The applied search survives the switch to split view")
-        XCTAssertTrue(searchFilter.label.contains("獎助"))
-
-        XCUIDevice.shared.orientation = .portrait
-        XCTAssertTrue(waitUntil { window.frame.height > window.frame.width })
-        XCTAssertTrue(splitPlaceholder.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(unitFilter.waitForExistence(timeout: 5))
-        XCTAssertTrue(searchFilter.exists)
-        XCTAssertTrue(searchFilter.label.contains("獎助"))
-    }
-
     func testAnnouncementsScrollEveryPageFilterSearchAndRemind() {
         launch(onboarded: true, session: "demo", extra: ["-demoAnnouncementLoadMoreFailure", "YES"])
         tab("校園").tap()
@@ -1697,7 +1644,7 @@ final class PocketShellUITests: XCTestCase {
         late?.tap()
         XCTAssertTrue(app.buttons["announcement-bookmark"].waitForExistence(timeout: 5))
         app.buttons["announcement-bookmark"].tap()
-        if !app.buttons["announcements-menu"].exists { leaveAnnouncements() }
+        if UIDevice.current.userInterfaceIdiom != .pad { leaveAnnouncements() }
         // Beside an open detail, the split view exposes the floating button without the button trait.
         let top = app.descendants(matching: .any)["announcements-top"].firstMatch
         XCTAssertTrue(top.waitForExistence(timeout: 5))
