@@ -168,7 +168,7 @@ private struct SchoolSystemCard: View {
 private struct SchoolSystemScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var page = SchoolWebPageState()
+    @State private var page = SchoolWebPageState(isLoading: false)
     @State private var reloadToken = 0
     @State private var showingLogin = false
 

@@ -1325,6 +1325,18 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(waitUntil { range.label == "114 學年度 第 2 學期" }, range.label)
     }
 
+    func testUnavailableSchoolSystemDoesNotAppearToBeLoading() {
+        launch(onboarded: true, session: "demo", extra: ["-demoSchoolSystemCard", "YES"])
+        tab("校園").tap()
+        let school = app.buttons["campus-school-system"]
+        reveal(school)
+        school.tap()
+        XCTAssertTrue(app.staticTexts["無法開啟校務系統"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["正在載入…"].exists)
+        XCTAssertTrue(app.buttons["關閉"].isHittable)
+        capture("school-demo-unavailable")
+    }
+
     func testCampusAnnouncementsCalendarAndRecords() {
         launch(onboarded: true, session: "demo")
         tab("校園").tap()
