@@ -18,6 +18,8 @@ import com.clhs.score.ui.theme.PocketMotion
 import com.clhs.score.ui.theme.PocketVisual
 import java.time.LocalDateTime
 
+private val NextClassTimePrefixPattern = Regex("^\\d{2}:\\d{2}[-–]\\d{2}:\\d{2}( · )?")
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun HeroCard(
@@ -80,7 +82,7 @@ internal fun HeroCard(
             nextClass?.let { upcoming ->
                 val details = listOf(
                     upcoming.label,
-                    upcoming.supportingText.replace(Regex("^\\d{2}:\\d{2}[-–]\\d{2}:\\d{2}( · )?"), ""),
+                    upcoming.supportingText.replace(NextClassTimePrefixPattern, ""),
                 ).filter(String::isNotBlank).joinToString(" · ")
                 Column(
                     modifier = Modifier.fillMaxWidth()

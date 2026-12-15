@@ -12,7 +12,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Re-arms the two existing alarm owners after user or system policy changes. */
 internal object AlarmReliabilityCoordinator {
     private val mutex = Mutex()
     private var lastState: AlarmScheduleState? = null

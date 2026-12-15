@@ -98,7 +98,11 @@ fun WebViewLoginScreen(
             .imePadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            WebViewNavigationBar(pageTitle = pageTitle, webView = webViewRef, onBack = onBack)
+                    WebViewNavigationBar(
+            pageTitle = pageTitle,
+            onBack = onBack,
+            onReload = { webViewRef?.reload() },
+        )
             Box(modifier = Modifier.weight(1f)) {
                 WebViewContent(
                     onWebViewCreated = { webViewRef = it },
@@ -214,7 +218,11 @@ fun SchoolWebsiteScreen(
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .imePadding(),
     ) {
-        WebViewNavigationBar(pageTitle = pageTitle, webView = webViewRef, onBack = onBack)
+                WebViewNavigationBar(
+            pageTitle = pageTitle,
+            onBack = onBack,
+            onReload = { webViewRef?.reload() },
+        )
         Box(modifier = Modifier.weight(1f)) {
             AuthenticatedSchoolWebView(
                 session = session,
@@ -241,8 +249,8 @@ fun SchoolWebsiteScreen(
 @Composable
 private fun WebViewNavigationBar(
     pageTitle: String,
-    webView: WebView?,
     onBack: () -> Unit,
+    onReload: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -274,7 +282,7 @@ private fun WebViewNavigationBar(
         }
 
         IconButton(
-            onClick = { webView?.reload() },
+            onClick = onReload,
             shapes = IconButtonDefaults.shapes(pressedShape = IconButtonDefaults.standardShape),
         ) {
             OutlinedRoundedSymbol(

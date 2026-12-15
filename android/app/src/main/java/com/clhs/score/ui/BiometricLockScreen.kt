@@ -57,7 +57,8 @@ fun BiometricLockScreen(
 
     if (showInvalidatedAlert) {
         AlertDialog(
-            onDismissRequest = { /* Force action */ },
+            // Keep the recovery prompt open until the user acknowledges the biometric change.
+            onDismissRequest = {},
             title = { Text("安全防護提示") },
             text = { Text("系統生物特徵已變更，請輸入備用密碼重新註冊。") },
             confirmButton = {

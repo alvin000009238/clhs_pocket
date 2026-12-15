@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Build
 import android.webkit.CookieManager
 import android.webkit.WebStorage
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.core.content.edit
 import com.clhs.score.BuildConfig
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +26,7 @@ enum class LocalDataCategory(
     NoBackupWebView("no_backup_webview", "No backup WebView 資料"),
 }
 
+@Immutable
 data class StorageEntry(
     val category: LocalDataCategory,
     val bytes: Long,
@@ -33,6 +36,7 @@ data class StorageEntry(
     val isClearable: Boolean = category.isClearable
 }
 
+@Immutable
 data class StorageDiagnostics(
     val generatedAt: String,
     val entries: List<StorageEntry>,
@@ -40,23 +44,27 @@ data class StorageDiagnostics(
     val totalBytes: Long = entries.sumOf { it.bytes }
 }
 
+@Immutable
 data class LocalDataCleanupResult(
     val removedBytes: Long,
     val storageAfterCleanup: StorageDiagnostics,
 )
 
+@Immutable
 data class ErrorDiagnosticContext(
     val isLoggedIn: Boolean,
     val loginErrorMessage: String?,
     val gradesErrorMessage: String?,
 )
 
+@Immutable
 data class DiagnosticEvent(
     val timestamp: String,
     val area: String,
     val message: String,
 )
 
+@Stable
 class DeveloperDiagnostics(context: Context) {
     private val appContext = context.applicationContext
 

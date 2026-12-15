@@ -420,7 +420,8 @@ internal fun OverviewWidgetGrid(
                 verticalScrollAxisRange = ScrollAxisRange({ scrollOffset.coerceIn(0f, maxScroll) }, { maxScroll })
                 scrollBy { _, y -> scope.launch { scroll.scrollBy(-y) }; true }
                 collectionInfo = CollectionInfo(placements.maxOfOrNull { it.row + it.rows } ?: 0, columns)
-            }, measurePolicy = LazyLayoutMeasurePolicy { constraints ->
+            }, measurePolicy = remember(columns, widthPitch, heightPitch, gap, clearance, rowHeight, placements, visible) {
+                LazyLayoutMeasurePolicy { constraints ->
                 val nextViewportHeight = constraints.maxHeight.toFloat()
                 if (viewportHeight != nextViewportHeight) viewportHeight = nextViewportHeight
                 val headerCells = compose(visible.size).map {
@@ -508,6 +509,7 @@ internal fun OverviewWidgetGrid(
                         entry.cells.forEach { it.placeRelative(x, y) }
                     }
                 }
+            }
             })
         if (overlay != null) {
             val resizing = resizingId != null

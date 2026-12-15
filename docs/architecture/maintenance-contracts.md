@@ -15,12 +15,13 @@
 - 舊 `score_session` 由 `LegacySessionPreferences` 整份刪除，不讀取、解密或遷移。沒有 authority 的舊 Session 視為 UNKNOWN；清理失敗交由 owner 重試。
 - 生物識別使用 PIN 衍生 Session key 與 biometric-bound PIN wrapping；備用 PIN 失敗由持久化 `PinAttemptLimiter` 執行最長五分鐘 backoff。解鎖先 activate 記憶體 Session，再解除鎖定，不恢復一般儲存副本。
 - `MainActivity` 保留 biometric prompt single-flight，避免 prompt lifecycle 被誤認為背景返回；隱私鎖啟用時保留 `FLAG_SECURE`。Manifest 與 backup rules 禁止備份／轉移 Session 材料。
+- PIN 冷卻檢查、背景解密與結果登記一次只允許一組進行；App 真正切到背景後拒收之前的解鎖結果。認證失效由 `ScoreViewModel` 通知當前 Activity 清理生物識別狀態。
 - 啟動讀取完成前若 Activity 重建，須保留上次鎖定狀態及尚未執行的冷啟動鎖定檢查。
 - 個人頁進入時才從 `ICampus/Home/Index2` 的 `userInfo` 載入學生資訊；保留 single-flight、學號比對與按學生 cache。restore 只讀 cache，不在登入／還原時預抓或改從成績報告取資料。
 - 缺曠與獎懲只在開啟對應頁面時查詢，由 `ScoreViewModel` 持有的 `StudentRecordsStateOwner` 隔離帳號與學期請求；跨學期官方統計和學期明細各自載入、失敗與重試。學期更新保留仍存在的選擇，選擇消失時清除舊明細。資料不持久化，不推算出席率或功過相抵；缺曠顯示原始分類數量，實際節次只讀 `SectionListDisplay`／`AbsentSectionList`，不能把所有節次標頭當成缺席節次。獎懲保留官方分類、獎／懲群組、事由與各日期。檢查 `StudentRecordsTest`、`StudentRecordsStateOwnerTest` 及 `ScoreViewModelTest`。
 - 啟動設定讀取／migration I/O 失敗顯示重試頁；訂閱失敗保留前值並阻止進入內容，成功重新訂閱後才 ready。不得以預設 biometric=false 取代讀取失敗。驗證 `SettingsIoRecoveryTest`。
 - 「啟動時開啟課表」與精準鬧鐘偏好寫入 I/O 失敗時，保留原值並提示重試，不得讓例外造成崩潰；精準鬧鐘偏好儲存成功後才重排既有鬧鐘。取消例外仍須傳播。
-- 缺少 `has_completed_onboarding_v2` 時原子清空 `app_settings` 並寫入 false；完成或稍後登入才設 true。重新執行首次設定只重設旗標，不清除 Session。
+- 缺少 `has_completed_onboarding_v2` 時原子清空 `app_settings` 並寫入 false；完成或選「先逛逛」才設 true。重新執行首次設定只重設旗標，不清除 Session。
 
 檢查：`ArchitectureBoundaryTest`、`SessionStoreTest`、`SessionCryptoTest`、`PinAttemptLimiterTest`、`GradeCacheStoreTest`、`ScoreViewModelTest`、`SettingsRepositoryTest`。若撤銷寫入全部失敗且 process 死亡，不能宣稱記憶體撤銷能保證跨 process 安全。
 
@@ -41,22 +42,24 @@
 - YouBike 使用官方 `https://apis.youbike.com.tw/json/station-yb2.json` 公開資料，依設定的 `station_no` 選取，舊版學校站點為 `500304002`，站名沿用官方「中壢高中」；新預設配置不含 YouBike，使用者須自行新增並選站；使用無 Cookie／憑證 client，解壓後回應限制 8 MiB，解析陣列與 `available_spaces_detail` 物件。可借、空位各讀原欄位，不能由總車位推算；車種明細缺失或不符總數時只降級明細。`status=2` 呈現暫停營運（1 為營運中）。來源 `updated_at` 以 Asia/Taipei 解析，超過五分鐘或在未來時標示可能過期，不以取得時間掩蓋舊來源時間。
 - YouBike 沿用首頁可見／STARTED 訊號；widget 路徑依啟用元件設定去重站點，多站共用一次公開 feed 請求與 JSON 解析，建立站號索引後各自驗證快照，立即載入後每 60 秒更新。非物件資料列略過，重複站號視為該站資料不可用；單站解析失敗不覆蓋其他站點。搜尋比對站名、行政區與地址，沿用台／臺正規化。離開、背景或沒有啟用站點時取消。手動重試不刷新其他來源。只留記憶體快照，失敗保留資料並提示，首次載入不阻擋整頁；取消不轉成失敗。Guest 可用，Demo 與 Production 都連公開即時 API；只有 Preview／隔離單元測試用固定數量假資料。舊單站 observe 仍支援 legacy 顯示偏好。
 - 首頁以 `ScoreViewModel.authState` 的登入世代隔離私人資料；非登入狀態不訂閱課表與成績提醒，提醒 state 與 change set 均須符合目前學號。畫面在認證 collector 執行前也要檢查世代；普通刷新沿用聚合內容，帳號變動取消舊工作並拒收舊結果。首頁自動查課表傳入發起時的 `expectedSession`，避免舊查詢參數套用到新帳號；取得請求鎖與快取讀取完成後再次檢查 Session，快取寫入維持授權檢查。
+- 首頁私人結果沿用來源啟動時的登入世代。課表透過共用校務 client 查詢時，僅使用已啟用且仍有授權的 Session。
 - 天氣設定 Flow 的 `IOException` 在來源內以 1、2、4 秒至最多 30 秒退避重試；legacy 與元件路徑皆保留可用天氣並標示部分失敗，無舊值時呈現 unavailable，不補預設來源。其他一般例外只隔離、不自動重試；協程取消必須傳遞。
 - 首頁注入 `Clock`，以 `Instant` 計算快取年齡，以明確的 `Asia/Taipei` 計算課程、日期與倒數；不使用裝置時區解讀學校時間。公告相對日期沿用首頁 state 的日期。
 - 返回首頁時採用較新的共用校曆與公告快取，並依採用後的快取時間決定是否連網。
 - 校曆的 `DURATION` 天數依事件時區計算。無法辨識活動的開始時區時略過該活動，避免顯示錯誤時間。
-- 首頁配置由 `OverviewLayoutRepository` 的獨立 Room `overview_layout.db` 保存，Room schema 版本 1、排列格式版本 2；格式 1 保留舊版回填排版的讀取與視覺順序轉換，完成才在同一 transaction 寫入新 rank 與格式 2（見 [排列決策](../decisions/001-overview-reading-order.md)）；記錄元件身份、順序、尺寸、開關與版本化設定。首次初始化只有在實際存在 legacy overview keys 時才匯入 `app_settings`，保留原順序、隱藏項目、筆數、天氣來源與倒數事件，否則建立四個預設元件：課表摘要、精簡天氣、近期行程、重要公告。重設也使用此順序；YouBike 與倒數由使用者自行新增。歷史異動元件可讀取與保留於排版，實際通知由首頁浮動面板獨立呈現。v2.0.0 沒有 YouBike 區塊，legacy 匯入必須排除 `orderedSections()` 自動補上的 YouBike，不可因升級而啟用；已提交的 Room 排版不會自動移除元件。新增元件入口及 YouBike 選單項目以紅點提示；看過並離開新增選單（關閉或選取）後，透過 `OverviewViewModel → SettingsRepository` 持久化 `has_seen_youbike_widget`，重開 App 或重設排版不重新提示，儲存失敗則保留提示。不刪除 legacy keys；初始化與 marker 同一交易提交，已初始化的空排版不會重匯入。未知類型或設定保留，已知 singleton 不得複製。`OverviewViewModel` 持有 committed／draft／resetUndo，草稿透過 SavedStateHandle 還原；移動、調整尺寸、重設、復原只改草稿，完成才原子提交，失敗保留草稿。近期行程仍限未來 14 天，重要公告限已載入頁面；倒數沿用事件身份與首頁時鐘，不另查來源。既有 grid packing／resize 算法維持原責任。
+- 首頁配置由 `OverviewLayoutRepository` 的獨立 Room `overview_layout.db` 保存，Room schema 版本 1、排列格式版本 2；格式 1 保留舊版回填排版的讀取與視覺順序轉換，完成才在同一 transaction 寫入新 rank 與格式 2；記錄元件身份、順序、尺寸、開關與版本化設定。首次初始化只有在實際存在 legacy overview keys 時才匯入 `app_settings`，保留原順序、隱藏項目、筆數、天氣來源與倒數事件，否則建立四個預設元件：課表摘要、精簡天氣、近期行程、重要公告。重設也使用此順序；YouBike 與倒數由使用者自行新增。歷史異動元件可讀取與保留於排版，實際通知由首頁浮動面板獨立呈現。v2.0.0 沒有 YouBike 區塊，legacy 匯入必須排除 `orderedSections()` 自動補上的 YouBike，不可因升級而啟用；已提交的 Room 排版不會自動移除元件。新增元件入口及 YouBike 選單項目以紅點提示；看過並離開新增選單（關閉或選取）後，透過 `OverviewViewModel → SettingsRepository` 持久化 `has_seen_youbike_widget`，重開 App 或重設排版不重新提示，儲存失敗則保留提示。不刪除 legacy keys；初始化與 marker 同一交易提交，已初始化的空排版不會重匯入。未知類型或設定保留，已知 singleton 不得複製。`OverviewViewModel` 持有 committed／draft／resetUndo，草稿透過 SavedStateHandle 還原；移動、調整尺寸、重設、復原只改草稿，完成才原子提交，失敗保留草稿。近期行程仍限未來 14 天，重要公告限已載入頁面；倒數沿用事件身份與首頁時鐘，不另查來源。既有 grid packing／resize 算法維持原責任。
 - 首頁課程進度由 `OverviewCoordinator` 依 `PERIOD_TIMES` 計算；首頁時鐘只在首頁可見且 Activity 至少為 STARTED 時運作，返回首頁立即更新。公告與成績投影及行事曆排序只在來源更新時計算；時計依分鐘及課程、事件與倒數的顯示邊界更新，UI 分類與區塊順序依資料及偏好記憶化。只有上課中的 Hero 提供 `courseProgress`，畫面使用 `LinearWavyProgressIndicator`。下一個上課日依日期差顯示「明天／後天／N 天後」，保留課表有效日期限制。課程異動跟隨 Hero 日期篩選；當天尚未到原下課時間的停課異動也須保留，即使 Hero 已指向下一個上課日或不存在，仍須符合課表有效日期。不以今天的星期套用其他週的異動；課表區塊使用獨立的 `isScheduleRefreshing` 顯示更新狀態。倒數的 `displayDate` 使用實際倒數目標日期，全天事件結束扣除排他邊界；全天行程從 start（含）到 endExclusive（不含）顯示「進行中」，開始前才倒數；「已到期／已結束／今天／進行中」不附加剩餘時間前後綴，畫面與無障礙描述沿用同一份文案。
 - `LatestCacheFile` 同 canonical path 的 instance 共用 generation／提交鎖。網路開始前取得 generation，每次用唯一 temp，只有最新 generation 可 atomic replace。
 - 公告全部單位的 `flock` 為空，限定單位用 `unit_<ID>`；獨立 `unit` 參數無效。列表首筆是分頁 metadata；只有無關鍵字、全部單位的第一頁寫入離線 cache。
 - 校園根頁重新顯示時，重新讀取共用公告第一頁快取，依既有有效期限決定是否連網。列表刷新所更新的置頂公告會反映在主卡及點擊目標。此訊號僅重新檢查公告來源。
 - 詳情先由 `show.php` 取 `g_news_unique_id` 再取 content。HTML 移除主動內容與危險 scheme；只有 HTTPS 校網圖片自動載入，其他連結由使用者開啟。詳情限制 2 MiB。
 - 公告收藏使用獨立的 `announcement_bookmarks` Preferences DataStore，保存穩定 `newsId` 與清單摘要，不保存 HTML、Session 或個資。收藏不改 Room 閱讀狀態、提醒基準或公告 cache；收藏清單離線顯示摘要，點選後仍以 ID 重新載入來源詳情。外部連結重新驗證後才開啟。收藏不綁校務帳號，登出不清除此公開內容偏好。
+- 公告詳情只合併進行中的同公告請求，重新開啟時向來源取得最新內文及附件。
 - 校園頁手動釘選沿用上述 DataStore 的獨立 key，一次保存一則摘要。釘選前在同一交易內確認已收藏。新釘選原子替換，取消釘選保留收藏，取消收藏則在同一交易內移除相符的釘選；這些操作均不改閱讀狀態。舊版未收藏的釘選不顯示，重新收藏時清除該筆舊釘選。校園主卡優先顯示手動釘選，已載入同 ID 時採用來源資料，否則沿用本機摘要。點擊以 ID 開啟詳情；無手動釘選時回到學校置頂。驗證 `AnnouncementCampusPinTest`。
 - 校園公告主列表沿用本機收藏摘要補入尚未分頁載入的公告，初次載入或連線失敗時也可顯示。依公告 ID 去重，同 ID 優先顯示最新載入的資料。收藏排在未讀與置頂之前。搜尋或套用篩選時，只顯示伺服器回傳的公告。 點選收藏摘要會以 ID 載入最新詳情，從瀏覽器開啟則前往該 ID 的官網頁面。
 - 主列表與校園搜尋可依成功推進的頁碼在頁尾自動續載。同一批可見公告最多自動續載兩次，頁尾仍可手動載入更多。校園搜尋不執行整頁置頂的補載。
 - 未篩選、無關鍵字的列表若最新第一頁全為置頂，原有未讀補載也會補到第一筆非置頂公告。未讀快照已出現在列表且已過置頂交界時停止，沿用總共 20 頁的上限及分頁失敗重試。
-- 行事曆只讀固定學校 Google Calendar ICS，使用 biweekly，限制 5 MiB、cache 六小時；失敗可使用舊 cache。目前不展開 RRULE，略過時提示使用者。
+- 行事曆只讀固定的學校 Google Calendar ICS，由 `SchoolCalendar.kt` 的 Kotlin 解析器處理。檔案上限為 5 MiB，快取六小時內可重用，下載失敗可使用舊快取。重複活動仍會略過並提示使用者。
 - 個人行程由 `PersonalCalendarRepository` 存於本機版本化 DataStore，訪客與登入共用同一安裝的資料。備份、裝置移轉、設定匯出與 Glance 不包含這份資料。個人行程可獨立新增、編輯、個別或全部刪除。未知格式或資料讀取失敗時保留原檔，阻止個人寫入並提供讀取重試。
 - 全天行程保存起始日及排他結束日，編輯器顯示包含當天的結束日。定時行程保存時間戳並以 Asia/Taipei 顯示。以排他結束時間計算日期格、當日清單與首頁近期行程。首頁既有 14 天範圍、筆數與時長設定同時套用校方及個人行程，並直接觀察本機變更。校方倒數仍使用校方活動 ID。
 - 個人倒數只保存行程 UUID，修改行程後直接更新倒數。個人倒數以開始時間為目標，全天事件在開始日顯示「今天」。刪除行程時保留倒數元件供重新選擇。設定匯出可保存元件及行程 UUID，換機還原後需重新選擇個人行程。
@@ -113,6 +116,7 @@
 - 更新預設沿用 `setAndAllowWhileIdle(RTC_WAKEUP)`，選用精確鬧鐘時才對 `Asia/Taipei` 課程開始／結束與午夜日期 boundary 使用 `setExactAndAllowWhileIdle()`；Widget 同步或 Alarm 註冊失敗須傳遞至呼叫端；Receiver 初次失敗或逾時時，以同一 PendingIntent 排一次五分鐘後的非精確 recovery Alarm；recovery 再失敗不連鎖重試。同步 finally 在取消後仍以最多一秒嘗試補排正常邊界；正常邊界重設 recovery 標記，持續儲存／AlarmManager 故障時由下一次前景或系統事件恢復。上課時間含開始、不含結束；邊界更新延遲五秒。全體同步入口負責每次同步至多排一次下一個 Alarm；`provideGlance()` 只讀已準備狀態並 render。Widget receiver 在有實例時處理開機、套件更新、系統時間及時區變更後重新同步及排程；沒有實例就取消。午夜 Alarm 已處理日期 rollover，不另註冊 `DATE_CHANGED`，避免午夜重複同步。移除最後一個 Widget 必須取消 Alarm。系統 exact access 與電池豁免狀態不可只信任本機偏好；App resume／system event 重新讀取並 re-arm。
 - 精確鬧鐘的 App 偏好與 Android 特殊存取分開保存；偏好開啟但尚未授權時仍使用一般鬧鐘，授權或撤銷後依實際狀態重新排程，保留使用者的偏好選擇。
 - 個別 GlanceId 保存教師／地點／時間／下課切日偏好；配置先寫入該 Glance state，再由全體 sync 讀取並刷新。啟用下課切日的實例在本週最後一節下課時即可使用同學期、同班級的下週快取，其餘實例在午夜換週。此選擇不改寫 Room 的 Widget 指標，單一 Alarm 涵蓋各實例所顯示課表的最早更新邊界。全體 sync 只同步快照與 theme，不能覆蓋個別偏好。舊全域偏好只補缺值。
+- 全體同步在 Glance state 提交後要求重新渲染，讓時鐘邊界、個別設定變更及上次發布失敗的重試都能反映在桌面上。
 
 日／週顯示模式沿用 `app_settings` 保存，獨立於學期／週資料模式；資料模式切換重用 ViewModel 已載入的同學期／班級／週日期結果，手動重新整理仍查 API。日視圖連堂逐節呈現，週網格合併相同課程；異動仍拆分，兩者共用詳情編輯流程。週網格為單一連續面板，分隔線不得穿越合併格（含跨午休），只有實際 CURRENT_WEEK 日期為今天時標記今日；學期不標記今日。只有具有效日期的週課表顯示上課時間狀態，學期固定安排不視為日期確認。手動瀏覽其他週不能覆寫仍有效的當週 Widget／通知快照。
 
@@ -160,7 +164,7 @@
 - 更新檢查由 MainActivity 對共用 SettingsViewModel 觸發一次；自動檢查間隔 12 小時，手動不受限。保存 stable release 資訊，已安裝相同或更新版本清掉 cache。
 - APK 下載保留 HTTPS、大小、SHA-256、取消與 atomic replacement 驗證，再交 FileProvider／系統安裝器；不靜默安裝。檢查 `UpdateApkDownloaderTest` 與 `SettingsViewModelUpdateCheckTest`。
 - 啟動 SettingsViewModel 時，在還原更新資訊前檢查 `cache/updates/clhs-score-update.apk`：只有可解析、相同 package 且 versionCode 不高於已安裝版才刪除。新下載等待這次檢查完成；較新版、其他套件、解析或刪除失敗都保留供重試，不清除使用者資料。
-- Release 保留 R8 與 resource shrinking，不新增 broad keep。protobuf-lite message／欄位名與 biweekly 資源相對路徑、反射 constructor／欄位需保留；修改規則需檢查 release DEX／mapping，biweekly 用完整公開 ICS 驗證，不能只靠 debug 或簡化 ICS。
+- Release 保留 R8 與 resource shrinking。保留 protobuf-lite 反射需要的 message 與欄位名稱，修改規則後檢查 release DEX 與 mapping。校曆解析變更仍需用完整的公開 ICS 驗證。
 - 保留 default／zh-TW resources、停用 App Bundle 語言分割、不封裝 `.proto`、維持未壓縮 DEX。Runtime 開源依賴異動同步授權清單與 `OpenSourceLicensesTest`。
 - Analytics 只經 `AnalyticsLogger`、常數與 sanitizer 白名單；不設 user ID，不送學生資料、成績內容、URL、憑證或錯誤原文。參數僅 enum、boolean、count、bucket；更新 `AnalyticsParameterSanitizerTest`。
 - Remote Config 的 `feedback_form_url` 只接受 `https://forms.gle` 或 `https://docs.google.com/forms/`，不得放秘密。

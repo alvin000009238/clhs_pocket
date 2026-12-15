@@ -145,7 +145,6 @@ class FakeDataTest {
         val report = MockGradeSystem.generateReport(StudentScenario.NORMAL)
         assertEquals(7, report.subjects.size)
         
-        // Check actual API fields alignment
         val firstSubject = report.subjects.first()
         assertNotNull(firstSubject.yearRank)
         assertNotNull(firstSubject.yearRankCount)
@@ -161,7 +160,6 @@ class FakeDataTest {
     fun mockSystemGeneratesSpecialScenarioWithAbsentAndCheating() {
         val report = MockGradeSystem.generateReport(StudentScenario.SPECIAL)
         
-        // SPECIAL scenario: 國文=80(normal), 英文=-1(absent), 數學=90, 自然=-2(cheating)
         val english = report.subjects.first { it.subjectName == "英文" }
         assertTrue(english.absent)
         assertFalse(english.cheating)

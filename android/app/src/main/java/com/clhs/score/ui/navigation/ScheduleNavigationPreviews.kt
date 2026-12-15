@@ -25,7 +25,6 @@ private fun ScheduleRootNavigationPreview() = ScheduleNavigationPreview(covered 
 @Composable
 private fun ScheduleCoveredNavigationPreview() = ScheduleNavigationPreview(covered = true)
 
-/** Show only the background entry so its geometry can be compared with the active root. */
 @Composable
 private fun ScheduleNavigationPreview(covered: Boolean) {
     val state = remember(covered) {

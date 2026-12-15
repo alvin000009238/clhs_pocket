@@ -92,17 +92,21 @@ class OverviewLayoutRepository internal constructor(private val dao: OverviewLay
     private val personalCalendar: PersonalCalendarRepository? = null,
     private val legacyEvents: suspend () -> List<SchoolCalendarEvent> = { emptyList() }) {
     private val countdownMigration = Mutex()
+    @Volatile
+    private var legacyCountdownsClean = false
     fun observe(): Flow<List<OverviewWidgetInstance>> = observeLayout().map { it.widgets }
 
     fun observeLayout(): Flow<OverviewLayoutSnapshot> = flow {
         // Root startup has already run SettingsRepository's onboarding migration.
-        if (dao.metadata() == null) {
+        var existingMetadata = dao.metadata()
+        if (existingMetadata == null) {
             val snapshot = settings.loadOverviewMigration()
             val widgets = if (snapshot.second) importOverviewWidgets(snapshot.first, legacyEvents())
                 else defaultOverviewWidgets()
             dao.initialize(widgets.entities(), snapshot.second)
+            existingMetadata = dao.metadata()
         }
-        check(dao.metadata()?.formatVersion in 1..2)
+        check(existingMetadata?.formatVersion in 1..2)
         emitAll(dao.observeVersioned().map { rows ->
             // Nonempty layouts and their order version come from one database snapshot.
             val version = rows.firstOrNull()?.layoutVersion ?: dao.metadata()?.formatVersion
@@ -113,14 +117,21 @@ class OverviewLayoutRepository internal constructor(private val dao: OverviewLay
 
     internal suspend fun restore(snapshot: OverviewLayoutSnapshot) = countdownMigration.withLock {
         validate(snapshot.widgets)
+        legacyCountdownsClean = false
         dao.restore(snapshot.widgets.entities(), snapshot.legacyOrder)
     }
 
     internal suspend fun migrateLegacyCountdowns() {
         val personal = personalCalendar ?: return
+        if (legacyCountdownsClean) return
         countdownMigration.withLock {
+            if (legacyCountdownsClean) return@withLock
             val pending = observe().first().mapNotNull { widget ->
                 widget.legacyPersonalCalendarEvent()?.let { widget to it }
+            }
+            if (pending.isEmpty()) {
+                legacyCountdownsClean = true
+                return@withLock
             }
             try {
                 personal.importLegacyCountdowns(pending.map { it.second })
@@ -132,6 +143,7 @@ class OverviewLayoutRepository internal constructor(private val dao: OverviewLay
                 val migrated = widget.withConfig(OverviewWidgetConfig.PersonalEvent(event.id))
                 dao.updateCountdown(widget.id, widget.configuration, migrated.configuration)
             }
+            legacyCountdownsClean = true
         }
     }
 

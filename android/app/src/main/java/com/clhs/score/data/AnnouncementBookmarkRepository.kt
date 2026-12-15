@@ -7,7 +7,10 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
@@ -64,15 +67,21 @@ private val Context.announcementBookmarksDataStore: DataStore<Preferences> by pr
 class AnnouncementBookmarkRepository internal constructor(
     private val dataStore: DataStore<Preferences>,
 ) {
-    val bookmarks: Flow<List<AnnouncementBookmark>> = dataStore.data.map { preferences ->
-        decodeBookmarks(preferences[BOOKMARKS])
-    }
+    val bookmarks: Flow<List<AnnouncementBookmark>> = dataStore.data
+        .map { preferences -> preferences[BOOKMARKS] }
+        .distinctUntilChanged()
+        .map { raw -> decodeBookmarks(raw) }
+        .flowOn(Dispatchers.Default)
 
-    val campusPin: Flow<AnnouncementBookmark?> = dataStore.data.map { preferences ->
-        decodeCampusPin(preferences[CAMPUS_PIN])?.takeIf { pin ->
-            decodeBookmarks(preferences[BOOKMARKS]).any { it.id == pin.id }
+    val campusPin: Flow<AnnouncementBookmark?> = dataStore.data
+        .map { preferences -> preferences[BOOKMARKS] to preferences[CAMPUS_PIN] }
+        .distinctUntilChanged()
+        .map { (bookmarksRaw, pinRaw) ->
+            decodeCampusPin(pinRaw)?.takeIf { pin ->
+                decodeBookmarks(bookmarksRaw).any { it.id == pin.id }
+            }
         }
-    }
+        .flowOn(Dispatchers.Default)
 
     suspend fun pinToCampus(id: String): Boolean {
         var saved = false

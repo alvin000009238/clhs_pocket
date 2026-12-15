@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.UUID
 import java.util.WeakHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import javax.crypto.Cipher
@@ -235,19 +236,25 @@ class SessionStore private constructor(
 
     suspend fun saveBiometricSession(session: AuthenticatedSession, pin: String, cipher: Cipher) = storageMutex.withLock {
         requireValid(readStorage(), session)
-        biometricStorage.save(session, pin, cipher)
+        withContext(Dispatchers.IO) {
+            biometricStorage.save(session, pin, cipher)
+        }
     }
 
     suspend fun loadBiometricSession(cipher: Cipher): AuthenticatedSession? = storageMutex.withLock {
         val storage = readStorage()
         if (!canRestore(storage)) throw SessionCorruptedException("Session authority cannot be verified")
-        biometricStorage.load(cipher)?.also { requireValid(storage, it) }
+        withContext(Dispatchers.IO) {
+            biometricStorage.load(cipher)
+        }?.also { requireValid(storage, it) }
     }
 
     suspend fun loadSessionWithPin(pin: String): AuthenticatedSession? = storageMutex.withLock {
         val storage = readStorage()
         if (!canRestore(storage)) throw SessionCorruptedException("Session authority cannot be verified")
-        biometricStorage.loadWithPin(pin)?.also { requireValid(storage, it) }
+        withContext(Dispatchers.IO) {
+            biometricStorage.loadWithPin(pin)
+        }?.also { requireValid(storage, it) }
     }
 
     // Presence is only a lock-screen hint. It never establishes authenticated authority.

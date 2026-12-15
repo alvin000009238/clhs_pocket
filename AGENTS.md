@@ -15,7 +15,7 @@ Paths below are relative to the repository root.
 | Feature screens and state | `android/app/src/main/java/com/clhs/score/ui/`, `android/app/src/main/java/com/clhs/score/viewmodel/` |
 | Settings JSON transfer | `android/app/src/main/java/com/clhs/score/data/SettingsTransfer.kt`, `android/app/src/main/java/com/clhs/score/viewmodel/SettingsTransferViewModel.kt` |
 | HTTP, cache, session, models | `android/app/src/main/java/com/clhs/score/data/` |
-| Versioned schedule storage, legacy import and retention | `android/app/src/main/java/com/clhs/score/data/ScheduleSnapshotStore.kt`, `GradeCacheStore.kt`; [storage contract](docs/architecture/schedule-storage-proposal.md) |
+| Versioned schedule storage, legacy import and retention | `android/app/src/main/java/com/clhs/score/data/ScheduleSnapshotStore.kt`, `GradeCacheStore.kt`; [storage contract](docs/architecture/maintenance-contracts.md#課表科目偏好與-widget) |
 | Schedule capture, MediaStore publication and bitmap ownership | `android/app/src/main/java/com/clhs/score/ui/schedule/ScheduleImageExport.kt` |
 | Overview aggregation | `android/app/src/main/java/com/clhs/score/domain/overview/` |
 | Campus calendar and local personal events | `android/app/src/main/java/com/clhs/score/ui/calendar/`, `data/SchoolCalendar.kt`, `data/PersonalCalendarRepository.kt`; shared models in `android/shared/src/commonMain/kotlin/com/clhs/score/data/PersonalCalendarModels.kt` |

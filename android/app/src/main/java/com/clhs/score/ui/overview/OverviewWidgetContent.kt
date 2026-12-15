@@ -61,6 +61,8 @@ import java.time.Duration
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+private val ForecastHourFormat = DateTimeFormatter.ofPattern("HH")
+
 @androidx.compose.ui.tooling.preview.Preview(name = "課表尚未公布", widthDp = 360, heightDp = 240, showBackground = true)
 @androidx.compose.ui.tooling.preview.Preview(name = "課表尚未公布大字體", widthDp = 320, heightDp = 300, fontScale = 1.5f, showBackground = true)
 @Composable
@@ -292,7 +294,7 @@ private fun ForecastRow(periods: List<WeatherForecastPeriod>, timezoneId: String
     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), userScrollEnabled = !editing) {
         items(periods) { period ->
             val nativeHours = Duration.between(period.startsAt, period.endsAtExclusive).toHours()
-            val label = if (nativeHours > 1) "${period.startsAt.atZone(zone).format(DateTimeFormatter.ofPattern("HH"))}–${period.endsAtExclusive.atZone(zone).format(DateTimeFormatter.ofPattern("HH"))}"
+            val label = if (nativeHours > 1) "${period.startsAt.atZone(zone).format(ForecastHourFormat)}–${period.endsAtExclusive.atZone(zone).format(ForecastHourFormat)}"
                 else period.startsAt.atZone(zone).format(formatter)
             Column(Modifier.width(periodWidth).semantics(mergeDescendants = true) {
                 contentDescription = listOf(label, period.temperatureCelsius?.let { "攝氏 $it 度" }, period.condition,

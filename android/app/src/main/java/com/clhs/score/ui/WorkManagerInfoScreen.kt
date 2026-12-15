@@ -14,6 +14,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -31,6 +32,7 @@ internal enum class WorkManagerSection(val label: String) {
     Scheduled("排程中"), Running("執行中"), Finished("已完成"),
 }
 
+@Immutable
 internal data class WorkManagerItem(
     val id: String,
     val tags: List<String>,

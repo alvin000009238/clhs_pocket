@@ -18,7 +18,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/** Touch paths explored on Pixel_9_Pro_Visual; no coordinates or model latency in execution. */
 class PocketNavigationDragTest {
     @get:Rule val rule = createComposeRule()
     private val selected = mutableStateOf(TopLevelDestination.Overview)

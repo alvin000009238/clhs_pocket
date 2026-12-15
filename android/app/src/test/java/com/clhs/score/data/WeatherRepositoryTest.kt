@@ -70,6 +70,21 @@ class WeatherRepositoryTest {
     }
 
     @Test
+    fun renamedLocationReusesFreshWeatherWithTheNewLabel() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(OPEN_METEO_RESPONSE))
+            val repository = repository(server)
+            val original = repository.observe(WeatherSource.OPEN_METEO).toList().last().snapshot!!
+            val renamed = WeatherLocation.SCHOOL.copy(name = "校園")
+
+            val snapshot = repository.observe(WeatherSource.OPEN_METEO, renamed).toList().single().snapshot
+
+            assertEquals(original.copy(locationLabel = renamed.name), snapshot)
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test
     fun cwaExtremaUseOnlyValidPointsWithinTheNext24Hours() = runTest {
         MockWebServer().use { server ->
             val response = CWA_RESPONSE.replace("\"ElementName\":\"溫度\",\"Time\":[", """

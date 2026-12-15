@@ -78,7 +78,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
-/** Resource/lifecycle contracts of the instance-based coordinator path, without UI or live APIs. */
 class OverviewWidgetCoordinatorTest {
     @get:Rule val temporaryFolder = TemporaryFolder()
     private val instant = Instant.parse("2026-10-02T04:43:03Z")

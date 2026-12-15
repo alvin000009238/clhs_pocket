@@ -124,7 +124,7 @@ class WidgetConfigurationActivity : ComponentActivity() {
                             )
                             syncAllScheduleWidgets(applicationContext)
                         }
-                        FirebaseAnalyticsLogger(applicationContext).logEvent(
+                        FirebaseAnalyticsLogger.get(applicationContext).logEvent(
                             AnalyticsEvents.SCHEDULE_WIDGET_SETTINGS_SAVE,
                             mapOf(
                                 AnalyticsParams.SHOW_TEACHER to preferences.showTeacher,

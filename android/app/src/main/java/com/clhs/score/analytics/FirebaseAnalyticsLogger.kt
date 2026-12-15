@@ -2,6 +2,7 @@ package com.clhs.score.analytics
 
 import android.content.Context
 import android.os.Bundle
+import androidx.compose.runtime.Stable
 import com.clhs.score.BuildConfig
 import com.google.firebase.analytics.FirebaseAnalytics
 import kotlinx.coroutines.CoroutineScope
@@ -10,6 +11,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
+@Stable
 class FirebaseAnalyticsLogger(
     context: Context,
 ) : AnalyticsLogger {
@@ -54,7 +56,14 @@ class FirebaseAnalyticsLogger(
     private fun isValidEventName(name: String): Boolean =
         name.length in 1..40 && EVENT_NAME_PATTERN.matches(name)
 
-    private companion object {
-        val EVENT_NAME_PATTERN = Regex("[a-z][a-z0-9_]*")
+    companion object {
+        private val EVENT_NAME_PATTERN = Regex("[a-z][a-z0-9_]*")
+
+        @Volatile
+        private var instance: FirebaseAnalyticsLogger? = null
+
+        fun get(context: Context): FirebaseAnalyticsLogger = instance ?: synchronized(this) {
+            instance ?: FirebaseAnalyticsLogger(context.applicationContext).also { instance = it }
+        }
     }
 }

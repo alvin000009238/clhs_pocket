@@ -57,12 +57,18 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
@@ -118,9 +124,9 @@ class ScoreViewModel(
     private val gradeReminderRepository: GradeReminderRepository? = null,
     private val gradeReminderScheduler: GradeReminderScheduler? = null,
     private val analyticsLogger: AnalyticsLogger = NoOpAnalyticsLogger,
-    private val onAuthenticationExpired: () -> Unit = {},
     private val demoMode: Boolean = false,
     private val analysisDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val sharedClient: SchoolGradeClient? = null,
 ) : ViewModel() {
     private var session: AuthenticatedSession? = null
     private var authGeneration = 0L
@@ -146,6 +152,8 @@ class ScoreViewModel(
 
     private val _authState = MutableStateFlow<AuthState>(AuthState.Restoring)
     val authState: StateFlow<AuthState> = _authState
+    private val authenticationExpiredEvents = Channel<Unit>(Channel.CONFLATED)
+    internal val authenticationExpired = authenticationExpiredEvents.receiveAsFlow()
 
     private val studentRecordsOwner = StudentRecordsStateOwner(
         repository = repository,
@@ -155,12 +163,18 @@ class ScoreViewModel(
     )
     val studentRecords: StateFlow<StudentRecordsState> = studentRecordsOwner.state
 
+    internal fun sharedSchoolGradeClient(): SchoolGradeClient? = sharedClient
+
     fun loadAttendanceRecords(force: Boolean = false) = studentRecordsOwner.loadAttendance(force)
     fun loadMeritRecords(force: Boolean = false) = studentRecordsOwner.loadMerits(force)
     fun selectRecordSemester(semester: com.clhs.score.data.RecordSemester) = studentRecordsOwner.selectSemester(semester)
 
     private val _gradesState = MutableStateFlow(GradesUiState())
     val gradesState: StateFlow<GradesUiState> = _gradesState
+    val gradesStructureState: StateFlow<List<YearTermOption>> = gradesState
+        .map { it.structure }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, _gradesState.value.structure)
 
     private val subjectTrendOwner = SubjectTrendStateOwner(
         repository = repository,
@@ -435,7 +449,7 @@ class ScoreViewModel(
     fun handleSessionExpired() {
         if (_authState.value !is AuthState.Authenticated) return
         clearSession("登入狀態已失效")
-        onAuthenticationExpired()
+        authenticationExpiredEvents.trySend(Unit)
     }
 
     fun loginWithBiometricSession(restored: AuthenticatedSession) {
@@ -1318,7 +1332,6 @@ class ScoreViewModel(
         fun factory(
             context: Context,
             useFakeData: Boolean = false,
-            onAuthenticationExpired: () -> Unit = {},
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1330,14 +1343,13 @@ class ScoreViewModel(
                         ),
                         sessionStore = SessionStore(appContext),
                         appContext = appContext,
-                        analyticsLogger = FirebaseAnalyticsLogger(appContext),
-                        onAuthenticationExpired = onAuthenticationExpired,
+                        analyticsLogger = FirebaseAnalyticsLogger.get(appContext),
                         demoMode = true,
                     ) as T
                 }
                 val sessionStore = SessionStore(appContext)
                 val cookieJar = com.clhs.score.data.SchoolCookieJar()
-                val client = SchoolGradeClient(cookieJar = cookieJar)
+                val client = SchoolGradeClient(cookieJar = cookieJar, managedSessionAuthority = sessionStore::isAuthorized)
                 val repository = SchoolGradeRepository(client, sessionStore, GradeCacheStore(appContext))
                 return ScoreViewModel(
                     repository = repository,
@@ -1345,8 +1357,8 @@ class ScoreViewModel(
                     sessionStore = sessionStore,
                     gradeReminderRepository = GradeReminderRepository(appContext),
                     gradeReminderScheduler = GradeReminderScheduler(appContext),
-                    analyticsLogger = FirebaseAnalyticsLogger(appContext),
-                    onAuthenticationExpired = onAuthenticationExpired,
+                    analyticsLogger = FirebaseAnalyticsLogger.get(appContext),
+                    sharedClient = client,
                 ) as T
             }
         }

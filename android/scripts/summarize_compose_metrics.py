@@ -83,7 +83,6 @@ def parse_composables_txt(path: Path) -> dict[str, object]:
             is_skippable = "skippable" in prefixes
             is_readonly = "readonly" in prefixes
             is_inline = "inline" in prefixes
-            # Extract fun name
             fun_name = after_fun.split("(", 1)[0].strip()
             cur = {
                 "name": fun_name,
@@ -93,13 +92,18 @@ def parse_composables_txt(path: Path) -> dict[str, object]:
                 "inline": is_inline,
                 "unstable_params": [],
                 "unused_params": [],
+                "non_stable_params": [],
             }
-        elif cur is not None and line.strip():
+        elif cur is not None and line.startswith("  "):
             stripped = line.strip()
-            if stripped.startswith("unstable "):
-                cur["unstable_params"].append(stripped)
-            elif stripped.startswith("unused "):
-                cur["unused_params"].append(stripped)
+            if stripped and stripped != ")":
+                if stripped.startswith("unstable "):
+                    cur["unstable_params"].append(stripped)
+                    cur["non_stable_params"].append(stripped)
+                elif stripped.startswith("unused "):
+                    cur["unused_params"].append(stripped)
+                elif not stripped.startswith("stable "):
+                    cur["non_stable_params"].append(stripped)
     if cur is not None:
         composables.append(cur)
 
@@ -111,12 +115,20 @@ def parse_composables_txt(path: Path) -> dict[str, object]:
     non_restartable = [
         c for c in composables if not c["restartable"] and not c["inline"] and not c["readonly"]
     ]
+    explicit_unstable_param_composables = [
+        c for c in composables if c["unstable_params"]
+    ]
+    non_stable_param_composables = [
+        c for c in composables if c["non_stable_params"]
+    ]
     return {
         "total_composables": len(composables),
         "restartable_count": restartable_total,
         "skippable_count": skippable_total,
         "unskippable_restartable_count": len(unskippable_restartable),
         "non_restartable_non_inline_count": len(non_restartable),
+        "explicit_unstable_param_composables_count": len(explicit_unstable_param_composables),
+        "non_stable_param_composables_count": len(non_stable_param_composables),
         "unskippable_restartable": unskippable_restartable,
         "non_restartable_non_inline": non_restartable,
     }
@@ -153,7 +165,13 @@ def main() -> int:
     for name, cls in summary["classes"].items():
         print(f"=== {name}: total={cls['total_classes']}, stable={cls['stable_count']}, unstable={cls['unstable_count']}, runtime={cls['runtime_count']} ===")
     for name, comp in summary["composables"].items():
-        print(f"=== {name}: total={comp['total_composables']}, restartable={comp['restartable_count']}, skippable={comp['skippable_count']}, unskippable_restartable={comp['unskippable_restartable_count']}, non_restartable={comp['non_restartable_non_inline_count']} ===")
+        print(
+            f"=== {name}: total={comp['total_composables']}, restartable={comp['restartable_count']}, "
+            f"skippable={comp['skippable_count']}, unskippable_restartable={comp['unskippable_restartable_count']}, "
+            f"non_restartable={comp['non_restartable_non_inline_count']}, "
+            f"explicit_unstable_param_composables={comp['explicit_unstable_param_composables_count']}, "
+            f"non_stable_param_composables={comp['non_stable_param_composables_count']} ==="
+        )
     return 0
 
 

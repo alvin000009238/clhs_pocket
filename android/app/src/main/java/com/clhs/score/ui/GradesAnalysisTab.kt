@@ -222,6 +222,23 @@ private fun TrendOverviewCard(
                         val dashPx = with(density) { 4.dp.toPx() }
                         PathEffect.dashPathEffect(floatArrayOf(dashPx, dashPx))
                     }
+                    val (minVal, range, lastPosIndex) = remember(points, exams) {
+                        var minValue = Double.POSITIVE_INFINITY
+                        var maxValue = Double.NEGATIVE_INFINITY
+                        for (pt in points) {
+                            val v = pt.weightedAverage ?: continue
+                            if (v < minValue) minValue = v
+                            if (v > maxValue) maxValue = v
+                        }
+                        val minV = (minValue - 4.0).coerceAtLeast(0.0)
+                        val maxV = (maxValue + 4.0).coerceAtMost(100.0)
+                        val rng = (maxV - minV).coerceAtLeast(1.0)
+                        var lastIdx = -1
+                        for (idx in exams.indices) {
+                            if (exams[idx].weightedAverage != null) lastIdx = idx
+                        }
+                        Triple(minV, rng, lastIdx)
+                    }
                     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                         val stackPoints = maxWidth < 280.dp * density.fontScale ||
                             maxWidth < (exams.size * 94).dp * density.fontScale
@@ -232,23 +249,12 @@ private fun TrendOverviewCard(
                                     .height(76.dp)
                                     .semantics { contentDescription = "本學期加權平均折線圖：$summaryDescription" },
                             ) {
-                                var minValue = Double.POSITIVE_INFINITY
-                                var maxValue = Double.NEGATIVE_INFINITY
-                                for (pt in points) {
-                                    val v = pt.weightedAverage ?: continue
-                                    if (v < minValue) minValue = v
-                                    if (v > maxValue) maxValue = v
-                                }
-                                val minVal = (minValue - 4.0).coerceAtLeast(0.0)
-                                val maxVal = (maxValue + 4.0).coerceAtMost(100.0)
-                                val range = (maxVal - minVal).coerceAtLeast(1.0)
                                 val padX = if (stackPoints) 16.dp.toPx() else size.width / (2 * exams.size)
                                 val padY = 12.dp.toPx()
                                 val plotW = (size.width - padX * 2).coerceAtLeast(1f)
                                 val plotH = (size.height - padY * 2).coerceAtLeast(1f)
                                 val stepX = plotW / (exams.size - 1)
 
-                                // Subtle horizontal baseline
                                 drawLine(
                                     color = gridColor,
                                     start = Offset(padX, size.height - padY),
@@ -258,10 +264,6 @@ private fun TrendOverviewCard(
 
                                 var prevIndex = -1
                                 var prevPos = Offset.Zero
-                                var lastPosIndex = -1
-                                for (idx in exams.indices) {
-                                    if (exams[idx].weightedAverage != null) lastPosIndex = idx
-                                }
                                 for (idx in exams.indices) {
                                     val value = exams[idx].weightedAverage ?: continue
                                     val x = padX + stepX * idx

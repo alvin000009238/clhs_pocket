@@ -244,7 +244,6 @@ internal fun SubjectDetailContent(
             }
         }
 
-        // Five Standards + Z-score + Standard Distance
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.large,
@@ -298,7 +297,6 @@ internal fun SubjectDetailContent(
             }
         }
 
-        // Quick action buttons
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val stackActions = maxWidth < 300.dp * density.fontScale
             val trendButton: @Composable (Modifier) -> Unit = { mod ->

@@ -48,7 +48,6 @@ internal fun SampleMetricWidget(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            // Respond to live overlay geometry as well as grid width clamping.
             val tall = maxHeight >= 180.dp * fontScale
             val compact = maxWidth / fontScale < 220.dp && !tall
             val reservedEnd = if (editing) 44.dp else if (display.manuallyRefreshing) 32.dp else 0.dp

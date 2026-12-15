@@ -41,8 +41,10 @@ import kotlinx.coroutines.launch
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
+private val PAUSE_TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm")
+
 internal fun formatPauseTime(minute: Int): String =
-    LocalTime.of(minute / 60, minute % 60).format(DateTimeFormatter.ofPattern("HH:mm"))
+    LocalTime.of(minute / 60, minute % 60).format(PAUSE_TIME_FORMAT)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable

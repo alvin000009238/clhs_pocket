@@ -15,8 +15,10 @@ internal class LatestCacheFile(
 ) {
     val file = File(cacheDirectory, fileName)
     private val directory = cacheDirectory
-    private val generation = synchronized(generations) {
-        generations.getOrPut(file.canonicalPath) { AtomicLong() }
+    private val generation by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        synchronized(generations) {
+            generations.getOrPut(file.canonicalPath) { AtomicLong() }
+        }
     }
 
     fun beginWrite(): Long = synchronized(generation) { generation.incrementAndGet() }
@@ -26,7 +28,7 @@ internal class LatestCacheFile(
         lastModifiedMillis: Long,
         writeGeneration: Long,
         coroutineContext: CoroutineContext,
-    ) {
+    ): Boolean {
         directory.mkdirs()
         val temporaryFile = Files.createTempFile(directory.toPath(), "${file.name}-", ".tmp").toFile()
         try {
@@ -35,7 +37,7 @@ internal class LatestCacheFile(
             coroutineContext.ensureActive()
             synchronized(generation) {
                 coroutineContext.ensureActive()
-                if (writeGeneration != generation.get()) return
+                if (writeGeneration != generation.get()) return false
                 try {
                     Files.move(
                         temporaryFile.toPath(),
@@ -51,6 +53,7 @@ internal class LatestCacheFile(
                     )
                 }
                 file.setLastModified(lastModifiedMillis)
+                return true
             }
         } finally {
             temporaryFile.delete()

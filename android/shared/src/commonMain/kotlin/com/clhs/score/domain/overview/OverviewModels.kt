@@ -205,33 +205,44 @@ data class WeatherSnapshot(
     val minimumTemperatureCelsius: Int? = null,
 )
 
+internal fun SchoolCalendarEvent.toCountdownOverviewItem(
+    now: LocalDateTime,
+    itemId: String = "countdown-$id",
+): OverviewItem {
+    val ended = now >= endExclusive
+    val ongoing = now >= start
+    val target = if (ongoing || ended) endExclusive else start
+    // ICS all-day DTEND is exclusive; show the last active calendar day.
+    val displayTarget = if ((ongoing || ended) && isAllDay) target.shiftNanos(-1) else target
+    val label = when {
+        ended -> "已結束"
+        ongoing && isAllDay -> "進行中"
+        isAllDay -> now.datePart().daysUntil(displayTarget.datePart()).let { days ->
+            if (days == 0L) "今天" else "$days 天"
+        }
+        else -> remainingLabel(now.durationUntil(target))
+    }
+    return OverviewItem(
+        id = itemId,
+        priority = OverviewPriority.P1,
+        kind = OverviewItemKind.CalendarEvent,
+        title = title,
+        supportingText = displayTarget.countdownText(
+            includeYear = displayTarget.datePart().yearNumber() != now.datePart().yearNumber(),
+            includeTime = !isAllDay,
+        ) + if (ongoing || ended) " 結束" else " 開始",
+        label = label,
+        icon = "calendar_today",
+        destination = OverviewDestination.CalendarEvent(id, fromCountdown = true),
+        eventTime = start,
+        displayDate = displayTarget.datePart(),
+    )
+}
+
 fun OverviewState.withPreferences(value: OverviewPreferences): OverviewState {
     val countdowns = if (value.countdownEventIds.isEmpty()) emptyList() else calendarEvents.filter { it.id in value.countdownEventIds }
         .sortedWith(compareBy<SchoolCalendarEvent> { now >= it.endExclusive }.thenBy(LOCAL_DATE_TIME_ORDER) { it.start })
-        .map {
-            val ended = now >= it.endExclusive
-            val ongoing = now >= it.start
-            val target = if (ongoing || ended) it.endExclusive else it.start
-            // ICS all-day DTEND is exclusive; show the last active calendar day.
-            val displayTarget = if ((ongoing || ended) && it.isAllDay) target.shiftNanos(-1) else target
-            val label = when {
-                ended -> "已結束"
-                ongoing && it.isAllDay -> "進行中"
-                it.isAllDay -> now.datePart().daysUntil(displayTarget.datePart()).let { days ->
-                    if (days == 0L) "今天" else "$days 天"
-                }
-                else -> remainingLabel(now.durationUntil(target))
-            }
-            OverviewItem(
-                id = "countdown-${it.id}", priority = OverviewPriority.P1,
-                kind = OverviewItemKind.CalendarEvent, title = it.title,
-                supportingText = displayTarget.countdownText(includeYear = displayTarget.datePart().yearNumber() != now.datePart().yearNumber(), includeTime = !it.isAllDay) +
-                    if (ongoing || ended) " 結束" else " 開始",
-                label = label, icon = "calendar_today",
-                destination = OverviewDestination.CalendarEvent(it.id, fromCountdown = true), eventTime = it.start,
-                displayDate = displayTarget.datePart(),
-            )
-        }
+        .map { it.toCountdownOverviewItem(now) }
     val calendar = items.filter { it.kind == OverviewItemKind.CalendarEvent }
         .sortedWith(compareBy(nullsFirst(LOCAL_DATE_TIME_ORDER)) { it.eventTime }).take(value.calendarLimit.coerceIn(1, 20))
     val announcements = items.filter { it.kind == OverviewItemKind.Announcement }

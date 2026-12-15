@@ -56,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -102,6 +103,9 @@ import kotlin.math.roundToInt
 internal fun scoreSimulatorUsesWideLayout(width: Dp): Boolean =
     gradesAdaptiveLayoutForWidth(width) != GradesAdaptiveLayout.SingleColumn
 
+private val TARGET_AVERAGE_PATTERN = Regex("[0-9]{1,3}(\\.[0-9]{0,8})?")
+
+@Immutable
 internal data class ScoreSimulatorEditorState(
     val adjustedScores: Map<String, Double>,
     val isCustomGroupEnabled: Boolean = false,
@@ -224,12 +228,18 @@ internal fun ScoreSimulatorScreen(
     val checkedSubjects = editorState.checkedSubjects
     val lockedSubjects = editorState.lockedSubjects
     val targetAverageStr = editorState.targetAverage
-    val targetAverage = targetAverageStr.takeIf { it.matches(Regex("[0-9]{1,3}(\\.[0-9]{0,8})?")) }
-        ?.toBigDecimalOrNull()?.takeIf { it >= BigDecimal.ZERO && it <= BigDecimal(100) }
+    val targetAverage = remember(targetAverageStr) {
+        targetAverageStr.takeIf { it.matches(TARGET_AVERAGE_PATTERN) }
+            ?.toBigDecimalOrNull()?.takeIf { it >= BigDecimal.ZERO && it <= BigDecimal(100) }
+    }
 
-    val activeSubjects = if (isCustomGroupEnabled) checkedSubjects else reportSubjects
-    val includedSubjects = editorState.includedSubjects(report.subjects)
-    val activeCredits = credits.filterKeys { it in activeSubjects }
+    val activeSubjects = remember(isCustomGroupEnabled, checkedSubjects, reportSubjects) {
+        if (isCustomGroupEnabled) checkedSubjects else reportSubjects
+    }
+    val includedSubjects = remember(editorState.isCustomGroupEnabled, editorState.checkedSubjects, report.subjects) {
+        editorState.includedSubjects(report.subjects)
+    }
+    val activeCredits = remember(credits, activeSubjects) { credits.filterKeys { it in activeSubjects } }
     val hasActiveCredits = activeCredits.keys == activeSubjects
     val currentCalculation = remember(includedSubjects, activeCredits, hasActiveCredits) {
         if (hasActiveCredits) SimulatorCredits.calculate(includedSubjects, activeCredits)

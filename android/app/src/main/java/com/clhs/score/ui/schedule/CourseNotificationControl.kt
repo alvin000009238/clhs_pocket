@@ -19,6 +19,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.clhs.score.notifications.*
 import com.clhs.score.viewmodel.CourseNotificationViewModel
 
+@Immutable
 internal data class CourseNotificationControl(
     val enabled: Boolean,
     val pausedToday: Boolean,

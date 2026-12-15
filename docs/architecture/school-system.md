@@ -16,6 +16,8 @@
 ## WebView
 
 - 已登入 WebView 只接受 `ScoreViewModel.getCurrentSession()` 的記憶體 session。
+- WebView 登入建立授權後，Repository 先將完整 Session 啟用於共用校務 client，再發布登入狀態。課表可以在第一個成績請求之前查詢。
+- 前景共用 client 的成績、在校紀錄及課表請求只能使用已啟用且仍有效的 Session。
 - 只允許 `https://shcloud2.k12ea.gov.tw`，不允許其他 host、file/content URL、mixed content、第三方 cookie 或多視窗。
 - 離開 WebView 或登出時清除 cookie、cache 與網站資料。
 

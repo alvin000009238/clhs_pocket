@@ -35,7 +35,6 @@ def gradlew_cmd() -> list[str]:
 def build_env() -> dict[str, str]:
     env = os.environ.copy()
     if not env.get("JAVA_HOME") or not Path(env["JAVA_HOME"], "lib", "jvm.cfg").exists():
-        # Check default Windows Studio JBR path
         if Path(DEFAULT_JAVA_HOME).exists():
             env["JAVA_HOME"] = DEFAULT_JAVA_HOME
     return env
@@ -85,7 +84,6 @@ def bench_config_cc(iterations: int, env: dict[str, str]) -> dict[str, object]:
     hit_samples: list[float] = []
     sample_orders: list[list[str]] = []
     args = [":app:help", "--console=plain"]
-    # Warmup
     run_gradle(args, env)
     for i in range(iterations):
         order = ["miss", "hit"] if i % 2 == 0 else ["hit", "miss"]
@@ -135,7 +133,6 @@ def bench_incremental(target_rel: str, task: str, iterations: int, env: dict[str
     samples: list[float] = []
     args = [task, "--console=plain", "--no-build-cache"]
     try:
-        # Ensure up-to-date baseline before measuring incremental edits
         run_gradle(args, env)
         for i in range(iterations):
             marker = f"\n// incremental-benchmark-marker-{i}\n".encode("utf-8")
@@ -153,8 +150,7 @@ def bench_incremental(target_rel: str, task: str, iterations: int, env: dict[str
 
 def parse_profile_html(profile_path: Path) -> list[dict[str, object]]:
     html = profile_path.read_text(encoding="utf-8", errors="replace")
-    # Extract task rows from Gradle --profile HTML:
-    # <tr><td class="indentPath">:app:compileDemoDebugKotlin</td><td class="numeric">12.34s</td>...
+    # Match task paths only so the other Gradle profile tables are excluded.
     rows = re.findall(
         r"<tr>\s*<td[^>]*>(:[^<]+)</td>\s*<td class=\"numeric\">([^<]+)</td>",
         html,
@@ -162,14 +158,12 @@ def parse_profile_html(profile_path: Path) -> list[dict[str, object]]:
     parsed: list[dict[str, object]] = []
     for task_name, dur_text in rows:
         dur_text = dur_text.strip()
-        secs = 0.0
-        m_min = re.match(r"^(?:(\d+)m)?\s*([\d.]+)s$", dur_text)
-        if m_min:
-            mins = int(m_min.group(1) or 0)
-            secs = mins * 60.0 + float(m_min.group(2))
-        else:
+        duration_match = re.match(r"^(?:(\d+)m)?\s*([\d.]+)s$", dur_text)
+        if not duration_match:
             continue
-        parsed.append({"task": task_name, "duration_s": round(secs, 3), "raw": dur_text})
+        minutes = int(duration_match.group(1) or 0)
+        seconds = minutes * 60.0 + float(duration_match.group(2))
+        parsed.append({"task": task_name, "duration_s": round(seconds, 3), "raw": dur_text})
     parsed.sort(key=lambda r: float(r["duration_s"]), reverse=True)
     return parsed
 
@@ -200,7 +194,6 @@ def main() -> int:
     args = parser.parse_args()
 
     env = build_env()
-    # Warm up daemon first
     run_gradle(["--version"], env)
 
     results: dict[str, object] = {}

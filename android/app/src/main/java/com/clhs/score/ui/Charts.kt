@@ -155,6 +155,9 @@ fun RadarScoreChart(subjects: List<SubjectScore>) {
     val ringPath = remember { Path() }
     val avgPath = remember { Path() }
     val myPath = remember { Path() }
+    val ringStroke = remember(density) { with(density) { Stroke(width = 1.dp.toPx()) } }
+    val avgStroke = remember(density) { with(density) { Stroke(width = 1.5.dp.toPx()) } }
+    val myStroke = remember(density) { with(density) { Stroke(width = 3.5.dp.toPx()) } }
 
     Canvas(
         modifier = Modifier
@@ -171,7 +174,7 @@ fun RadarScoreChart(subjects: List<SubjectScore>) {
             drawPath(
                 path = radarPath(ringPath, center, ringRadius, count) { 1f },
                 color = gridColor,
-                style = Stroke(width = 1.dp.toPx()),
+                style = ringStroke,
             )
         }
         for (i in 0 until count) {
@@ -183,11 +186,11 @@ fun RadarScoreChart(subjects: List<SubjectScore>) {
 
         radarPath(avgPath, center, radius, count) { index -> (subjects[index].classAverageValue / 100.0).toFloat() }
         drawPath(avgPath, avgScoreColor.copy(alpha = 0.08f))
-        drawPath(avgPath, avgScoreColor.copy(alpha = 0.60f), style = Stroke(width = 1.5.dp.toPx()))
+        drawPath(avgPath, avgScoreColor.copy(alpha = 0.60f), style = avgStroke)
 
         radarPath(myPath, center, radius, count) { index -> (subjects[index].scoreValue / 100.0).toFloat() }
         drawPath(myPath, myScoreColor.copy(alpha = 0.28f))
-        drawPath(myPath, myScoreColor, style = Stroke(width = 3.5.dp.toPx()))
+        drawPath(myPath, myScoreColor, style = myStroke)
         subjects.forEachIndexed { index, subject ->
             val point = radarPoint(center, radius, index, count, (subject.scoreValue / 100.0).toFloat())
             drawCircle(myScoreColor, radius = 4.dp.toPx(), center = point)

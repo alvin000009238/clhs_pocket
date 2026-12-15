@@ -23,9 +23,9 @@
 ## 功能
 
 - 🧭 **首頁**：集中顯示現在或下一節課、天氣、YouBike、近期行程與重要公告。
-- 📊 **成績**：查看加權平均、排名、科目統計、歷次趨勢，並用成績模擬器試算目標。
+- 📊 **成績**：查看加權平均、排名與科目統計，比較兩次段考、匯出歷次走勢圖，或用成績模擬器試算目標。
 - 🗓️ **課表**：查詢學期／週課表、查看調課異動、自訂科目資訊並保存課表圖片。
-- 🏫 **校園資訊**：整合學校公告、公開行事曆與校務系統入口。
+- 🏫 **校園資訊**：搜尋學校公告與活動、收藏及釘選公告、管理個人行程，並查詢出缺勤和獎懲紀錄。
 - 📱 **Widget 與提醒**：在桌面查看課表，選擇接收公告更新與段考資訊變更提醒。
 - 🔒 **本機優先**：離線快取、加密 Session、生物識別鎖、深色模式與動態色彩。
 
@@ -33,10 +33,10 @@
 
 <table>
   <tr>
-    <td align="center"><img src="docs/public/images/features/overview.webp" alt="首頁畫面" width="220"></td>
-    <td align="center"><img src="docs/public/images/features/schedule.webp" alt="課表畫面" width="220"></td>
-    <td align="center"><img src="docs/public/images/features/grades-overview.webp" alt="成績摘要畫面" width="220"></td>
-    <td align="center"><img src="docs/public/images/features/campus.webp" alt="校園資訊畫面" width="220"></td>
+    <td align="center"><img src="docs/public/images/features/overview.webp" alt="首頁的課程異動、下一節課與倒數" width="220"></td>
+    <td align="center"><img src="docs/public/images/features/schedule.webp" alt="顯示課程異動的週課表" width="220"></td>
+    <td align="center"><img src="docs/public/images/features/grades-overview.webp" alt="段考加權平均、排名與各科成績" width="220"></td>
+    <td align="center"><img src="docs/public/images/features/campus.webp" alt="校園頁的釘選公告與功能入口" width="220"></td>
   </tr>
 </table>
 

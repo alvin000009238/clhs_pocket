@@ -210,7 +210,6 @@ class ScoreUiTest {
         }
         settleUi()
 
-        // Unchanged selection is a no-op while idle.
         composeRule.onAllNodesWithContentDescription("選擇學期與考試").onFirst().performClick()
         settleUi()
         composeRule.onNode(hasText("期末考") and selected).performClick()

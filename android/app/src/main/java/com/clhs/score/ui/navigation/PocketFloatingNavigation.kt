@@ -164,9 +164,9 @@ internal fun PocketFloatingNavigation(
             FloatingNavigationIndicator(
                 phaseProvider = { phase },
                 dragPositionProvider = { dragPosition },
-                indicatorPosition = indicatorPosition,
-                indicatorAlpha = indicatorAlpha,
-                indicatorScale = indicatorScale,
+                indicatorPositionProvider = { indicatorPosition.value },
+                indicatorAlphaProvider = { indicatorAlpha.value },
+                indicatorScaleProvider = { indicatorScale.value },
                 slot = slot,
                 indicatorHeight = indicatorHeight,
                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -274,9 +274,9 @@ internal fun navigationDragTarget(position: Float, origin: Int, velocity: Float,
 private fun FloatingNavigationIndicator(
     phaseProvider: () -> IndicatorPhase,
     dragPositionProvider: () -> Float,
-    indicatorPosition: Animatable<Float, *>,
-    indicatorAlpha: Animatable<Float, *>,
-    indicatorScale: Animatable<Float, *>,
+    indicatorPositionProvider: () -> Float,
+    indicatorAlphaProvider: () -> Float,
+    indicatorScaleProvider: () -> Float,
     slot: Dp,
     indicatorHeight: Dp,
     containerColor: Color,
@@ -285,7 +285,7 @@ private fun FloatingNavigationIndicator(
         Modifier
             .layout { measurable, _ ->
                 val phase = phaseProvider()
-                val position = if (phase == IndicatorPhase.Dragging) dragPositionProvider() else indicatorPosition.value
+                val position = if (phase == IndicatorPhase.Dragging) dragPositionProvider() else indicatorPositionProvider()
                 // Distance from the nearest slot gently stretches the same pill while it travels.
                 val travel = (abs(position - kotlin.math.round(position)) * 2f).coerceIn(0f, 1f)
                 val pillWidth = (slot - 8.dp) + 6.dp * travel
@@ -301,13 +301,13 @@ private fun FloatingNavigationIndicator(
             .testTag("PocketNavigationIndicator")
             .graphicsLayer {
                 val dragging = phaseProvider() == IndicatorPhase.Dragging
-                alpha = if (dragging) 1f else indicatorAlpha.value
-                scaleX = if (dragging) 1f else indicatorScale.value
+                alpha = if (dragging) 1f else indicatorAlphaProvider()
+                scaleX = if (dragging) 1f else indicatorScaleProvider()
                 scaleY = 1f - (1f - scaleX) / 2f
             }
             .drawBehind {
                 val phase = phaseProvider()
-                val position = if (phase == IndicatorPhase.Dragging) dragPositionProvider() else indicatorPosition.value
+                val position = if (phase == IndicatorPhase.Dragging) dragPositionProvider() else indicatorPositionProvider()
                 val travel = (abs(position - kotlin.math.round(position)) * 2f).coerceIn(0f, 1f)
                 val corner = (indicatorHeight / 2 * (1f - 0.16f * travel)).toPx()
                     .coerceAtMost(minOf(size.width, size.height) / 2f)

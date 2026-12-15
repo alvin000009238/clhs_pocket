@@ -85,7 +85,6 @@ def inspect_apk(apk_path: Path) -> dict[str, object]:
     file_size = apk_path.stat().st_size
 
     dex_summary_lines: list[dict[str, object]] = []
-    # Run apkanalyzer dex references once for all dex files
     ref_lines = run_apkanalyzer(["dex", "references", str(apk_path)]).splitlines()
     refs_by_dex: dict[str, int] = {}
     for line in ref_lines:
@@ -93,7 +92,6 @@ def inspect_apk(apk_path: Path) -> dict[str, object]:
         if len(parts) == 2:
             refs_by_dex[parts[0].strip()] = int(parts[1].strip())
 
-    # Run apkanalyzer dex packages once across whole APK + per dex file if needed
     for dex_entry in dex_entries:
         dex_name = str(dex_entry["name"])
         out = run_apkanalyzer(["dex", "packages", "--defined-only", "--files", dex_name, str(apk_path)]).splitlines()
@@ -148,7 +146,6 @@ def main() -> int:
     for rel in args.apks:
         p = repo_root() / rel
         if not p.exists():
-            # Fallback for signed release apk
             if "release-unsigned.apk" in rel:
                 alt = p.with_name("app-production-release.apk")
                 if alt.exists():

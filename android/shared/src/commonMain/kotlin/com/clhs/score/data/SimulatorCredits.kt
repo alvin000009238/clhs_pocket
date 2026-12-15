@@ -8,6 +8,7 @@ import com.clhs.score.shared.math.minus
 import com.clhs.score.shared.math.plus
 import com.clhs.score.shared.math.times
 import com.clhs.score.shared.math.toPlainDecimalOrNull
+import com.clhs.score.shared.math.toScaledLongExactOrNull
 
 /** Combined credits for each reported subject, never a claim about official course weights. */
 object SimulatorCredits {
@@ -56,7 +57,7 @@ object SimulatorCredits {
 
     /** Null rejects duplicate cleaned names instead of silently overwriting a subject. */
     fun defaultCredits(subjects: List<SubjectScore>): Map<String, Int>? =
-        names(subjects)?.associateWith { name ->
+        distinctNonBlankSubjectNames(subjects)?.associateWith { name ->
             if (isCoreSubject(name)) 4 else 2
         }
 
@@ -67,7 +68,7 @@ object SimulatorCredits {
         adjustedScores: Map<String, BigDecimal> = emptyMap(),
     ): Calculation {
         if (subjects.size > MAX_SUBJECTS) return Calculation(issue = Issue.TOO_MANY_SUBJECTS)
-        val names = names(subjects) ?: return Calculation(issue = Issue.INVALID_SUBJECT_NAMES)
+        val names = distinctNonBlankSubjectNames(subjects) ?: return Calculation(issue = Issue.INVALID_SUBJECT_NAMES)
         if (!validCredits(credits, names) || adjustedScores.keys.any { it !in names }) {
             return Calculation(issue = Issue.INVALID_CREDITS)
         }
@@ -121,7 +122,7 @@ object SimulatorCredits {
         fun unavailable(issue: Issue) = Inference(InferenceStatus.UNAVAILABLE, issue = issue)
         if (subjects.size > MAX_SUBJECTS) return unavailable(Issue.TOO_MANY_SUBJECTS)
         if (subjects.isEmpty()) return unavailable(Issue.NO_INCLUDED_SUBJECTS)
-        val names = names(subjects) ?: return unavailable(Issue.INVALID_SUBJECT_NAMES)
+        val names = distinctNonBlankSubjectNames(subjects) ?: return unavailable(Issue.INVALID_SUBJECT_NAMES)
         if (!validCredits(fixedCredits, names)) return unavailable(Issue.INVALID_CREDITS)
         val displays = summaryDisplays(summary)
             ?: return unavailable(if (summary == null) Issue.MISSING_SUMMARY else Issue.INVALID_SUMMARY)
@@ -130,54 +131,113 @@ object SimulatorCredits {
         val exactScores = scores.map { checkNotNull(it) }
 
         // Intersect display rounding intervals before enumerating any weight vectors.
-        val possibleTotals = (1..subjects.size * MAX_CREDITS).filter { count ->
-            displays.total.low < displays.average.high * BigDecimal(count) &&
-                displays.average.low * BigDecimal(count) < displays.total.high
+        val maxPossibleCount = subjects.size * MAX_CREDITS
+        val possiblePrefix = IntArray(maxPossibleCount + 2)
+        val possibleTotals = mutableListOf<Int>()
+        for (count in 1..maxPossibleCount) {
+            val countBd = BigDecimal(count)
+            val ok = displays.total.low < displays.average.high * countBd &&
+                displays.average.low * countBd < displays.total.high
+            if (ok) possibleTotals += count
+            possiblePrefix[count + 1] = possiblePrefix[count] + if (ok) 1 else 0
         }
         val minimum = IntArray(subjects.size) { fixedCredits[names[it]] ?: 1 }
         val maximum = IntArray(subjects.size) { fixedCredits[names[it]] ?: MAX_CREDITS }
         val suffixMinCount = IntArray(subjects.size + 1)
         val suffixMaxCount = IntArray(subjects.size + 1)
-        val suffixMinScore = Array(subjects.size + 1) { DECIMAL_ZERO }
-        val suffixMaxScore = Array(subjects.size + 1) { DECIMAL_ZERO }
         for (index in subjects.indices.reversed()) {
             suffixMinCount[index] = suffixMinCount[index + 1] + minimum[index]
             suffixMaxCount[index] = suffixMaxCount[index + 1] + maximum[index]
-            suffixMinScore[index] = suffixMinScore[index + 1] + exactScores[index] * BigDecimal(minimum[index])
-            suffixMaxScore[index] = suffixMaxScore[index + 1] + exactScores[index] * BigDecimal(maximum[index])
         }
+
         val candidates = mutableListOf<Map<String, Int>>()
         val weights = IntArray(subjects.size)
         var nodes = 0
         var truncation: Truncation? = null
-        fun search(index: Int, count: Int, total: BigDecimal) {
-            if (truncation != null) return
-            if (nodes == limits.maxNodes) {
-                truncation = Truncation.NODE_CAP
-                return
+
+        val scaled = tryScaleInferenceInputs(exactScores, displays, maxPossibleCount)
+        if (scaled != null) {
+            val suffixMinScaled = LongArray(subjects.size + 1)
+            val suffixMaxScaled = LongArray(subjects.size + 1)
+            for (index in subjects.indices.reversed()) {
+                val scoreL = scaled.scores[index]
+                suffixMinScaled[index] = suffixMinScaled[index + 1] + scoreL * minimum[index]
+                suffixMaxScaled[index] = suffixMaxScaled[index + 1] + scoreL * maximum[index]
             }
-            nodes++
-            if (possibleTotals.none { it in count + suffixMinCount[index]..count + suffixMaxCount[index] }) return
-            if (total + suffixMinScore[index] >= displays.total.high ||
-                total + suffixMaxScore[index] < displays.total.low
-            ) return
-            if (index == subjects.size) {
-                if (count > 0 && displays.matches(total, count)) {
-                    if (candidates.size == limits.maxCandidates) {
-                        truncation = Truncation.CANDIDATE_CAP
-                    } else {
-                        candidates += names.indices.associate { names[it] to weights[it] }
-                    }
-                }
-                return
-            }
-            for (credit in minimum[index]..maximum[index]) {
-                weights[index] = credit
-                search(index + 1, count + credit, total + exactScores[index] * BigDecimal(credit))
+            fun searchScaled(index: Int, count: Int, total: Long) {
                 if (truncation != null) return
+                if (nodes == limits.maxNodes) {
+                    truncation = Truncation.NODE_CAP
+                    return
+                }
+                nodes++
+                val loCount = (count + suffixMinCount[index]).coerceIn(0, maxPossibleCount + 1)
+                val hiCount = (count + suffixMaxCount[index]).coerceIn(-1, maxPossibleCount)
+                if (loCount > hiCount || possiblePrefix[hiCount + 1] - possiblePrefix[loCount] == 0) return
+                if (total + suffixMinScaled[index] >= scaled.totalHigh ||
+                    total + suffixMaxScaled[index] < scaled.totalLow
+                ) return
+                if (index == subjects.size) {
+                    if (count > 0 &&
+                        total >= scaled.minAcceptedTotal[count] &&
+                        total < scaled.maxAcceptedTotal[count]
+                    ) {
+                        if (candidates.size == limits.maxCandidates) {
+                            truncation = Truncation.CANDIDATE_CAP
+                        } else {
+                            val map = LinkedHashMap<String, Int>(names.size * 2)
+                            for (i in names.indices) map[names[i]] = weights[i]
+                            candidates += map
+                        }
+                    }
+                    return
+                }
+                val scoreL = scaled.scores[index]
+                for (credit in minimum[index]..maximum[index]) {
+                    weights[index] = credit
+                    searchScaled(index + 1, count + credit, total + scoreL * credit)
+                    if (truncation != null) return
+                }
             }
+            searchScaled(0, 0, 0L)
+        } else {
+            val suffixMinScore = Array(subjects.size + 1) { DECIMAL_ZERO }
+            val suffixMaxScore = Array(subjects.size + 1) { DECIMAL_ZERO }
+            for (index in subjects.indices.reversed()) {
+                suffixMinScore[index] = suffixMinScore[index + 1] + exactScores[index] * BigDecimal(minimum[index])
+                suffixMaxScore[index] = suffixMaxScore[index + 1] + exactScores[index] * BigDecimal(maximum[index])
+            }
+            fun search(index: Int, count: Int, total: BigDecimal) {
+                if (truncation != null) return
+                if (nodes == limits.maxNodes) {
+                    truncation = Truncation.NODE_CAP
+                    return
+                }
+                nodes++
+                val loCount = (count + suffixMinCount[index]).coerceIn(0, maxPossibleCount + 1)
+                val hiCount = (count + suffixMaxCount[index]).coerceIn(-1, maxPossibleCount)
+                if (loCount > hiCount || possiblePrefix[hiCount + 1] - possiblePrefix[loCount] == 0) return
+                if (total + suffixMinScore[index] >= displays.total.high ||
+                    total + suffixMaxScore[index] < displays.total.low
+                ) return
+                if (index == subjects.size) {
+                    if (count > 0 && displays.matches(total, count)) {
+                        if (candidates.size == limits.maxCandidates) {
+                            truncation = Truncation.CANDIDATE_CAP
+                        } else {
+                            candidates += names.indices.associate { names[it] to weights[it] }
+                        }
+                    }
+                    return
+                }
+                for (credit in minimum[index]..maximum[index]) {
+                    weights[index] = credit
+                    search(index + 1, count + credit, total + exactScores[index] * BigDecimal(credit))
+                    if (truncation != null) return
+                }
+            }
+            search(0, 0, DECIMAL_ZERO)
         }
-        search(0, 0, DECIMAL_ZERO)
         val status = when {
             truncation != null -> InferenceStatus.SEARCH_LIMITED
             candidates.isEmpty() -> InferenceStatus.NO_SOLUTIONS
@@ -191,11 +251,55 @@ object SimulatorCredits {
         return Inference(status, rankedCandidates, possibleTotals, nodes, truncation)
     }
 
+    private class ScaledInferenceInputs(
+        val scores: LongArray,
+        val totalLow: Long,
+        val totalHigh: Long,
+        val minAcceptedTotal: LongArray,
+        val maxAcceptedTotal: LongArray,
+    )
+
+    private fun tryScaleInferenceInputs(
+        exactScores: List<BigDecimal>,
+        displays: Displays,
+        maxPossibleCount: Int,
+    ): ScaledInferenceInputs? {
+        var maxScale = maxOf(
+            displays.total.low.scale(),
+            displays.total.high.scale(),
+            displays.average.low.scale(),
+            displays.average.high.scale(),
+        )
+        for (score in exactScores) {
+            if (score.scale() > maxScale) maxScale = score.scale()
+        }
+        if (maxScale !in 0..9) return null
+        return runCatching {
+            val totalLow = displays.total.low.toScaledLongExactOrNull(maxScale) ?: return null
+            val totalHigh = displays.total.high.toScaledLongExactOrNull(maxScale) ?: return null
+            val avgLow = displays.average.low.toScaledLongExactOrNull(maxScale) ?: return null
+            val avgHigh = displays.average.high.toScaledLongExactOrNull(maxScale) ?: return null
+            val overflowBound = Long.MAX_VALUE / (maxPossibleCount + 2)
+            if (avgLow > overflowBound || avgHigh > overflowBound) return null
+            val scaledScores = LongArray(exactScores.size) { index ->
+                exactScores[index].toScaledLongExactOrNull(maxScale)
+                    ?: throw ArithmeticException("Scaled score does not fit in a Long")
+            }
+            val minAcceptedTotal = LongArray(maxPossibleCount + 1)
+            val maxAcceptedTotal = LongArray(maxPossibleCount + 1)
+            for (count in 1..maxPossibleCount) {
+                minAcceptedTotal[count] = maxOf(totalLow, avgLow * count)
+                maxAcceptedTotal[count] = minOf(totalHigh, avgHigh * count)
+            }
+            ScaledInferenceInputs(scaledScores, totalLow, totalHigh, minAcceptedTotal, maxAcceptedTotal)
+        }.getOrNull()
+    }
+
     fun isCoreSubject(name: String): Boolean =
         name in setOf("國", "數", "英") ||
             listOf("國文", "國語文", "數學", "英文", "英語文").any(name::contains)
 
-    private fun names(subjects: List<SubjectScore>): List<String>? {
+    private fun distinctNonBlankSubjectNames(subjects: List<SubjectScore>): List<String>? {
         val names = subjects.map { cleanSubjectName(it.subjectName) }
         return names.takeIf { it.none(String::isBlank) && it.distinct().size == it.size }
     }
@@ -215,7 +319,6 @@ object SimulatorCredits {
     private fun validScore(score: BigDecimal): Boolean =
         score.scale() in 0..8 && score.precision() <= 18 && score >= DECIMAL_ZERO && score <= hundred
 
-    // Exponents and oversized inputs are rejected before constructing a BigDecimal.
     private fun decimal(display: String): BigDecimal? {
         if (display.length > 32) return null
         val text = display.trim()

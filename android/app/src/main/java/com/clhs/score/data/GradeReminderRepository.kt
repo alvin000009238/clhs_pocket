@@ -10,9 +10,13 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -42,11 +46,12 @@ class GradeReminderRepository(context: Context) {
         appContext.gradeReminderDataStore.data,
         SessionStore(appContext).privateSnapshotAccess,
     ) { prefs, readable ->
-        if (!readable) return@combine GradeReminderState()
-        prefs[KEY_STATE]?.let { serialized ->
-            runCatching { json.decodeFromString<GradeReminderState>(serialized) }.getOrNull()
+        if (!readable) null else prefs[KEY_STATE]
+    }.distinctUntilChanged().map { serialized ->
+        serialized?.let {
+            runCatching { json.decodeFromString<GradeReminderState>(it) }.getOrNull()
         } ?: GradeReminderState()
-    }.catch { error ->
+    }.flowOn(Dispatchers.Default).catch { error ->
         if (error !is IOException && error !is SessionStorageException) throw error
         DeveloperDiagnostics.recordEvent(appContext, "PrivacyCleanup", "REMINDER_STATE_UNAVAILABLE")
         emit(GradeReminderState())

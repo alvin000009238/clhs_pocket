@@ -22,7 +22,7 @@ import com.clhs.score.ui.navigation.PocketScaffold
 import com.clhs.score.ui.theme.OutfitFontFamily
 
 internal val LocalRootBodyMotionEnabled = staticCompositionLocalOf { false }
-internal val LocalRootTopClearance = staticCompositionLocalOf { 0.dp }
+internal val LocalRootTopClearance = compositionLocalOf { 0.dp }
 
 @Composable
 internal fun Modifier.rootBodyMotion(): Modifier {
