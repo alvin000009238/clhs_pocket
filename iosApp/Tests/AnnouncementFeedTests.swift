@@ -6,27 +6,34 @@ final class AnnouncementPresentationTests: XCTestCase {
     func testSidebarResizeRetainsSelectionAcrossCompactAndSplitLayouts() {
         var presentation = AnnouncementPresentation(selection: "45055")
 
-        for (width, expectedSplit) in [(570.0, false), (930, true), (800, true), (570, false)] {
-            let split = AnnouncementPresentation.usesSplit(
-                contentWidth: width, isRegular: true, isAccessibility: false
+        let resize: [(CGFloat, Bool, AnnouncementPresentation.Layout)] = [
+            (930, true, .split),
+            (570, false, .compactDetail("45055")),
+            (800, true, .split),
+            (930, true, .split),
+            (570, false, .compactDetail("45055")),
+            (930, true, .split),
+        ]
+        for (width, isRegular, expectedLayout) in resize {
+            XCTAssertEqual(
+                presentation.layout(contentWidth: width, isRegular: isRegular, isAccessibility: false),
+                expectedLayout
             )
-            XCTAssertEqual(split, expectedSplit)
-            XCTAssertEqual(presentation.compactDetail(showsSplit: split, isDirectLink: false), split ? nil : "45055")
-            if split { presentation.dismissCompactDetail(showsSplit: split) }
             XCTAssertEqual(presentation.selection, "45055")
         }
 
-        presentation.dismissCompactDetail(showsSplit: false)
-        XCTAssertNil(presentation.selection)
+        presentation.selection = nil
+        XCTAssertEqual(presentation.layout(contentWidth: 570, isRegular: false, isAccessibility: false), .compactList)
     }
 
     func testPortraitMiniAndAccessibilityTextStayCompact() {
-        XCTAssertFalse(AnnouncementPresentation.usesSplit(contentWidth: 744, isRegular: true, isAccessibility: false))
-        XCTAssertFalse(AnnouncementPresentation.usesSplit(contentWidth: 930, isRegular: true, isAccessibility: true))
-        XCTAssertFalse(AnnouncementPresentation.usesSplit(contentWidth: 800, isRegular: false, isAccessibility: false))
         let directLink = AnnouncementPresentation(selection: "45055")
-        XCTAssertNil(directLink.compactDetail(showsSplit: false, isDirectLink: true))
-        XCTAssertEqual(directLink.selection, "45055")
+        for (width, isRegular, isAccessibility) in [(744.0, true, false), (930, true, true), (800, false, false)] {
+            XCTAssertEqual(
+                directLink.layout(contentWidth: width, isRegular: isRegular, isAccessibility: isAccessibility),
+                .compactDetail("45055")
+            )
+        }
     }
 }
 

@@ -1562,6 +1562,11 @@ final class PocketShellUITests: XCTestCase {
                 XCUIDevice.shared.orientation = .portrait
                 XCTAssertTrue(waitUntil { !filter.isHittable && title.isHittable }, "shrinking keeps the selected detail open")
                 XCTAssertEqual(title.label, firstTitle)
+                XCUIDevice.shared.orientation = .landscapeLeft
+                XCTAssertTrue(waitUntil { filter.isHittable && title.isHittable }, "re-expanding does not leave a compact detail above the split")
+                XCTAssertEqual(title.label, firstTitle)
+                XCUIDevice.shared.orientation = .portrait
+                XCTAssertTrue(waitUntil { !filter.isHittable && title.isHittable })
             }
             leaveAnnouncements()
             XCTAssertTrue(filter.waitForExistence(timeout: 5))
