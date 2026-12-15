@@ -1613,6 +1613,14 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(app.textFields["editor-title"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["日期與時間"].exists)
         XCTAssertTrue(app.staticTexts["行程細節"].exists)
+        if isAccessibilityText, UIDevice.current.userInterfaceIdiom == .phone {
+            let start = app.descendants(matching: .any)["editor-start"].firstMatch
+            reveal(start)
+            XCTAssertTrue(start.isHittable)
+            let window = app.windows.firstMatch.frame
+            XCTAssertGreaterThan(start.frame.minX, window.minX + 16)
+            XCTAssertLessThan(start.frame.maxX, window.maxX - 16)
+        }
         capture("calendar-editor")
     }
 
