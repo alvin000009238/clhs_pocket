@@ -72,11 +72,11 @@ struct ScheduleView: View {
         Group {
             if model.needsScheduleChoice || choosing {
                 choiceView
+                    .navigationTitle(PocketTab.schedule.title)
             } else {
                 scheduleContent
             }
         }
-        .navigationTitle(PocketTab.schedule.title)
         // The timetable is the page: an inline title leaves room for all eight periods.
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -103,28 +103,18 @@ struct ScheduleView: View {
         let schedule = currentSchedule
         let request = loadRequest
         let content = ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 10) {
-                    Picker("課表範圍", selection: $showsSemester) {
-                        Text("本週").tag(false)
-                        Text("學期").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 360)
-                    .accessibilityIdentifier("schedule-scope")
-                    Spacer(minLength: 0)
-                    displayModeButton
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.capsule)
+            VStack(spacing: 8) {
+                VStack(spacing: 2) {
+                    if !usesNavigationSubtitle, !schedule.className.isEmpty { classLabel(schedule.className) }
+                    header(schedule)
                 }
-
-                header(schedule)
+                .frame(maxWidth: displayMode == .day ? 760 : .infinity)
+                .frame(maxWidth: .infinity)
 
                 if schedule.isAvailable {
                     if displayMode == .day {
-                        ScheduleDayView(schedule: schedule, clock: model.clock, selectedDay: $selectedDay) { cell, period in
-                            selectedLesson = ScheduleLessonSelection(cell: cell, period: period)
+                        ScheduleDayView(schedule: schedule, clock: model.clock, selectedDay: $selectedDay) { cell, period, status in
+                            selectedLesson = ScheduleLessonSelection(cell: cell, period: period, status: status)
                         }
                     } else if schedule.cells.isEmpty {
                         VStack(spacing: 6) {
@@ -160,6 +150,11 @@ struct ScheduleView: View {
         .refreshable { await refreshSchedule() }
         .overlay(alignment: .bottom) { if schedule.isAvailable { refreshBanner } }
         return content
+        .navigationTitle(showsSemester ? "學期課表" : "週課表")
+        .toolbarTitleMenu {
+            scopeOption("週課表", detail: "顯示當週調課、加課與停課異動", semester: false)
+            scopeOption("學期課表", detail: "顯示學期固定排課基準", semester: true)
+        }
         .task(id: request) {
             loadingSchedule = false
             refreshNotice = nil
@@ -189,6 +184,9 @@ struct ScheduleView: View {
             if step.delta == 0 { weekOffset = 0 } else { stepWeek(step.delta) }
         }
         .toolbar {
+            if #available(iOS 26.0, *), usesNavigationSubtitle, !schedule.className.isEmpty {
+                ToolbarItem(placement: .subtitle) { classLabel(schedule.className) }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 if !showsSemester, schedule.isAvailable, canRefresh {
                     Button {
@@ -796,75 +794,113 @@ struct ScheduleView: View {
     }
 
     private func header(_ schedule: PocketSchedule) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if showsSemester {
-                scheduleRange(Text(schedule.termText))
-            } else {
+        let weekSchedule = showsSemester ? self.schedule(scope: .currentWeek, offset: weekOffset) : schedule
+        let range = weekSchedule.rangeText.replacingOccurrences(of: " – ", with: "–")
+        return HStack(spacing: 8) {
+            ZStack {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
-                        scheduleRange(Text(rangeAndWeek(schedule)).fixedSize(horizontal: true, vertical: false))
-                        Spacer(minLength: 0)
-                        weekArrows
+                    if !typeSize.isAccessibilitySize {
+                        weekNavigation(range: range, week: weekSchedule.weekText, stacked: false)
                     }
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 12) {
-                            stackedRange(schedule).fixedSize(horizontal: true, vertical: false)
-                            Spacer(minLength: 0)
-                            weekArrows
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            stackedRange(schedule)
-                            weekArrows
-                        }
-                    }
+                    weekNavigation(range: range, week: weekSchedule.weekText, stacked: true)
+                }
+                .opacity(showsSemester ? 0 : 1)
+                .accessibilityHidden(showsSemester)
+                .allowsHitTesting(!showsSemester)
+                if showsSemester {
+                    Text(schedule.termText)
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(PocketColor.onSurface)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("schedule-range")
                 }
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { subtitle(schedule) }
-                VStack(alignment: .leading, spacing: 6) { subtitle(schedule) }
-            }
+            displayModeButton
         }
-        .padding(.horizontal, 4)
     }
 
-    private func rangeAndWeek(_ schedule: PocketSchedule) -> String {
-        [schedule.rangeText, schedule.weekText].filter { !$0.isEmpty }.joined(separator: " · ")
+    private func scopeOption(_ title: String, detail: String, semester: Bool) -> some View {
+        Button {
+            showsSemester = semester
+        } label: {
+            Text(title)
+            Text(detail)
+            if showsSemester == semester { Image(systemName: "checkmark") }
+        }
+        .accessibilityAddTraits(showsSemester == semester ? .isSelected : [])
     }
 
-    private func stackedRange(_ schedule: PocketSchedule) -> some View {
-        let week = Text(schedule.weekText).font(.headline).foregroundStyle(PocketColor.onSurfaceVariant)
-        let range = schedule.weekText.isEmpty ? Text(schedule.rangeText) : Text("\(schedule.rangeText)\n\(week)")
-        return scheduleRange(range.accessibilityLabel(rangeAndWeek(schedule)))
+    private var usesNavigationSubtitle: Bool {
+        if #available(iOS 26.0, *) { return !typeSize.isAccessibilitySize }
+        return false
     }
 
-    private func scheduleRange<Content: View>(_ content: Content) -> some View {
-        content
-            .font(PocketFont.sectionTitle)
+    private func classLabel(_ name: String) -> some View {
+        Text(name)
+            .font(.caption)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .foregroundStyle(PocketColor.onSurfaceVariant)
+            .accessibilityIdentifier("schedule-class")
+    }
+
+    @ViewBuilder
+    private func weekNavigation(range: String, week: String, stacked: Bool) -> some View {
+        let date = Text(range)
+            .font(.subheadline.bold())
             .monospacedDigit()
             .foregroundStyle(PocketColor.onSurface)
-            .accessibilityIdentifier("schedule-range")
-            .onTapGesture { if !showsSemester, weekOffset != 0 { weekOffset = 0 } }
-            .onLongPressGesture { if !showsSemester { showsWeekPicker = true } }
-            .accessibilityActions {
-                if !showsSemester {
-                    Button("回到本週") { weekOffset = 0 }
-                    Button("選擇週次") { showsWeekPicker = true }
+        let weekNumber = Text(week)
+            .font(.caption)
+            .monospacedDigit()
+            .foregroundStyle(PocketColor.onSurfaceVariant)
+        let rangeLabel = [range, week].filter { !$0.isEmpty }.joined(separator: "，")
+        if stacked {
+            VStack(spacing: 0) {
+                scheduleRange(rangeLabel) { date.minimumScaleFactor(0.8).lineLimit(1) }
+                weekArrows { weekNumber }
+            }
+        } else {
+            weekArrows {
+                scheduleRange(rangeLabel) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        date
+                        if !week.isEmpty { weekNumber }
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
+            }
+        }
+    }
+
+    private func scheduleRange<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("schedule-range")
+            .onTapGesture { weekOffset = 0 }
+            .onLongPressGesture { showsWeekPicker = true }
+            .accessibilityActions {
+                Button("回到本週") { weekOffset = 0 }
+                Button("選擇週次") { showsWeekPicker = true }
             }
     }
 
-    private var weekArrows: some View {
-        HStack(spacing: 4) {
+    private func weekArrows<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 0) {
             weekArrow("上一週", systemImage: "chevron.left", delta: -1)
                 .disabled(!canStepWeek(-1))
                 .accessibilityIdentifier("schedule-previous-week")
+            content()
+                .frame(maxWidth: .infinity, minHeight: 44)
             weekArrow("下一週", systemImage: "chevron.right", delta: 1)
                 .disabled(!canStepWeek(1))
                 .accessibilityIdentifier("schedule-next-week")
         }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
     }
 
     private func canStepWeek(_ delta: Int) -> Bool {
@@ -878,9 +914,17 @@ struct ScheduleView: View {
 
     /// Tap steps a week; a long press opens 選擇週次 instead.
     private func weekArrow(_ title: String, systemImage: String, delta: Int) -> some View {
-        Button(title, systemImage: systemImage) {
+        Button {
             if arrowLongPressed { arrowLongPressed = false } else { stepWeek(delta) }
+        } label: {
+            Image(systemName: systemImage)
+                .font(.subheadline.weight(.semibold))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .foregroundStyle(canStepWeek(delta) ? PocketColor.onSurface : PocketColor.onSurfaceVariant.opacity(0.45))
+        .accessibilityLabel(title)
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
             arrowLongPressed = true
             showsWeekPicker = true
@@ -898,31 +942,22 @@ struct ScheduleView: View {
     /// Android's 單日／整週 switch; the icon shows the layout it switches to.
     private var displayModeButton: some View {
         let day = displayMode == .day
-        return Button(day ? "整週顯示" : "單日顯示", systemImage: day ? "square.grid.3x2" : "list.bullet.rectangle") {
+        return Button {
             model.scheduleDisplayMode = day ? .week : .day
+        } label: {
+            Image(systemName: day ? "rectangle.split.3x1" : "calendar")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(PocketColor.onPrimaryContainer)
+                .frame(width: 40, height: 40)
+                .background(PocketColor.primaryContainer, in: .circle)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel(day ? "目前單日顯示，切換為整週顯示" : "目前整週顯示，切換為單日顯示")
         .accessibilityIdentifier("schedule-display-mode")
     }
 
-    @ViewBuilder
-    private func subtitle(_ schedule: PocketSchedule) -> some View {
-        let detail = showsSemester ? "\(schedule.className) · 固定課表" : [schedule.className, schedule.termText].filter { !$0.isEmpty }.joined(separator: " · ")
-        Text(typeSize.isAccessibilitySize ? schedule.className : detail)
-            .font(.subheadline)
-            .foregroundStyle(PocketColor.onSurfaceVariant)
-            .lineLimit(typeSize.isAccessibilitySize ? 1 : nil)
-            .accessibilityLabel(detail)
-            .accessibilityIdentifier("schedule-class")
-        if schedule.changeCount > 0 {
-            PocketChip(
-                text: "\(schedule.changeCount) 項異動",
-                systemImage: "arrow.left.arrow.right",
-                foreground: PocketColor.onTertiaryContainer,
-                background: PocketColor.tertiaryContainer
-            )
-        }
-    }
 }
 
 struct SchedulePressStyle: ButtonStyle {
@@ -993,8 +1028,6 @@ enum ScheduleShape {
     static let tileRadius = panelRadius - inset
     static let panel = RoundedRectangle(cornerRadius: panelRadius, style: .continuous)
     static let tile = RoundedRectangle(cornerRadius: tileRadius, style: .continuous)
-    /// Lessons sit on a lighter tile than the panel; free periods stay open.
-    static let lessonFill = PocketColor.dynamic(0xFDFDFF, 0x24272C)
 }
 
 extension View {
@@ -1013,10 +1046,10 @@ private struct ScheduleGrid: View {
     var showsTemporalStatus = true
     let onSelect: (PocketScheduleCell) -> Void
 
-    private let lunchGap: CGFloat = 20
+    private let lunchGap: CGFloat = 10
     private let lastMorningPeriod = 4
 
-    private var gap: CGFloat { sizeClass == .regular ? 4 : 3 }
+    private let gap: CGFloat = 4
     private var rowHeight: CGFloat { sizeClass == .regular ? compactRowHeight + 30 : compactRowHeight }
     private var timeColumnWidth: CGFloat { max(sizeClass == .regular ? 56 : 32, timeFontSize * 3.6) }
 
@@ -1172,9 +1205,7 @@ private struct ScheduleCellView: View {
         let dimmed = showsTemporalStatus && cell.status == .ended
         // Every lesson is its own tile; a short subject-colour mark sits above the name, changes
         // use the tertiary container and the current lesson an outline, all on the same shape.
-        let fill = isChanged ? PocketColor.tertiaryContainer
-            : isCurrent ? PocketColor.primaryContainer
-            : ScheduleShape.lessonFill
+        let fill = isChanged ? PocketColor.tertiaryContainer : PocketColor.surfaceHigh
         VStack(spacing: 4) {
             Capsule()
                 .fill(color)
@@ -1185,7 +1216,7 @@ private struct ScheduleCellView: View {
                 .strikethrough(isCancelled)
                 .lineLimit(cell.span > 1 ? 5 : 3)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(isChanged ? PocketColor.onTertiaryContainer : isCurrent ? PocketColor.onPrimaryContainer : PocketColor.onSurface)
+                .foregroundStyle(isChanged ? PocketColor.onTertiaryContainer : PocketColor.onSurface)
             if !cell.classroom.isEmpty, sizeClass == .regular || cell.span > 1 {
                 Text(cell.classroom)
                     .font(.caption2)
@@ -1227,6 +1258,7 @@ private struct EditedOverride: Identifiable {
 private struct ScheduleLessonSelection: Identifiable {
     let cell: PocketScheduleCell
     var period: PocketPeriod?
+    var status: PocketCellStatus?
     var id: String { "\(cell.dayOfWeek)-\(period?.number ?? cell.period)" }
 
     var periodText: String {
@@ -1351,6 +1383,12 @@ private struct ScheduleCellSheet: View {
                         .font(PocketFont.display(32, relativeTo: .largeTitle))
                         .foregroundStyle(PocketColor.onSurface)
                         .accessibilityAddTraits(.isHeader)
+                    let status = lesson.status ?? cell.status
+                    if status != .normal {
+                        Text(status == .current ? "上課中" : "已下課")
+                            .font(.subheadline)
+                            .foregroundStyle(PocketColor.onSurfaceVariant)
+                    }
                 }
                 Spacer()
                 Button {
@@ -1472,6 +1510,11 @@ private struct ScheduleCellSheet: View {
                 .padding(.vertical, 6)
                 .foregroundStyle(PocketColor.onTertiaryContainer)
                 .background(PocketColor.tertiaryContainer, in: .capsule)
+            if !cell.changeNote.isEmpty {
+                Text(cell.changeNote)
+                    .font(.subheadline)
+                    .foregroundStyle(PocketColor.onSurfaceVariant)
+            }
             layout {
                 comparisonCard("學期課表", semesterCell, empty: cell.change == .added ? "無排課" : "尚未載入")
                 comparisonCard("本週課表", cell.change == .cancelled ? nil : cell, empty: "無", highlighted: true)

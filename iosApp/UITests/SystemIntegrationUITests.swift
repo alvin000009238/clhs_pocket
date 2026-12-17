@@ -173,8 +173,11 @@ final class SystemIntegrationUITests: XCTestCase {
         launch()
         XCTAssertTrue(app.buttons["home-edit"].waitForExistence(timeout: 10))
         app.typeKey("2", modifierFlags: .command)
-        XCTAssertTrue(app.descendants(matching: .any)["schedule-scope"].waitForExistence(timeout: 10))
+        let weekRange = app.buttons["schedule-range"]
+        XCTAssertTrue(weekRange.waitForExistence(timeout: 10))
+        let before = weekRange.label
         app.typeKey(.rightArrow, modifierFlags: .command)
+        XCTAssertTrue(weekRange.wait(for: \.label, toEqual: "11/23–11/27，第 18 週", timeout: 5), "Week didn't advance from \(before)")
         capture("keyboard-next-week")
         app.typeKey("n", modifierFlags: .command)
         XCTAssertTrue(app.navigationBars["新增行程"].waitForExistence(timeout: 10))
