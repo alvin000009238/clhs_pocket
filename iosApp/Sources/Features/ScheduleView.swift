@@ -191,9 +191,8 @@ struct ScheduleView: View {
             if #available(iOS 26.0, *), usesNavigationSubtitle, !schedule.className.isEmpty {
                 ToolbarItem(placement: .subtitle) { classLabel(schedule.className) }
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                if canRefresh {
-                    let showsRefresh = !showsSemester && schedule.isAvailable
+            if canRefresh, schedule.isAvailable {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         Task { await refreshSchedule() }
                     } label: {
@@ -204,9 +203,7 @@ struct ScheduleView: View {
                                 .foregroundStyle(refreshNotice != nil ? Color.orange : PocketColor.primary)
                         }
                     }
-                    .opacity(showsRefresh ? 1 : 0)
-                    .disabled(!showsRefresh || isUpdating)
-                    .accessibilityHidden(!showsRefresh)
+                    .disabled(isUpdating)
                     .accessibilityLabel(isUpdating ? "正在更新課表" : refreshNotice != nil ? "更新失敗，點擊重新載入" : "更新課表")
                     .accessibilityIdentifier("schedule-refresh")
                 }

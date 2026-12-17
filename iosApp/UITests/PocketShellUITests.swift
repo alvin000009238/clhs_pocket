@@ -1410,6 +1410,39 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(currentLesson.exists)
     }
 
+    func testScheduleSemesterRefreshRecoversWithoutDroppingCache() {
+        launch(onboarded: true, session: "demo", extra: ["-demoScheduleRefreshFailure", "YES"])
+        tab("課表").tap()
+        let refresh = app.buttons["schedule-refresh"]
+        XCTAssertTrue(refresh.waitForExistence(timeout: 10))
+        XCTAssertTrue(weekRange.exists)
+        capture("schedule-week-refresh")
+
+        chooseScheduleScope("學期課表", from: "週課表")
+        let term = app.staticTexts["schedule-range"]
+        XCTAssertTrue(term.waitForExistence(timeout: 5))
+        let originalTerm = term.label
+        let lesson = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "國語文")).firstMatch
+        XCTAssertTrue(lesson.exists)
+        XCTAssertTrue(refresh.isHittable)
+        capture("schedule-semester-refresh")
+
+        refresh.tap()
+        let notice = app.staticTexts["schedule-refresh-notice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        XCTAssertEqual(notice.label, "無法更新，暫時顯示已儲存的課表")
+        XCTAssertEqual(term.label, originalTerm)
+        XCTAssertTrue(lesson.exists)
+        capture("schedule-semester-refresh-cached")
+
+        app.buttons["schedule-refresh-retry"].tap()
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(refresh.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertEqual(refresh.label, "更新課表")
+        XCTAssertEqual(term.label, originalTerm)
+        XCTAssertTrue(lesson.exists)
+    }
+
     func testScheduleTermClassAndWeekCanBeChosen() {
         launch(onboarded: true, session: "demo")
         tab("課表").tap()
