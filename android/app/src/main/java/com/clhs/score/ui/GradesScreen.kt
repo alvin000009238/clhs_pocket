@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -113,6 +112,7 @@ import com.clhs.score.data.GradeReminderText
 import com.clhs.score.data.GradeReport
 import com.clhs.score.data.GradeSummaryDisplay
 import com.clhs.score.data.YearTermOption
+import com.clhs.score.data.HistoryExamRef
 import com.clhs.score.data.adjacentExams
 import com.clhs.score.data.SubjectAnalysis
 import com.clhs.score.data.cleanSubjectName
@@ -374,11 +374,13 @@ fun GradesScreen(
     }
     if (showExamPickerSheet) {
         ExamPickerBottomSheet(
+            title = "選擇學期與考試",
             structure = state.structure,
             selectedYearValue = state.selectedYearValue,
             selectedExamValue = state.selectedExamValue,
-            isLoadingGrades = state.isLoadingGrades,
-            onSelectExam = { yearValue, examValue ->
+            onSelect = { ref ->
+                val yearValue = ref.yearValue
+                val examValue = ref.examValue
                 showExamPickerSheet = false
                 if (state.isLoadingGrades || yearValue != state.selectedYearValue || examValue != state.selectedExamValue) {
                     onSelectExamInYear(yearValue, examValue)
@@ -793,31 +795,16 @@ private fun GradeExamSwitcherBar(
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val stackButtons = maxWidth < 232.dp * density.fontScale
         val pickerButton: @Composable (Modifier) -> Unit = { mod ->
-            FilledTonalButton(
-                onClick = hapticClick(onOpenPicker),
+            PocketPicker(
+                label = summaryLabel,
+                onClick = onOpenPicker,
                 enabled = canSelect,
-                modifier = mod
-                    .heightIn(min = 48.dp)
-                    .testTag("gradesExamPickerButton")
-                    .semantics {
-                        contentDescription = "選擇學期與考試"
-                        stateDescription = summaryLabel
-                    },
-                shapes = ButtonDefaults.shapes(
-                    shape = MaterialTheme.shapes.large,
-                    pressedShape = MaterialTheme.shapes.small,
-                ),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-            ) {
-                Text(
-                    text = summaryLabel,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.width(4.dp))
-                OutlinedRoundedSymbol(icon = "keyboard_arrow_down", size = 20.dp, contentDescription = null)
-            }
+                fillLabel = true,
+                modifier = mod.testTag("gradesExamPickerButton").semantics {
+                    contentDescription = "選擇學期與考試"
+                    stateDescription = summaryLabel
+                },
+            )
         }
         val stepButtons: @Composable () -> Unit = {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -874,13 +861,14 @@ private fun GradeExamSwitcherBar(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ExamPickerBottomSheet(
+internal fun ExamPickerBottomSheet(
+    title: String,
     structure: List<YearTermOption>,
     selectedYearValue: String?,
     selectedExamValue: String?,
-    isLoadingGrades: Boolean,
-    onSelectExam: (yearValue: String, examValue: String) -> Unit,
-    onSelectEmptyYear: (yearValue: String) -> Unit,
+    onSelect: (HistoryExamRef) -> Unit,
+    unavailableRef: HistoryExamRef? = null,
+    onSelectEmptyYear: ((yearValue: String) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberBottomSheetState(
@@ -903,104 +891,121 @@ private fun ExamPickerBottomSheet(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         dragHandle = { BottomSheetDefaults.DragHandle() },
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.75f)
-                .padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ExamPickerContent(
+            title, orderedTerms, selectedYearValue, selectedExamValue, onSelect, unavailableRef, onSelectEmptyYear,
+        )
+    }
+}
+
+@Composable
+private fun ExamPickerContent(
+    title: String,
+    orderedTerms: List<YearTermOption>,
+    selectedYearValue: String?,
+    selectedExamValue: String?,
+    onSelect: (HistoryExamRef) -> Unit,
+    unavailableRef: HistoryExamRef?,
+    onSelectEmptyYear: ((String) -> Unit)?,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().fillMaxHeight(0.75f)
+            .padding(start = PocketSpacing.page, end = PocketSpacing.page, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(PocketSpacing.item),
+    ) {
+        PocketSheetHeader(title)
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "選擇學期與考試",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-            ) {
-                orderedTerms.forEach { yearTerm ->
-                    item(key = "header_${yearTerm.value}") {
-                        Text(
-                            text = yearTerm.text,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(
-                                start = 4.dp,
-                                top = if (yearTerm == orderedTerms.firstOrNull()) 0.dp else 12.dp,
-                                end = 4.dp,
-                                bottom = 4.dp,
+            orderedTerms.forEach { yearTerm ->
+                if (yearTerm.exams.isEmpty() && onSelectEmptyYear == null) return@forEach
+                item(key = "header_${yearTerm.value}") {
+                    Text(
+                        text = yearTerm.text,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(
+                            start = 4.dp,
+                            top = if (yearTerm == orderedTerms.firstOrNull()) 0.dp else 12.dp,
+                            end = 4.dp,
+                            bottom = 4.dp,
+                        ),
+                    )
+                }
+                if (yearTerm.exams.isEmpty() && onSelectEmptyYear != null) {
+                    item(key = "empty_${yearTerm.value}") {
+                        SegmentedListItem(
+                            onClick = hapticClick { onSelectEmptyYear(yearTerm.value) },
+                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+                            colors = ListItemDefaults.segmentedColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             ),
-                        )
-                    }
-                    if (yearTerm.exams.isEmpty()) {
-                        item(key = "empty_${yearTerm.value}") {
-                            SegmentedListItem(
-                                onClick = { onSelectEmptyYear(yearTerm.value) },
-                                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
-                                colors = ListItemDefaults.segmentedColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                ),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                            ) {
-                                Text("此學期尚無可查詢考試", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        ) {
+                            Text("此學期尚無可查詢考試", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                    } else {
-                        val reversedExams = yearTerm.exams.asReversed()
-                        itemsIndexed(
-                            items = reversedExams,
-                            key = { _, exam -> "${yearTerm.value}_${exam.value}" },
-                        ) { index, exam ->
-                            val isSelected = yearTerm.value == selectedYearValue && exam.value == selectedExamValue
-                            SegmentedListItem(
-                                onClick = {
-                                    if (isLoadingGrades || !isSelected) {
-                                        onSelectExam(yearTerm.value, exam.value)
-                                    } else {
-                                        onDismiss()
-                                    }
+                    }
+                } else {
+                    val reversedExams = yearTerm.exams.asReversed()
+                    itemsIndexed(
+                        items = reversedExams,
+                        key = { _, exam -> "${yearTerm.value}_${exam.value}" },
+                    ) { index, exam ->
+                        val isSelected = yearTerm.value == selectedYearValue && exam.value == selectedExamValue
+                        SegmentedListItem(
+                            onClick = hapticClick { onSelect(HistoryExamRef(yearTerm, exam)) },
+                            enabled = yearTerm.value != unavailableRef?.yearValue || exam.value != unavailableRef.examValue,
+                            shapes = ListItemDefaults.segmentedShapes(index = index, count = reversedExams.size),
+                            colors = ListItemDefaults.segmentedColors(
+                                containerColor = if (isSelected) {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainer
                                 },
-                                shapes = ListItemDefaults.segmentedShapes(index = index, count = reversedExams.size),
-                                colors = ListItemDefaults.segmentedColors(
-                                    containerColor = if (isSelected) {
-                                        MaterialTheme.colorScheme.secondaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainer
-                                    },
-                                ),
-                                trailingContent = {
-                                    if (isSelected) {
-                                        FilledRoundedSymbol(
-                                            icon = "check",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            contentDescription = null,
-                                        )
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .semantics { selected = isSelected },
-                            ) {
-                                Text(
-                                    text = exam.text,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                )
-                            }
+                            ),
+                            trailingContent = {
+                                if (isSelected) {
+                                    FilledRoundedSymbol(
+                                        icon = "check",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        contentDescription = null,
+                                    )
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .semantics { selected = isSelected },
+                        ) {
+                            Text(
+                                text = exam.text,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            )
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "考試選擇", widthDp = 390, heightDp = 780)
+@androidx.compose.ui.tooling.preview.Preview(name = "考試選擇 · 大字", widthDp = 320, heightDp = 800, fontScale = 1.5f, uiMode = 32)
+@Composable
+private fun ExamPickerContentPreview() {
+    com.clhs.score.ui.theme.ScoreTheme {
+        val terms = com.clhs.score.data.FakeData.structure.asReversed()
+        val term = terms.first { it.exams.isNotEmpty() }
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            ExamPickerContent(
+                title = "對照考試", orderedTerms = terms,
+                selectedYearValue = term.value, selectedExamValue = term.exams.first().value,
+                unavailableRef = HistoryExamRef(term, term.exams.last()),
+                onSelect = {}, onSelectEmptyYear = null,
+            )
         }
     }
 }

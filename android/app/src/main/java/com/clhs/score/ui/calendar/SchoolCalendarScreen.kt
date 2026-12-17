@@ -1059,6 +1059,7 @@ private fun CalendarDetailSheet(
     var error by rememberSaveable { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),

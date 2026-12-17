@@ -12,6 +12,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -27,6 +29,7 @@ internal fun PocketSearchToolbar(
     searchLabel: String, collapsedWidth: androidx.compose.ui.unit.Dp = 48.dp,
     moreActions: @Composable RowScope.() -> Unit = {},
 ) {
+    val preview = LocalInspectionMode.current
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val collapse = { keyboard?.hide(); onExpandedChange(false) }
@@ -36,10 +39,14 @@ internal fun PocketSearchToolbar(
             if (expanded) maxWidth.coerceAtMost(560.dp) else collapsedWidth,
             PocketMotion.contentReflow(), label = "搜尋框寬度",
         )
+        val container by animateColorAsState(
+            if (expanded) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
+            PocketMotion.microVisualState(), label = "搜尋框底色",
+        )
         Surface(
             modifier = Modifier.width(width).height(48.dp).pocketFloatingShadow(MaterialTheme.shapes.extraLarge),
             shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            color = container,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -64,14 +71,12 @@ internal fun PocketSearchToolbar(
                             }
                         },
                     )
-                    IconButton(onClick = { onQueryChange("") }, enabled = query.isNotEmpty()) {
-                        OutlinedRoundedSymbol("close", contentDescription = "清除關鍵字")
-                    }
-                    IconButton(onClick = collapse) {
+                    PocketClearSearchButton(enabled = query.isNotEmpty(), onClear = { onQueryChange("") })
+                    IconButton(onClick = hapticClick(collapse)) {
                         OutlinedRoundedSymbol("arrow_forward", contentDescription = "收合搜尋並保留關鍵字")
                     }
                 } else {
-                    IconButton(onClick = { onExpandedChange(true) }) {
+                    IconButton(onClick = hapticClick { onExpandedChange(true) }) {
                         OutlinedRoundedSymbol("search", contentDescription = searchLabel)
                     }
                     if (!expanded) moreActions()
@@ -80,7 +85,18 @@ internal fun PocketSearchToolbar(
         }
     }
     LaunchedEffect(expanded) {
-        if (expanded) { focus.requestFocus(); keyboard?.show() }
+        if (expanded && !preview) { focus.requestFocus(); keyboard?.show() }
+    }
+}
+
+@Composable
+internal fun PocketClearSearchButton(enabled: Boolean = true, onClear: () -> Unit) {
+    IconButton(
+        onClick = hapticClick(onClear),
+        enabled = enabled,
+        modifier = Modifier.size(48.dp),
+    ) {
+        OutlinedRoundedSymbol("close", contentDescription = "清除搜尋")
     }
 }
 
