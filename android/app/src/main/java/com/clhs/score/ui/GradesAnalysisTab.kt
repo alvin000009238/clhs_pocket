@@ -98,7 +98,7 @@ internal fun GradesAnalysisTab(
         }
     }
     val examAnalysis: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
             if (strengthMetrics.isNotEmpty()) {
                 SubjectStrengthDiagnosisCard(strengthMetrics, onSelectSubject)
             }
@@ -124,7 +124,7 @@ internal fun GradesAnalysisTab(
                 Box(Modifier.weight(1f)) { examAnalysis() }
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 trendAndTools()
                 examAnalysis()
             }
@@ -694,30 +694,19 @@ private fun AnalysisToolsGroup(
     onOpenScoreSimulator: () -> Unit,
     onOpenExamComparison: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-        AnalysisToolRow("成績模擬器", "calculate", index = 0, enabled = true, onClick = onOpenScoreSimulator)
-        AnalysisToolRow("兩次段考對比", "compare_arrows", index = 1, enabled = canOpenComparison, onClick = onOpenExamComparison)
-    }
-}
-
-@Composable
-private fun AnalysisToolRow(title: String, icon: String, index: Int, enabled: Boolean, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val tint = if (enabled) colors.onSecondaryContainer else colors.onSurfaceVariant.copy(alpha = 0.38f)
-    SegmentedListItem(
-        onClick = hapticClick(onClick),
-        enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        shapes = ListItemDefaults.segmentedShapes(index = index, count = 2),
-        colors = ListItemDefaults.segmentedColors(
-            containerColor = colors.secondaryContainer,
-            contentColor = colors.onSecondaryContainer,
-            disabledContainerColor = colors.surfaceContainerLow,
-        ),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        leadingContent = { OutlinedRoundedSymbol(icon, size = 20.dp, tint = tint, contentDescription = null) },
-        trailingContent = { OutlinedRoundedSymbol("keyboard_arrow_right", size = 18.dp, tint = tint, contentDescription = null) },
-    ) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
+    SettingsGroup {
+        SettingsRow(
+            title = "成績模擬器",
+            icon = "calculate",
+            compact = true,
+            onClick = onOpenScoreSimulator,
+        )
+        SettingsRow(
+            title = "兩次段考對比",
+            icon = "compare_arrows",
+            enabled = canOpenComparison,
+            compact = true,
+            onClick = onOpenExamComparison,
+        )
     }
 }
