@@ -1417,8 +1417,8 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["學期課表"].tap()
         capture("48-schedule-choice-filled")
         app.buttons["schedule-choice-confirm"].tap()
-        let range = weekRange
-        XCTAssertTrue(waitUntil { range.label == "114 學年度 第 2 學期" }, range.label)
+        let range = app.staticTexts["schedule-range"]
+        XCTAssertTrue(range.wait(for: \.label, toEqual: "114 學年度 第 2 學期", timeout: 5))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "高二 31 班")).firstMatch.exists)
         capture("49-schedule-chosen-term")
 
@@ -1427,7 +1427,7 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["schedule-rechoose"].tap()
         XCTAssertTrue(app.buttons["schedule-choice-cancel"].waitForExistence(timeout: 5))
         app.buttons["schedule-choice-cancel"].tap()
-        XCTAssertTrue(waitUntil { range.label == "114 學年度 第 2 學期" }, range.label)
+        XCTAssertTrue(range.wait(for: \.label, toEqual: "114 學年度 第 2 學期", timeout: 5))
     }
 
     func testUnavailableSchoolSystemDoesNotAppearToBeLoading() {
