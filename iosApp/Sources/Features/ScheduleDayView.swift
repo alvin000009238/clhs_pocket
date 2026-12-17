@@ -11,7 +11,7 @@ struct ScheduleDayView: View {
     let schedule: PocketSchedule
     let clock: PocketClock
     @Binding var selectedDay: Int32?
-    let onSelect: (PocketScheduleCell, PocketPeriod) -> Void
+    let onSelect: (PocketScheduleCell, PocketPeriod, PocketCellStatus) -> Void
 
     /// The weekday shown: the chosen one, else today, else the first school day.
     private var shownDay: Int32? {
@@ -94,7 +94,7 @@ struct ScheduleDayView: View {
     }
 
     private func chipRow(_ cellsByDay: [Int32: [PocketScheduleCell]]) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             ForEach(schedule.days, id: \.dayOfWeek) { day in
                 let selected = day.dayOfWeek == shownDay
                 let changed = cellsByDay[day.dayOfWeek]?.contains { $0.change != .none } ?? false
@@ -127,8 +127,8 @@ private struct ScheduleDayChip: View {
     let selected: Bool
     let changed: Bool
     let showsDate: Bool
-    @ScaledMetric(relativeTo: .subheadline) private var minHeight: CGFloat = 56
-    @ScaledMetric(relativeTo: .subheadline) private var minWidth: CGFloat = 44
+    @ScaledMetric(relativeTo: .subheadline) private var minHeight: CGFloat = 64
+    @ScaledMetric(relativeTo: .subheadline) private var minWidth: CGFloat = 40
 
     /// "11/18" → "18"; the weekday is above it.
     private var dayNumber: String {
@@ -152,26 +152,43 @@ private struct ScheduleDayChip: View {
         }
         .lineLimit(1)
         .frame(minWidth: minWidth, maxWidth: .infinity, minHeight: minHeight)
-        .background(selected ? PocketColor.primaryContainer : PocketColor.surfaceLow, in: ScheduleShape.tile)
+        .background(selected ? PocketColor.primaryContainer : PocketColor.surfaceLow, in: ScheduleShape.panel)
         .overlay {
-            if day.isToday { ScheduleShape.tile.strokeBorder(PocketColor.primary, lineWidth: 1.5) }
+            if day.isToday { ScheduleShape.panel.strokeBorder(PocketColor.primary, lineWidth: 1.5) }
         }
-        .contentShape(ScheduleShape.tile)
+        .contentShape(ScheduleShape.panel)
     }
 }
 
 /// One weekday: list consecutive lessons as separate periods, unlike the merged week board.
 private struct ScheduleDayPage: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let day: PocketScheduleDay
     let periods: [PocketPeriod]
     let cells: [PocketScheduleCell]
     let minuteOfDay: Int
-    let onSelect: (PocketScheduleCell, PocketPeriod) -> Void
+    let onSelect: (PocketScheduleCell, PocketPeriod, PocketCellStatus) -> Void
 
     private struct Row: Identifiable {
         let period: PocketPeriod
         let cell: PocketScheduleCell
         var id: Int32 { period.number }
+
+        func status(at minuteOfDay: Int?) -> PocketCellStatus {
+            guard let minuteOfDay, cell.span > 1, cell.change != .cancelled else { return cell.status }
+            func minutes(_ time: String) -> Int? {
+                let parts = time.split(separator: ":")
+                guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]) else { return nil }
+                return hour * 60 + minute
+            }
+            guard let start = minutes(period.start), let end = minutes(period.end) else { return .normal }
+            if minuteOfDay >= end { return .ended }
+            return minuteOfDay >= start ? .current : .normal
+        }
+
+        func isHighlighted(at minuteOfDay: Int?) -> Bool {
+            cell.change != .none || status(at: minuteOfDay) == .current
+        }
     }
 
     private var rows: [Row] {
@@ -185,13 +202,25 @@ private struct ScheduleDayPage: View {
 
     var body: some View {
         let rows = rows
-        VStack(spacing: 4) {
+        let minute = day.isToday ? minuteOfDay : nil
+        VStack(spacing: 0) {
             if !rows.isEmpty {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     ScheduleDayRow(period: row.period, cell: row.cell,
-                                   minuteOfDay: day.isToday ? minuteOfDay : nil, onSelect: onSelect)
-                    if index + 1 < rows.count, row.period.number <= 4, rows[index + 1].period.number >= 5 {
-                        lunch
+                                   status: row.status(at: minute), onSelect: onSelect)
+                    if index + 1 < rows.count {
+                        let next = rows[index + 1]
+                        if row.period.number <= 4, next.period.number >= 5 {
+                            lunch
+                        } else if row.isHighlighted(at: minute) || next.isHighlighted(at: minute) {
+                            Spacer().frame(height: 4)
+                        } else {
+                            Rectangle()
+                                .fill(PocketColor.outline.opacity(0.45))
+                                .frame(height: 1)
+                                .padding(.horizontal, 16)
+                                .accessibilityHidden(true)
+                        }
                     }
                 }
             } else {
@@ -212,16 +241,18 @@ private struct ScheduleDayPage: View {
 
     private var lunch: some View {
         HStack(spacing: 8) {
-            Rectangle().fill(PocketColor.outline).frame(height: 1)
+            Rectangle().fill(PocketColor.outline.opacity(0.45)).frame(height: 1)
             Text("午休 12:00–13:00")
                 .font(.caption.weight(.medium))
                 .monospacedDigit()
                 .foregroundStyle(PocketColor.onSurfaceVariant)
-                .fixedSize()
-            Rectangle().fill(PocketColor.outline).frame(height: 1)
+                .multilineTextAlignment(.center)
+                .layoutPriority(1)
+                .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+            Rectangle().fill(PocketColor.outline.opacity(0.45)).frame(height: 1)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
     }
 }
 
@@ -229,9 +260,9 @@ private struct ScheduleDayRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let period: PocketPeriod
     let cell: PocketScheduleCell
-    let minuteOfDay: Int?
-    let onSelect: (PocketScheduleCell, PocketPeriod) -> Void
-    @ScaledMetric(relativeTo: .body) private var timeWidth: CGFloat = 36
+    let status: PocketCellStatus
+    let onSelect: (PocketScheduleCell, PocketPeriod, PocketCellStatus) -> Void
+    @ScaledMetric(relativeTo: .caption) private var timeWidth: CGFloat = 60
 
     private var periodText: String {
         "第 \(period.number) 節"
@@ -241,20 +272,8 @@ private struct ScheduleDayRow: View {
         [period.start, period.end].filter { !$0.isEmpty }.joined(separator: "–")
     }
 
-    private var status: PocketCellStatus {
-        guard let minuteOfDay, cell.span > 1, cell.change != .cancelled else { return cell.status }
-        func minutes(_ time: String) -> Int? {
-            let parts = time.split(separator: ":")
-            guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]) else { return nil }
-            return hour * 60 + minute
-        }
-        guard let start = minutes(period.start), let end = minutes(period.end) else { return .normal }
-        if minuteOfDay >= end { return .ended }
-        return minuteOfDay >= start ? .current : .normal
-    }
-
     var body: some View {
-        Button { onSelect(cell, period) } label: { content }
+        Button { onSelect(cell, period, status) } label: { content }
             .buttonStyle(SchedulePressStyle())
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityText)
@@ -262,78 +281,66 @@ private struct ScheduleDayRow: View {
             .accessibilityIdentifier("schedule-day-row-\(cell.dayOfWeek)-\(period.number)")
     }
 
-    @ViewBuilder
-    private var times: some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 1))
-        layout {
-            Text("\(period.number)")
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(PocketColor.onSurface)
-            // The row's trailing edge has the full time; at accessibility sizes it moves here.
-            if typeSize.isAccessibilitySize {
-                Text(timeText)
-                    .font(.caption)
-                    .foregroundStyle(PocketColor.onSurfaceVariant)
-            }
-        }
-        .monospacedDigit()
-        .frame(width: typeSize.isAccessibilitySize ? nil : timeWidth, alignment: .leading)
-    }
-
     private var content: some View {
         let isCurrent = status == .current
         let isCancelled = cell.change == .cancelled
         let isChanged = cell.change != .none
         let dimmed = status == .ended
-        let fill = isChanged ? PocketColor.tertiaryContainer : isCurrent ? PocketColor.primaryContainer : ScheduleShape.lessonFill
+        let fill = isChanged ? PocketColor.tertiaryContainer : isCurrent ? PocketColor.primaryContainer : .clear
         let ink = isChanged ? PocketColor.onTertiaryContainer : isCurrent ? PocketColor.onPrimaryContainer : PocketColor.onSurface
+        let secondaryInk = isCurrent || isChanged ? ink.opacity(0.85) : PocketColor.onSurfaceVariant
         let detail = [cell.teacher, cell.classroom].filter { !$0.isEmpty }.joined(separator: " · ")
         let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
         return layout {
-            times
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    let titleLayout = typeSize.isAccessibilitySize
-                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
-                    titleLayout {
-                        Text(cell.subject)
-                            .font(.body.weight(.semibold))
-                            .strikethrough(isCancelled)
-                            .foregroundStyle(ink)
-                        if isCurrent {
-                            Text("上課中")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(ink)
+            if typeSize.isAccessibilitySize {
+                let periodLabel = Text(periodText).bold().foregroundColor(ink)
+                let timeLabel = Text(timeText).foregroundColor(secondaryInk)
+                Group {
+                    if timeText.isEmpty {
+                        periodLabel
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            Text("\(periodLabel) \(timeLabel)")
+                                .fixedSize(horizontal: true, vertical: false)
+                            VStack(alignment: .leading, spacing: 2) {
+                                periodLabel
+                                timeLabel
+                            }
                         }
                     }
+                }
+                .font(.caption)
+                .monospacedDigit()
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(periodText)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(ink)
+                    if !timeText.isEmpty {
+                        Text([period.start, period.end].filter { !$0.isEmpty }.joined(separator: "\n"))
+                            .font(.caption)
+                            .foregroundStyle(secondaryInk)
+                    }
+                }
+                .monospacedDigit()
+                .frame(width: min(timeWidth, 132), alignment: .leading)
+            }
+            HStack(spacing: 8) {
+                Capsule()
+                    .fill(PocketColor.subject(light: cell.colorLight, dark: cell.colorDark))
+                    .frame(width: 4, height: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(cell.subject)
+                        .font(.headline)
+                        .strikethrough(isCancelled)
+                        .foregroundStyle(ink)
                     if !detail.isEmpty {
                         Text(detail)
                             .font(.subheadline)
-                            .foregroundStyle(isChanged ? PocketColor.onTertiaryContainer : PocketColor.onSurfaceVariant)
+                            .foregroundStyle(secondaryInk)
                     }
-                    if !cell.changeNote.isEmpty {
-                        Text(cell.changeNote)
-                            .font(.caption.weight(.medium))
-                        .foregroundStyle(PocketColor.onTertiaryContainer)
-                    }
-                }
-                .padding(.leading, 14)
-                .overlay(alignment: .leading) {
-                    Capsule()
-                        .fill(PocketColor.subject(light: cell.colorLight, dark: cell.colorDark))
-                        .frame(width: 4)
-                        .opacity(dimmed ? 0.45 : 1)
-                        .accessibilityHidden(true)
-                }
-                Spacer(minLength: 0)
-                if !typeSize.isAccessibilitySize {
-                    Text(timeText)
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(PocketColor.onSurfaceVariant)
-                        .fixedSize()
                 }
             }
         }
@@ -344,7 +351,7 @@ private struct ScheduleDayRow: View {
         .fixedSize(horizontal: false, vertical: true)
         .background(fill, in: ScheduleShape.tile)
         .overlay {
-            if isCurrent { ScheduleShape.tile.strokeBorder(PocketColor.primary, lineWidth: 2) }
+            if isCurrent { ScheduleShape.tile.strokeBorder(PocketColor.primary, lineWidth: 1.5) }
         }
         .contentShape(ScheduleShape.tile)
     }

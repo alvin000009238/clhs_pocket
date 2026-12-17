@@ -214,19 +214,23 @@ final class PocketShellUITests: XCTestCase {
         capture("03-schedule-guest-gate")
 
         app.buttons["guest-gate-demo"].tap()
-        XCTAssertTrue(app.staticTexts["5 項異動"].waitForExistence(timeout: 5))
+        XCTAssertTrue(weekRange.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["5 項異動"].exists)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "本週加課")).firstMatch.exists)
         capture("04-schedule-week")
 
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "上課中")).firstMatch.tap()
         XCTAssertTrue(app.buttons["關閉"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["上課中"].exists)
         capture("05-schedule-lesson-sheet")
         app.buttons["關閉"].tap()
 
         app.swipeUp()
         capture("06-schedule-week-lower")
         app.swipeDown()
-        app.buttons["學期"].tap()
-        XCTAssertFalse(app.staticTexts["5 項異動"].waitForExistence(timeout: 1))
+        chooseScheduleScope("學期課表", from: "週課表")
+        XCTAssertTrue(app.staticTexts["schedule-range"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "本週加課")).firstMatch.exists)
         capture("07-schedule-semester")
 
         tab("首頁").tap()
@@ -1194,7 +1198,7 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(waitUntil { !self.app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "數學A")).firstMatch.exists })
 
         app.buttons["schedule-next-week"].tap()
-        XCTAssertTrue(app.staticTexts["schedule-range"].label.contains("11/23"))
+        XCTAssertTrue(weekRange.label.contains("11/23"))
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "上課中")).firstMatch.exists)
         capture("42-schedule-next-week")
 
@@ -1211,21 +1215,19 @@ final class PocketShellUITests: XCTestCase {
         }
 
         // The demo can show another class and come back to the student's own timetable.
-        // The class title is followed by the term, e.g.「高二 31 班 · 115 學年度 第 1 學期」.
         func classTitle(_ name: String) -> XCUIElement {
-            app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+            app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@", "schedule-class", name)).firstMatch
         }
         app.buttons["高二 31 班"].tap()
         XCTAssertTrue(classTitle("高二 31 班").waitForExistence(timeout: 5))
         capture("43b-schedule-other-class")
-        XCTAssertTrue(app.staticTexts["schedule-range"].label.contains("11/23"))
-        let scope = app.segmentedControls["schedule-scope"]
-        scope.buttons["學期"].tap()
+        XCTAssertTrue(weekRange.label.contains("11/23"))
+        chooseScheduleScope("學期課表", from: "週課表")
         XCTAssertTrue(waitUntil { self.app.staticTexts["schedule-range"].label.contains("學年度") })
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "數學")).firstMatch.exists)
-        scope.buttons["本週"].tap()
-        app.staticTexts["schedule-range"].tap()
-        XCTAssertTrue(waitUntil { self.app.staticTexts["schedule-range"].label.contains("11/16") })
+        chooseScheduleScope("週課表", from: "學期課表")
+        weekRange.tap()
+        XCTAssertTrue(waitUntil { self.weekRange.label.contains("11/16") })
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "上課中")).firstMatch.exists)
         app.buttons["schedule-menu"].tap()
         openScheduleMenuGroup("schedule-class-actions")
@@ -1234,11 +1236,24 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertFalse(classTitle("高二 31 班").exists)
     }
 
+    private var weekRange: XCUIElement { app.buttons["schedule-range"] }
+
+    private func chooseScheduleScope(_ scope: String, from current: String) {
+        let trigger = app.navigationBars.buttons.matching(identifier: "schedule-scope").firstMatch
+        let title = trigger.waitForExistence(timeout: 2) ? trigger : app.navigationBars.buttons[current].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5), app.navigationBars.debugDescription)
+        title.tap()
+        let option = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", scope)).firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 5), app.debugDescription)
+        capture("schedule-title-menu-\(current)")
+        option.tap()
+    }
+
     func testScheduleDayViewAndWeekArrowLongPress() {
         launch(onboarded: true, session: "demo")
         tab("課表").tap()
-        XCTAssertTrue(app.staticTexts["schedule-range"].waitForExistence(timeout: 10))
-        let range = app.staticTexts["schedule-range"].label
+        XCTAssertTrue(weekRange.waitForExistence(timeout: 10))
+        let range = weekRange.label
         let className = app.staticTexts["schedule-class"]
         XCTAssertTrue(className.exists)
         XCTAssertTrue(className.label.contains("高二 30 班"), className.label)
@@ -1254,7 +1269,10 @@ final class PocketShellUITests: XCTestCase {
         let wednesday = app.buttons["schedule-day-3"]
         XCTAssertTrue(wednesday.waitForExistence(timeout: 5))
         XCTAssertTrue(wednesday.isSelected, "today is shown first")
+        XCTAssertTrue(wednesday.label.contains("今天"))
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '上課中'")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["上課中"].exists)
+        XCTAssertFalse(app.staticTexts["本週異動"].exists)
         let wednesdayLesson = app.buttons["schedule-day-row-3-1"]
         let window = app.windows.firstMatch
         XCTAssertTrue(waitUntil(timeout: 5) {
@@ -1281,6 +1299,8 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(waitUntil(timeout: 5) {
             thursdayLesson.exists && abs(thursdayLesson.frame.midX - window.frame.midX) < 10
         }, "tapping Thursday changes the visible page")
+        XCTAssertTrue(wednesday.label.contains("今天"), "today stays marked when a different day is selected")
+        capture("schedule-non-today")
         thursdayLesson.swipeRight()
         XCTAssertTrue(wednesday.wait(for: \.isSelected, toEqual: true, timeout: 5), "swiping back selects Wednesday")
 
@@ -1294,9 +1314,9 @@ final class PocketShellUITests: XCTestCase {
         close.tap()
         XCTAssertTrue(close.waitForNonExistence(timeout: 10), "one tap dismisses the picker")
         XCTAssertTrue(app.navigationBars["選擇週次"].waitForNonExistence(timeout: 5))
-        XCTAssertEqual(app.staticTexts["schedule-range"].label, range)
+        XCTAssertEqual(weekRange.label, range)
         app.buttons["schedule-next-week"].tap()
-        let rangeText = app.staticTexts["schedule-range"]
+        let rangeText = weekRange
         XCTAssertTrue(
             waitUntil(timeout: 5, { rangeText.label != range }),
             "a tap after the long press still moves one week"
@@ -1310,8 +1330,33 @@ final class PocketShellUITests: XCTestCase {
 
         app.buttons["schedule-display-mode"].tap()
         XCTAssertFalse(app.buttons["schedule-day-3"].exists, "整週 is back")
-        app.staticTexts["schedule-range"].tap()
+        weekRange.tap()
         capture("60b-schedule-week")
+
+        chooseScheduleScope("學期課表", from: "週課表")
+        XCTAssertTrue(app.staticTexts["schedule-range"].waitForExistence(timeout: 5))
+        capture("schedule-semester-week")
+        mode.tap()
+        XCTAssertTrue(app.buttons["schedule-day-1"].waitForExistence(timeout: 5))
+        capture("schedule-semester-day")
+    }
+
+    func testScheduleLastLessonClearsFloatingTabBar() {
+        launch(onboarded: true, session: "demo")
+        tab("課表").tap()
+        let mode = app.buttons["schedule-display-mode"]
+        XCTAssertTrue(mode.waitForExistence(timeout: 10))
+        if mode.label.contains("切換為單日") { mode.tap() }
+        let lastLesson = app.buttons["schedule-day-row-3-8"]
+        XCTAssertTrue(lastLesson.waitForExistence(timeout: 5))
+        let viewport = app.scrollViews.firstMatch
+        viewport.swipeUp()
+        let bar = app.tabBars.firstMatch
+        XCTAssertTrue(bar.exists)
+        XCTAssertTrue(waitUntil { lastLesson.frame.maxY <= bar.frame.minY },
+                      "The last lesson should clear the tab bar: \(lastLesson.frame), \(bar.frame)")
+        XCTAssertTrue(lastLesson.isHittable)
+        capture("schedule-day-bottom")
     }
 
     func testScheduleChangeShowsSemesterAndWeek() {
@@ -1336,16 +1381,16 @@ final class PocketShellUITests: XCTestCase {
         if mode.label.contains("切換為單日") { mode.tap() }
         let today = app.buttons["schedule-day-3"]
         XCTAssertTrue(today.wait(for: \.isSelected, toEqual: true, timeout: 5))
-        let originalRange = app.staticTexts["schedule-range"].label
+        let originalRange = weekRange.label
         app.buttons["schedule-day-4"].tap()
         app.buttons["schedule-next-week"].tap()
-        XCTAssertTrue(waitUntil { self.app.staticTexts["schedule-range"].label != originalRange })
+        XCTAssertTrue(waitUntil { self.weekRange.label != originalRange })
         app.swipeUp()
         tab("首頁").tap()
         tab("課表").tap()
-        XCTAssertNotEqual(app.staticTexts["schedule-range"].label, originalRange)
+        XCTAssertNotEqual(weekRange.label, originalRange)
         tab("課表").tap()
-        XCTAssertTrue(waitUntil { self.app.staticTexts["schedule-range"].label == originalRange })
+        XCTAssertTrue(waitUntil { self.weekRange.label == originalRange })
         XCTAssertTrue(today.wait(for: \.isSelected, toEqual: true, timeout: 5))
         XCTAssertTrue(mode.isHittable)
 
@@ -1365,10 +1410,43 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(currentLesson.exists)
     }
 
+    func testScheduleSemesterRefreshRecoversWithoutDroppingCache() {
+        launch(onboarded: true, session: "demo", extra: ["-demoScheduleRefreshFailure", "YES"])
+        tab("課表").tap()
+        let refresh = app.buttons["schedule-refresh"]
+        XCTAssertTrue(refresh.waitForExistence(timeout: 10))
+        XCTAssertTrue(weekRange.exists)
+        capture("schedule-week-refresh")
+
+        chooseScheduleScope("學期課表", from: "週課表")
+        let term = app.staticTexts["schedule-range"]
+        XCTAssertTrue(term.waitForExistence(timeout: 5))
+        let originalTerm = term.label
+        let lesson = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "國語文")).firstMatch
+        XCTAssertTrue(lesson.exists)
+        XCTAssertTrue(refresh.isHittable)
+        capture("schedule-semester-refresh")
+
+        refresh.tap()
+        let notice = app.staticTexts["schedule-refresh-notice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        XCTAssertEqual(notice.label, "無法更新，暫時顯示已儲存的課表")
+        XCTAssertEqual(term.label, originalTerm)
+        XCTAssertTrue(lesson.exists)
+        capture("schedule-semester-refresh-cached")
+
+        app.buttons["schedule-refresh-retry"].tap()
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(refresh.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertEqual(refresh.label, "更新課表")
+        XCTAssertEqual(term.label, originalTerm)
+        XCTAssertTrue(lesson.exists)
+    }
+
     func testScheduleTermClassAndWeekCanBeChosen() {
         launch(onboarded: true, session: "demo")
         tab("課表").tap()
-        XCTAssertTrue(app.staticTexts["schedule-range"].waitForExistence(timeout: 10))
+        XCTAssertTrue(weekRange.waitForExistence(timeout: 10))
 
         // Any week the school lists, not just two weeks around this one.
         app.buttons["schedule-menu"].tap()
@@ -1378,13 +1456,13 @@ final class PocketShellUITests: XCTestCase {
         let week = app.buttons["schedule-week-2026-12-14"]
         for _ in 0..<6 where !week.isHittable { app.swipeUp() }
         week.tap()
-        XCTAssertTrue(app.staticTexts["schedule-range"].label.contains("12/14"), app.staticTexts["schedule-range"].label)
+        XCTAssertTrue(weekRange.label.contains("12/14"), weekRange.label)
         // Week 21 is the last one the school lists.
         XCTAssertFalse(app.buttons["schedule-next-week"].isEnabled)
         app.buttons["schedule-previous-week"].tap()
-        XCTAssertTrue(app.staticTexts["schedule-range"].label.contains("12/7"))
+        XCTAssertTrue(weekRange.label.contains("12/7"))
         capture("46-schedule-chosen-week")
-        app.staticTexts["schedule-range"].tap()
+        weekRange.tap()
 
         // 重新選擇: the previous term, another class and the semester timetable.
         app.buttons["schedule-menu"].tap()
@@ -1401,7 +1479,7 @@ final class PocketShellUITests: XCTestCase {
         capture("48-schedule-choice-filled")
         app.buttons["schedule-choice-confirm"].tap()
         let range = app.staticTexts["schedule-range"]
-        XCTAssertTrue(waitUntil { range.label == "114 學年度 第 2 學期" }, range.label)
+        XCTAssertTrue(range.wait(for: \.label, toEqual: "114 學年度 第 2 學期", timeout: 5))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "高二 31 班")).firstMatch.exists)
         capture("49-schedule-chosen-term")
 
@@ -1410,7 +1488,7 @@ final class PocketShellUITests: XCTestCase {
         app.buttons["schedule-rechoose"].tap()
         XCTAssertTrue(app.buttons["schedule-choice-cancel"].waitForExistence(timeout: 5))
         app.buttons["schedule-choice-cancel"].tap()
-        XCTAssertTrue(waitUntil { range.label == "114 學年度 第 2 學期" }, range.label)
+        XCTAssertTrue(range.wait(for: \.label, toEqual: "114 學年度 第 2 學期", timeout: 5))
     }
 
     func testUnavailableSchoolSystemDoesNotAppearToBeLoading() {
@@ -2556,8 +2634,8 @@ final class PocketShellUITests: XCTestCase {
         // a selection it must be 課表 alone, and on the iPhone tab bar it must be reported.
         launch(onboarded: true, session: "demo", extra: ["-startOnSchedule", "YES"])
         XCTAssertTrue(tab("課表").waitForExistence(timeout: 10))
-        XCTAssertTrue(app.navigationBars["課表"].waitForExistence(timeout: 10), "the app did not open on 課表")
-        XCTAssertTrue(app.staticTexts["schedule-range"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["週課表"].waitForExistence(timeout: 10), "the app did not open on 課表")
+        XCTAssertTrue(weekRange.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["home-edit"].exists, "首頁 is not showing")
         let selectedTabs = {
             self.app.buttons
