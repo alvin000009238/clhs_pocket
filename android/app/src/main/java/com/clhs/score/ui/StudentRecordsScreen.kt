@@ -2,6 +2,7 @@
 
 package com.clhs.score.ui
 
+import com.clhs.score.ui.theme.PocketVisual
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -31,8 +32,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -221,7 +220,7 @@ private fun StudentRecordsPage(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = navigationContentPadding(PaddingValues(start = 20.dp, end = 20.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 16.dp)),
+                contentPadding = navigationContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 16.dp)),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -273,7 +272,7 @@ private fun RecordSemesterSelector(
 private fun RecordSummary(content: @Composable () -> Unit) {
     Surface(
         modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
+        shape = PocketVisual.heroShape,
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
@@ -353,7 +352,7 @@ private fun MeritDetailRow(record: MeritRecord) {
 
 @Composable
 private fun RecordSection(title: String, content: @Composable () -> Unit) {
-    Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         PocketSectionTitle(title)
         content()
     }
@@ -373,17 +372,17 @@ private fun <T> RecordLoadContent(state: RecordLoadState<T>, onRetry: () -> Unit
 @Composable
 private fun RecordHistorySection(state: RecordLoadState<List<RecordHistoryStatistic>>, unit: String, onRetry: () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Surface(
             onClick = hapticClick { expanded = !expanded },
             modifier = Modifier.fillMaxWidth().semantics {
                 role = Role.Button
                 stateDescription = if (expanded) "已展開" else "已收合"
             },
-            shape = MaterialTheme.shapes.large,
+            shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
-            Row(modifier = Modifier.heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(modifier = Modifier.heightIn(min = 80.dp).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 PocketOptionIcon("bar_chart")
                 Text("查看歷年統計", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMediumEmphasized)
                 if (state.error != null) Text("待重試", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
