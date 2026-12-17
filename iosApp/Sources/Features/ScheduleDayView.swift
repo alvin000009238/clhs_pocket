@@ -296,12 +296,23 @@ private struct ScheduleDayRow: View {
         return layout {
             if typeSize.isAccessibilitySize {
                 let periodLabel = Text(periodText).bold().foregroundColor(ink)
-                let timeLabel = Text(timeText.isEmpty ? "" : " \(timeText)").foregroundColor(secondaryInk)
-                Text("\(periodLabel)\(timeLabel)")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                let timeLabel = Text(timeText).foregroundColor(secondaryInk)
+                Group {
+                    if timeText.isEmpty {
+                        periodLabel
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            Text("\(periodLabel) \(timeLabel)")
+                                .fixedSize(horizontal: true, vertical: false)
+                            VStack(alignment: .leading, spacing: 2) {
+                                periodLabel
+                                timeLabel
+                            }
+                        }
+                    }
+                }
+                .font(.caption)
+                .monospacedDigit()
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(periodText)
