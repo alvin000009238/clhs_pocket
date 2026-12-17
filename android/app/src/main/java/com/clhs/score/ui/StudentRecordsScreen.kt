@@ -226,7 +226,7 @@ private fun StudentRecordsPage(
             ) {
                 if (state.semestersError != null || (!state.semestersLoading && state.semesters.isEmpty())) item {
                     Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        state.semestersError?.let { RecordError(it, onRefresh) }
+                        state.semestersError?.let { PocketRetryMessage(it, hapticClick(onRefresh)) }
                         if (!state.semestersLoading && state.semestersError == null && state.semesters.isEmpty()) PocketSectionMessage("查無可查詢學期")
                     }
                 }
@@ -360,10 +360,10 @@ private fun RecordSection(title: String, content: @Composable () -> Unit) {
 
 @Composable
 private fun <T> RecordLoadContent(state: RecordLoadState<T>, onRetry: () -> Unit, content: @Composable (T) -> Unit) {
-    if (state.loading) RecordLoading(if (state.data == null) "正在查詢" else "正在更新")
+    if (state.loading) PocketLoadingRow(if (state.data == null) "正在查詢" else "正在更新")
     state.error?.let {
         if (state.data != null) RecordSupportingText("更新未完成，以下顯示上次成功資料")
-        RecordError(it, onRetry)
+        PocketRetryMessage(it, hapticClick(onRetry))
     }
     state.data?.let { content(it) }
     if (state.data == null && !state.loading && state.error == null) RecordSupportingText("選擇學期後查詢紀錄")
@@ -433,22 +433,6 @@ private fun RecordHistorySection(state: RecordLoadState<List<RecordHistoryStatis
 }
 
 private val recordHistoryTerms = listOf("一上", "一下", "二上", "二下", "三上", "三下")
-
-@Composable
-private fun RecordLoading(label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        LoadingIndicator(modifier = Modifier.size(28.dp))
-        RecordSupportingText(label)
-    }
-}
-
-@Composable
-private fun RecordError(message: String, onRetry: () -> Unit) {
-    Column {
-        Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-        TextButton(onClick = hapticClick(onRetry)) { Text("重試") }
-    }
-}
 
 @Composable
 private fun RecordSupportingText(text: String, modifier: Modifier = Modifier) {

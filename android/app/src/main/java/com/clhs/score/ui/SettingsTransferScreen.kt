@@ -23,7 +23,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import com.clhs.score.ui.navigation.navigationContentPadding
 import com.clhs.score.viewmodel.SettingsTransferUiState
 import com.clhs.score.viewmodel.SettingsTransferViewModel
 import java.time.LocalDate
@@ -66,15 +65,12 @@ private fun SettingsTransferContent(
     BackHandler(state.busy) {}
     SubpageLayout(title = "備份與還原", onBack = { if (!state.busy) onBack() }, snackbarHost = { SnackbarHost(snackbar) }) { padding ->
         Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
-            .padding(readingContentPadding(navigationContentPadding(PaddingValues(start = 20.dp, end = 20.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 12.dp)))),
-            verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    FilledRoundedSymbol("settings", size = 36.dp, contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary)
-                    Text("設定、首頁與自訂科目", style = MaterialTheme.typography.titleLarge)
-                    Text("保存目前配置，或從備份檔還原。", style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+            .padding(pocketPagePadding(padding)),
+            verticalArrangement = Arrangement.spacedBy(PocketSpacing.section)) {
+            SettingsSummary {
+                Column(Modifier.fillMaxWidth().padding(PocketSpacing.summary), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    PocketSectionTitle("備份與還原")
+                    Text("保存目前的設定、首頁與自訂科目，或從備份檔還原。", style = MaterialTheme.typography.bodyMedium)
                     Button(onClick = hapticClick {
                         onExport { export.launch("clhs-pocket-settings-" + LocalDate.now() + ".json") }
                     }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shapes = ButtonDefaults.shapes()) {
@@ -90,11 +86,11 @@ private fun SettingsTransferContent(
                     }
                 }
             }
-            if (state.busy || state.loading) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                LoadingIndicator(Modifier.size(32.dp))
-                Text(if (state.loading) "讀取設定中" else "處理中", style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            if (state.busy || state.loading) {
+                PocketLoadingRow(
+                    if (state.loading) "讀取設定中" else "處理中",
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
             if (state.preview == null) state.error?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,

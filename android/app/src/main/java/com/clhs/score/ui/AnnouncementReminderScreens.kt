@@ -1,7 +1,5 @@
 package com.clhs.score.ui
 
-import com.clhs.score.ui.navigation.navigationContentPadding
-
 import android.Manifest
 import android.os.Build
 import android.widget.Toast
@@ -15,7 +13,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -183,8 +180,8 @@ fun AnnouncementReminderSettingsScreen(
     ) { pagePadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = readingContentPadding(navigationContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = pagePadding.calculateTopPadding() + 8.dp, bottom = pagePadding.calculateBottomPadding() + 16.dp))),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            contentPadding = pocketPagePadding(pagePadding),
+            verticalArrangement = Arrangement.spacedBy(PocketSpacing.section),
         ) {
             item {
                 val contentColor = if (reminder.enabled && !notificationBlocked) {
@@ -192,16 +189,7 @@ fun AnnouncementReminderSettingsScreen(
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 }
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = if (reminder.enabled && !notificationBlocked) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    contentColor = contentColor,
-                ) {
+                SettingsSummary(active = reminder.enabled && !notificationBlocked) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -220,7 +208,7 @@ fun AnnouncementReminderSettingsScreen(
                                     else -> "已關閉"
                                 }
                             }
-                            .padding(horizontal = 20.dp, vertical = 20.dp),
+                            .padding(PocketSpacing.summary),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
@@ -513,7 +501,7 @@ fun AnnouncementReminderUnitsScreen(
     ) { pagePadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = readingContentPadding(navigationContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = pagePadding.calculateTopPadding() + 8.dp, bottom = pagePadding.calculateBottomPadding() + 16.dp))),
+            contentPadding = pocketPagePadding(pagePadding),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {

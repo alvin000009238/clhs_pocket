@@ -1,6 +1,7 @@
 package com.clhs.score.ui.schedule
 
-import com.clhs.score.ui.navigation.navigationContentPadding
+import com.clhs.score.ui.PocketSectionTitle
+import com.clhs.score.ui.pocketPagePadding
 
 import android.os.Build
 import androidx.compose.foundation.background
@@ -127,14 +128,12 @@ internal fun WidgetSettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(com.clhs.score.ui.readingContentPadding(androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)))
-                .navigationContentPadding()
-                .padding(top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 32.dp)
+                .padding(pocketPagePadding(padding))
+                .padding(bottom = 16.dp),
         ) {
-            Text(
-                text = "即時預覽",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+            PocketSectionTitle(
+                "即時預覽",
+                compact = true,
                 modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
             )
 

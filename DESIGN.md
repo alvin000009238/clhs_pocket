@@ -96,6 +96,12 @@ App 頂層依序為「首頁、課表、成績、校園」。手機直向使用 
 
 主要區段使用 `PocketSectionTitle`（`titleLargeEmphasized`），設定群組及表單子區段使用緊湊版（`titleMediumEmphasized`）。兩者都提供無障礙標題語意。區段內的簡短空白提示使用 `PocketSectionMessage`，採用 `bodyMedium`、`onSurfaceVariant` 與上下各 12dp 留白。需要重試操作的錯誤訊息保留操作按鈕。
 
+### 設定子頁與資料狀態
+
+設定子頁使用 `ui/PocketPageLayout.kt` 的 `pocketPagePadding`。左右各 16dp，浮動工具列下留 8dp，底部保留系統與導覽避讓及 16dp 留白。內距放在捲動內容中。設定群組間距 20dp，密集資料列間距 12dp。通知與排程等主要狀態使用 `SettingsSummary`，採用非對稱摘要圓角及 20dp 內距，搭配狀態文字或開關。次要設定沿用 `SettingsGroup`、`SettingsRow` 與 `SettingsSwitchRow`。
+
+`ui/PocketContentState.kt` 提供共用狀態元件。初次載入的清單可依內容幾何顯示骨架，已有資料時保留內容並就地顯示更新狀態。局部查詢使用 `PocketLoadingRow` 與 `PocketRetryMessage`。整頁無資料或無法載入時，成績和自訂科目以 `PocketPageMessage` 顯示置中圖示與適用的操作。公告和行事曆需要較長說明或多個操作，使用 `PocketMessageCard`，按鈕垂直排列並填滿可用寬度。
+
 ### 首頁
 
 首頁由 `ui/overview/OverviewDashboard.kt`、`OverviewWidgetGrid.kt`、`OverviewWidgetContent.kt`、`OverviewCourseCard.kt` 與 `OverviewScreen.kt` 組成，使用既有多實例 grid 與 editor state，資料取自 `OverviewState`。寬版沿用既有 grid packing 與 Widget 尺寸。可縮放元件的列高從 `OverviewSpacing.rowUnit` 起算，內容需要更多空間時整列一起長高，同列卡片等高，不留大片空白也不裁切。課表摘要整區點擊導向課表，不加重複 CTA 箭頭。

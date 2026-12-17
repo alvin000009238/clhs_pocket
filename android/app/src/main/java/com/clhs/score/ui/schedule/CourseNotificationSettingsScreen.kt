@@ -2,7 +2,12 @@
 
 package com.clhs.score.ui.schedule
 
-import com.clhs.score.ui.navigation.navigationContentPadding
+import com.clhs.score.ui.SettingsGroup
+import com.clhs.score.ui.SettingsRow
+import com.clhs.score.ui.SettingsSwitchRow
+import com.clhs.score.ui.SettingsSummary
+import com.clhs.score.ui.PocketSpacing
+import com.clhs.score.ui.pocketPagePadding
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -12,7 +17,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,7 +29,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import com.clhs.score.ui.PocketOptionIcon
 import com.clhs.score.ui.hapticToggle
 import com.clhs.score.ui.OutlinedRoundedSymbol
-import com.clhs.score.ui.readingContentPadding
 import com.clhs.score.ui.FloatingSubpageLayout
 import com.clhs.score.ui.theme.PocketMotion
 
@@ -82,8 +84,8 @@ private fun CourseNotificationSettingsContent(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize(),
-            contentPadding = readingContentPadding(navigationContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = pagePadding.calculateTopPadding() + 8.dp, bottom = 16.dp))),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = pocketPagePadding(pagePadding),
+            verticalArrangement = Arrangement.spacedBy(PocketSpacing.section),
         ) {
             item {
                 CourseNotificationSwitchCard(
@@ -92,64 +94,21 @@ private fun CourseNotificationSettingsContent(
                 )
             }
             item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().toggleable(
-                            value = control.remindBeforeClass,
-                            enabled = control.ready && !control.busy,
-                            role = Role.Switch,
-                            onValueChange = hapticToggle(control.setRemindBeforeClass),
-                        ).padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        PocketOptionIcon("alarm", enabled = control.ready && !control.busy)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("課前提醒", style = MaterialTheme.typography.titleMediumEmphasized)
-                            Text("上課前 5 分鐘顯示下一節課。", style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(checked = control.remindBeforeClass, onCheckedChange = null,
-                            enabled = control.ready && !control.busy)
-                    }
-                }
-            }
-            item {
-                Card(
-                    onClick = onOpenScheduleReliability,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.extraLarge,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        PocketOptionIcon("settings")
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text("排程可靠性", style = MaterialTheme.typography.titleMediumEmphasized)
-                            Text(
-                                "管理精確鬧鐘與電池最佳化設定。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        OutlinedRoundedSymbol(
-                            icon = "keyboard_arrow_right",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            contentDescription = null,
-                        )
-                    }
+                SettingsGroup {
+                    SettingsSwitchRow(
+                        icon = "alarm",
+                        title = "課前提醒",
+                        supportingText = "上課前 5 分鐘顯示下一節課。",
+                        checked = control.remindBeforeClass,
+                        enabled = control.ready && !control.busy,
+                        onCheckedChange = control.setRemindBeforeClass,
+                    )
+                    SettingsRow(
+                        icon = "settings",
+                        title = "排程可靠性",
+                        supportingText = "管理精確鬧鐘與電池最佳化設定。",
+                        onClick = onOpenScheduleReliability,
+                    )
                 }
             }
             item { Spacer(Modifier.height(8.dp)) }
@@ -197,16 +156,7 @@ private fun CourseNotificationSwitchCard(
         MaterialTheme.colorScheme.onSurface
     }
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = if (control.enabled) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        },
-        contentColor = contentColor,
-    ) {
+    SettingsSummary(active = control.enabled) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -224,7 +174,7 @@ private fun CourseNotificationSwitchCard(
                         else -> "已關閉"
                     }
                 }
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(PocketSpacing.summary),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {

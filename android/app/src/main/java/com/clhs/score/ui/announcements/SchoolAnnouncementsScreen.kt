@@ -1,5 +1,6 @@
 package com.clhs.score.ui.announcements
 
+import com.clhs.score.ui.PocketMessageCard
 import com.clhs.score.ui.rememberPocketOverflowMenuState
 import com.clhs.score.ui.PocketOverflowDropdownMenu
 import com.clhs.score.ui.pocketOverflowMenuAnchor
@@ -73,8 +74,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -93,7 +92,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -103,7 +101,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -1684,36 +1681,19 @@ private fun AnnouncementMessageCard(
     modifier: Modifier = Modifier,
     officialLabel: String = "學校網站",
 ) {
-    Card(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.largeIncreased,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onAction,
-                    modifier = Modifier.fillMaxWidth(),
-                    shapes = ButtonDefaults.shapes(),
-                ) { Text(actionLabel) }
-                onOpenOfficialWebsite?.let { openOfficialWebsite ->
-                    FilledTonalButton(
-                        onClick = openOfficialWebsite,
-                        modifier = Modifier.fillMaxWidth(),
-                        shapes = ButtonDefaults.shapes(),
-                    ) {
-                        Text(officialLabel)
-                    }
-                }
+    PocketMessageCard(title, message, modifier) {
+        Button(
+            onClick = onAction,
+            modifier = Modifier.fillMaxWidth(),
+            shapes = ButtonDefaults.shapes(),
+        ) { Text(actionLabel) }
+        onOpenOfficialWebsite?.let { openOfficialWebsite ->
+            FilledTonalButton(
+                onClick = openOfficialWebsite,
+                modifier = Modifier.fillMaxWidth(),
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(officialLabel)
             }
         }
     }

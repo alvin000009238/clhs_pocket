@@ -1,15 +1,20 @@
 package com.clhs.score.ui.schedule
 
+import com.clhs.score.ui.pocketPagePadding
+import com.clhs.score.ui.PocketPageMessage
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.graphics.graphicsLayer
+import com.clhs.score.ui.rememberLoadingShimmerProgress
 import com.clhs.score.ui.rememberPocketOverflowMenuState
 import com.clhs.score.ui.PocketOverflowDropdownMenu
 import com.clhs.score.ui.pocketOverflowMenuAnchor
 import com.clhs.score.ui.PocketOverflowMenuItem
 
-import com.clhs.score.ui.navigation.navigationContentPadding
-
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,7 +41,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHost
@@ -132,20 +136,18 @@ fun ScheduleCustomizationsScreen(
             }
         },
     ) { pagePadding ->
-        val contentPadding = com.clhs.score.ui.readingContentPadding(navigationContentPadding(androidx.compose.foundation.layout.PaddingValues(
-            start = 16.dp, end = 16.dp,
-            top = pagePadding.calculateTopPadding() + 8.dp,
-            bottom = pagePadding.calculateBottomPadding() + 16.dp,
-        )))
+        val contentPadding = pocketPagePadding(pagePadding)
         when {
             state.isLoading || state.loadFailed || state.overrides.isEmpty() -> Column(
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(contentPadding),
-                verticalArrangement = if (state.isLoading || state.loadFailed) Arrangement.Top else Arrangement.Center,
+                verticalArrangement = if (state.isLoading) Arrangement.Top else Arrangement.Center,
             ) {
                 when {
-                    state.isLoading -> LoadingCustomizationList()
-                    state.loadFailed -> CustomizationLoadError(onRetry)
-                    else -> EmptyCustomizationList()
+                    state.isLoading -> CustomizationSkeleton()
+                    state.loadFailed -> PocketPageMessage("refresh", "無法載入自訂科目") {
+                        Button(onClick = onRetry, shapes = ButtonDefaults.shapes()) { Text("重試") }
+                    }
+                    else -> PocketPageMessage("palette", "尚未自訂科目", "請從課表點開科目詳情後設定。")
                 }
             }
             else -> LazyColumn(
@@ -229,78 +231,25 @@ fun ScheduleCustomizationsScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun LoadingCustomizationList() {
+private fun CustomizationSkeleton() {
+    val shimmer = rememberLoadingShimmerProgress("customization-loading")
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "載入自訂科目…" },
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Card(
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+        repeat(3) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.large)
+                    .padding(16.dp)
+                    .graphicsLayer { alpha = 0.55f + 0.45f * shimmer.value },
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("載入自訂科目…")
-                LoadingIndicator()
+                val block = MaterialTheme.colorScheme.surfaceContainerHighest
+                Spacer(Modifier.fillMaxWidth(0.36f).height(20.dp).background(block, MaterialTheme.shapes.small))
+                Spacer(Modifier.fillMaxWidth(0.62f).height(14.dp).background(block, MaterialTheme.shapes.small))
             }
-        }
-    }
-}
-
-@Composable
-private fun EmptyCustomizationList() {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        androidx.compose.material3.Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.padding(bottom = 16.dp),
-        ) {
-            androidx.compose.foundation.layout.Box(
-                modifier = Modifier.padding(20.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                OutlinedRoundedSymbol("palette", size = 36.dp, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-            }
-        }
-        Text(
-            text = "尚未自訂科目",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-        )
-        Text(
-            text = "請從課表點開科目詳情後設定。",
-            modifier = Modifier.padding(top = 8.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
-private fun CustomizationLoadError(onRetry: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text("無法載入自訂科目", style = MaterialTheme.typography.titleLarge)
-        Button(
-            onClick = onRetry,
-            modifier = Modifier.padding(top = 16.dp),
-            shapes = ButtonDefaults.shapes(),
-        ) {
-            Text("重試")
         }
     }
 }
