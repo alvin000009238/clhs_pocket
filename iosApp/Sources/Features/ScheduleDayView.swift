@@ -282,8 +282,8 @@ private struct ScheduleDayRow: View {
         let isCancelled = cell.change == .cancelled
         let isChanged = cell.change != .none
         let dimmed = status == .ended
-        let fill = isCurrent ? PocketColor.primaryContainer : isChanged ? PocketColor.tertiaryContainer : .clear
-        let ink = isCurrent ? PocketColor.onPrimaryContainer : isChanged ? PocketColor.onTertiaryContainer : PocketColor.onSurface
+        let fill = isChanged ? PocketColor.tertiaryContainer : isCurrent ? PocketColor.primaryContainer : .clear
+        let ink = isChanged ? PocketColor.onTertiaryContainer : isCurrent ? PocketColor.onPrimaryContainer : PocketColor.onSurface
         let secondaryInk = isCurrent || isChanged ? ink.opacity(0.85) : PocketColor.onSurfaceVariant
         let detail = [cell.teacher, cell.classroom].filter { !$0.isEmpty }.joined(separator: " · ")
         return HStack(spacing: 8) {
