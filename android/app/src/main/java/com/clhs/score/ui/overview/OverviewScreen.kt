@@ -1,5 +1,7 @@
 package com.clhs.score.ui.overview
 
+import com.clhs.score.ui.PocketSectionMessage
+import com.clhs.score.ui.PocketSectionTitle
 import com.clhs.score.ui.navigation.navigationContentPadding
 
 import androidx.compose.foundation.layout.Arrangement
@@ -58,7 +60,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -456,8 +457,7 @@ private fun WeatherRangeValue(symbol: String, label: String, temperature: Int) {
 @Composable
 private fun SectionHeader(title: String, onViewAll: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f).semantics { heading() },
-            style = MaterialTheme.typography.titleLargeEmphasized)
+        PocketSectionTitle(title, Modifier.weight(1f))
         action?.invoke()
         onViewAll?.let {
             TextButton(onClick = it, modifier = Modifier.heightIn(min = 48.dp),
@@ -484,7 +484,7 @@ internal fun EventGroup(
             OverviewListSkeleton(skeletonRows, "近期行程載入中")
             return
         }
-        SectionMessage(when {
+        PocketSectionMessage(when {
             state.personalCalendarFailed -> "暫時無法讀取個人行程"
             loading -> "行程載入中…"
             failed -> "行程暫時無法取得，請稍後重試"
@@ -502,8 +502,8 @@ internal fun EventGroup(
             OverviewListRow(item, today, item.eventSupportingText(), false,
                 dateLabel = event?.overviewDateRange(today), index = index, count = items.size) { onOpenDestination(item.destination) }
         }
-        if (failed) SectionMessage("學校行程更新失敗")
-        if (state.personalCalendarFailed) SectionMessage("暫時無法讀取個人行程")
+        if (failed) PocketSectionMessage("學校行程更新失敗")
+        if (state.personalCalendarFailed) PocketSectionMessage("暫時無法讀取個人行程")
     }
 }
 
@@ -518,7 +518,7 @@ internal fun AnnouncementGroup(
             OverviewListSkeleton(skeletonRows, "重要公告載入中")
             return
         }
-        SectionMessage(when {
+        PocketSectionMessage(when {
             loading -> "公告載入中…"
             failed -> "公告暫時無法取得，請稍後重試"
             else -> "目前沒有可顯示的重要公告"
@@ -532,14 +532,8 @@ internal fun AnnouncementGroup(
                 onOpenDestination(item.destination)
             }
         }
-        if (failed) SectionMessage("公告更新失敗，顯示上次資料")
+        if (failed) PocketSectionMessage("公告更新失敗，顯示上次資料")
     }
-}
-
-@Composable
-private fun SectionMessage(text: String) {
-    Text(text, Modifier.fillMaxWidth().padding(vertical = 12.dp),
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

@@ -94,6 +94,8 @@ App 頂層依序為「首頁、課表、成績、校園」。手機直向使用 
 
 以下路徑均相對於 `android/app/src/main/java/com/clhs/score/`。
 
+主要區段使用 `PocketSectionTitle`（`titleLargeEmphasized`），設定群組及表單子區段使用緊湊版（`titleMediumEmphasized`）。兩者都提供無障礙標題語意。區段內的簡短空白提示使用 `PocketSectionMessage`，採用 `bodyMedium`、`onSurfaceVariant` 與上下各 12dp 留白。需要重試操作的錯誤訊息保留操作按鈕。
+
 ### 首頁
 
 首頁由 `ui/overview/OverviewDashboard.kt`、`OverviewWidgetGrid.kt`、`OverviewWidgetContent.kt`、`OverviewCourseCard.kt` 與 `OverviewScreen.kt` 組成，使用既有多實例 grid 與 editor state，資料取自 `OverviewState`。寬版沿用既有 grid packing 與 Widget 尺寸。可縮放元件的列高從 `OverviewSpacing.rowUnit` 起算，內容需要更多空間時整列一起長高，同列卡片等高，不留大片空白也不裁切。課表摘要整區點擊導向課表，不加重複 CTA 箭頭。

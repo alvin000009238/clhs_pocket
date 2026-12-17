@@ -43,7 +43,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -428,7 +427,7 @@ private fun SubjectStrengthDiagnosisCard(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        AnalysisSectionTitle("各科相對表現")
+        PocketSectionTitle("各科相對表現")
         Text(
             text = if (usesZScore) "各科的標準分數，數值以班級標準差為單位。" else "＋高於班均，－低於班均。數值是相差的分數。",
             style = MaterialTheme.typography.bodySmall,
@@ -569,7 +568,7 @@ private fun SubjectStrengthDiagnosisCard(
 @Composable
 private fun ExamDifficultySection(summary: ExamDifficultySummary) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        AnalysisSectionTitle("突出指標")
+        PocketSectionTitle("突出指標")
         summary.hardestSubject?.let {
             DifficultyCard("班均最低", it.subjectName, "%.1f 分".format(it.classAverageValue))
         }
@@ -620,7 +619,7 @@ internal fun ImprovementImpactCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            AnalysisSectionTitle("單科提分試算")
+            PocketSectionTitle("單科提分試算")
             if (needsCreditAttention) {
                 TextButton(onClick = hapticClick(onOpenCreditSettings), shapes = ButtonDefaults.shapes()) {
                     Text("確認學分")
@@ -721,9 +720,4 @@ private fun AnalysisToolRow(title: String, icon: String, index: Int, enabled: Bo
     ) {
         Text(title, style = MaterialTheme.typography.titleSmall)
     }
-}
-
-@Composable
-private fun AnalysisSectionTitle(title: String) {
-    Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
 }

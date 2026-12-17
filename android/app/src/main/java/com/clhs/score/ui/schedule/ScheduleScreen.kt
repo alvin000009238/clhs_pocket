@@ -1,5 +1,6 @@
 package com.clhs.score.ui.schedule
 
+import com.clhs.score.ui.PocketSectionTitle
 import com.clhs.score.ui.rememberPocketOverflowMenuState
 import com.clhs.score.ui.PocketOverflowDropdownMenu
 import com.clhs.score.ui.pocketOverflowMenuAnchor
@@ -444,11 +445,7 @@ fun ScheduleScreen(
                                     )
                                 }
                             }
-                            Text(
-                                text = "選擇課表範圍",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                            )
+                            PocketSectionTitle("選擇課表範圍")
                             Text(
                                 text = "選擇學期、班級與顯示類型以載入排課資料",
                                 style = MaterialTheme.typography.bodyMedium,

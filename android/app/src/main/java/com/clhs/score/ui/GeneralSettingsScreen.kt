@@ -702,9 +702,9 @@ internal fun SettingsSection(
             .fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(
+        PocketSectionTitle(
             title,
-            style = MaterialTheme.typography.titleMediumEmphasized,
+            compact = true,
             color = if (subdued) {
                 MaterialTheme.colorScheme.onSurfaceVariant
             } else {

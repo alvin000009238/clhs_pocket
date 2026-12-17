@@ -110,3 +110,18 @@ private fun RecordRefreshPreview() {
         AttendanceRecordsScreen(com.clhs.score.viewmodel.StudentRecordsState(semestersLoading = true), {}, {}, {})
     }
 }
+
+@Preview(name = "區段與空白提示", widthDp = 390)
+@Preview(name = "區段與空白提示 · 深色大字", widthDp = 320, fontScale = 2f, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun SectionStatesPreview() {
+    ScoreTheme {
+        Surface {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                PocketSectionTitle("學期摘要")
+                PocketSectionMessage("所選學期沒有缺曠統計")
+                PocketSectionTitle("第三方元件（12）", compact = true)
+            }
+        }
+    }
+}
