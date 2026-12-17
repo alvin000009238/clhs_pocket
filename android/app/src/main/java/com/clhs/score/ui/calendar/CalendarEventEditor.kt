@@ -1,5 +1,6 @@
 package com.clhs.score.ui.calendar
 
+import com.clhs.score.ui.PocketSectionTitle
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -207,8 +208,7 @@ private fun EditorContent(
                 colors = fieldColors,
             )
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("日期與時間", Modifier.padding(start = 4.dp).semantics { heading() },
-                    style = MaterialTheme.typography.titleMedium)
+                PocketSectionTitle("日期與時間", Modifier.padding(start = 4.dp), compact = true)
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = colors.surfaceContainerLow,
@@ -244,8 +244,7 @@ private fun EditorContent(
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("行程細節", Modifier.padding(start = 4.dp).semantics { heading() },
-                    style = MaterialTheme.typography.titleMedium)
+                PocketSectionTitle("行程細節", Modifier.padding(start = 4.dp), compact = true)
                 CalendarEditorField(
                     location, { location = it.take(PersonalCalendarEvent.LOCATION_LIMIT) },
                     label = "地點（選填）", enabled = !saving,

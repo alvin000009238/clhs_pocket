@@ -200,8 +200,7 @@ fun CampusSearchScreen(
                 if (query.isEmpty()) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("快速搜尋", style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.semantics { heading() })
+                            PocketSectionTitle("快速搜尋", compact = true)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf("期中考", "期末考", "校慶", "補考").forEach { suggestion ->
                                     SuggestionChip(onClick = hapticClick {
@@ -217,8 +216,7 @@ fun CampusSearchScreen(
                 } else {
                     if (filter != CampusSearchFilter.Announcements) {
                         item(key = "calendar-heading") {
-                            Text("行事曆", style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.semantics { heading() })
+                            PocketSectionTitle("行事曆")
                         }
                         val calendarLoading = calendar.isInitialLoading || query != calendar.searchQuery
                         item(key = "calendar-status") {
@@ -272,8 +270,7 @@ fun CampusSearchScreen(
                     }
                     if (filter != CampusSearchFilter.Calendar) {
                         item(key = "announcements-heading") {
-                            Text("學校公告", style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.semantics { heading() })
+                            PocketSectionTitle("學校公告")
                         }
                         val announcementsLoading = announcements.isInitialLoading || query != announcements.searchQuery
                         item(key = "announcements-status") {
@@ -329,10 +326,10 @@ private fun SearchSourceStatus(
     when {
         isLoading -> CircularProgressIndicator(Modifier.size(24.dp).semantics { contentDescription = "正在搜尋" })
         error != null -> {
-            Text(error, color = MaterialTheme.colorScheme.error)
-            TextButton(onClick = onRetry) { Text("再試一次") }
+            Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = onRetry) { Text("重試") }
         }
-        isEmpty -> Text(emptyMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        isEmpty -> PocketSectionMessage(emptyMessage)
     }
     notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }

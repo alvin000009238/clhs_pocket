@@ -29,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -137,11 +136,7 @@ internal fun CompactSubjectsList(
                 modifier = Modifier.padding(end = 8.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(
-                    text = "各科成績",
-                    modifier = Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge,
-                )
+                PocketSectionTitle("各科成績")
                 if (flunkCount > 0 && !(filter == GradeSubjectFilter.Flunked && listedFlunkCount > 0)) {
                     Text(
                         text = "$flunkCount 科未及格",
