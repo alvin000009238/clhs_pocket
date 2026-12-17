@@ -153,6 +153,9 @@ private struct ScheduleDayChip: View {
         .lineLimit(1)
         .frame(minWidth: minWidth, maxWidth: .infinity, minHeight: minHeight)
         .background(selected ? PocketColor.primaryContainer : PocketColor.surfaceLow, in: ScheduleShape.panel)
+        .overlay {
+            if day.isToday { ScheduleShape.panel.strokeBorder(PocketColor.primary, lineWidth: 1.5) }
+        }
         .contentShape(ScheduleShape.panel)
     }
 }
@@ -254,6 +257,7 @@ private struct ScheduleDayPage: View {
 }
 
 private struct ScheduleDayRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let period: PocketPeriod
     let cell: PocketScheduleCell
     let status: PocketCellStatus
@@ -286,31 +290,46 @@ private struct ScheduleDayRow: View {
         let ink = isChanged ? PocketColor.onTertiaryContainer : isCurrent ? PocketColor.onPrimaryContainer : PocketColor.onSurface
         let secondaryInk = isCurrent || isChanged ? ink.opacity(0.85) : PocketColor.onSurfaceVariant
         let detail = [cell.teacher, cell.classroom].filter { !$0.isEmpty }.joined(separator: " · ")
-        return HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(periodText)
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(ink)
-                if !timeText.isEmpty {
-                    Text([period.start, period.end].filter { !$0.isEmpty }.joined(separator: "\n"))
-                        .font(.caption)
-                        .foregroundStyle(secondaryInk)
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            if typeSize.isAccessibilitySize {
+                let periodLabel = Text(periodText).bold().foregroundColor(ink)
+                let timeLabel = Text(timeText.isEmpty ? "" : " \(timeText)").foregroundColor(secondaryInk)
+                Text("\(periodLabel)\(timeLabel)")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(periodText)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(ink)
+                    if !timeText.isEmpty {
+                        Text([period.start, period.end].filter { !$0.isEmpty }.joined(separator: "\n"))
+                            .font(.caption)
+                            .foregroundStyle(secondaryInk)
+                    }
                 }
+                .monospacedDigit()
+                .frame(width: min(timeWidth, 132), alignment: .leading)
             }
-            .monospacedDigit()
-            .frame(width: min(timeWidth, 132), alignment: .leading)
-            Capsule()
-                .fill(PocketColor.subject(light: cell.colorLight, dark: cell.colorDark))
-                .frame(width: 4, height: 44)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(cell.subject)
-                    .font(.headline)
-                    .strikethrough(isCancelled)
-                    .foregroundStyle(ink)
-                if !detail.isEmpty {
-                    Text(detail)
-                        .font(.subheadline)
-                        .foregroundStyle(secondaryInk)
+            HStack(spacing: 8) {
+                Capsule()
+                    .fill(PocketColor.subject(light: cell.colorLight, dark: cell.colorDark))
+                    .frame(width: 4, height: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(cell.subject)
+                        .font(.headline)
+                        .strikethrough(isCancelled)
+                        .foregroundStyle(ink)
+                    if !detail.isEmpty {
+                        Text(detail)
+                            .font(.subheadline)
+                            .foregroundStyle(secondaryInk)
+                    }
                 }
             }
         }

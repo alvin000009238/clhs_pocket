@@ -1269,6 +1269,7 @@ final class PocketShellUITests: XCTestCase {
         let wednesday = app.buttons["schedule-day-3"]
         XCTAssertTrue(wednesday.waitForExistence(timeout: 5))
         XCTAssertTrue(wednesday.isSelected, "today is shown first")
+        XCTAssertTrue(wednesday.label.contains("今天"))
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '上課中'")).firstMatch.exists)
         XCTAssertFalse(app.staticTexts["上課中"].exists)
         XCTAssertFalse(app.staticTexts["本週異動"].exists)
@@ -1298,6 +1299,8 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertTrue(waitUntil(timeout: 5) {
             thursdayLesson.exists && abs(thursdayLesson.frame.midX - window.frame.midX) < 10
         }, "tapping Thursday changes the visible page")
+        XCTAssertTrue(wednesday.label.contains("今天"), "today stays marked when a different day is selected")
+        capture("schedule-non-today")
         thursdayLesson.swipeRight()
         XCTAssertTrue(wednesday.wait(for: \.isSelected, toEqual: true, timeout: 5), "swiping back selects Wednesday")
 
@@ -1329,6 +1332,31 @@ final class PocketShellUITests: XCTestCase {
         XCTAssertFalse(app.buttons["schedule-day-3"].exists, "整週 is back")
         weekRange.tap()
         capture("60b-schedule-week")
+
+        chooseScheduleScope("學期課表", from: "週課表")
+        XCTAssertTrue(app.staticTexts["schedule-range"].waitForExistence(timeout: 5))
+        capture("schedule-semester-week")
+        mode.tap()
+        XCTAssertTrue(app.buttons["schedule-day-1"].waitForExistence(timeout: 5))
+        capture("schedule-semester-day")
+    }
+
+    func testScheduleLastLessonClearsFloatingTabBar() {
+        launch(onboarded: true, session: "demo")
+        tab("課表").tap()
+        let mode = app.buttons["schedule-display-mode"]
+        XCTAssertTrue(mode.waitForExistence(timeout: 10))
+        if mode.label.contains("切換為單日") { mode.tap() }
+        let lastLesson = app.buttons["schedule-day-row-3-8"]
+        XCTAssertTrue(lastLesson.waitForExistence(timeout: 5))
+        let viewport = app.scrollViews.firstMatch
+        viewport.swipeUp()
+        let bar = app.tabBars.firstMatch
+        XCTAssertTrue(bar.exists)
+        XCTAssertTrue(waitUntil { lastLesson.frame.maxY <= bar.frame.minY },
+                      "The last lesson should clear the tab bar: \(lastLesson.frame), \(bar.frame)")
+        XCTAssertTrue(lastLesson.isHittable)
+        capture("schedule-day-bottom")
     }
 
     func testScheduleChangeShowsSemesterAndWeek() {

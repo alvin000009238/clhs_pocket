@@ -137,7 +137,11 @@ struct ScheduleView: View {
                     )
                 }
             }
-            .pocketPage()
+            .frame(maxWidth: PocketMetrics.regularContentWidth)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, PocketMetrics.screenPadding)
+            .padding(.top, usesNavigationSubtitle ? -12 : 4)
+            .padding(.bottom, 32)
         }
         .scrollPosition($scrollPosition)
         .onChange(of: model.scheduleReselection) {
@@ -188,7 +192,8 @@ struct ScheduleView: View {
                 ToolbarItem(placement: .subtitle) { classLabel(schedule.className) }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                if !showsSemester, schedule.isAvailable, canRefresh {
+                if canRefresh {
+                    let showsRefresh = !showsSemester && schedule.isAvailable
                     Button {
                         Task { await refreshSchedule() }
                     } label: {
@@ -199,7 +204,9 @@ struct ScheduleView: View {
                                 .foregroundStyle(refreshNotice != nil ? Color.orange : PocketColor.primary)
                         }
                     }
-                    .disabled(isUpdating)
+                    .opacity(showsRefresh ? 1 : 0)
+                    .disabled(!showsRefresh || isUpdating)
+                    .accessibilityHidden(!showsRefresh)
                     .accessibilityLabel(isUpdating ? "正在更新課表" : refreshNotice != nil ? "更新失敗，點擊重新載入" : "更新課表")
                     .accessibilityIdentifier("schedule-refresh")
                 }
