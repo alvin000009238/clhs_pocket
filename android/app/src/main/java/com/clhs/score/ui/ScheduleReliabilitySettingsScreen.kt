@@ -2,17 +2,13 @@
 
 package com.clhs.score.ui
 
-import com.clhs.score.ui.navigation.navigationContentPadding
-
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -187,31 +183,25 @@ internal fun ScheduleReliabilitySettingsContent(
         actions = { PocketCircleIconButton("info", "了解更多", onOpenFurtherInfo) },
     ) { pagePadding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 720.dp).fillMaxWidth(),
-            contentPadding = navigationContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = pagePadding.calculateTopPadding() + 8.dp, bottom = pagePadding.calculateBottomPadding() + 16.dp)),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = pocketPagePadding(pagePadding),
+            verticalArrangement = Arrangement.spacedBy(PocketSpacing.section),
         ) {
             item {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
+                SettingsSummary(active = !needsPermission && exactOptIn) {
+                    Column(
+                        modifier = Modifier.padding(PocketSpacing.summary),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        PocketSectionTitle(
                             when {
                                 needsPermission -> "還差一步"
                                 exactOptIn -> "設定就緒"
                                 else -> "使用一般排程"
                             },
-                            style = MaterialTheme.typography.titleLarge,
                         )
                         if (!exactOptIn) {
-                            Text(
-                                "課程通知與小工具更新可能延遲。",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Text("課程通知與小工具更新可能延遲。", style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
