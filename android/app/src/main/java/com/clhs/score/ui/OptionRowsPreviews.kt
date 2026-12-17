@@ -90,7 +90,11 @@ private fun GeneralSettingsContentPreview(signedIn: Boolean) {
 @Composable
 private fun RecordOptionsPreview() {
     ScoreTheme {
-        AttendanceRecordsScreen(com.clhs.score.viewmodel.StudentRecordsState(), {}, {}, {})
+        val semester = com.clhs.score.data.RecordSemester(114, 1, "114 學年度第 1 學期")
+        AttendanceRecordsScreen(
+            com.clhs.score.viewmodel.StudentRecordsState(semesters = listOf(semester), selectedSemester = semester),
+            {}, {}, {},
+        )
     }
 }
 

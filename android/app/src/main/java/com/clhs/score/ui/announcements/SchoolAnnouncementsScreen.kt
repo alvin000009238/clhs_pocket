@@ -1,5 +1,7 @@
 package com.clhs.score.ui.announcements
 
+import com.clhs.score.ui.PocketPicker
+import com.clhs.score.ui.PocketSheetHeader
 import com.clhs.score.ui.PocketMessageCard
 import com.clhs.score.ui.rememberPocketOverflowMenuState
 import com.clhs.score.ui.PocketOverflowDropdownMenu
@@ -81,7 +83,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
@@ -265,13 +266,16 @@ fun SchoolAnnouncementsScreen(
     if (showFilters) {
         var unitId by rememberSaveable { mutableStateOf(uiState.unitId) }
         var categoryId by rememberSaveable { mutableStateOf(uiState.categoryId) }
-        ModalBottomSheet(onDismissRequest = { showFilters = false }) {
+        ModalBottomSheet(
+            onDismissRequest = { showFilters = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = LocalReadingGutter.current)
-                    .padding(24.dp),
+                    .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Text("篩選公告", style = MaterialTheme.typography.titleLarge)
+                PocketSheetHeader("篩選公告")
                 if (uiState.isLoadingFilters) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(24.dp).semantics { contentDescription = "正在載入篩選選項" },
@@ -292,9 +296,9 @@ fun SchoolAnnouncementsScreen(
                     onSelect = { categoryId = it },
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { unitId = ALL_UNITS_ID; categoryId = ALL_UNITS_ID }) { Text("重設") }
+                    TextButton(onClick = hapticClick { unitId = ALL_UNITS_ID; categoryId = ALL_UNITS_ID }) { Text("重設") }
                     Button(
-                        onClick = { onSetFilters(unitId, categoryId); showFilters = false },
+                        onClick = hapticClick { onSetFilters(unitId, categoryId); showFilters = false },
                         shapes = ButtonDefaults.shapes(),
                     ) { Text("套用") }
                 }
@@ -305,6 +309,7 @@ fun SchoolAnnouncementsScreen(
     if (showBookmarks) {
         ModalBottomSheet(
             onDismissRequest = { showBookmarks = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             sheetState = rememberBottomSheetState(
                 initialValue = SheetValue.Hidden,
                 enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -457,13 +462,13 @@ private fun AnnouncementFilterSelector(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, style = MaterialTheme.typography.titleSmall)
         Box {
-            OutlinedButton(
-                onClick = { expanded = true }, modifier = Modifier.fillMaxWidth(),
-                shapes = ButtonDefaults.shapes(),
-            ) {
-                Text(options.find { it.first == selectedId }?.second ?: selectedId, modifier = Modifier.weight(1f))
-                OutlinedRoundedSymbol(icon = "keyboard_arrow_down", contentDescription = null)
-            }
+            PocketPicker(
+                label = options.find { it.first == selectedId }?.second ?: selectedId,
+                onClick = { expanded = true },
+                expanded = expanded,
+                modifier = Modifier.fillMaxWidth(),
+                fillLabel = true,
+            )
             DropdownMenu(offset = androidx.compose.ui.unit.DpOffset(0.dp, 10.dp), expanded = expanded, onDismissRequest = { expanded = false }) {
                 options.forEach { (id, name) ->
                     DropdownMenuItem(
@@ -472,7 +477,7 @@ private fun AnnouncementFilterSelector(
                         trailingIcon = {
                             if (id == selectedId) OutlinedRoundedSymbol(icon = "check", contentDescription = "已選取")
                         },
-                        onClick = { onSelect(id); expanded = false },
+                        onClick = hapticClick { onSelect(id); expanded = false },
                     )
                 }
             }
@@ -581,7 +586,7 @@ private fun AnnouncementList(
                 item(key = "announcement-search-status", contentType = "search-chip") {
                     InputChip(
                         selected = false,
-                        onClick = onClearSearch,
+                        onClick = hapticClick(onClearSearch),
                         label = { Text("搜尋：${uiState.searchQuery}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
                         trailingIcon = { OutlinedRoundedSymbol("close", contentDescription = null) },
                         modifier = Modifier.semantics { contentDescription = "清除搜尋：${uiState.searchQuery}" },
@@ -590,7 +595,7 @@ private fun AnnouncementList(
             }
             if (uiState.hasFilters) {
                 item(key = "announcement-filter-status", contentType = "filter-chip") {
-                    TextButton(onClick = onClearFilters) { Text("已套用公告篩選 · 清除") }
+                    TextButton(onClick = hapticClick(onClearFilters)) { Text("已套用公告篩選 · 清除") }
                 }
             }
             itemsIndexed(
@@ -1087,7 +1092,7 @@ private fun AnnouncementBookmarksSheet(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("已收藏公告", style = MaterialTheme.typography.titleLarge)
+        PocketSheetHeader("已收藏公告")
         when {
             uiState.isLoading -> Box(
                 modifier = Modifier.fillMaxWidth().height(240.dp),
@@ -1812,3 +1817,18 @@ private fun formatFileSize(bytes: Long): String = when {
 private val announcementCacheTimeFormatter =
     DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm", Locale.TAIWAN)
         .withZone(ZoneId.of("Asia/Taipei"))
+
+@androidx.compose.ui.tooling.preview.Preview(name = "公告篩選選項", widthDp = 390)
+@androidx.compose.ui.tooling.preview.Preview(name = "公告篩選選項 · 大字", widthDp = 320, fontScale = 1.5f, uiMode = 32)
+@Composable
+private fun AnnouncementSelectorsPreview() {
+    com.clhs.score.ui.theme.ScoreTheme {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                PocketSheetHeader("篩選公告")
+                AnnouncementFilterSelector("單位", "1", listOf("1" to "教務處"), {})
+                AnnouncementFilterSelector("類別", "2", listOf("2" to "學生校內外活動與競賽資訊"), {})
+            }
+        }
+    }
+}

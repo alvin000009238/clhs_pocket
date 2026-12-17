@@ -35,7 +35,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
@@ -68,7 +67,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -376,41 +374,21 @@ internal fun SubjectTrendContent(
                 structure.size -> "全部（$selectedCount 學期）"
                 else -> "已選 $selectedCount 學期"
             }
-            SegmentedListItem(
+            PocketPicker(
+                label = "學期範圍",
+                supportingText = selectionSummary,
                 onClick = { showYearTermBottomSheet = true },
                 enabled = structure.isNotEmpty(),
-                shapes = ListItemDefaults.segmentedShapes(
-                    index = 0,
-                    count = 1,
-                    defaultShapes = ListItemDefaults.shapes(shape = MaterialTheme.shapes.large),
-                ),
-                supportingContent = {
-                    Text(text = selectionSummary, modifier = Modifier.padding(top = 2.dp))
-                },
-                trailingContent = {
-                    OutlinedRoundedSymbol(icon = "keyboard_arrow_right", size = 24.dp, contentDescription = null)
-                },
-                colors = ListItemDefaults.segmentedColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ),
-                verticalAlignment = Alignment.CenterVertically,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("學期範圍")
-            }
+                fillLabel = true,
+            )
             if (state.metric != TrendMetric.OVERALL_SUMMARY) {
-                FilledTonalButton(
+                PocketPicker(
+                    label = if (state.selectedSubjectKeys.isEmpty()) "選擇科目" else "選擇科目（${groupedLegend.size}）",
                     onClick = { showSubjectBottomSheet = true },
                     modifier = Modifier.fillMaxWidth(),
-                    shapes = ButtonDefaults.shapes(),
-                ) {
-                    Text(
-                        if (state.selectedSubjectKeys.isEmpty()) "選擇科目"
-                        else "選擇科目（${groupedLegend.size}）",
-                    )
-                }
+                    fillLabel = true,
+                )
             }
         }
     }
@@ -757,22 +735,13 @@ private fun YearTermSelectionSheet(
                 .fillMaxHeight(0.85f)
                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "選擇學期",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                )
+            PocketSheetHeader("選擇學期", Modifier.padding(bottom = PocketSpacing.item)) {
                 TextButton(
-                    onClick = { draftSelection = yearTerms.mapTo(mutableSetOf()) { it.value } },
+                    onClick = hapticClick { draftSelection = yearTerms.mapTo(mutableSetOf()) { it.value } },
                     shapes = ButtonDefaults.shapes(),
                 ) { Text("全選") }
                 TextButton(
-                    onClick = { draftSelection = emptySet() },
+                    onClick = hapticClick { draftSelection = emptySet() },
                     shapes = ButtonDefaults.shapes(),
                 ) { Text("清除") }
             }
@@ -846,12 +815,7 @@ private fun SubjectFamilySelectionSheet(
                 .fillMaxHeight(0.85f)
                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
         ) {
-            Text(
-                text = "選擇科目",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 12.dp),
-            )
+            PocketSheetHeader("選擇科目", Modifier.padding(bottom = PocketSpacing.item))
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp),

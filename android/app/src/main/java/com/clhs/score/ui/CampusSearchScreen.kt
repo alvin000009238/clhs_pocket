@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.maxLength
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SearchBarDefaults
@@ -191,9 +190,7 @@ fun CampusSearchScreen(
                 leadingIcon = { OutlinedRoundedSymbol("search", contentDescription = null) },
                 trailingIcon = {
                     if (searchText.isNotEmpty()) {
-                        IconButton(onClick = { searchField.edit { replace(0, length, "") } }) {
-                            OutlinedRoundedSymbol("close", contentDescription = "清除搜尋")
-                        }
+                        PocketClearSearchButton { searchField.edit { replace(0, length, "") } }
                     }
                 },
             )

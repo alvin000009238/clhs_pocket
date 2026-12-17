@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LoadingIndicator
@@ -57,6 +56,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.clhs.score.data.AttendanceDetail
@@ -246,22 +246,23 @@ private fun RecordSemesterSelector(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        FilledTonalButton(
-            onClick = hapticClick { expanded = true },
+        PocketPicker(
+            label = state.selectedSemester?.let { "${it.year} ${if (it.term == 1) "上" else "下"}學期" } ?: "選擇學期",
+            onClick = { expanded = true },
             enabled = state.semesters.isNotEmpty(),
-            shapes = ButtonDefaults.shapes(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "選擇學期，${state.selectedSemester?.label.orEmpty()}" },
-        ) {
-            Text(state.selectedSemester?.let { "${it.year} ${if (it.term == 1) "上" else "下"}學期" } ?: "選擇學期", modifier = Modifier.weight(1f, fill = false))
-            OutlinedRoundedSymbol("keyboard_arrow_down", modifier = Modifier.padding(start = 12.dp), contentDescription = null)
-        }
+            expanded = expanded,
+            modifier = Modifier.semantics { contentDescription = "選擇學期，${state.selectedSemester?.label.orEmpty()}" },
+        )
         DropdownMenu(offset = androidx.compose.ui.unit.DpOffset(0.dp, 10.dp), expanded = expanded, onDismissRequest = { expanded = false }) {
             state.semesters.forEach { semester ->
+                val current = semester == state.selectedSemester
                 DropdownMenuItem(
                     text = { Text(semester.label) },
+                    trailingIcon = if (current) {
+                        { OutlinedRoundedSymbol("check", contentDescription = null) }
+                    } else null,
                     onClick = hapticClick { expanded = false; onSelectSemester(semester) },
-                    modifier = Modifier.heightIn(min = 48.dp),
+                    modifier = Modifier.heightIn(min = 48.dp).semantics { selected = current },
                 )
             }
         }
@@ -282,10 +283,10 @@ private fun RecordSummary(content: @Composable () -> Unit) {
 
 @Composable
 private fun RecordCategoriesSheet(summary: List<RecordCategoryCount>, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        LazyColumn(contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "categories-header", contentType = "header") {
-                PocketSectionTitle("全部分類")
+                PocketSheetHeader("全部分類")
                 RecordSupportingText("校方統計數量")
             }
             itemsIndexed(

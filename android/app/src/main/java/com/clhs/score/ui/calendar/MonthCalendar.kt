@@ -1,5 +1,6 @@
 package com.clhs.score.ui.calendar
 
+import com.clhs.score.ui.PocketPicker
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
@@ -133,7 +134,7 @@ internal fun MonthCalendar(
                 pager = pager,
                 onPickDate = onPickDate,
                 selectMonth = selectMonth,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f, fill = false),
             )
         }
         Column {
@@ -404,8 +405,9 @@ private fun MonthCalendarTitleButton(
     modifier: Modifier = Modifier,
 ) {
     val visibleMonth = monthAtPage(pager.currentPage)
-    TextButton(
-        onClick = hapticClick(onPickDate),
+    PocketPicker(
+        label = "${visibleMonth.year} 年 ${visibleMonth.monthValue} 月",
+        onClick = onPickDate,
         modifier = modifier.heightIn(min = 48.dp).semantics {
             heading()
             onClick(label = "跳至日期", action = null)
@@ -414,15 +416,5 @@ private fun MonthCalendarTitleButton(
                 CustomAccessibilityAction("下一個月") { selectMonth(monthAtPage(pager.currentPage).plusMonths(1)); true },
             )
         },
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "${visibleMonth.year} 年 ${visibleMonth.monthValue} 月",
-                Modifier.weight(1f, fill = false),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-    }
+    )
 }

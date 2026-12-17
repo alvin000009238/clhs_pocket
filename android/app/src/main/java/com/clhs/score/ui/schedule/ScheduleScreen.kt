@@ -1,5 +1,6 @@
 package com.clhs.score.ui.schedule
 
+import com.clhs.score.ui.PocketPicker
 import com.clhs.score.ui.PocketSectionTitle
 import com.clhs.score.ui.rememberPocketOverflowMenuState
 import com.clhs.score.ui.PocketOverflowDropdownMenu
@@ -101,13 +102,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.ui.text.font.FontWeight
@@ -192,7 +193,9 @@ fun ScheduleScreen(
                             ) { index ->
                                 val option = uiState.weekOptions[index]
                                 androidx.compose.material3.TextButton(
-                                    onClick = { onWeekSelected(option) }, modifier = Modifier.fillMaxWidth(),
+                                    onClick = hapticClick { onWeekSelected(option) },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    shapes = ButtonDefaults.shapes(),
                                 ) {
                                     Text("${option.text}  ${option.startDate}–${option.endDate}")
                                 }
@@ -734,46 +737,23 @@ private fun ScheduleScopePicker(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        androidx.compose.material3.TextButton(
-            onClick = { expanded = true },
+        PocketPicker(
+            label = if (scope == ScheduleScope.CURRENT_WEEK) "週課表" else "學期課表",
+            supportingText = "$classNo 班",
+            arrowDescription = "選擇課表類型",
+            expanded = expanded,
             enabled = enabled,
-            colors = ButtonDefaults.textButtonColors(containerColor = Color.Transparent),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-        ) {
-            Column(horizontalAlignment = Alignment.Start) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = if (scope == ScheduleScope.CURRENT_WEEK) "週課表" else "學期課表",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    OutlinedRoundedSymbol(
-                        icon = "keyboard_arrow_down",
-                        size = 20.dp,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        contentDescription = "選擇課表類型",
-                    )
-                }
-                Text(
-                    text = "$classNo 班",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+            onClick = { expanded = true },
+        )
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            offset = DpOffset(x = 0.dp, y = 6.dp),
+            offset = DpOffset(x = 0.dp, y = 10.dp),
         ) {
             ScheduleScope.entries.forEach { option ->
                 val isSelected = scope == option
                 DropdownMenuItem(
+                    modifier = Modifier.heightIn(min = 48.dp).semantics { selected = isSelected },
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
