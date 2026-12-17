@@ -60,6 +60,10 @@
 
 支援 Android 10 以上。尚未登入時，也可以使用首頁、天氣、近期行程、學校公告與公開行事曆；課表、成績與校務系統會在需要時引導登入。
 
+## iOS
+
+提供原生 SwiftUI App，支援 iPhone 與 iPad、iOS 18.0 以上。從 GitHub Actions 的 **iOS IPA** workflow 下載 `CLHSPocket-ipa` artifact，並使用 AltStore 側載安裝。建置與驗證方式見 [iOS 開發指南](iosApp/README.md)。
+
 ## 開發
 
 ### 必要工具
@@ -94,6 +98,7 @@ cd clhs_pocket/android
 | 路徑 | 用途 |
 | --- | --- |
 | [`android/`](android/) | Kotlin／Jetpack Compose Android App 與 `:benchmark` 模組 |
+| [`iosApp/`](iosApp/) | 原生 SwiftUI iPhone 與 iPad App |
 | [`docs/`](docs/) | 架構、開發與貢獻者文件 |
 | [`.github/workflows/`](.github/workflows/) | CI、CodeQL 與 signed release workflow |
 

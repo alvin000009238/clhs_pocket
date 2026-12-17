@@ -60,6 +60,10 @@ See the [security policy](SECURITY.md), [school system integration](docs/archite
 
 CLHS Pocket supports Android 10 and later. You can use Home, check the weather and upcoming events, read school announcements, and browse the public calendar before signing in. Schedule, Grades, and the school system prompt you to sign in when needed.
 
+## iOS
+
+A native SwiftUI app is available for iPhone and iPad running iOS 18.0 or later. Download the `CLHSPocket-ipa` artifact from the GitHub Actions **iOS IPA** workflow and sideload it with AltStore. See the [iOS developer guide](iosApp/README.md) for build and verification details.
+
 ## Development
 
 ### Requirements
@@ -94,6 +98,7 @@ For full setup details, see [development setup](docs/development/setup.md), [fak
 | Path | Purpose |
 | --- | --- |
 | [`android/`](android/) | Kotlin / Jetpack Compose Android app and the `:benchmark` module |
+| [`iosApp/`](iosApp/) | Native SwiftUI app for iPhone and iPad |
 | [`docs/`](docs/) | Architecture, development, and contributor documentation |
 | [`.github/workflows/`](.github/workflows/) | CI, CodeQL, and signed release workflows |
 

@@ -1,8 +1,8 @@
 # Repository guide
 
-CLHS Pocket is a Traditional Chinese Android school app (`com.clhs.score`).
-The product lives in one Kotlin / Compose app module; `:benchmark` measures it.
-Read the affected source and callers before editing. Keep existing state owners.
+CLHS Pocket includes a Traditional Chinese Android app (`com.clhs.score`) and a native SwiftUI iOS app.
+Android uses `:app` and shared Kotlin logic in `:shared`; `:benchmark` measures Android performance.
+Read affected sources and callers before editing. Keep existing state owners.
 
 ## Repository map
 
@@ -18,17 +18,21 @@ Paths below are relative to the repository root.
 | Versioned schedule storage, legacy import and retention | `android/app/src/main/java/com/clhs/score/data/ScheduleSnapshotStore.kt`, `GradeCacheStore.kt`; [storage contract](docs/architecture/maintenance-contracts.md#課表科目偏好與-widget) |
 | Schedule capture, MediaStore publication and bitmap ownership | `android/app/src/main/java/com/clhs/score/ui/schedule/ScheduleImageExport.kt` |
 | Overview aggregation | `android/app/src/main/java/com/clhs/score/domain/overview/` |
-| Campus calendar and local personal events | `android/app/src/main/java/com/clhs/score/ui/calendar/`, `data/SchoolCalendar.kt`, `data/PersonalCalendarRepository.kt` in the app package |
-| Attendance and merit records | `android/app/src/main/java/com/clhs/score/data/StudentRecords.kt`, `android/app/src/main/java/com/clhs/score/viewmodel/StudentRecordsStateOwner.kt`, `android/app/src/main/java/com/clhs/score/ui/StudentRecordsScreen.kt` |
+| Campus calendar and local personal events | `android/app/src/main/java/com/clhs/score/ui/calendar/`, `data/SchoolCalendar.kt`, `data/PersonalCalendarRepository.kt`; shared models in `android/shared/src/commonMain/kotlin/com/clhs/score/data/PersonalCalendarModels.kt` |
+| Attendance and merit records | `android/shared/src/commonMain/kotlin/com/clhs/score/data/StudentRecords.kt`, `android/app/src/main/java/com/clhs/score/viewmodel/StudentRecordsStateOwner.kt`, `android/app/src/main/java/com/clhs/score/ui/StudentRecordsScreen.kt` |
 | Background work and Widget | `android/app/src/main/java/com/clhs/score/reminders/`, `android/app/src/main/java/com/clhs/score/widget/` |
 | Unit / framework tests | `android/app/src/test/`, `android/app/src/androidTest/` |
-| Preview data | `android/app/src/main/java/com/clhs/score/data/FakeData.kt`, `android/app/src/main/java/com/clhs/score/ui/ScorePreviews.kt` |
+| Kotlin Multiplatform shared logic | `android/shared/src/commonMain/`, `android/shared/src/commonTest/` |
+| iOS App, Features, Security, Platform, and Data | `iosApp/Sources/App/`, `iosApp/Sources/Features/`, `iosApp/Sources/Security/`, `iosApp/Sources/Platform/`, `iosApp/Sources/Data/` |
+| iOS Widget extension and shared surface models | `iosApp/Widgets/Extension/`, `iosApp/Widgets/Shared/` |
+| iOS unit and UI tests | `iosApp/Tests/`, `iosApp/Widgets/Tests/`, `iosApp/UITests/` |
+| Preview data | `android/shared/src/commonMain/kotlin/com/clhs/score/data/FakeData.kt`, `android/app/src/main/java/com/clhs/score/ui/ScorePreviews.kt` |
 | Build / release automation | `android/`, `.github/workflows/` |
 | Performance benchmarks, Compose stability & font subsetting | `android/scripts/`, `android/app/compose-stability.conf`, `android/app/src/test/java/com/clhs/score/microbench/HotPathMicrobenchmarkTest.kt` |
 
 ## Read only the relevant guide
 
-- Architecture and ownership: [overview](docs/architecture/overview.md), [modules](docs/architecture/modules.md), [data flow](docs/architecture/data-flow.md).
+- Architecture and ownership: [overview](docs/architecture/overview.md), [modules](docs/architecture/modules.md), [data flow](docs/architecture/data-flow.md), [iOS architecture](docs/architecture/ios.md).
 - Routes, Guest access, onboarding: [navigation](docs/architecture/navigation.md).
 - Credentials, WebView, public clients: [school system](docs/architecture/school-system.md).
 - Feature-specific invariants and regression-test entry points: [maintenance contracts](docs/architecture/maintenance-contracts.md). Read the affected section before changing persistence, reminders, schedule, Widget or integrations.
@@ -44,6 +48,7 @@ Paths below are relative to the repository root.
 - Adding Overview dashboard widgets: use [clhs-overview-widget](.agents/skills/clhs-overview-widget/SKILL.md) for integration points and reusable UI/test templates. This is separate from the Android home-screen Glance Widget.
 - Floating navigation, root reselect and overlay clearance: [navigation](docs/architecture/navigation.md), `ui/navigation/PocketFloatingNavigation.kt`, `NavigationOverlay.kt` and `PocketScaffold.kt`. Add clearance inside scroll content, not around its viewport; keep common child route state scoped to its top-level stack.
 - Local tools: [setup](docs/development/setup.md), [building](docs/development/building.md), [testing](docs/development/testing.md), [fake data](docs/development/fake-data.md).
+- iOS setup and local build/test commands: [iOS developer guide](iosApp/README.md).
 - Publishing: [release](docs/development/release.md) and `CHANGELOG.md`.
 
 Source and tests establish current behavior. Reconcile stale documentation with them;
@@ -75,6 +80,8 @@ do not reintroduce an old implementation just to match a document.
 ## Verification
 
 Run commands from `android/` in PowerShell (`./gradlew` on Unix).
+
+iOS source or workflow changes require macOS validation through the relevant `.github/workflows/kmp-ios.yml` or `.github/workflows/ios-ipa.yml` workflow. Linux can run `:shared` metadata and Android host tests, but cannot build or test Apple targets; see [iOS developer guide](iosApp/README.md).
 
 ```powershell
 # Android code delivery: one final combined warning gate
