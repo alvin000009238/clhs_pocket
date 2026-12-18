@@ -84,6 +84,8 @@ App 頂層依序為「首頁、課表、成績、校園」。手機直向使用 
 
 ### 選擇器、搜尋與底部面板
 
+一般下拉選單使用 `PocketSelectionMenu` 與 `PocketSelectionItem`，保留 Material 的定位、捲動與鍵盤操作。外框採 24dp 圓角與 `surfaceContainerHigh` 底色。項目水平內縮 8dp，最小高度 48dp，按壓及選取範圍採 16dp 圓角。單選列保留右側勾號空間，選取時使用 `secondaryContainer` 與 `onSecondaryContainer`。純操作列省略選取狀態。三點操作選單維持 `PocketOverflowMenu` 的按住拖曳手勢。
+
 學期、考試、科目、月份與公告篩選等選擇入口共用 `PocketPicker`。按鈕最小高度為 48dp，主標籤可換行，課表等需要額外脈絡的入口可加一行輔助文字。展開時箭頭以 `PocketMotion.selection()` 旋轉，按鈕本身提供點擊觸覺回饋，呼叫端避免重複觸發。選取狀態、停用條件與無障礙操作由各功能保留。
 
 底部選擇面板使用 `surfaceContainerLow` 底色，標題與右側操作共用 `PocketSheetHeader`。成績與兩次考試比較共用考試清單，由呼叫端決定是否允許選擇空學期或停用另一側已選的考試。搜尋列共用 `PocketClearSearchButton`，清除文字與收合搜尋維持獨立操作。
@@ -104,7 +106,9 @@ App 頂層依序為「首頁、課表、成績、校園」。手機直向使用 
 
 ### 設定子頁與資料狀態
 
-設定子頁使用 `ui/PocketPageLayout.kt` 的 `pocketPagePadding`。左右各 16dp，浮動工具列下留 8dp，底部保留系統與導覽避讓及 16dp 留白。內距放在捲動內容中。設定群組間距 20dp，密集資料列間距 12dp。通知與排程等主要狀態使用 `SettingsSummary`，採用非對稱摘要圓角及 20dp 內距，搭配狀態文字或開關。次要設定沿用 `SettingsGroup`、`SettingsRow` 與 `SettingsSwitchRow`。
+設定子頁使用 `ui/PocketPageLayout.kt` 的 `pocketPagePadding`。左右各 16dp，浮動工具列下留 8dp，底部保留系統與導覽避讓及 16dp 留白。內距放在捲動內容中。設定群組間距 20dp，密集資料列間距 12dp。多項通知與排程狀態需要摘要時使用 `SettingsSummary`，採用非對稱摘要圓角及 20dp 內距，搭配狀態文字或開關。次要設定沿用 `SettingsGroup`、`SettingsRow` 與 `SettingsSwitchRow`。
+
+備份與還原、精確鬧鐘兩頁將水平邊距加至 20dp。備份操作使用對稱圓角的中性底色卡片，空間充足時兩個按鈕並排，窄螢幕或大字體改為上下排列。精確鬧鐘的頁名直接置於背景上，一般狀態放在開關下方，待授權或開啟系統設定失敗時才顯示暖色提示卡。點擊提示卡可前往系統設定，與切換開關分開處理。
 
 `ui/PocketContentState.kt` 提供共用狀態元件。初次載入的清單可依內容幾何顯示骨架，已有資料時保留內容並就地顯示更新狀態。局部查詢使用 `PocketLoadingRow` 與 `PocketRetryMessage`。整頁無資料或無法載入時，成績和自訂科目以 `PocketPageMessage` 顯示置中圖示與適用的操作。公告和行事曆需要較長說明或多個操作，使用 `PocketMessageCard`，按鈕垂直排列並填滿可用寬度。
 

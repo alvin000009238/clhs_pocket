@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -65,24 +66,38 @@ private fun SettingsTransferContent(
     BackHandler(state.busy) {}
     SubpageLayout(title = "備份與還原", onBack = { if (!state.busy) onBack() }, snackbarHost = { SnackbarHost(snackbar) }) { padding ->
         Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
-            .padding(pocketPagePadding(padding)),
+            .padding(pocketPagePadding(padding)).padding(horizontal = 4.dp),
             verticalArrangement = Arrangement.spacedBy(PocketSpacing.section)) {
-            SettingsSummary {
-                Column(Modifier.fillMaxWidth().padding(PocketSpacing.summary), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    PocketSectionTitle("備份與還原")
-                    Text("保存目前的設定、首頁與自訂科目，或從備份檔還原。", style = MaterialTheme.typography.bodyMedium)
-                    Button(onClick = hapticClick {
-                        onExport { export.launch("clhs-pocket-settings-" + LocalDate.now() + ".json") }
-                    }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shapes = ButtonDefaults.shapes()) {
-                        OutlinedRoundedSymbol("download", contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("儲存備份")
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    OutlinedRoundedSymbol("settings", contentDescription = null, size = 32.dp, tint = MaterialTheme.colorScheme.primary)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PocketSectionTitle("備份與還原")
+                        Text("保存目前的設定、首頁與自訂科目。", style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    OutlinedButton(onClick = hapticClick { import.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
-                        enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shapes = ButtonDefaults.shapes()) {
-                        OutlinedRoundedSymbol("refresh", contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("從檔案還原")
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val sideBySide = maxWidth >= 300.dp && LocalDensity.current.fontScale <= 1.1f
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            maxItemsInEachRow = if (sideBySide) 2 else 1,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Button(onClick = hapticClick {
+                                onExport { export.launch("clhs-pocket-settings-" + LocalDate.now() + ".json") }
+                            }, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp), shapes = ButtonDefaults.shapes()) {
+                                OutlinedRoundedSymbol("download", contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("儲存備份")
+                            }
+                            OutlinedButton(onClick = hapticClick { import.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                                enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp), shapes = ButtonDefaults.shapes()) {
+                                OutlinedRoundedSymbol("refresh", contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("從檔案還原")
+                            }
+                        }
                     }
                 }
             }
@@ -109,7 +124,7 @@ private fun SettingsTransferContent(
                     leadingContent = { PocketOptionIcon("code", enabled = enabled) },
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                     trailingContent = { OutlinedRoundedSymbol(if (advanced) "keyboard_arrow_up" else "keyboard_arrow_down", contentDescription = null) }) {
-                    Text("進階：JSON 編輯", style = MaterialTheme.typography.titleMediumEmphasized)
+                    Text("編輯 JSON", style = MaterialTheme.typography.titleMediumEmphasized)
                 }
             }
             AnimatedVisibility(advanced) {
@@ -172,6 +187,7 @@ private fun SettingsTransferContent(
 
 @androidx.compose.ui.tooling.preview.Preview(name = "Settings transfer phone", widthDp = 390, heightDp = 844)
 @androidx.compose.ui.tooling.preview.Preview(name = "Settings transfer wide", widthDp = 1100, heightDp = 900)
+@androidx.compose.ui.tooling.preview.Preview(name = "備份大字", widthDp = 320, heightDp = 850, fontScale = 1.5f)
 @Composable
 private fun SettingsTransferContentPreview() {
     com.clhs.score.ui.theme.ScoreTheme {

@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
@@ -29,8 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.clhs.score.data.SubjectAnalysis
 import com.clhs.score.data.hasValidClassAverage
@@ -151,14 +147,11 @@ internal fun CompactSubjectsList(
                         Text("篩選")
                         OutlinedRoundedSymbol("keyboard_arrow_down", size = 16.dp, contentDescription = null)
                     }
-                    DropdownMenu(expanded = showFilterMenu, onDismissRequest = { showFilterMenu = false }) {
+                    PocketSelectionMenu(expanded = showFilterMenu, onDismissRequest = { showFilterMenu = false }) {
                         GradeSubjectFilter.entries.forEach { option ->
-                            DropdownMenuItem(
+                            PocketSelectionItem(
                                 text = { Text("${option.label} ${filterCounts.getValue(option)}") },
-                                modifier = Modifier.semantics { selected = filter == option },
-                                trailingIcon = {
-                                    if (filter == option) FilledRoundedSymbol("check", contentDescription = null)
-                                },
+                                isSelected = filter == option,
                                 onClick = hapticClick {
                                     filter = option
                                     showFilterMenu = false
@@ -172,14 +165,11 @@ internal fun CompactSubjectsList(
                         Text("排序")
                         OutlinedRoundedSymbol("keyboard_arrow_down", size = 16.dp, contentDescription = null)
                     }
-                    DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                    PocketSelectionMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                         GradeSubjectSort.entries.forEach { option ->
-                            DropdownMenuItem(
+                            PocketSelectionItem(
                                 text = { Text(option.label) },
-                                modifier = Modifier.semantics { selected = sort == option },
-                                trailingIcon = {
-                                    if (sort == option) FilledRoundedSymbol("check", contentDescription = null)
-                                },
+                                isSelected = sort == option,
                                 onClick = hapticClick {
                                     sort = option
                                     showSortMenu = false

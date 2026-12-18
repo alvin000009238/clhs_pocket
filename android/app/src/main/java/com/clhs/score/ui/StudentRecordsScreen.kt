@@ -27,8 +27,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LoadingIndicator
@@ -253,16 +251,13 @@ private fun RecordSemesterSelector(
             expanded = expanded,
             modifier = Modifier.semantics { contentDescription = "選擇學期，${state.selectedSemester?.label.orEmpty()}" },
         )
-        DropdownMenu(offset = androidx.compose.ui.unit.DpOffset(0.dp, 10.dp), expanded = expanded, onDismissRequest = { expanded = false }) {
+        PocketSelectionMenu(offset = androidx.compose.ui.unit.DpOffset(0.dp, 10.dp), expanded = expanded, onDismissRequest = { expanded = false }) {
             state.semesters.forEach { semester ->
                 val current = semester == state.selectedSemester
-                DropdownMenuItem(
+                PocketSelectionItem(
                     text = { Text(semester.label) },
-                    trailingIcon = if (current) {
-                        { OutlinedRoundedSymbol("check", contentDescription = null) }
-                    } else null,
+                    isSelected = current,
                     onClick = hapticClick { expanded = false; onSelectSemester(semester) },
-                    modifier = Modifier.heightIn(min = 48.dp).semantics { selected = current },
                 )
             }
         }

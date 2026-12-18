@@ -27,8 +27,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -222,14 +220,11 @@ internal fun ExamComparisonContent(
                                         Text(sort.label, modifier = Modifier.padding(start = 4.dp))
                                         OutlinedRoundedSymbol(icon = "keyboard_arrow_down", size = 20.dp, contentDescription = "排序")
                                     }
-                                    DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                                    PocketSelectionMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                                         ExamComparisonSort.entries.forEach { option ->
-                                            DropdownMenuItem(
+                                            PocketSelectionItem(
                                                 text = { Text(option.label) },
-                                                modifier = Modifier.semantics { selected = sort == option },
-                                                trailingIcon = {
-                                                    if (sort == option) FilledRoundedSymbol("check", contentDescription = null)
-                                                },
+                                                isSelected = sort == option,
                                                 onClick = {
                                                     sort = option
                                                     showSortMenu = false

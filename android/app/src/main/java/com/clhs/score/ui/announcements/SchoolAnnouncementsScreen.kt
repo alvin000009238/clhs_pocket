@@ -77,8 +77,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import com.clhs.score.ui.PocketSelectionMenu
+import com.clhs.score.ui.PocketSelectionItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
@@ -469,14 +469,11 @@ private fun AnnouncementFilterSelector(
                 modifier = Modifier.fillMaxWidth(),
                 fillLabel = true,
             )
-            DropdownMenu(offset = androidx.compose.ui.unit.DpOffset(0.dp, 10.dp), expanded = expanded, onDismissRequest = { expanded = false }) {
+            PocketSelectionMenu(offset = androidx.compose.ui.unit.DpOffset(0.dp, 10.dp), expanded = expanded, onDismissRequest = { expanded = false }) {
                 options.forEach { (id, name) ->
-                    DropdownMenuItem(
+                    PocketSelectionItem(
                         text = { Text(name) },
-                        modifier = Modifier.semantics { selected = id == selectedId },
-                        trailingIcon = {
-                            if (id == selectedId) OutlinedRoundedSymbol(icon = "check", contentDescription = "已選取")
-                        },
+                        isSelected = id == selectedId,
                         onClick = hapticClick { onSelect(id); expanded = false },
                     )
                 }
@@ -990,14 +987,14 @@ internal fun AnnouncementCard(
                 style = if (searchQuery.isEmpty()) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
-        DropdownMenu(expanded = showKeyboardActions, onDismissRequest = { showKeyboardActions = false }) {
+        PocketSelectionMenu(expanded = showKeyboardActions, onDismissRequest = { showKeyboardActions = false }) {
             onBookmarkClick?.let { toggle ->
-                DropdownMenuItem(text = { Text(bookmarkLabel) }, onClick = {
+                PocketSelectionItem(text = { Text(bookmarkLabel) }, onClick = {
                     showKeyboardActions = false
                     toggle()
                 })
             }
-            DropdownMenuItem(text = { Text(browserLabel) }, onClick = {
+            PocketSelectionItem(text = { Text(browserLabel) }, onClick = {
                 showKeyboardActions = false
                 onOpenInBrowser()
             })
