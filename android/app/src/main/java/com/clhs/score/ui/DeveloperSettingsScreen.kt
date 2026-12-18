@@ -1,7 +1,5 @@
 package com.clhs.score.ui
 
-import com.clhs.score.ui.navigation.navigationContentPadding
-
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -16,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -160,11 +157,9 @@ fun DeveloperSettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState()).padding(horizontal = LocalReadingGutter.current)
-                .navigationContentPadding()
-                .padding(start = 16.dp, top = pagePadding.calculateTopPadding() + 8.dp, end = 16.dp)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(pocketPagePadding(pagePadding)),
+            verticalArrangement = Arrangement.spacedBy(PocketSpacing.section),
         ) {
             SettingsGroup {
                 SettingsRow(

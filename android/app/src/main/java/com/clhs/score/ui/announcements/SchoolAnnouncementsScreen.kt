@@ -1,5 +1,8 @@
 package com.clhs.score.ui.announcements
 
+import com.clhs.score.ui.PocketPicker
+import com.clhs.score.ui.PocketSheetHeader
+import com.clhs.score.ui.PocketMessageCard
 import com.clhs.score.ui.rememberPocketOverflowMenuState
 import com.clhs.score.ui.PocketOverflowDropdownMenu
 import com.clhs.score.ui.pocketOverflowMenuAnchor
@@ -73,16 +76,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import com.clhs.score.ui.PocketSelectionMenu
+import com.clhs.score.ui.PocketSelectionItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
@@ -93,7 +93,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -103,7 +102,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -268,13 +266,16 @@ fun SchoolAnnouncementsScreen(
     if (showFilters) {
         var unitId by rememberSaveable { mutableStateOf(uiState.unitId) }
         var categoryId by rememberSaveable { mutableStateOf(uiState.categoryId) }
-        ModalBottomSheet(onDismissRequest = { showFilters = false }) {
+        ModalBottomSheet(
+            onDismissRequest = { showFilters = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = LocalReadingGutter.current)
-                    .padding(24.dp),
+                    .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Text("篩選公告", style = MaterialTheme.typography.titleLarge)
+                PocketSheetHeader("篩選公告")
                 if (uiState.isLoadingFilters) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(24.dp).semantics { contentDescription = "正在載入篩選選項" },
@@ -295,9 +296,9 @@ fun SchoolAnnouncementsScreen(
                     onSelect = { categoryId = it },
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { unitId = ALL_UNITS_ID; categoryId = ALL_UNITS_ID }) { Text("重設") }
+                    TextButton(onClick = hapticClick { unitId = ALL_UNITS_ID; categoryId = ALL_UNITS_ID }) { Text("重設") }
                     Button(
-                        onClick = { onSetFilters(unitId, categoryId); showFilters = false },
+                        onClick = hapticClick { onSetFilters(unitId, categoryId); showFilters = false },
                         shapes = ButtonDefaults.shapes(),
                     ) { Text("套用") }
                 }
@@ -308,6 +309,7 @@ fun SchoolAnnouncementsScreen(
     if (showBookmarks) {
         ModalBottomSheet(
             onDismissRequest = { showBookmarks = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             sheetState = rememberBottomSheetState(
                 initialValue = SheetValue.Hidden,
                 enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -460,22 +462,19 @@ private fun AnnouncementFilterSelector(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, style = MaterialTheme.typography.titleSmall)
         Box {
-            OutlinedButton(
-                onClick = { expanded = true }, modifier = Modifier.fillMaxWidth(),
-                shapes = ButtonDefaults.shapes(),
-            ) {
-                Text(options.find { it.first == selectedId }?.second ?: selectedId, modifier = Modifier.weight(1f))
-                OutlinedRoundedSymbol(icon = "keyboard_arrow_down", contentDescription = null)
-            }
-            DropdownMenu(offset = androidx.compose.ui.unit.DpOffset(0.dp, 10.dp), expanded = expanded, onDismissRequest = { expanded = false }) {
+            PocketPicker(
+                label = options.find { it.first == selectedId }?.second ?: selectedId,
+                onClick = { expanded = true },
+                expanded = expanded,
+                modifier = Modifier.fillMaxWidth(),
+                fillLabel = true,
+            )
+            PocketSelectionMenu(offset = androidx.compose.ui.unit.DpOffset(0.dp, 10.dp), expanded = expanded, onDismissRequest = { expanded = false }) {
                 options.forEach { (id, name) ->
-                    DropdownMenuItem(
+                    PocketSelectionItem(
                         text = { Text(name) },
-                        modifier = Modifier.semantics { selected = id == selectedId },
-                        trailingIcon = {
-                            if (id == selectedId) OutlinedRoundedSymbol(icon = "check", contentDescription = "已選取")
-                        },
-                        onClick = { onSelect(id); expanded = false },
+                        isSelected = id == selectedId,
+                        onClick = hapticClick { onSelect(id); expanded = false },
                     )
                 }
             }
@@ -584,7 +583,7 @@ private fun AnnouncementList(
                 item(key = "announcement-search-status", contentType = "search-chip") {
                     InputChip(
                         selected = false,
-                        onClick = onClearSearch,
+                        onClick = hapticClick(onClearSearch),
                         label = { Text("搜尋：${uiState.searchQuery}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
                         trailingIcon = { OutlinedRoundedSymbol("close", contentDescription = null) },
                         modifier = Modifier.semantics { contentDescription = "清除搜尋：${uiState.searchQuery}" },
@@ -593,7 +592,7 @@ private fun AnnouncementList(
             }
             if (uiState.hasFilters) {
                 item(key = "announcement-filter-status", contentType = "filter-chip") {
-                    TextButton(onClick = onClearFilters) { Text("已套用公告篩選 · 清除") }
+                    TextButton(onClick = hapticClick(onClearFilters)) { Text("已套用公告篩選 · 清除") }
                 }
             }
             itemsIndexed(
@@ -988,14 +987,14 @@ internal fun AnnouncementCard(
                 style = if (searchQuery.isEmpty()) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
-        DropdownMenu(expanded = showKeyboardActions, onDismissRequest = { showKeyboardActions = false }) {
+        PocketSelectionMenu(expanded = showKeyboardActions, onDismissRequest = { showKeyboardActions = false }) {
             onBookmarkClick?.let { toggle ->
-                DropdownMenuItem(text = { Text(bookmarkLabel) }, onClick = {
+                PocketSelectionItem(text = { Text(bookmarkLabel) }, onClick = {
                     showKeyboardActions = false
                     toggle()
                 })
             }
-            DropdownMenuItem(text = { Text(browserLabel) }, onClick = {
+            PocketSelectionItem(text = { Text(browserLabel) }, onClick = {
                 showKeyboardActions = false
                 onOpenInBrowser()
             })
@@ -1090,7 +1089,7 @@ private fun AnnouncementBookmarksSheet(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("已收藏公告", style = MaterialTheme.typography.titleLarge)
+        PocketSheetHeader("已收藏公告")
         when {
             uiState.isLoading -> Box(
                 modifier = Modifier.fillMaxWidth().height(240.dp),
@@ -1684,36 +1683,19 @@ private fun AnnouncementMessageCard(
     modifier: Modifier = Modifier,
     officialLabel: String = "學校網站",
 ) {
-    Card(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.largeIncreased,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onAction,
-                    modifier = Modifier.fillMaxWidth(),
-                    shapes = ButtonDefaults.shapes(),
-                ) { Text(actionLabel) }
-                onOpenOfficialWebsite?.let { openOfficialWebsite ->
-                    FilledTonalButton(
-                        onClick = openOfficialWebsite,
-                        modifier = Modifier.fillMaxWidth(),
-                        shapes = ButtonDefaults.shapes(),
-                    ) {
-                        Text(officialLabel)
-                    }
-                }
+    PocketMessageCard(title, message, modifier) {
+        Button(
+            onClick = onAction,
+            modifier = Modifier.fillMaxWidth(),
+            shapes = ButtonDefaults.shapes(),
+        ) { Text(actionLabel) }
+        onOpenOfficialWebsite?.let { openOfficialWebsite ->
+            FilledTonalButton(
+                onClick = openOfficialWebsite,
+                modifier = Modifier.fillMaxWidth(),
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(officialLabel)
             }
         }
     }
@@ -1832,3 +1814,18 @@ private fun formatFileSize(bytes: Long): String = when {
 private val announcementCacheTimeFormatter =
     DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm", Locale.TAIWAN)
         .withZone(ZoneId.of("Asia/Taipei"))
+
+@androidx.compose.ui.tooling.preview.Preview(name = "公告篩選選項", widthDp = 390)
+@androidx.compose.ui.tooling.preview.Preview(name = "公告篩選選項 · 大字", widthDp = 320, fontScale = 1.5f, uiMode = 32)
+@Composable
+private fun AnnouncementSelectorsPreview() {
+    com.clhs.score.ui.theme.ScoreTheme {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                PocketSheetHeader("篩選公告")
+                AnnouncementFilterSelector("單位", "1", listOf("1" to "教務處"), {})
+                AnnouncementFilterSelector("類別", "2", listOf("2" to "學生校內外活動與競賽資訊"), {})
+            }
+        }
+    }
+}

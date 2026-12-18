@@ -1,5 +1,7 @@
 package com.clhs.score.ui.schedule
 
+import com.clhs.score.ui.PocketPicker
+import com.clhs.score.ui.PocketSectionTitle
 import com.clhs.score.ui.rememberPocketOverflowMenuState
 import com.clhs.score.ui.PocketOverflowDropdownMenu
 import com.clhs.score.ui.pocketOverflowMenuAnchor
@@ -59,8 +61,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import com.clhs.score.ui.PocketSelectionMenu
+import com.clhs.score.ui.PocketSelectionItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -100,13 +102,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.ui.text.font.FontWeight
@@ -191,7 +193,9 @@ fun ScheduleScreen(
                             ) { index ->
                                 val option = uiState.weekOptions[index]
                                 androidx.compose.material3.TextButton(
-                                    onClick = { onWeekSelected(option) }, modifier = Modifier.fillMaxWidth(),
+                                    onClick = hapticClick { onWeekSelected(option) },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    shapes = ButtonDefaults.shapes(),
                                 ) {
                                     Text("${option.text}  ${option.startDate}–${option.endDate}")
                                 }
@@ -444,11 +448,7 @@ fun ScheduleScreen(
                                     )
                                 }
                             }
-                            Text(
-                                text = "選擇課表範圍",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                            )
+                            PocketSectionTitle("選擇課表範圍")
                             Text(
                                 text = "選擇學期、班級與顯示類型以載入排課資料",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -474,15 +474,16 @@ fun ScheduleScreen(
                                     colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
                                     singleLine = true,
                                 )
-                                DropdownMenu(
+                                PocketSelectionMenu(
                                     offset = DpOffset(0.dp, 6.dp),
                                     expanded = yearExpanded,
                                     onDismissRequest = { yearExpanded = false },
                                     modifier = Modifier.exposedDropdownSize(),
                                 ) {
                                     uiState.availableYears.forEach { option ->
-                                        DropdownMenuItem(
+                                        PocketSelectionItem(
                                             text = { Text(option.text) },
+                                            isSelected = option.value == uiState.selectedYearValue,
                                             onClick = {
                                                 onYearSelected(option.value)
                                                 yearExpanded = false
@@ -509,18 +510,19 @@ fun ScheduleScreen(
                                     colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
                                     singleLine = true,
                                 )
-                                DropdownMenu(
+                                PocketSelectionMenu(
                                     offset = DpOffset(0.dp, 6.dp),
                                     expanded = classExpanded,
                                     onDismissRequest = { classExpanded = false },
                                     modifier = Modifier.exposedDropdownSize(),
                                 ) {
                                     if (uiState.availableClasses.isEmpty()) {
-                                        DropdownMenuItem(text = { Text("無可用班級") }, onClick = { classExpanded = false })
+                                        PocketSelectionItem(text = { Text("無可用班級") }, onClick = { classExpanded = false })
                                     }
                                     uiState.availableClasses.forEach { option ->
-                                        DropdownMenuItem(
+                                        PocketSelectionItem(
                                             text = { Text(option.text) },
+                                            isSelected = option.value == uiState.selectedClassValue,
                                             onClick = {
                                                 onClassSelected(option.value)
                                                 classExpanded = false
@@ -737,46 +739,23 @@ private fun ScheduleScopePicker(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        androidx.compose.material3.TextButton(
-            onClick = { expanded = true },
+        PocketPicker(
+            label = if (scope == ScheduleScope.CURRENT_WEEK) "週課表" else "學期課表",
+            supportingText = "$classNo 班",
+            arrowDescription = "選擇課表類型",
+            expanded = expanded,
             enabled = enabled,
-            colors = ButtonDefaults.textButtonColors(containerColor = Color.Transparent),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-        ) {
-            Column(horizontalAlignment = Alignment.Start) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = if (scope == ScheduleScope.CURRENT_WEEK) "週課表" else "學期課表",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    OutlinedRoundedSymbol(
-                        icon = "keyboard_arrow_down",
-                        size = 20.dp,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        contentDescription = "選擇課表類型",
-                    )
-                }
-                Text(
-                    text = "$classNo 班",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        DropdownMenu(
+            onClick = { expanded = true },
+        )
+        PocketSelectionMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            offset = DpOffset(x = 0.dp, y = 6.dp),
+            offset = DpOffset(x = 0.dp, y = 10.dp),
         ) {
             ScheduleScope.entries.forEach { option ->
                 val isSelected = scope == option
-                DropdownMenuItem(
+                PocketSelectionItem(
+                    isSelected = isSelected,
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
@@ -788,11 +767,6 @@ private fun ScheduleScopePicker(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                        }
-                    },
-                    trailingIcon = {
-                        if (isSelected) {
-                            OutlinedRoundedSymbol("check", tint = MaterialTheme.colorScheme.primary, contentDescription = null)
                         }
                     },
                     onClick = hapticClick { expanded = false; onSelected(option) },
