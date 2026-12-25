@@ -417,6 +417,9 @@ internal class SubjectTrendStateOwner(
                     applyPendingSubject(reports)
                 }
             }.onFailure { error ->
+                if (error is CancellationException && currentRequestId == requestId) {
+                    _state.update { it.copy(isLoading = false) }
+                }
                 error.throwIfCancellation()
                 if (currentRequestId != requestId) return@onFailure
                 logResult(AnalyticsValues.RESULT_FAILURE, selectedYears.size)

@@ -829,8 +829,10 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             isBiometricPromptShowing = false
             if (replaceInvalidatedKey) {
                 fallBackToNormalSession(currentSession, settingsVm)
+                Toast.makeText(this, "無法啟動生物識別，已暫時關閉生物識別解鎖", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(this, "無法啟動生物識別，請稍後再試", Toast.LENGTH_SHORT).show()
             }
-            Toast.makeText(this, "無法啟動生物識別，請稍後再試", Toast.LENGTH_SHORT).show()
         }
     }
 

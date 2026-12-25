@@ -11,6 +11,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -197,6 +198,35 @@ class SubjectTrendStateOwnerTest {
             setOf("數學", "數學A"),
         )
         assertEquals(82.0, series.getValue("數學").single().value, 0.001)
+    }
+
+    @Test
+    fun sessionGenerationCancellationClearsLoadingStateSoSubsequentLoadsProceed() = runTest {
+        val cancelledOnce = java.util.concurrent.atomic.AtomicBoolean(false)
+        val repository = object : GradeRepository by com.clhs.score.data.FakeGradeRepository() {
+            override suspend fun fetchGrades(
+                session: AuthenticatedSession,
+                yearValue: String,
+                examValue: String,
+                forceRefresh: Boolean,
+            ): GradeReport {
+                if (cancelledOnce.compareAndSet(false, true)) {
+                    throw kotlinx.coroutines.CancellationException("Session changed")
+                }
+                return FakeData.reportFor(yearValue, examValue)
+            }
+        }
+        val owner = SubjectTrendStateOwner(repository, NoOpAnalyticsLogger, this)
+        owner.initialize(FakeData.structure, SESSION)
+        runCurrent()
+
+        assertFalse(owner.state.value.isLoading)
+
+        owner.openForSubject("數學", FakeData.structure, SESSION)
+        runCurrent()
+
+        assertFalse(owner.state.value.isLoading)
+        assertTrue(owner.state.value.reports.isNotEmpty())
     }
 
     private class RecordingGradeRepository(

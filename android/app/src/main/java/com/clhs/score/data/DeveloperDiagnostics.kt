@@ -171,16 +171,19 @@ class DeveloperDiagnostics(context: Context) {
     }
 
     private suspend fun clearWebViewData() {
-        val cookieManager = CookieManager.getInstance()
-        withTimeoutOrNull(2_000L) {
-            suspendCancellableCoroutine { continuation ->
-                cookieManager.removeAllCookies {
-                    if (continuation.isActive) continuation.resume(Unit)
+        val cookieManager = withContext(Dispatchers.Main.immediate) {
+            CookieManager.getInstance().also { manager ->
+                withTimeoutOrNull(2_000L) {
+                    suspendCancellableCoroutine { continuation ->
+                        manager.removeAllCookies {
+                            if (continuation.isActive) continuation.resume(Unit)
+                        }
+                    }
                 }
+                WebStorage.getInstance().deleteAllData()
             }
         }
         cookieManager.flush()
-        WebStorage.getInstance().deleteAllData()
     }
 
     private fun File.deleteContents() {

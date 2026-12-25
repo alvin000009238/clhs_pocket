@@ -94,6 +94,7 @@ class WidgetUpdateReceiver : BroadcastReceiver() {
                         ?: return
                     context.getSystemService(AlarmManager::class.java)
                         .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, pending)
+                    lastScheduledBoundaryEpochMillis = 0L
                     AlarmDebugLog.event(context, "widget", "schedule", "reason" to reason,
                         "targetEpoch" to target, "result" to "recovery")
                 }
