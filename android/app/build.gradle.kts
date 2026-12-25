@@ -181,6 +181,8 @@ android {
 
     lint {
         disable += "ChromeOsAbiSupport"
+        // checkTestSources is false by default; skip analyzing unit/androidTest source sets altogether.
+        ignoreTestSources = true
     }
 }
 
