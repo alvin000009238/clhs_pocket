@@ -91,9 +91,10 @@ Run commands from `android/` in PowerShell (`./gradlew` on Unix).
 .\gradlew.bat :app:testDemoDebugUnitTest -PenableMicrobenchmarks=true --tests 'com.clhs.score.microbench.HotPathMicrobenchmarkTest'
 ```
 
+- Run `python android/scripts/verify_android.py check --tests '<Filter>'` for fast mid-task iteration (pinned to one verified JDK 25, preserving shared `~/.gradle` cache, skipping Lint/Production APK until final delivery) and `python android/scripts/verify_android.py gate` for final delivery with an automatic JUnit/Lint/compiler-warning/APK summary in one command.
 - Run `android/scripts/{bench_build,inspect_apk_size,summarize_compose_metrics}.py` (with `-PenableComposeCompilerMetrics=true`) for reproducible build, APK/DEX size, and Compose stability tracking; re-run `python android/scripts/subset_huninn.py --download` or pass the complete font with `--source-font` if new UI copy introduces rare Traditional Chinese characters outside Big5 Level 1.
 
-- On a shared host, designate one agent to run the final gate per revision. Avoid overlapping builds and preview renders. For Kotlin daemon heap pressure see the [single-worker option](docs/development/building.md#shared-host). Coordinate emulator use without interrupting other sessions.
+- On a shared host, designate one agent to run the final gate per revision. Never run Gradle builds and `android preview render` concurrently (they share the project lock and Kotlin daemon, causing multi-minute lock contention and incompatible daemons). For Kotlin daemon heap pressure see the [single-worker option](docs/development/building.md#shared-host). Coordinate emulator use without interrupting other sessions.
 - Run relevant owner tests while iterating; before delivery inspect Kotlin/compiler and Lint reports together, fix warnings in changed code, then rerun affected checks.
 - For subject trends include `SubjectTrendStateOwnerTest` and `ScoreViewModelTest`.
 - Documentation-only changes: check referenced paths, Markdown links and `git diff --check`; no Android build is needed.
