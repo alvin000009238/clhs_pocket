@@ -1,6 +1,5 @@
 package com.clhs.score.data
 
-import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -20,34 +19,6 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.concurrent.ConcurrentHashMap
-
-const val SCHOOL_CALENDAR_ICS_URL =
-    "https://calendar.google.com/calendar/ical/document%40clhs.tyc.edu.tw/public/basic.ics"
-const val SCHOOL_CALENDAR_WEB_URL =
-    "https://calendar.google.com/calendar/u/0/r?cid=document@clhs.tyc.edu.tw"
-const val SCHOOL_CALENDAR_SEARCH_MAX_LENGTH = 100
-
-@Immutable
-data class SchoolCalendarEvent(
-    val id: String,
-    val title: String,
-    val start: LocalDateTime,
-    val endExclusive: LocalDateTime,
-    val isAllDay: Boolean,
-    val location: String? = null,
-)
-
-@Immutable
-data class SchoolCalendarFeed(
-    val events: List<SchoolCalendarEvent>,
-    val skippedRecurringEvents: Int = 0,
-)
-
-@Immutable
-data class SchoolCalendarSnapshot(
-    val feed: SchoolCalendarFeed,
-    val fetchedAt: Instant,
-)
 
 class NetworkSchoolCalendarRepository(
     cacheDirectory: File,
