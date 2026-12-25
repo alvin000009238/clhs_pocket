@@ -309,31 +309,6 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     return@ScoreTheme
                 }
 
-                // Avoid briefly showing app content before the biometric lock decision is applied.
-                LaunchedEffect(isReady) {
-                    if (!isInitialLockResolved.value) {
-                        val pendingCleanup = try {
-                            sessionStore.hasPendingCleanup()
-                        } catch (_: SessionStorageException) {
-                            com.clhs.score.data.DeveloperDiagnostics.recordEvent(
-                                applicationContext, "PrivacyCleanup", "SESSION_VALIDITY_READ_FAILED",
-                            )
-                            true
-                        }
-                        if (shouldLockOnInitialReady &&
-                            !pendingCleanup &&
-                            hasBiometricSession.value
-                        ) {
-                            isAppLocked.value = true
-                        }
-                        shouldLockOnInitialReady = false
-                        isInitialLockResolved.value = true
-                    }
-                }
-                if (!isInitialLockResolved.value) {
-                    return@ScoreTheme
-                }
-
                 val shouldSecureWindow = appSettings.biometricEnabled ||
                     isAppLocked.value ||
                     hasBiometricSession.value
@@ -514,7 +489,6 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                         onDismissUpdateResult = settingsVm::dismissUpdateResult,
                         onVersionTap = settingsVm::onVersionTap,
                         onDismissDeveloperToast = settingsVm::dismissDeveloperToast,
-                        onDismissRestartDialog = settingsVm::dismissRestartDialog,
                         onExportGrades = { selections -> scoreVm.exportGrades(selections, applicationContext) },
                         onDismissExportResult = scoreVm::dismissExportResult,
                         analyticsLogger = analyticsLogger,
@@ -815,8 +789,19 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                             if (replaceInvalidatedKey) {
                                 fallBackToNormalSession(currentSession, settingsVm)
                             } else {
-                                hasBiometricSession.value = false
                                 runCatching { sessionStore.clearBiometricSession() }
+                                    .onSuccess { hasBiometricSession.value = false }
+                                    .onFailure { clearError ->
+                                        clearError.throwIfCancellation()
+                                        com.clhs.score.data.DeveloperDiagnostics.recordEvent(
+                                            applicationContext,
+                                            "PrivacyCleanup",
+                                            "BIOMETRIC_ENROLL_ROLLBACK_FAILED",
+                                        )
+                                        hasBiometricSession.value = runCatching {
+                                            sessionStore.hasBiometricSession()
+                                        }.getOrDefault(true)
+                                    }
                             }
                             Toast.makeText(
                                 this@MainActivity,
@@ -842,6 +827,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             biometricPrompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(cipher))
         }.onFailure { error ->
             isBiometricPromptShowing = false
+            if (replaceInvalidatedKey) {
+                fallBackToNormalSession(currentSession, settingsVm)
+            }
             Toast.makeText(this, "無法啟動生物識別，請稍後再試", Toast.LENGTH_SHORT).show()
         }
     }

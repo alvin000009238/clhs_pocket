@@ -121,25 +121,11 @@ internal fun OverviewListSkeleton(rowCount: Int, label: String) {
 
 @Composable
 private fun ShimmerBlock(progress: State<Float>, modifier: Modifier) {
-    val base = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-    val highlight = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)
-    val colors = remember(highlight) {
-        listOf(highlight.copy(alpha = 0f), highlight, highlight.copy(alpha = 0f))
-    }
-    Spacer(
-        modifier.clip(MaterialTheme.shapes.small).background(base).drawWithCache {
-            val band = size.width * 0.55f
-            val brush = Brush.linearGradient(
-                colors = colors,
-                start = Offset.Zero,
-                end = Offset(band, size.height),
-            )
-            onDrawBehind {
-                val start = (size.width + band) * progress.value - band
-                translate(left = start, top = 0f) {
-                    drawRect(brush = brush, size = Size(band, size.height))
-                }
-            }
-        },
+    com.clhs.score.ui.LoadingShimmerBlock(
+        progress = progress,
+        modifier = modifier,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+        highlightColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f),
+        shape = MaterialTheme.shapes.small,
     )
 }

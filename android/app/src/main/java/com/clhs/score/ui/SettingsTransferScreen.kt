@@ -64,7 +64,7 @@ private fun SettingsTransferContent(
     }
     val enabled = !state.loading && !state.busy
     BackHandler(state.busy) {}
-    SubpageLayout(title = "備份與還原", onBack = { if (!state.busy) onBack() }, snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+    FloatingSubpageLayout(onBack = { if (!state.busy) onBack() }, snackbarHost = { SnackbarHost(snackbar) }) { padding ->
         Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
             .padding(readingContentPadding(navigationContentPadding(PaddingValues(start = 20.dp, end = 20.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 12.dp)))),
             verticalArrangement = Arrangement.spacedBy(20.dp)) {

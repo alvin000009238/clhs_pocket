@@ -181,10 +181,9 @@ internal fun ScoreSimulatorScreen(
 ) {
     val report = state.report
     if (report == null) {
-        SubpageLayout(
+        FloatingSubpageLayout(
             onBack = onBack,
             snackbarHost = { SwipeDismissibleSnackbarHost(snackbarHostState) },
-            containerColor = MaterialTheme.colorScheme.surface,
         ) { padding ->
             Column(modifier = Modifier.padding(padding).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 EmptyAnalysisState("尚未載入成績資料。")
@@ -660,7 +659,7 @@ private fun ScoreDirectInputDialog(
                 )
                 OutlinedTextField(
                     value = text,
-                    onValueChange = { if (it.length <= 8) text = it },
+                    onValueChange = { if (it.length <= 8 || it.length < text.length) text = it },
                     label = { Text("分數") },
                     isError = text.isNotBlank() && parsed == null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -953,7 +952,7 @@ private fun SubjectScoreSlider(
 
         val showPassShortcut = hasScore && value < 59.95
         val showAvgShortcut = hasScore && subject.hasValidClassAverage() && value < subject.classAverageValue - 0.5
-        val showResetShortcut = hasScore && (diff == null || abs(diff) >= 0.05)
+        val showResetShortcut = hasScore && (diff == null || abs(diff) >= 0.000000005)
         if (showPassShortcut || showAvgShortcut || showResetShortcut) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

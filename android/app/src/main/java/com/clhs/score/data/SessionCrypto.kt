@@ -77,8 +77,6 @@ internal class AesGcmSessionCipher(
                 iv = cipher.iv,
                 ciphertext = cipher.doFinal(plaintext),
             )
-        } catch (error: SessionStorageException) {
-            throw error
         } catch (error: GeneralSecurityException) {
             throw SessionKeyUnavailableException(error)
         }
@@ -100,8 +98,6 @@ internal class AesGcmSessionCipher(
             cipher.doFinal(payload.ciphertext)
         } catch (error: AEADBadTagException) {
             throw SessionCorruptedException("Session authentication failed", error)
-        } catch (error: SessionStorageException) {
-            throw error
         } catch (error: GeneralSecurityException) {
             throw SessionKeyUnavailableException(error)
         }
@@ -150,8 +146,6 @@ internal class AndroidKeystoreSessionKeyProvider(
                 )
                 generateKey()
             }
-        } catch (error: SessionStorageException) {
-            throw error
         } catch (error: GeneralSecurityException) {
             throw SessionKeyUnavailableException(error)
         }
@@ -162,8 +156,6 @@ internal class AndroidKeystoreSessionKeyProvider(
         return try {
             keyStore().getKey(alias(version), null) as? SecretKey
                 ?: throw SessionKeyUnavailableException()
-        } catch (error: SessionStorageException) {
-            throw error
         } catch (error: GeneralSecurityException) {
             throw SessionKeyUnavailableException(error)
         }

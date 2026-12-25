@@ -72,7 +72,9 @@ class YouBikeRepository internal constructor(
     private val now: () -> Instant = Instant::now,
 ) {
     private val cacheLock = Any()
+    @Volatile
     private var latest = YouBikeState()
+    @Volatile
     private var stationStates: Map<String, YouBikeState> = emptyMap()
     private data class StationIndex(val stations: List<YouBikeStation>, val fetchedAt: Instant, val etag: String?)
 
@@ -689,8 +691,8 @@ private class JsonStreamCursor private constructor(
         pos++
     }
 
-    fun readStringInto(sb: StringBuilder) {
-        sb.setLength(0)
+    fun readStringInto(sb: StringBuilder?) {
+        sb?.setLength(0)
         skipWhitespace()
         require(next() == '"'.code) { "Expected JSON string" }
         while (true) {
@@ -702,54 +704,28 @@ private class JsonStreamCursor private constructor(
             while (i < lim) {
                 val ch = buf[i]
                 if (ch == '"') {
-                    if (i > pos) sb.appendRange(buf, pos, i)
+                    if (sb != null && i > pos) sb.appendRange(buf, pos, i)
                     pos = i + 1
                     return
                 }
                 if (ch == '\\') {
-                    if (i > pos) sb.appendRange(buf, pos, i)
+                    if (sb != null && i > pos) sb.appendRange(buf, pos, i)
                     pos = i + 1
-                    sb.append(readEscapeChar())
+                    val escaped = readEscapeChar()
+                    sb?.append(escaped)
                     break
                 }
                 require(ch >= ' ') { "Unescaped control character in JSON string" }
                 i++
             }
             if (i == lim) {
-                if (lim > pos) sb.appendRange(buf, pos, lim)
+                if (sb != null && lim > pos) sb.appendRange(buf, pos, lim)
                 pos = lim
             }
         }
     }
 
-    private fun skipString() {
-        skipWhitespace()
-        require(next() == '"'.code) { "Expected JSON string" }
-        while (true) {
-            if (pos >= limit && !refill()) {
-                throw IllegalArgumentException("Unterminated JSON string")
-            }
-            var i = pos
-            val lim = limit
-            while (i < lim) {
-                val ch = buf[i]
-                if (ch == '"') {
-                    pos = i + 1
-                    return
-                }
-                if (ch == '\\') {
-                    pos = i + 1
-                    readEscapeChar()
-                    break
-                }
-                require(ch >= ' ') { "Unescaped control character in JSON string" }
-                i++
-            }
-            if (i == lim) {
-                pos = lim
-            }
-        }
-    }
+    private fun skipString() = readStringInto(null)
 
     private fun readEscapeChar(): Char {
         return when (val esc = next()) {

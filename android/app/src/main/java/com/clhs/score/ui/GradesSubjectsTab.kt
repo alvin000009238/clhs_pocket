@@ -57,16 +57,6 @@ internal enum class GradeSubjectFilter(val label: String) {
 internal fun gradeSubjectsForDisplay(
     analyses: List<SubjectAnalysis>,
     sort: GradeSubjectSort,
-    onlyFlunked: Boolean,
-): List<SubjectAnalysis> = gradeSubjectsForDisplay(
-    analyses = analyses,
-    sort = sort,
-    filter = if (onlyFlunked) GradeSubjectFilter.Flunked else GradeSubjectFilter.All,
-)
-
-internal fun gradeSubjectsForDisplay(
-    analyses: List<SubjectAnalysis>,
-    sort: GradeSubjectSort,
     filter: GradeSubjectFilter,
 ): List<SubjectAnalysis> {
     val filtered = when (filter) {

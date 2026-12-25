@@ -199,20 +199,10 @@ class SubjectTrendStateOwnerTest {
         assertEquals(82.0, series.getValue("數學").single().value, 0.001)
     }
 
-    private class RecordingGradeRepository(private val failedExams: Set<String> = emptySet()) : GradeRepository {
+    private class RecordingGradeRepository(
+        private val failedExams: Set<String> = emptySet(),
+    ) : GradeRepository by com.clhs.score.data.FakeGradeRepository() {
         val fetchCalls = mutableListOf<Pair<String, String>>()
-
-        override suspend fun restoreSession(): AuthenticatedSession = SESSION
-
-        override fun activateSession(session: AuthenticatedSession) = Unit
-
-        override suspend fun fetchStudentInfo(session: AuthenticatedSession): StudentInfo =
-            FakeData.reportFor("114_1", "114_1_E4").studentInfo
-
-        override suspend fun loadStructure(
-            session: AuthenticatedSession,
-            forceRefresh: Boolean,
-        ): List<YearTermOption> = FakeData.structure
 
         override suspend fun fetchGrades(
             session: AuthenticatedSession,
@@ -224,13 +214,6 @@ class SubjectTrendStateOwnerTest {
             if (examValue in failedExams) throw java.io.IOException("Exam data unavailable")
             return FakeData.reportFor(yearValue, examValue)
         }
-
-        override suspend fun logout(currentSession: AuthenticatedSession?) = Unit
-
-        override suspend fun loginWithCookies(
-            studentNo: String,
-            cookies: Map<String, String>,
-        ): AuthenticatedSession = SESSION
     }
 
     private companion object {

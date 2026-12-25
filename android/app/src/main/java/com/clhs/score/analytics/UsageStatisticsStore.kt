@@ -84,15 +84,6 @@ internal fun usageMetricForEvent(
     AnalyticsEvents.SCHEDULE_OPEN -> UsageMetric.SCHEDULE_OPEN
     // SCORE_SIMULATOR_OPEN is counted by SCORE_SIMULATOR_USED, which also carries its subject bucket.
     AnalyticsEvents.SCREEN_VIEW -> usageMetricForScreenName(parameters[AnalyticsParams.SCREEN_NAME] as? String)
-    AnalyticsEvents.FEATURE_OPEN -> if (
-        parameters[AnalyticsParams.FEATURE] == AnalyticsValues.FEATURE_SUBJECT_TREND
-    ) UsageMetric.SUBJECT_TREND_OPEN else when (parameters[AnalyticsParams.FEATURE]) {
-        AnalyticsValues.FEATURE_OVERVIEW -> UsageMetric.OVERVIEW_OPEN
-        AnalyticsValues.FEATURE_SCHEDULE -> UsageMetric.SCHEDULE_OPEN
-        AnalyticsValues.FEATURE_GRADES -> UsageMetric.GRADES_OPEN
-        AnalyticsValues.FEATURE_CAMPUS -> UsageMetric.CAMPUS_OPEN
-        else -> null
-    }
     AnalyticsEvents.SCORE_SIMULATOR_USED -> UsageMetric.SCORE_SIMULATOR_OPEN
     AnalyticsEvents.EXPORT_GRADES -> UsageMetric.GRADE_EXPORT.onSuccess(parameters)
     AnalyticsEvents.GRADE_REMINDER_START -> UsageMetric.GRADE_REMINDER_START.onSuccess(parameters)

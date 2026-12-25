@@ -76,15 +76,22 @@ class WidgetUpdateReceiver : BroadcastReceiver() {
         private const val RECOVERY_DELAY_MILLIS = 5 * 60 * 1_000L
         private const val EXTRA_RECOVERY = "widget_recovery"
         private val alarmLock = Any()
+        private var lastScheduledBoundaryEpochMillis = 0L
 
         internal fun scheduleRecoveryUpdate(context: Context, reason: String) {
             runCatching {
                 synchronized(alarmLock) {
                     if (activeWidgetIds(context).isEmpty()) return
+                    val nowMillis = System.currentTimeMillis()
+                    val target = nowMillis + RECOVERY_DELAY_MILLIS
+                    if (lastScheduledBoundaryEpochMillis in (nowMillis + 1)..<target) {
+                        AlarmDebugLog.event(context, "widget", "schedule", "reason" to reason,
+                            "targetEpoch" to lastScheduledBoundaryEpochMillis, "result" to "kept_earlier_boundary")
+                        return
+                    }
                     val pending = pendingIntent(context, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                         fromRecovery = true)
                         ?: return
-                    val target = System.currentTimeMillis() + RECOVERY_DELAY_MILLIS
                     context.getSystemService(AlarmManager::class.java)
                         .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, pending)
                     AlarmDebugLog.event(context, "widget", "schedule", "reason" to reason,
@@ -137,6 +144,7 @@ class WidgetUpdateReceiver : BroadcastReceiver() {
                         precision = CourseAlarmPrecision.INEXACT
                         alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, pending)
                     }
+                    lastScheduledBoundaryEpochMillis = target
                     logSchedule(context, reason, target, boundary, activeCount, reports.isNotEmpty(),
                         effectiveState, precision, "success")
                 } catch (error: Exception) {
@@ -180,6 +188,7 @@ class WidgetUpdateReceiver : BroadcastReceiver() {
         }
 
         private fun cancelUpdateLocked(context: Context, reason: String) {
+            lastScheduledBoundaryEpochMillis = 0L
             val pending = pendingIntent(context, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
             var result = "not_registered"
             if (pending != null) {

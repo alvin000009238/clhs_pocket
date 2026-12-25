@@ -70,13 +70,11 @@ import kotlinx.coroutines.launch
 @Composable
 fun DeveloperSettingsScreen(
     settings: AppSettings,
-    showRestartDialog: Boolean,
     isLoggedIn: Boolean,
     loginErrorMessage: String?,
     gradesErrorMessage: String?,
     onBack: () -> Unit,
     onRestartOnboarding: () -> Unit,
-    onDismissRestartDialog: () -> Unit,
     onOpenSettingsTransfer: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -88,28 +86,6 @@ fun DeveloperSettingsScreen(
     var cleanupResult by remember { mutableStateOf<LocalDataCleanupResult?>(null) }
     var diagnosticReport by remember { mutableStateOf<String?>(null) }
     var selectedCleanupCategories by remember { mutableStateOf(defaultSelectedLocalDataCategories()) }
-
-    if (showRestartDialog) {
-        AlertDialog(
-            onDismissRequest = {},
-            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
-            title = { Text("需要重新啟動") },
-            text = { Text("Demo 模式會在重新啟動 App 後完整套用。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDismissRestartDialog()
-                        val activity = context as? Activity
-                        activity?.finishAffinity()
-                        kotlin.system.exitProcess(0)
-                    },
-                    shapes = ButtonDefaults.shapes(),
-                ) {
-                    Text("關閉 App")
-                }
-            },
-        )
-    }
 
     storageDiagnostics?.let { currentDiagnostics ->
         LocalDataManagementDialog(

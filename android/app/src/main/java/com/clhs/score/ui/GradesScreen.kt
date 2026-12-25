@@ -875,27 +875,32 @@ private fun GradeExamSwitcherBar(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ExamPickerBottomSheet(
+internal fun ExamPickerBottomSheet(
     structure: List<YearTermOption>,
     selectedYearValue: String?,
     selectedExamValue: String?,
-    isLoadingGrades: Boolean,
+    isLoadingGrades: Boolean = false,
     onSelectExam: (yearValue: String, examValue: String) -> Unit,
-    onSelectEmptyYear: (yearValue: String) -> Unit,
+    onSelectEmptyYear: ((yearValue: String) -> Unit)? = null,
     onDismiss: () -> Unit,
+    title: String = "選擇學期與考試",
+    includeEmptyYears: Boolean = true,
+    isExamEnabled: (yearValue: String, examValue: String) -> Boolean = { _, _ -> true },
 ) {
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
-    val orderedTerms = remember(structure) {
-        structure.sortedWith(
-            compareByDescending<YearTermOption> {
-                parseYearTerm(it.value, "0", "0").first.toIntOrNull() ?: 0
-            }.thenByDescending {
-                parseYearTerm(it.value, "0", "0").second.toIntOrNull() ?: 0
-            },
-        )
+    val orderedTerms = remember(structure, includeEmptyYears) {
+        structure
+            .filter { includeEmptyYears || it.exams.isNotEmpty() }
+            .sortedWith(
+                compareByDescending<YearTermOption> {
+                    parseYearTerm(it.value, "0", "0").first.toIntOrNull() ?: 0
+                }.thenByDescending {
+                    parseYearTerm(it.value, "0", "0").second.toIntOrNull() ?: 0
+                },
+            )
     }
 
     ModalBottomSheet(
@@ -911,17 +916,12 @@ private fun ExamPickerBottomSheet(
                 .padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "選擇學期與考試",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            )
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
@@ -944,7 +944,7 @@ private fun ExamPickerBottomSheet(
                     if (yearTerm.exams.isEmpty()) {
                         item(key = "empty_${yearTerm.value}") {
                             SegmentedListItem(
-                                onClick = { onSelectEmptyYear(yearTerm.value) },
+                                onClick = { onSelectEmptyYear?.invoke(yearTerm.value) },
                                 shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
                                 colors = ListItemDefaults.segmentedColors(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -960,6 +960,7 @@ private fun ExamPickerBottomSheet(
                         itemsIndexed(
                             items = reversedExams,
                             key = { _, exam -> "${yearTerm.value}_${exam.value}" },
+                            contentType = { _, _ -> "exam-option" },
                         ) { index, exam ->
                             val isSelected = yearTerm.value == selectedYearValue && exam.value == selectedExamValue
                             SegmentedListItem(
@@ -970,6 +971,7 @@ private fun ExamPickerBottomSheet(
                                         onDismiss()
                                     }
                                 },
+                                enabled = isExamEnabled(yearTerm.value, exam.value),
                                 shapes = ListItemDefaults.segmentedShapes(index = index, count = reversedExams.size),
                                 colors = ListItemDefaults.segmentedColors(
                                     containerColor = if (isSelected) {

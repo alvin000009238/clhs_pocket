@@ -368,10 +368,16 @@ suspend fun syncAllScheduleWidgets(
         } finally {
             // Receiver timeouts cancel the sync; still give the normal boundary alarm a bounded rearm.
             if (hasInstalledWidgets) {
-                withContext(NonCancellable) {
-                    withTimeout(1_000) {
-                        WidgetUpdateReceiver.scheduleNextUpdate(context, activeReports, reason = alarmReason)
+                try {
+                    withContext(NonCancellable) {
+                        withTimeout(1_000) {
+                            WidgetUpdateReceiver.scheduleNextUpdate(context, activeReports, reason = alarmReason)
+                        }
                     }
+                } catch (error: Exception) {
+                    AlarmDebugLog.event(context, "widget", "rearm_error",
+                        "result" to error.javaClass.simpleName,
+                        "activeGlanceIdCount" to glanceIdCount)
                 }
                 AlarmDebugLog.event(context, "widget", "sync_finish",
                     "activeGlanceIdCount" to glanceIdCount, "dataAvailable" to activeReports.isNotEmpty(),

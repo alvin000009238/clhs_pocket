@@ -50,6 +50,7 @@ import com.clhs.score.data.cleanSubjectName
 import com.clhs.score.ui.theme.ScoreTheme
 import com.clhs.score.viewmodel.GradesUiState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -69,7 +70,7 @@ class ScoreUiTest {
         composeRule.onNodeWithText("壢中 Pocket").assertIsDisplayed()
         composeRule.onNodeWithText("開始設定").assertIsDisplayed().performClick()
         composeRule.runOnIdle {
-            assert(clicked)
+            assertTrue(clicked)
         }
     }
 
@@ -90,7 +91,7 @@ class ScoreUiTest {
             .assertIsDisplayed()
             .performClick()
         composeRule.runOnIdle {
-            assert(backClicked)
+            assertTrue(backClicked)
         }
     }
 
@@ -116,7 +117,7 @@ class ScoreUiTest {
             .assertIsDisplayed()
             .performClick()
         composeRule.runOnIdle {
-            assert(clicked)
+            assertTrue(clicked)
         }
     }
 
@@ -138,7 +139,7 @@ class ScoreUiTest {
 
         composeRule.onNodeWithContentDescription("返回").performTouchInput { click() }
         composeRule.runOnIdle {
-            assert(backClicked)
+            assertTrue(backClicked)
         }
     }
 
@@ -323,39 +324,6 @@ class ScoreUiTest {
         }
         settleUi()
         composeRule.onAllNodesWithText("尚無歷次趨勢可比較")[0].performScrollTo().assertIsDisplayed()
-    }
-
-    @Test
-    fun analysisSectionShowsChartsAndStandards() {
-        composeRule.setContent {
-            ScoreTheme {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    val report = MockGradeSystem.generateReport()
-                    AnalysisSection(report = report, analysis = buildGradeAnalysis(report))
-                }
-            }
-        }
-
-        composeRule.onNodeWithText("雷達分析").assertIsDisplayed()
-        composeRule.onNodeWithText("成績比較").assertIsDisplayed()
-        composeRule.onNodeWithText("五標分析").performScrollTo().assertIsDisplayed()
-    }
-
-    private fun clickSubjectCard(name: String) {
-        val card = composeRule.onNode(hasText(name) and hasClickAction())
-        card.performScrollTo()
-        val headerBottom = composeRule.onNodeWithContentDescription("更多選項")
-            .fetchSemanticsNode().boundsInRoot.bottom
-        val tabsTop = composeRule.onNodeWithTag("gradesPageNavigation")
-            .fetchSemanticsNode().boundsInRoot.top
-        val offset = card.fetchSemanticsNode().boundsInRoot.center.y - (headerBottom + tabsTop) / 2
-        // Scroll into the unobstructed body before injecting a real touch on the card.
-        composeRule.onNode(hasScrollAction() and
-            SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
-            hasAnyDescendant(hasText(name) and hasClickAction()))
-            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, offset) }
-        settleUi()
-        card.performClick()
     }
 
     private fun settleUi() {

@@ -103,7 +103,6 @@ import com.clhs.score.ui.navigation.isOnboardingRoute
 import com.clhs.score.ui.navigation.rememberAppNavigationState
 import com.clhs.score.ui.navigation.toEntries
 import com.clhs.score.ui.navigation.topLevelNavigationMetadata
-import com.clhs.score.ui.overview.OverviewScreen
 import com.clhs.score.ui.overview.OverviewDashboard
 import com.clhs.score.ui.overview.OverviewEditorActions
 import com.clhs.score.ui.theme.PocketMotion
@@ -165,7 +164,6 @@ fun AppShell(
     onCheckUpdate: () -> Unit,
     onVersionTap: () -> Unit,
     onDismissDeveloperToast: () -> Unit,
-    onDismissRestartDialog: () -> Unit,
     onExportGrades: (List<ExamSelection>) -> Unit,
     onDismissExportResult: () -> Unit,
     analyticsLogger: AnalyticsLogger,
@@ -1201,13 +1199,11 @@ fun AppShell(
                     val gradesState = rememberGradesState(scoreViewModel, gradesState)
                     DeveloperSettingsScreen(
                         settings = settings,
-                        showRestartDialog = settingsUiState.showRestartDialog,
                         isLoggedIn = authState is AuthState.Authenticated,
                         loginErrorMessage = loginState.errorMessage,
                         gradesErrorMessage = gradesState.errorMessage,
                         onBack = { navigator.goBack() },
                         onRestartOnboarding = ::restartOnboarding,
-                        onDismissRestartDialog = onDismissRestartDialog,
                         onOpenSettingsTransfer = {
                             if (overviewViewModel.editor.value.editing) android.widget.Toast.makeText(context,
                                 "請先完成或取消首頁編輯", android.widget.Toast.LENGTH_SHORT).show()

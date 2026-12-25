@@ -1178,7 +1178,6 @@ private fun CalendarDetailContent(entry: CalendarEntry, actions: @Composable () 
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun CalendarMessageState(
     title: String,
     message: String,
@@ -1187,41 +1186,15 @@ private fun CalendarMessageState(
     onOpenGoogleCalendar: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    Card(
+    com.clhs.score.ui.PublicMessageCard(
+        title = title,
+        message = message,
+        actionLabel = actionLabel,
+        onAction = onAction,
+        secondaryActionLabel = if (onOpenGoogleCalendar != null) "Google 行事曆" else null,
+        onSecondaryAction = onOpenGoogleCalendar,
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.largeIncreased,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onAction,
-                    modifier = Modifier.fillMaxWidth(),
-                    shapes = ButtonDefaults.shapes(),
-                ) {
-                    Text(actionLabel)
-                }
-                onOpenGoogleCalendar?.let { openGoogleCalendar ->
-                    FilledTonalButton(
-                        onClick = openGoogleCalendar,
-                        modifier = Modifier.fillMaxWidth(),
-                        shapes = ButtonDefaults.shapes(),
-                    ) {
-                        Text("Google 行事曆")
-                    }
-                }
-            }
-        }
-    }
+    )
 }
 
 @Composable
@@ -1231,44 +1204,17 @@ private fun CalendarLoadingList() {
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "正在載入行事曆" },
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        LoadingBlock(height = 24.dp, widthFraction = 0.42f, shimmerProgress = shimmerProgress)
-        repeat(4) { LoadingBlock(height = 84.dp, shimmerProgress = shimmerProgress) }
+        com.clhs.score.ui.LoadingShimmerBlock(
+            progress = shimmerProgress,
+            modifier = Modifier.fillMaxWidth(0.42f).height(24.dp),
+        )
+        repeat(4) {
+            com.clhs.score.ui.LoadingShimmerBlock(
+                progress = shimmerProgress,
+                modifier = Modifier.fillMaxWidth().height(84.dp),
+            )
+        }
     }
-}
-
-@Composable
-private fun LoadingBlock(
-    height: Dp,
-    widthFraction: Float = 1f,
-    color: Color = MaterialTheme.colorScheme.surfaceContainer,
-    shimmerProgress: State<Float>,
-) {
-    val shape = MaterialTheme.shapes.large
-    Spacer(
-        modifier = Modifier
-            .fillMaxWidth(widthFraction)
-            .height(height)
-            .clip(shape)
-            .background(color)
-            .drawWithCache {
-                val shimmerWidth = size.width * 0.55f
-                val shimmerBrush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color.White.copy(alpha = 0.20f),
-                        Color.Transparent,
-                    ),
-                    start = Offset.Zero,
-                    end = Offset(shimmerWidth, size.height),
-                )
-                onDrawBehind {
-                    val startX = (size.width + shimmerWidth) * shimmerProgress.value - shimmerWidth
-                    translate(left = startX, top = 0f) {
-                        drawRect(brush = shimmerBrush, size = Size(shimmerWidth, size.height))
-                    }
-                }
-            },
-    )
 }
 
 private fun dateHeading(date: LocalDate, today: LocalDate): String =

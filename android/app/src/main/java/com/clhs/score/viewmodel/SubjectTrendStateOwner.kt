@@ -105,55 +105,40 @@ fun buildTrendSummaries(
 ): List<SubjectTrendSummary> {
     if (reports.isEmpty()) return emptyList()
     if (metric == TrendMetric.OVERALL_SUMMARY) {
-        val avgValues = reports.mapNotNull { it.trendAverage() }
-        val avgSummary = avgValues.takeIf { it.isNotEmpty() }?.let { values ->
-            SubjectTrendSummary(
-                label = "加權平均",
-                latest = values.last(),
-                average = values.sum() / values.size,
-                best = values.max(),
-                worst = values.min(),
-                latestDelta = if (values.size >= 2) values.last() - values[values.lastIndex - 1] else null,
-                stabilitySd = computeSeriesStdDev(values),
-                count = values.size,
-                lowerIsBetter = false,
-            )
-        }
-        val classPctValues = reports.mapNotNull { report ->
-            percentile(report.examSummary?.classRank, report.examSummary?.classCount)?.topPercent?.toDouble()
-        }
-        val pctSummary = classPctValues.takeIf { it.isNotEmpty() }?.let { values ->
-            SubjectTrendSummary(
-                label = "班級前 %",
-                latest = values.last(),
-                average = values.sum() / values.size,
-                best = values.min(),
-                worst = values.max(),
-                latestDelta = if (values.size >= 2) values.last() - values[values.lastIndex - 1] else null,
-                stabilitySd = computeSeriesStdDev(values),
-                count = values.size,
-                lowerIsBetter = true,
-            )
-        }
+        val avgSummary = buildTrendSummary("加權平均", reports.mapNotNull { it.trendAverage() }, lowerIsBetter = false)
+        val pctSummary = buildTrendSummary(
+            label = "班級前 %",
+            values = reports.mapNotNull { report ->
+                percentile(report.examSummary?.classRank, report.examSummary?.classCount)?.topPercent?.toDouble()
+            },
+            lowerIsBetter = true,
+        )
         return listOfNotNull(avgSummary, pctSummary)
     }
 
     val lowerIsBetter = metric == TrendMetric.CLASS_PERCENTILE || metric == TrendMetric.YEAR_PERCENTILE
     return buildSubjectTrendSeries(reports, metric, selectedSubjectKeys).mapNotNull { (baseName, points) ->
-        val values = points.map { it.value }
-        if (values.isEmpty()) return@mapNotNull null
-        SubjectTrendSummary(
-            label = baseName,
-            latest = values.last(),
-            average = values.sum() / values.size,
-            best = if (lowerIsBetter) values.min() else values.max(),
-            worst = if (lowerIsBetter) values.max() else values.min(),
-            latestDelta = if (values.size >= 2) values.last() - values[values.lastIndex - 1] else null,
-            stabilitySd = computeSeriesStdDev(values),
-            count = values.size,
-            lowerIsBetter = lowerIsBetter,
-        )
+        buildTrendSummary(baseName, points.map { it.value }, lowerIsBetter)
     }
+}
+
+private fun buildTrendSummary(
+    label: String,
+    values: List<Double>,
+    lowerIsBetter: Boolean,
+): SubjectTrendSummary? {
+    if (values.isEmpty()) return null
+    return SubjectTrendSummary(
+        label = label,
+        latest = values.last(),
+        average = values.sum() / values.size,
+        best = if (lowerIsBetter) values.min() else values.max(),
+        worst = if (lowerIsBetter) values.max() else values.min(),
+        latestDelta = if (values.size >= 2) values.last() - values[values.lastIndex - 1] else null,
+        stabilitySd = computeSeriesStdDev(values),
+        count = values.size,
+        lowerIsBetter = lowerIsBetter,
+    )
 }
 
 @Immutable
@@ -394,7 +379,9 @@ internal class SubjectTrendStateOwner(
                                 ).mergeDuplicateSubjects()
                             }.onFailure { error ->
                                 error.throwIfCancellation()
-                                if (error is SchoolAuthenticationException) onAuthenticationExpired()
+                                if (error is SchoolAuthenticationException && currentRequestId == requestId) {
+                                    onAuthenticationExpired()
+                                }
                             }
                         }
                     }.awaitAll()
