@@ -17,16 +17,22 @@ Set-Location android
 .\gradlew.bat :app:installDemoDebug
 ```
 
-若系統找不到 JDK 25，使用實際 Android Studio JBR 並把 Gradle / Android user home 留在 workspace：
+若系統找不到 JDK 25，優先透過 `python scripts/verify_android.py env`（或手動指定本機實際 JDK 25，例如 `~/.gradle/jdks/*25*` 或 Android Studio JBR），並**沿用預設共用 `~/.gradle` 快取**，避免在每個 worktree 重新下載 Gradle wrapper 與依賴造成數分鐘冷啟動延遲：
 
 ```powershell
-$env:JAVA_HOME = 'C:\Program Files\Android\Android Studio1\jbr'
+python scripts/verify_android.py check --tests com.clhs.score.ArchitectureBoundaryTest
+python scripts/verify_android.py gate
+```
+
+僅在受限環境無法寫入使用者家目錄時，才退回使用 workspace 內的快取目錄：
+
+```powershell
 $env:GRADLE_USER_HOME = "$PWD\.gradle-user-home"
 $env:ANDROID_USER_HOME = "$PWD\.android-user-home"
 .\gradlew.bat :app:testDemoDebugUnitTest
 ```
 
-先用 `Test-Path $env:JAVA_HOME` 驗證 JBR 路徑；不同機器的 Android Studio 資料夾名稱可能不同。
+手動設定 `$env:JAVA_HOME` 時先驗證 `lib\jvm.cfg` 與 Java 25 版本；不同機器的 Android Studio 或 JDK 資料夾名稱可能不同。
 
 ## Build mode 與 Firebase
 
