@@ -1,5 +1,6 @@
 package com.clhs.score.ui.calendar
 
+import com.clhs.score.ui.PocketMessageCard
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -1058,6 +1059,7 @@ private fun CalendarDetailSheet(
     var error by rememberSaveable { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -1187,38 +1189,21 @@ private fun CalendarMessageState(
     onOpenGoogleCalendar: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.largeIncreased,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+    PocketMessageCard(title, message, modifier.fillMaxWidth()) {
+        Button(
+            onClick = onAction,
+            modifier = Modifier.fillMaxWidth(),
+            shapes = ButtonDefaults.shapes(),
         ) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onAction,
-                    modifier = Modifier.fillMaxWidth(),
-                    shapes = ButtonDefaults.shapes(),
-                ) {
-                    Text(actionLabel)
-                }
-                onOpenGoogleCalendar?.let { openGoogleCalendar ->
-                    FilledTonalButton(
-                        onClick = openGoogleCalendar,
-                        modifier = Modifier.fillMaxWidth(),
-                        shapes = ButtonDefaults.shapes(),
-                    ) {
-                        Text("Google 行事曆")
-                    }
-                }
+            Text(actionLabel)
+        }
+        onOpenGoogleCalendar?.let { openGoogleCalendar ->
+            FilledTonalButton(
+                onClick = openGoogleCalendar,
+                modifier = Modifier.fillMaxWidth(),
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text("Google 行事曆")
             }
         }
     }

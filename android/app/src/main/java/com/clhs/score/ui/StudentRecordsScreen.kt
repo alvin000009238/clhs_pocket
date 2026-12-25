@@ -2,6 +2,7 @@
 
 package com.clhs.score.ui
 
+import com.clhs.score.ui.theme.PocketVisual
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -26,13 +27,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -58,6 +54,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.clhs.score.data.AttendanceDetail
@@ -91,7 +88,7 @@ fun AttendanceRecordsScreen(
         item(key = "attendance-summary", contentType = "summary") {
             RecordSummary {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("學期摘要", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+                    PocketSectionTitle("學期摘要", Modifier.weight(1f))
                     TextButton(
                         onClick = hapticClick { showAllCategories = true },
                         enabled = !state.attendance.data?.summary.isNullOrEmpty(),
@@ -103,7 +100,7 @@ fun AttendanceRecordsScreen(
                 }
                 RecordLoadContent(state.attendance, onRefresh) { record ->
                     val highlights = attendanceHighlights(record.summary)
-                    if (record.summary.isEmpty()) RecordEmpty("所選學期沒有缺曠統計")
+                    if (record.summary.isEmpty()) PocketSectionMessage("所選學期沒有缺曠統計")
                     else if (highlights.isEmpty()) RecordSupportingText("查看全部分類，核對校方統計數量")
                     else {
                         Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -120,7 +117,7 @@ fun AttendanceRecordsScreen(
         }
         item(key = "attendance-section-header", contentType = "section-header") {
             RecordSection("近期紀錄") {
-                if (state.attendance.data?.details?.isEmpty() == true) RecordEmpty("所選學期沒有缺曠紀錄")
+                if (state.attendance.data?.details?.isEmpty() == true) PocketSectionMessage("所選學期沒有缺曠紀錄")
             }
         }
         dateGroups.forEachIndexed { groupIndex, group ->
@@ -159,7 +156,7 @@ fun MeritRecordsScreen(
     ) {
         item(key = "merit-summary", contentType = "summary") {
             RecordSummary {
-                Text("學期摘要", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+                PocketSectionTitle("學期摘要")
                 Text("依校方分類查看獎懲紀錄", style = MaterialTheme.typography.bodyMedium)
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MeritFilter.entries.forEach { group ->
@@ -172,8 +169,8 @@ fun MeritRecordsScreen(
                     }
                 }
                 RecordLoadContent(state.merits, onRefresh) { loaded ->
-                    if (loaded.isEmpty()) RecordEmpty("所選學期沒有獎懲紀錄")
-                    else if (visibleRecords.isEmpty()) RecordEmpty("這個分類沒有紀錄")
+                    if (loaded.isEmpty()) PocketSectionMessage("所選學期沒有獎懲紀錄")
+                    else if (visibleRecords.isEmpty()) PocketSectionMessage("這個分類沒有紀錄")
                 }
             }
         }
@@ -221,14 +218,14 @@ private fun StudentRecordsPage(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = navigationContentPadding(PaddingValues(start = 20.dp, end = 20.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 16.dp)),
+                contentPadding = navigationContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 16.dp)),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (state.semestersError != null || (!state.semestersLoading && state.semesters.isEmpty())) item {
                     Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        state.semestersError?.let { RecordError(it, onRefresh) }
-                        if (!state.semestersLoading && state.semestersError == null && state.semesters.isEmpty()) RecordEmpty("查無可查詢學期")
+                        state.semestersError?.let { PocketRetryMessage(it, hapticClick(onRefresh)) }
+                        if (!state.semestersLoading && state.semestersError == null && state.semesters.isEmpty()) PocketSectionMessage("查無可查詢學期")
                     }
                 }
                 content()
@@ -247,22 +244,20 @@ private fun RecordSemesterSelector(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        FilledTonalButton(
-            onClick = hapticClick { expanded = true },
+        PocketPicker(
+            label = state.selectedSemester?.let { "${it.year} ${if (it.term == 1) "上" else "下"}學期" } ?: "選擇學期",
+            onClick = { expanded = true },
             enabled = state.semesters.isNotEmpty(),
-            shapes = ButtonDefaults.shapes(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "選擇學期，${state.selectedSemester?.label.orEmpty()}" },
-        ) {
-            Text(state.selectedSemester?.let { "${it.year} ${if (it.term == 1) "上" else "下"}學期" } ?: "選擇學期", modifier = Modifier.weight(1f, fill = false))
-            OutlinedRoundedSymbol("keyboard_arrow_down", modifier = Modifier.padding(start = 12.dp), contentDescription = null)
-        }
-        DropdownMenu(offset = androidx.compose.ui.unit.DpOffset(0.dp, 10.dp), expanded = expanded, onDismissRequest = { expanded = false }) {
+            expanded = expanded,
+            modifier = Modifier.semantics { contentDescription = "選擇學期，${state.selectedSemester?.label.orEmpty()}" },
+        )
+        PocketSelectionMenu(offset = androidx.compose.ui.unit.DpOffset(0.dp, 10.dp), expanded = expanded, onDismissRequest = { expanded = false }) {
             state.semesters.forEach { semester ->
-                DropdownMenuItem(
+                val current = semester == state.selectedSemester
+                PocketSelectionItem(
                     text = { Text(semester.label) },
+                    isSelected = current,
                     onClick = hapticClick { expanded = false; onSelectSemester(semester) },
-                    modifier = Modifier.heightIn(min = 48.dp),
                 )
             }
         }
@@ -273,7 +268,7 @@ private fun RecordSemesterSelector(
 private fun RecordSummary(content: @Composable () -> Unit) {
     Surface(
         modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
+        shape = PocketVisual.heroShape,
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
@@ -283,10 +278,10 @@ private fun RecordSummary(content: @Composable () -> Unit) {
 
 @Composable
 private fun RecordCategoriesSheet(summary: List<RecordCategoryCount>, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        LazyColumn(contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "categories-header", contentType = "header") {
-                Text("全部分類", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+                PocketSheetHeader("全部分類")
                 RecordSupportingText("校方統計數量")
             }
             itemsIndexed(
@@ -353,18 +348,18 @@ private fun MeritDetailRow(record: MeritRecord) {
 
 @Composable
 private fun RecordSection(title: String, content: @Composable () -> Unit) {
-    Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+    Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        PocketSectionTitle(title)
         content()
     }
 }
 
 @Composable
 private fun <T> RecordLoadContent(state: RecordLoadState<T>, onRetry: () -> Unit, content: @Composable (T) -> Unit) {
-    if (state.loading) RecordLoading(if (state.data == null) "正在查詢" else "正在更新")
+    if (state.loading) PocketLoadingRow(if (state.data == null) "正在查詢" else "正在更新")
     state.error?.let {
         if (state.data != null) RecordSupportingText("更新未完成，以下顯示上次成功資料")
-        RecordError(it, onRetry)
+        PocketRetryMessage(it, hapticClick(onRetry))
     }
     state.data?.let { content(it) }
     if (state.data == null && !state.loading && state.error == null) RecordSupportingText("選擇學期後查詢紀錄")
@@ -373,17 +368,17 @@ private fun <T> RecordLoadContent(state: RecordLoadState<T>, onRetry: () -> Unit
 @Composable
 private fun RecordHistorySection(state: RecordLoadState<List<RecordHistoryStatistic>>, unit: String, onRetry: () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Surface(
             onClick = hapticClick { expanded = !expanded },
             modifier = Modifier.fillMaxWidth().semantics {
                 role = Role.Button
                 stateDescription = if (expanded) "已展開" else "已收合"
             },
-            shape = MaterialTheme.shapes.large,
+            shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
-            Row(modifier = Modifier.heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(modifier = Modifier.heightIn(min = 80.dp).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 PocketOptionIcon("bar_chart")
                 Text("查看歷年統計", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMediumEmphasized)
                 if (state.error != null) Text("待重試", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
@@ -392,7 +387,7 @@ private fun RecordHistorySection(state: RecordLoadState<List<RecordHistoryStatis
             }
         }
         if (expanded) RecordLoadContent(state, onRetry) { history ->
-            if (history.isEmpty()) RecordEmpty("沒有歷年統計資料")
+            if (history.isEmpty()) PocketSectionMessage("沒有歷年統計資料")
             else {
                 RecordSupportingText("依年級與上下學期顯示，${if (unit.isEmpty()) "校方統計數量" else "單位：$unit"}。橫向滑動查看；— 表示未提供。")
                 Row(modifier = Modifier.fillMaxWidth()) {
@@ -434,25 +429,6 @@ private fun RecordHistorySection(state: RecordLoadState<List<RecordHistoryStatis
 }
 
 private val recordHistoryTerms = listOf("一上", "一下", "二上", "二下", "三上", "三下")
-
-@Composable
-private fun RecordLoading(label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        LoadingIndicator(modifier = Modifier.size(28.dp))
-        RecordSupportingText(label)
-    }
-}
-
-@Composable
-private fun RecordError(message: String, onRetry: () -> Unit) {
-    Column {
-        Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-        TextButton(onClick = hapticClick(onRetry)) { Text("重試") }
-    }
-}
-
-@Composable
-private fun RecordEmpty(message: String) { RecordSupportingText(message) }
 
 @Composable
 private fun RecordSupportingText(text: String, modifier: Modifier = Modifier) {

@@ -19,18 +19,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -40,12 +36,9 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedListItem
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,7 +60,6 @@ import com.clhs.score.data.ExamPairComparison
 import com.clhs.score.data.ExamPairSubjectDiff
 import com.clhs.score.data.HistoryExamRef
 import com.clhs.score.data.YearTermOption
-import com.clhs.score.data.parseYearTerm
 import com.clhs.score.data.rankDeltaText
 import com.clhs.score.ui.navigation.navigationContentPadding
 import com.clhs.score.viewmodel.ExamComparisonUiState
@@ -226,16 +218,13 @@ internal fun ExamComparisonContent(
                                     TextButton(onClick = hapticClick { showSortMenu = true }) {
                                         OutlinedRoundedSymbol(icon = "swap_vert", size = 18.dp, contentDescription = null)
                                         Text(sort.label, modifier = Modifier.padding(start = 4.dp))
-                                        OutlinedRoundedSymbol(icon = "keyboard_arrow_down", size = 18.dp, contentDescription = "排序")
+                                        OutlinedRoundedSymbol(icon = "keyboard_arrow_down", size = 20.dp, contentDescription = "排序")
                                     }
-                                    DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                                    PocketSelectionMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                                         ExamComparisonSort.entries.forEach { option ->
-                                            DropdownMenuItem(
+                                            PocketSelectionItem(
                                                 text = { Text(option.label) },
-                                                modifier = Modifier.semantics { selected = sort == option },
-                                                trailingIcon = {
-                                                    if (sort == option) FilledRoundedSymbol("check", contentDescription = null)
-                                                },
+                                                isSelected = sort == option,
                                                 onClick = {
                                                     sort = option
                                                     showSortMenu = false
@@ -292,10 +281,12 @@ internal fun ExamComparisonContent(
     }
 
     pickingTarget?.let { isTarget ->
-        ExamRefSelectionSheet(
+        val selected = if (isTarget) state.targetRef else state.baseRef
+        ExamPickerBottomSheet(
             title = if (isTarget) "對照考試" else "基準考試",
             structure = structure,
-            selectedRef = if (isTarget) state.targetRef else state.baseRef,
+            selectedYearValue = selected?.yearValue,
+            selectedExamValue = selected?.examValue,
             unavailableRef = if (isTarget) state.baseRef else state.targetRef,
             onSelect = { ref ->
                 pickingTarget = null
@@ -438,7 +429,7 @@ private fun ExamSlotButton(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(caption, style = MaterialTheme.typography.labelMedium)
-                OutlinedRoundedSymbol("keyboard_arrow_down", size = 18.dp, contentDescription = null)
+                OutlinedRoundedSymbol("keyboard_arrow_down", size = 20.dp, contentDescription = null)
             }
             Text(label, style = MaterialTheme.typography.bodyMedium)
             if (score != null) {
@@ -548,108 +539,5 @@ private fun ComparisonSubjectMetric(label: String, value: String) {
             style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
             textAlign = TextAlign.End,
         )
-    }
-}
-
-@Composable
-private fun ExamRefSelectionSheet(
-    title: String,
-    structure: List<YearTermOption>,
-    selectedRef: HistoryExamRef?,
-    unavailableRef: HistoryExamRef?,
-    onSelect: (HistoryExamRef) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-    val orderedTerms = remember(structure) {
-        structure.sortedWith(
-            compareByDescending<YearTermOption> {
-                parseYearTerm(it.value, "0", "0").first.toIntOrNull() ?: 0
-            }.thenByDescending {
-                parseYearTerm(it.value, "0", "0").second.toIntOrNull() ?: 0
-            },
-        )
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.75f)
-                .padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-            ) {
-                orderedTerms.forEach { yearTerm ->
-                    if (yearTerm.exams.isEmpty()) return@forEach
-                    item(key = "cmp_header_${yearTerm.value}") {
-                        Text(
-                            text = yearTerm.text,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(
-                                start = 4.dp,
-                                top = if (yearTerm == orderedTerms.firstOrNull()) 0.dp else 12.dp,
-                                end = 4.dp,
-                                bottom = 4.dp,
-                            ),
-                        )
-                    }
-                    val reversed = yearTerm.exams.asReversed()
-                    itemsIndexed(
-                        items = reversed,
-                        key = { _, exam -> "cmp_${yearTerm.value}_${exam.value}" },
-                        contentType = { _, _ -> "exam-option" },
-                    ) { idx, exam ->
-                        val ref = HistoryExamRef(yearTerm, exam)
-                        val isSelected = selectedRef?.yearValue == yearTerm.value && selectedRef.examValue == exam.value
-                        SegmentedListItem(
-                            onClick = { onSelect(ref) },
-                            enabled = ref.yearValue != unavailableRef?.yearValue || ref.examValue != unavailableRef.examValue,
-                            shapes = ListItemDefaults.segmentedShapes(index = idx, count = reversed.size),
-                            colors = ListItemDefaults.segmentedColors(
-                                containerColor = if (isSelected) {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainer
-                                },
-                            ),
-                            trailingContent = {
-                                if (isSelected) {
-                                    FilledRoundedSymbol("check", tint = MaterialTheme.colorScheme.primary, contentDescription = null)
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { selected = isSelected },
-                        ) {
-                            Text(exam.text, fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal)
-                        }
-                    }
-                }
-            }
-        }
     }
 }
