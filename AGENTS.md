@@ -93,6 +93,7 @@ Run commands from `android/` in PowerShell (`./gradlew` on Unix).
 
 - Run `android/scripts/{bench_build,inspect_apk_size,summarize_compose_metrics}.py` (with `-PenableComposeCompilerMetrics=true`) for reproducible build, APK/DEX size, and Compose stability tracking; re-run `python android/scripts/subset_huninn.py --download` or pass the complete font with `--source-font` if new UI copy introduces rare Traditional Chinese characters outside Big5 Level 1.
 
+- On a shared host, designate one agent to run the final gate per revision. Avoid overlapping builds and preview renders. For Kotlin daemon heap pressure see the [single-worker option](docs/development/building.md#shared-host). Coordinate emulator use without interrupting other sessions.
 - Run relevant owner tests while iterating; before delivery inspect Kotlin/compiler and Lint reports together, fix warnings in changed code, then rerun affected checks.
 - For subject trends include `SubjectTrendStateOwnerTest` and `ScoreViewModelTest`.
 - Documentation-only changes: check referenced paths, Markdown links and `git diff --check`; no Android build is needed.

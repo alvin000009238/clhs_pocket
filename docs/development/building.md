@@ -4,6 +4,20 @@
 
 日常 APK 建置優先使用 `android build ':app@demoDebug'`。UI 修改後另須執行 `android preview render` 並檢視產出的圖片；完整命令、variant／FQN 格式與 CLI 能力邊界見 [Android CLI 工作流](android-cli.md)。下列 Gradle 命令保留為既有測試、Lint、交付 gate 與發行流程的明確入口。
 
+<a id="shared-host"></a>
+
+## 多個代理共用電腦時
+
+同一份修改由一個代理負責最後的完整驗證。其他代理先跑必要的個別測試，避免同時啟動多份完整建置或預覽。共用驗證結果前，先確認提交版本、未提交變更與驗證範圍都一致。
+
+若 Kotlin daemon 曾出現 `Java heap space` 或 `GC overhead limit exceeded`，可在原本的 Gradle 指令末尾加上 `--max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process'`，保留所有測試、Lint 與組裝工作。
+
+這次建置只使用一個 Gradle worker，Kotlin 編譯器與 Gradle 共用既有的 4 GiB heap，省去另開 Kotlin daemon 的需求。測試、Lint 和其他工具仍可能啟動獨立程序。這個選項不限制整台電腦的記憶體或 CPU，用時也可能變長。若共用 heap 仍不足，先等其他建置結束，再用預設模式查看失敗的工作與記憶體紀錄。
+
+需要驗證手勢或生命週期時，先協調裝置使用時段。若模擬器已被占用，先完成可獨立進行的檢查，保留待驗證項目，勿中斷其他工作階段。
+
+## 常用指令
+
 | 目的 | 指令 |
 | --- | --- |
 | 日常假資料 Debug APK | `.\gradlew.bat :app:assembleDemoDebug` |
