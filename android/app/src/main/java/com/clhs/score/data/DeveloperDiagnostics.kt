@@ -9,6 +9,7 @@ import androidx.compose.runtime.Stable
 import androidx.core.content.edit
 import com.clhs.score.BuildConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -77,7 +78,7 @@ class DeveloperDiagnostics(context: Context) {
 
     suspend fun clearLocalData(
         categories: Set<LocalDataCategory> = LocalDataCategory.entries.filter { it.isClearable }.toSet(),
-    ): LocalDataCleanupResult = withContext(Dispatchers.IO) {
+    ): LocalDataCleanupResult = withContext(Dispatchers.IO + NonCancellable) {
         val before = buildStorageDiagnostics().totalBytes
         val clearableCategories = categories.filter { it.isClearable }.toSet()
 

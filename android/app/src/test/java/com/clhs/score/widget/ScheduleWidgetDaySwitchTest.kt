@@ -366,6 +366,32 @@ class ScheduleWidgetDaySwitchTest {
         assertEquals(false, state[WidgetAfterLastClassKey])
     }
 
+    @Test
+    fun boundaryTrackerClearsDeliveredAlarmWithoutDroppingSuccessor() {
+        val tracker = WidgetBoundaryTracker()
+        val firstGen = tracker.reserveGeneration()
+        val firstTarget = 10_000_000L
+        tracker.onBoundaryScheduled(firstGen, firstTarget)
+
+        // Pending earlier boundary (< 5 min away) is preserved.
+        assertEquals(firstTarget, tracker.pendingEarlierBoundaryEpochMillis(firstTarget - 60_000L, firstTarget + 240_000L))
+
+        // Once delivered, rolling the clock back must not treat the consumed boundary as pending.
+        tracker.onBoundaryDelivered(firstGen)
+        assertNull(tracker.pendingEarlierBoundaryEpochMillis(firstTarget - 120_000L, firstTarget + 180_000L))
+
+        // If a successor boundary was already scheduled, delivering an older generation must not clear it.
+        val secondGen = tracker.reserveGeneration()
+        val secondTarget = firstTarget + 600_000L
+        tracker.onBoundaryScheduled(secondGen, secondTarget)
+        tracker.onBoundaryDelivered(firstGen)
+        assertEquals(secondTarget, tracker.pendingEarlierBoundaryEpochMillis(secondTarget - 60_000L, secondTarget + 240_000L))
+
+        // Replacing with a recovery alarm clears the tracked boundary.
+        tracker.onCleared()
+        assertNull(tracker.pendingEarlierBoundaryEpochMillis(secondTarget - 60_000L, secondTarget + 240_000L))
+    }
+
     private fun lesson(period: Int, dayOfWeek: Int = 1) =
         ScheduleItem(dayOfWeek, period, "科目 $period", "", "")
 }
