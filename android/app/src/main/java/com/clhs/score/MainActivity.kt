@@ -828,8 +828,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         }.onFailure { error ->
             isBiometricPromptShowing = false
             if (replaceInvalidatedKey) {
-                fallBackToNormalSession(currentSession, settingsVm)
-                Toast.makeText(this, "無法啟動生物識別，已暫時關閉生物識別解鎖", Toast.LENGTH_LONG).show()
+                fallBackToNormalSession(
+                    currentSession = currentSession,
+                    settingsVm = settingsVm,
+                    successMessage = "無法啟動生物識別，已暫時關閉生物識別解鎖",
+                )
             } else {
                 Toast.makeText(this, "無法啟動生物識別，請稍後再試", Toast.LENGTH_SHORT).show()
             }
@@ -856,6 +859,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private fun fallBackToNormalSession(
         currentSession: AuthenticatedSession,
         settingsVm: SettingsViewModel,
+        successMessage: String? = null,
     ) {
         lifecycleScope.launch {
             runCatching {
@@ -865,6 +869,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 hasBiometricSession.value = false
                 settingsVm.setBiometricEnabled(false)
                 isBiometricInvalidated.value = false
+                successMessage?.let { message ->
+                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                }
             }.onFailure { error ->
                 error.throwIfCancellation()
                 Toast.makeText(
