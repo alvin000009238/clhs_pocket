@@ -9,11 +9,18 @@ Android 開發優先使用 `android-cli` skill 與 Android CLI。原本透過 AD
 ```powershell
 android --version
 android info
+python scripts/preview_tools.py list --format=json
+python scripts/preview_tools.py render --fqn=com.clhs.score.ui.ScorePreviewsKt.YouBikePreview --montage=build/reports/android-cli-preview/montage.png
+# 需要完整 Gradle classpath 反射清單或直接呼叫原始 CLI 時：
 android preview list ':app@demoDebug' --format=json
-android preview render ':app@demoDebug' --fqn=com.clhs.score.ui.ScorePreviewsKt.YouBikePreview --component-tree --output=build/reports/android-cli-preview
+android preview render ':app@demoDebug' --fqn=com.clhs.score.ui.ScorePreviewsKt.YouBikePreview --component-tree --daemon --output=build/reports/android-cli-preview
 ```
 
-使用 `preview list` 回傳的 `methodFqn`，不要自行拼接。Kotlin 頂層函式包含檔案類別名稱，例如 `ScorePreviewsKt.YouBikePreview`。同一函式有多個 `@Preview` 時需檢視各種尺寸、主題與字級輸出；可重複傳入 `--fqn`。`--component-tree` 額外匯出元件樹 JSON；`--daemon` 可供重複渲染使用，閒置十分鐘後結束。
+日常查詢 FQN 優先使用 `python scripts/preview_tools.py list`（靜態解析 Kotlin `@Preview` 與自訂多預覽註解，約 0.1–0.2 秒即可取得完整 `methodFqn`，相較 `android preview list` 需啟動 Gradle 建置 runfiles 的 60+ 秒快數百倍）。渲染時 `scripts/preview_tools.py render` 會自動鎖定單一 JDK 25、以檔案重導向安全啟用 `--daemon`（避免 Windows 子程序繼承 stdout pipe 卡住 10 分鐘閒置逾時），並可透過 `--montage` 直接合成帶標題的拼圖一次檢視多張預覽。
+
+避免將 `android preview render` 與 `.\gradlew.bat` 同時並發執行：兩者共用同一個 Gradle 專案鎖與 Kotlin daemon，並發容易產生不相容 daemon 與鎖競爭導致數分鐘停滯。
+
+使用 `preview_tools.py list` 或 `preview list` 回傳的 `methodFqn`，不要自行拼接。Kotlin 頂層函式包含檔案類別名稱，例如 `ScorePreviewsKt.YouBikePreview`。同一函式有多個 `@Preview` 時需檢視各種尺寸、主題與字級輸出；可重複傳入 `--fqn`。`--component-tree` 額外匯出元件樹 JSON；`--daemon` 可供重複渲染使用，閒置十分鐘後結束。
 
 Reference 格式是 `[system://][path]?[target]`，Gradle target 使用 `:module@variant`。此專案使用 `:app@demoDebug`，等價完整形式為 `gradle://.?app@demoDebug`。`:app` 預設選 `debug`，此專案沒有這個 variant；`:app:demoDebug` 則會被當成巢狀 module。
 
