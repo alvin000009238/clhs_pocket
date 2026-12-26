@@ -3,6 +3,7 @@ package com.clhs.score.data
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -83,6 +84,50 @@ class ScheduleSubjectOverrideTest {
         assertEquals(ScheduleChangeType.MODIFIED, displayed.type)
         assertEquals("國語文", displayed.semesterItem?.subjectName)
         assertEquals("國語文", displayed.weekItem?.subjectName)
+    }
+
+    @Test
+    fun changesApplyLastTrimmedOverrideAndKeepNullAndUnchangedFields() {
+        val source = listOf(
+            ScheduleChange(
+                type = ScheduleChangeType.ADDED,
+                dayOfWeek = 2,
+                period = 3,
+                weekItem = ScheduleItem(2, 3, "國文", "乙老師", "205"),
+            ),
+            ScheduleChange(
+                type = ScheduleChangeType.REMOVED,
+                dayOfWeek = 4,
+                period = 5,
+                semesterItem = ScheduleItem(4, 5, "國文", "甲老師", "103"),
+            ),
+        )
+        val overrides = listOf(
+            ScheduleSubjectOverride(" 國文 ", " 舊國文 ", "舊老師", "舊教室"),
+            ScheduleSubjectOverride("國文", " 國語文 ", customClassroom = "  "),
+        ).normalizedSubjectOverrides()
+
+        val displayed = source.applySubjectOverrides(overrides)
+
+        assertNull(displayed[0].semesterItem)
+        assertEquals(ScheduleChangeType.ADDED, displayed[0].type)
+        assertEquals(2, displayed[0].weekItem?.dayOfWeek)
+        assertEquals(3, displayed[0].weekItem?.period)
+        assertEquals("國語文", displayed[0].weekItem?.subjectName)
+        assertEquals("乙老師", displayed[0].weekItem?.teacherName)
+        assertEquals("205", displayed[0].weekItem?.classroom)
+        assertNull(displayed[1].weekItem)
+        assertEquals("國語文", displayed[1].semesterItem?.subjectName)
+        assertEquals("甲老師", displayed[1].semesterItem?.teacherName)
+        assertEquals("103", displayed[1].semesterItem?.classroom)
+        assertEquals("國文", source[0].weekItem?.subjectName)
+    }
+
+    @Test
+    fun emptyOverridesReturnOriginalItems() {
+        val source = listOf(ScheduleItem(1, 1, "國文", "甲老師", "101"))
+
+        assertSame(source, source.applySubjectOverrides(emptyList()))
     }
 
     @Test

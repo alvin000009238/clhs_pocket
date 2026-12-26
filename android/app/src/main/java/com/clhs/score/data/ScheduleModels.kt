@@ -127,19 +127,23 @@ internal fun List<ScheduleSubjectOverride>.normalizedSubjectOverrides(): List<Sc
         .values
         .sortedBy(ScheduleSubjectOverride::originalSubjectName)
 
+private fun ScheduleItem.applySubjectOverride(
+    overridesBySubject: Map<String, ScheduleSubjectOverride>,
+): ScheduleItem {
+    val override = overridesBySubject[subjectName] ?: return this
+    return copy(
+        subjectName = override.customSubjectName ?: subjectName,
+        teacherName = override.customTeacherName ?: teacherName,
+        classroom = override.customClassroom ?: classroom,
+    )
+}
+
 internal fun List<ScheduleItem>.applySubjectOverrides(
     overrides: List<ScheduleSubjectOverride>,
 ): List<ScheduleItem> {
     if (overrides.isEmpty()) return this
     val overridesBySubject = overrides.associateBy(ScheduleSubjectOverride::originalSubjectName)
-    return map { item ->
-        val override = overridesBySubject[item.subjectName] ?: return@map item
-        item.copy(
-            subjectName = override.customSubjectName ?: item.subjectName,
-            teacherName = override.customTeacherName ?: item.teacherName,
-            classroom = override.customClassroom ?: item.classroom,
-        )
-    }
+    return map { item -> item.applySubjectOverride(overridesBySubject) }
 }
 
 @Serializable
@@ -226,16 +230,11 @@ internal fun List<ScheduleChange>.applySubjectOverrides(
     overrides: List<ScheduleSubjectOverride>,
 ): List<ScheduleChange> {
     if (overrides.isEmpty()) return this
+    val overridesBySubject = overrides.associateBy(ScheduleSubjectOverride::originalSubjectName)
     return map { change ->
         change.copy(
-            semesterItem = change.semesterItem
-                ?.let(::listOf)
-                ?.applySubjectOverrides(overrides)
-                ?.single(),
-            weekItem = change.weekItem
-                ?.let(::listOf)
-                ?.applySubjectOverrides(overrides)
-                ?.single(),
+            semesterItem = change.semesterItem?.applySubjectOverride(overridesBySubject),
+            weekItem = change.weekItem?.applySubjectOverride(overridesBySubject),
         )
     }
 }
