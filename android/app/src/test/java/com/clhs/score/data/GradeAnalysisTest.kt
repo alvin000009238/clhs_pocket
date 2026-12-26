@@ -414,6 +414,52 @@ class GradeAnalysisTest {
         assertTrue(buildImprovementImpacts(tooManySubjects, tooManyCredits).isEmpty())
     }
 
+    @Test
+    fun improvementImpactsMatchExactReferenceAtScoreEdgesAndKeepStableTies() {
+        val template = buildGradeAnalysis(FakeData.latestReport())
+        val sample = template.subjects.first()
+        val scoreDisplays = listOf(
+            "0", "0", "0", "0.00000001", "59.5", "59.50000001", "59.99999999",
+            "60.0", "60.00000001", "99.5", "99.50000001", "99.94999999",
+            "99.95", "99.95000001", "100.0",
+        )
+        val analysis = template.copy(
+            subjects = scoreDisplays.mapIndexed { index, scoreDisplay ->
+                sample.copy(
+                    standard = null,
+                    subject = sample.subject.copy(
+                        subjectName = "邊界科目$index",
+                        scoreDisplay = scoreDisplay,
+                        score = scoreDisplay.toDouble(),
+                        classAverageDisplay = "",
+                        classAverage = null,
+                        absent = false,
+                        cheating = false,
+                    ),
+                )
+            },
+        )
+        val credits = analysis.subjects.mapIndexed { index, item ->
+            item.subject.subjectName to if (index < 3) 4 else index % SimulatorCredits.MAX_CREDITS + 1
+        }.toMap()
+
+        val expected = referenceImprovementImpacts(analysis, credits, limit = scoreDisplays.size)
+        val actual = buildImprovementImpacts(analysis, credits, limit = scoreDisplays.size)
+        val includedNames = actual.map { it.subject.subjectName }.toSet()
+
+        assertEquals(expected, actual)
+        assertEquals(
+            listOf("邊界科目0", "邊界科目1", "邊界科目2"),
+            actual.take(3).map { it.subject.subjectName },
+        )
+        assertTrue("A gap of exactly 0.5 must be included", "邊界科目4" in includedNames)
+        assertFalse("A gap just below 0.5 must be excluded", "邊界科目5" in includedNames)
+        assertFalse("A score within 0.5 of full marks must be excluded", "邊界科目11" in includedNames)
+        assertFalse("Scores at or above 99.95 must be skipped", (12..14).any { "邊界科目$it" in includedNames })
+        assertTrue("A 99.5 score has an inclusive 0.5 gap to full marks", "邊界科目9" in includedNames)
+        assertFalse("A gap just below 0.5 to full marks must be excluded", "邊界科目10" in includedNames)
+    }
+
     private fun referenceImprovementImpacts(
         analysis: GradeAnalysis,
         appliedCredits: Map<String, Int>,
