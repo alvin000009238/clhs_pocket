@@ -99,6 +99,32 @@ class ScheduleWidgetDaySwitchTest {
     }
 
     @Test
+    fun nextUpdateFallsBackToMidnightWhenWeekBoundsAreInvalidOrReversed() {
+        val report = ScheduleReport(
+            yearTermValue = "1142",
+            classNo = "230",
+            scope = ScheduleScope.CURRENT_WEEK,
+            weekStartDate = monday.toString(),
+            weekEndDate = monday.plusDays(6).toString(),
+            items = listOf(lesson(period = 1)),
+        )
+        val invalidReports = listOf(
+            report.copy(weekStartDate = "2026-02-31"),
+            report.copy(weekEndDate = "2026-02-31"),
+            report.copy(weekStartDate = monday.plusDays(2).toString(), weekEndDate = monday.toString()),
+            report.copy(weekStartDate = null),
+            report.copy(weekEndDate = null),
+        )
+
+        invalidReports.forEach { invalidReport ->
+            assertEquals(
+                Instant.parse("2026-07-20T16:00:00Z"),
+                nextScheduleWidgetUpdateAt(invalidReport, Instant.parse("2026-07-20T01:05:00Z")),
+            )
+        }
+    }
+
+    @Test
     fun widgetDateCourseAndNextBoundaryUseSchoolTimezone() {
         val report = ScheduleReport(
             yearTermValue = "1142",
