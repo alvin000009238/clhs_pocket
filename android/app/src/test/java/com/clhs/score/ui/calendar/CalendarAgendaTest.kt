@@ -1,6 +1,7 @@
 package com.clhs.score.ui.calendar
 
 import com.clhs.score.data.SchoolCalendarEvent
+import com.clhs.score.data.lastOccupiedDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -77,6 +78,69 @@ class CalendarAgendaTest {
     }
 
     @Test
+    fun indexedAgendaDatesMatchOriginalForDenseSparseAndBoundaryEvents() {
+        val first = LocalDate.of(2026, 9, 7)
+        val today = first.plusDays(3)
+        val selected = first.plusDays(90)
+
+        assertIndexedAgendaDatesMatch(
+            events = emptyList(),
+            indexedDates = emptySet(),
+            longSpanEvents = emptyList(),
+            anchors = listOf(today, selected),
+        )
+
+        val midnight = SchoolCalendarEvent("midnight", "午夜", first.atStartOfDay(), first.atStartOfDay(), false)
+        assertIndexedAgendaDatesMatch(
+            events = listOf(midnight),
+            indexedDates = setOf(first),
+            longSpanEvents = emptyList(),
+            anchors = listOf(today),
+        )
+
+        val overnight = SchoolCalendarEvent("overnight", "跨日", first.atTime(23, 0), first.plusDays(2).atStartOfDay(), false)
+        assertIndexedAgendaDatesMatch(
+            events = listOf(overnight),
+            indexedDates = setOf(first, first.plusDays(1)),
+            longSpanEvents = emptyList(),
+            anchors = listOf(selected),
+        )
+
+        val longSpan = SchoolCalendarEvent("long", "長期", first.atStartOfDay(), first.plusDays(66).atStartOfDay(), true)
+        val denseEvents = List(100) { index ->
+            SchoolCalendarEvent("dense-$index", "密集", first.atTime(index % 24, index % 60),
+                first.atTime(index % 24, index % 60).plusMinutes(10), false)
+        } + longSpan
+        assertIndexedAgendaDatesMatch(
+            events = denseEvents,
+            indexedDates = setOf(first),
+            longSpanEvents = listOf(longSpan),
+            anchors = listOf(today, selected),
+        )
+
+        val reversedDay = first.minusDays(4)
+        val reversed = SchoolCalendarEvent("reversed", "反向", reversedDay.atTime(12, 0), reversedDay.atTime(11, 0), false)
+        assertIndexedAgendaDatesMatch(
+            events = denseEvents.dropLast(1) + reversed,
+            indexedDates = setOf(first, reversedDay),
+            longSpanEvents = emptyList(),
+            anchors = listOf(today),
+            hasReversedEvent = true,
+        )
+
+        val sparseEvents = listOf(
+            SchoolCalendarEvent("sparse-a", "稀疏 A", first.atTime(9, 0), first.atTime(10, 0), false),
+            SchoolCalendarEvent("sparse-b", "稀疏 B", first.plusDays(40).atTime(9, 0), first.plusDays(40).atTime(10, 0), false),
+        )
+        assertIndexedAgendaDatesMatch(
+            events = sparseEvents,
+            indexedDates = setOf(first, first.plusDays(40)),
+            longSpanEvents = emptyList(),
+            anchors = listOf(today),
+        )
+    }
+
+    @Test
     fun timedEditorRejectsMissingTaipeiTimeDuringHistoricalClockChange() {
         val date = LocalDate.of(1979, 7, 1)
 
@@ -103,5 +167,27 @@ class CalendarAgendaTest {
         assertEquals(1, counts.getValue(second))
         assertEquals(1, counts.getValue(third))
         assertEquals(0, counts.getValue(third.plusDays(1)))
+    }
+
+    private fun assertIndexedAgendaDatesMatch(
+        events: List<SchoolCalendarEvent>,
+        indexedDates: Collection<LocalDate>,
+        longSpanEvents: List<SchoolCalendarEvent>,
+        anchors: List<LocalDate>,
+        hasReversedEvent: Boolean = false,
+    ) {
+        val original = CalendarAgendaDates(events, anchors)
+        val indexed = calendarAgendaDatesFromIndex(events, indexedDates, longSpanEvents, anchors, hasReversedEvent)
+
+        assertEquals(original.size, indexed.size)
+        original.indices.forEach { index ->
+            assertEquals(original[index], indexed[index])
+            assertEquals(original.indexOf(original[index]), indexed.indexOf(original[index]))
+        }
+        (anchors + events.flatMap { event ->
+            listOf(event.start.toLocalDate(), event.endExclusive.toLocalDate(), event.lastOccupiedDate())
+        }).distinct().forEach { date ->
+            assertEquals("indexOf($date)", original.indexOf(date), indexed.indexOf(date))
+        }
     }
 }

@@ -115,7 +115,10 @@ private data class CalendarEntry(
 private class CalendarDateIndex(
     private val byDate: Map<LocalDate, List<CalendarEntry>>,
     private val longSpanEntries: List<CalendarEntry>,
+    private val hasReversedEvent: Boolean,
 ) {
+    private val longSpanEvents = longSpanEntries.map { it.event }
+
     fun on(date: LocalDate): List<CalendarEntry> {
         val direct = byDate[date].orEmpty()
         if (longSpanEntries.isEmpty()) return direct
@@ -128,13 +131,18 @@ private class CalendarDateIndex(
             else -> (direct + extra).sortedWith(entryOrder)
         }
     }
+
+    fun agendaDates(events: List<SchoolCalendarEvent>, anchors: List<LocalDate>): List<LocalDate> =
+        calendarAgendaDatesFromIndex(events, byDate.keys, longSpanEvents, anchors, hasReversedEvent)
 }
 
 private fun List<CalendarEntry>.buildDateIndex(): CalendarDateIndex {
-    if (isEmpty()) return CalendarDateIndex(emptyMap(), emptyList())
+    if (isEmpty()) return CalendarDateIndex(emptyMap(), emptyList(), false)
     val byDate = HashMap<LocalDate, MutableList<CalendarEntry>>(size * 2)
     val longSpan = mutableListOf<CalendarEntry>()
+    var hasReversedEvent = false
     for (entry in this) {
+        if (entry.event.endExclusive.isBefore(entry.event.start)) hasReversedEvent = true
         val first = entry.event.start.toLocalDate()
         val last = entry.event.lastOccupiedDate()
         if (last.isBefore(first) || ChronoUnit.DAYS.between(first, last) > 60L) {
@@ -147,7 +155,7 @@ private fun List<CalendarEntry>.buildDateIndex(): CalendarDateIndex {
             current = current.plusDays(1)
         }
     }
-    return CalendarDateIndex(byDate, longSpan)
+    return CalendarDateIndex(byDate, longSpan, hasReversedEvent)
 }
 
 private val entryOrder = compareByDescending<CalendarEntry> { it.event.isAllDay }
@@ -242,8 +250,9 @@ fun SchoolCalendarScreen(
     var previousSearch by rememberSaveable { mutableStateOf(search) }
     val orderedEntries = remember(entries) { entries.sortedWith(entryOrder) }
     val dateIndex = remember(orderedEntries) { orderedEntries.buildDateIndex() }
-    val agendaDays = remember(agendaMode, entries, today, selected) {
-        if (agendaMode) CalendarAgendaDates(entries.map { it.event }, listOf(today, selected)) else emptyList()
+    val agendaEvents = remember(orderedEntries) { orderedEntries.map { it.event } }
+    val agendaDays = remember(agendaMode, dateIndex, agendaEvents, today, selected) {
+        if (agendaMode) dateIndex.agendaDates(agendaEvents, listOf(today, selected)) else emptyList()
     }
     val calendarLoaded = !uiState.isInitialLoading && uiState.errorMessage == null &&
         !uiState.personalLoading && !uiState.personalReadFailed
