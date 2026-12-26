@@ -42,7 +42,18 @@ data class SchoolCalendarUiState(
             events
         } else {
             val terms = calendarSearchTerms(searchQuery)
-            events.filter { event -> calendarSearchMatches(terms, event.title, event.location) }
+            val exactTermMatches = BooleanArray(terms.size) { index ->
+                calendarSearchTermUsesExactMatching(terms[index])
+            }
+            if (exactTermMatches.none { it }) {
+                events.filter { event ->
+                    calendarSearchMatchesIgnoringCase(terms, event.title, event.location)
+                }
+            } else {
+                events.filter { event ->
+                    calendarSearchMatches(terms, exactTermMatches, event.title, event.location)
+                }
+            }
         }
 }
 
@@ -55,7 +66,35 @@ internal fun calendarSearchMatches(query: String, vararg fields: String?): Boole
     calendarSearchMatches(calendarSearchTerms(query), *fields)
 
 internal fun calendarSearchMatches(terms: List<String>, vararg fields: String?): Boolean =
-    terms.all { term -> fields.any { it?.contains(term, ignoreCase = true) == true } }
+    terms.all { term ->
+        if (calendarSearchTermUsesExactMatching(term)) {
+            fields.any { field -> field?.contains(term) == true }
+        } else {
+            fields.any { field -> field?.contains(term, ignoreCase = true) == true }
+        }
+    }
+
+private fun calendarSearchMatches(
+    terms: List<String>,
+    exactTermMatches: BooleanArray,
+    title: String,
+    location: String?,
+): Boolean = terms.indices.all { index ->
+    val term = terms[index]
+    if (exactTermMatches[index]) {
+        title.contains(term) || location?.contains(term) == true
+    } else {
+        title.contains(term, ignoreCase = true) || location?.contains(term, ignoreCase = true) == true
+    }
+}
+
+private fun calendarSearchMatchesIgnoringCase(terms: List<String>, title: String, location: String?): Boolean =
+    terms.all { term ->
+        title.contains(term, ignoreCase = true) || location?.contains(term, ignoreCase = true) == true
+    }
+
+private fun calendarSearchTermUsesExactMatching(term: String): Boolean =
+    term.all { character -> character in '\u4E00'..'\u9FFF' || character in '0'..'9' }
 
 class SchoolCalendarViewModel(
     private val loadCached: suspend () -> SchoolCalendarSnapshot?,
