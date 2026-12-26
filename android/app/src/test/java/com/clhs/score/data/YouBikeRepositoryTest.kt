@@ -57,6 +57,52 @@ class YouBikeRepositoryTest {
         }
     }
 
+    @Test fun stationSearchPreservesTaiNormalizationCaseUnicodeOrderDeduplicationAndLimit() = runTest {
+        MockWebServer().use { server ->
+            val rows = buildList {
+                add(searchStationRow("school", "中壢高中", "桃園中壢區", "中央西路二段"))
+                add(searchStationRow("school", "中壢高中重複列", "桃園中壢區", "中央西路二段"))
+                repeat(45) { add(searchStationRow("station-$it", "中壢高中站 $it", "桃園區", "中山路 $it")) }
+                add(searchStationRow("tai", "台北車站", "臺北市", "忠孝西路"))
+                add(searchStationRow("tai-traditional", "臺北車站", "臺北市", "忠孝西路"))
+                add(searchStationRow("mixed-case", "一般站", "桃園區", "YouBike terminal"))
+                add(searchStationRow("rare-unicode", "特殊站", "桃園區", "École"))
+            }
+            server.enqueue(MockResponse().setBody(rows.joinToString(prefix = "[", postfix = "]", separator = ",")))
+            val repository = YouBikeRepository(endpoint = server.url("/station"), now = { fetchedAt })
+
+            assertEquals(listOf("tai", "tai-traditional"), repository.searchStations("台北").map { it.id })
+            assertEquals(listOf("tai", "tai-traditional"), repository.searchStations("臺北").map { it.id })
+            assertEquals(listOf("school"), repository.searchStations("中壢區").map { it.id })
+            assertEquals(listOf("school"), repository.searchStations("中央西路").map { it.id })
+            assertEquals(listOf("mixed-case"), repository.searchStations("yOuBiKe").map { it.id })
+            assertEquals(listOf("rare-unicode"), repository.searchStations("é").map { it.id })
+            assertTrue(repository.searchStations("不存在").isEmpty())
+
+            val capped = repository.searchStations("中壢")
+            assertEquals(40, capped.size)
+            assertEquals("school", capped.first().id)
+            assertEquals("station-38", capped.last().id)
+            assertEquals(40, capped.map { it.id }.toSet().size)
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test fun cancelingStationSearchStopsItsPendingIndexRequest() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            val client = OkHttpClient()
+            val repository = YouBikeRepository(client = client, endpoint = server.url("/station"))
+            val job = backgroundScope.launch { repository.searchStations("中壢") }
+            runCurrent()
+
+            assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+            job.cancel()
+            job.join()
+            assertTrue(client.dispatcher.runningCalls().all { it.isCanceled() })
+        }
+    }
+
     @Test fun multiStationFeedIsolatesMalformedRowsMissingAndDuplicateStations() = runTest {
         MockWebServer().use { server ->
             val school = SchoolJson.parseToJsonElement(fixture).jsonArray.single()
@@ -282,6 +328,9 @@ class YouBikeRepositoryTest {
     }
 
     private fun response(vararg fields: Pair<String, String?>): String = "[${responseStation(*fields)}]"
+
+    private fun searchStationRow(id: String, name: String, district: String, address: String): String =
+        """{"station_no":"$id","name_tw":"$name","district_tw":"$district","address_tw":"$address"}"""
 
     private fun responseStation(vararg fields: Pair<String, String?>): String {
         val row = SchoolJson.parseToJsonElement(fixture).jsonArray.single().jsonObject.toMutableMap()
