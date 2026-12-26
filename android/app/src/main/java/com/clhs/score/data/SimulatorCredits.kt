@@ -239,12 +239,33 @@ object SimulatorCredits {
             candidates.size == 1 -> InferenceStatus.UNIQUE_UNDER_BOUNDS
             else -> InferenceStatus.AMBIGUOUS
         }
-        val rankedCandidates = candidates.sortedWith(
-            compareBy<Map<String, Int>> { candidate -> candidate.values.any { it % 2 != 0 } }
-                .thenByDescending { candidate -> candidate.count { (name, credit) -> isCoreSubject(name) && credit == 4 } },
-        )
+        val rankedCandidates = if (candidates.size < 2) {
+            candidates
+        } else {
+            val coreSubjects = names.filter(::isCoreSubject).toSet()
+            val ranked = candidates.map { candidate ->
+                var hasOddCredit = false
+                var coreFourCount = 0
+                candidate.forEach { (name, credit) ->
+                    if (credit % 2 != 0) hasOddCredit = true
+                    if (credit == 4 && name in coreSubjects) coreFourCount++
+                }
+                RankedCandidate(candidate, hasOddCredit, coreFourCount)
+            }
+            // Stable sorting keeps DFS order when both ranking keys are equal.
+            ranked.sortedWith(
+                compareBy<RankedCandidate> { it.hasOddCredit }
+                    .thenByDescending { it.coreFourCount },
+            ).map { it.candidate }
+        }
         return Inference(status, rankedCandidates, possibleTotals, nodes, truncation)
     }
+
+    private data class RankedCandidate(
+        val candidate: Map<String, Int>,
+        val hasOddCredit: Boolean,
+        val coreFourCount: Int,
+    )
 
     private class ScaledInferenceInputs(
         val scores: LongArray,
