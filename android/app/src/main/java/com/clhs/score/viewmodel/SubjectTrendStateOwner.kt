@@ -151,25 +151,20 @@ internal fun buildSubjectTrendSeries(
     metric: TrendMetric,
     selectedSubjectKeys: Set<String>,
 ): Map<String, List<SubjectTrendPoint>> {
-    val familyKeys = selectedSubjectKeys.groupBy { getSubjectBaseName(it).ifBlank { it } }
-    if (familyKeys.isEmpty()) return emptyMap()
-
-    val familyNames = familyKeys.keys.toList()
-    val familyIndexBySubjectKey = HashMap<String, Int>(selectedSubjectKeys.size)
-    val pointsByFamily = ArrayList<MutableList<SubjectTrendPoint>>(familyNames.size)
-    familyKeys.entries.forEachIndexed { familyIndex, (_, keys) ->
-        pointsByFamily.add(mutableListOf())
-        keys.forEach { key -> familyIndexBySubjectKey[key] = familyIndex }
+    if (selectedSubjectKeys.isEmpty()) return emptyMap()
+    val series = linkedMapOf<String, MutableList<SubjectTrendPoint>>()
+    // Keys in the same family share a single ordered series.
+    val pointsByKey = selectedSubjectKeys.associateWith { key ->
+        val family = getSubjectBaseName(key).ifBlank { key }
+        series.getOrPut(family) { mutableListOf() }
     }
 
-    for (examIndex in reports.indices) {
-        val report = reports[examIndex]
-        val hasPointForFamily = BooleanArray(familyNames.size)
-        for (subjectIndex in report.subjects.indices) {
-            val subject = report.subjects[subjectIndex]
+    for ((examIndex, report) in reports.withIndex()) {
+        var remaining = series.size
+        for ((subjectIndex, subject) in report.subjects.withIndex()) {
             val subjectKey = cleanSubjectName(subject.subjectName).substringBefore("-").trim()
-            val familyIndex = familyIndexBySubjectKey[subjectKey] ?: continue
-            if (hasPointForFamily[familyIndex]) continue
+            val points = pointsByKey[subjectKey] ?: continue
+            if (points.lastOrNull()?.examIndex == examIndex) continue
 
             val value = when (metric) {
                 TrendMetric.RAW_SCORE -> subject.takeIf { it.hasValidScore() }?.scoreValue
@@ -182,16 +177,14 @@ internal fun buildSubjectTrendSeries(
                     percentile(subject.yearRank?.toDouble(), subject.yearRankCount)?.topPercent?.toDouble()
                 TrendMetric.OVERALL_SUMMARY -> null
             }
-            value?.takeIf { it.isFinite() }?.let { finiteValue ->
-                pointsByFamily[familyIndex].add(SubjectTrendPoint(examIndex, subject, finiteValue))
-                hasPointForFamily[familyIndex] = true
-            }
+            if (value == null || !value.isFinite()) continue
+            points.add(SubjectTrendPoint(examIndex, subject, value))
+            remaining--
+            if (remaining == 0) break
         }
     }
 
-    return familyNames.indices.associate { familyIndex ->
-        familyNames[familyIndex] to pointsByFamily[familyIndex]
-    }
+    return series
 }
 
 internal class SubjectTrendStateOwner(
