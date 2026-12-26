@@ -68,6 +68,19 @@ internal class CalendarAgendaDates(
     }
 }
 
+internal fun calendarAgendaDatesFromIndex(
+    events: List<SchoolCalendarEvent>,
+    indexedDates: Collection<LocalDate>,
+    longSpanEvents: List<SchoolCalendarEvent>,
+    anchors: List<LocalDate>,
+    hasReversedEvent: Boolean,
+): List<LocalDate> {
+    if (hasReversedEvent || indexedDates.size + longSpanEvents.size >= events.size) {
+        return CalendarAgendaDates(events, anchors)
+    }
+    return CalendarAgendaDates(longSpanEvents, indexedDates.toList() + anchors)
+}
+
 @Composable
 internal fun CalendarAgendaRow(
     event: SchoolCalendarEvent,
