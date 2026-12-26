@@ -131,11 +131,17 @@ class YouBikeRepository internal constructor(
         val index = fetchStationIndex()
         return withContext(Dispatchers.Default) {
             val normalizedQuery = input.replace('台', '臺')
+            var useExactContains = true
+            var normalizeStationTai = false
+            for (character in normalizedQuery) {
+                if (character == '臺') normalizeStationTai = true
+                if (character !in '\u4E00'..'\u9FFF' && character !in '0'..'9') useExactContains = false
+            }
             buildList(SEARCH_RESULT_LIMIT) {
                 val seenIds = HashSet<String>()
                 for (station in index) {
                     currentCoroutineContext().ensureActive()
-                    if (station.matchesNormalized(normalizedQuery) && seenIds.add(station.id)) {
+                    if (station.matchesNormalized(normalizedQuery, useExactContains, normalizeStationTai) && seenIds.add(station.id)) {
                         add(station)
                         if (size >= SEARCH_RESULT_LIMIT) break
                     }
@@ -320,13 +326,24 @@ private fun YouBikeStation.matches(query: String): Boolean =
     matchesNormalized(query.replace('台', '臺'))
 
 private fun YouBikeStation.matchesNormalized(normalizedQuery: String): Boolean =
-    name.containsNormalized(normalizedQuery) ||
-        district.containsNormalized(normalizedQuery) ||
-        address.containsNormalized(normalizedQuery)
+    matchesNormalized(normalizedQuery, useExactContains = false, normalizeStationTai = true)
 
-private fun String.containsNormalized(normalizedQuery: String): Boolean {
-    val normalized = if (indexOf('台') < 0) this else replace('台', '臺')
-    return normalized.contains(normalizedQuery, ignoreCase = true)
+private fun YouBikeStation.matchesNormalized(
+    normalizedQuery: String,
+    useExactContains: Boolean,
+    normalizeStationTai: Boolean,
+): Boolean =
+    name.containsNormalized(normalizedQuery, useExactContains, normalizeStationTai) ||
+        district.containsNormalized(normalizedQuery, useExactContains, normalizeStationTai) ||
+        address.containsNormalized(normalizedQuery, useExactContains, normalizeStationTai)
+
+private fun String.containsNormalized(
+    normalizedQuery: String,
+    useExactContains: Boolean,
+    normalizeStationTai: Boolean,
+): Boolean {
+    val candidate = if (normalizeStationTai && indexOf('台') >= 0) replace('台', '臺') else this
+    return if (useExactContains) candidate.contains(normalizedQuery) else candidate.contains(normalizedQuery, ignoreCase = true)
 }
 
 internal fun parseYouBikeSnapshot(
