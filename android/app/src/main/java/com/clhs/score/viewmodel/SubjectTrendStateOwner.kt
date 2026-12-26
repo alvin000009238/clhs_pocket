@@ -151,27 +151,46 @@ internal fun buildSubjectTrendSeries(
     metric: TrendMetric,
     selectedSubjectKeys: Set<String>,
 ): Map<String, List<SubjectTrendPoint>> {
-    val families = selectedSubjectKeys.groupBy { getSubjectBaseName(it).ifBlank { it } }
-    return families.mapValues { (_, keys) ->
-        val keySet = keys.toSet()
-        reports.mapIndexedNotNull { examIndex, report ->
-            report.subjects.asSequence().withIndex()
-                .filter { (_, subject) -> cleanSubjectName(subject.subjectName).substringBefore("-").trim() in keySet }
-                .mapNotNull { (index, subject) ->
-                    val value = when (metric) {
-                        TrendMetric.RAW_SCORE -> subject.takeIf { it.hasValidScore() }?.scoreValue
-                        TrendMetric.CLASS_AVG_DIFF ->
-                            subject.takeIf { it.hasValidScore() && it.hasValidClassAverage() }?.diffValue
-                        TrendMetric.Z_SCORE -> subjectZScore(subject, report.standardFor(subject, index))
-                        TrendMetric.CLASS_PERCENTILE ->
-                            percentile(subject.classRank?.toDouble(), subject.classRankCount)?.topPercent?.toDouble()
-                        TrendMetric.YEAR_PERCENTILE ->
-                            percentile(subject.yearRank?.toDouble(), subject.yearRankCount)?.topPercent?.toDouble()
-                        TrendMetric.OVERALL_SUMMARY -> null
-                    }
-                    value?.takeIf { it.isFinite() }?.let { SubjectTrendPoint(examIndex, subject, it) }
-                }.firstOrNull()
+    val familyKeys = selectedSubjectKeys.groupBy { getSubjectBaseName(it).ifBlank { it } }
+    if (familyKeys.isEmpty()) return emptyMap()
+
+    val familyNames = familyKeys.keys.toList()
+    val familyIndexBySubjectKey = HashMap<String, Int>(selectedSubjectKeys.size)
+    val pointsByFamily = ArrayList<MutableList<SubjectTrendPoint>>(familyNames.size)
+    familyKeys.entries.forEachIndexed { familyIndex, (_, keys) ->
+        pointsByFamily.add(mutableListOf())
+        keys.forEach { key -> familyIndexBySubjectKey[key] = familyIndex }
+    }
+
+    for (examIndex in reports.indices) {
+        val report = reports[examIndex]
+        val hasPointForFamily = BooleanArray(familyNames.size)
+        for (subjectIndex in report.subjects.indices) {
+            val subject = report.subjects[subjectIndex]
+            val subjectKey = cleanSubjectName(subject.subjectName).substringBefore("-").trim()
+            val familyIndex = familyIndexBySubjectKey[subjectKey] ?: continue
+            if (hasPointForFamily[familyIndex]) continue
+
+            val value = when (metric) {
+                TrendMetric.RAW_SCORE -> subject.takeIf { it.hasValidScore() }?.scoreValue
+                TrendMetric.CLASS_AVG_DIFF ->
+                    subject.takeIf { it.hasValidScore() && it.hasValidClassAverage() }?.diffValue
+                TrendMetric.Z_SCORE -> subjectZScore(subject, report.standardFor(subject, subjectIndex))
+                TrendMetric.CLASS_PERCENTILE ->
+                    percentile(subject.classRank?.toDouble(), subject.classRankCount)?.topPercent?.toDouble()
+                TrendMetric.YEAR_PERCENTILE ->
+                    percentile(subject.yearRank?.toDouble(), subject.yearRankCount)?.topPercent?.toDouble()
+                TrendMetric.OVERALL_SUMMARY -> null
+            }
+            value?.takeIf { it.isFinite() }?.let { finiteValue ->
+                pointsByFamily[familyIndex].add(SubjectTrendPoint(examIndex, subject, finiteValue))
+                hasPointForFamily[familyIndex] = true
+            }
         }
+    }
+
+    return familyNames.indices.associate { familyIndex ->
+        familyNames[familyIndex] to pointsByFamily[familyIndex]
     }
 }
 
