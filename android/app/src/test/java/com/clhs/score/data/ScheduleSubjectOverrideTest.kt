@@ -131,6 +131,20 @@ class ScheduleSubjectOverrideTest {
     }
 
     @Test
+    fun emptyChangesReturnOriginalListForOrdinaryAndLargeOverrideBatches() {
+        val source = emptyList<ScheduleChange>()
+        val ordinaryOverrides = List(8) { index ->
+            ScheduleSubjectOverride("科目$index", "自訂$index")
+        }
+        val largeOverrides = List(50) { index ->
+            ScheduleSubjectOverride("科目$index", "自訂$index")
+        }
+
+        assertSame(source, source.applySubjectOverrides(ordinaryOverrides))
+        assertSame(source, source.applySubjectOverrides(largeOverrides))
+    }
+
+    @Test
     fun oldReportsDecodeWithNoOverrides() {
         val report = Json.decodeFromString<ScheduleReport>(
             """{"yearTermValue":"114_2","classNo":"230","scope":"SEMESTER","items":[]}""",

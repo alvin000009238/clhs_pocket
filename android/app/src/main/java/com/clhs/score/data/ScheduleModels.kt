@@ -229,7 +229,7 @@ internal fun ScheduleReport.displayItems(): List<ScheduleItem> =
 internal fun List<ScheduleChange>.applySubjectOverrides(
     overrides: List<ScheduleSubjectOverride>,
 ): List<ScheduleChange> {
-    if (overrides.isEmpty()) return this
+    if (isEmpty() || overrides.isEmpty()) return this
     val overridesBySubject = overrides.associateBy(ScheduleSubjectOverride::originalSubjectName)
     return map { change ->
         change.copy(
