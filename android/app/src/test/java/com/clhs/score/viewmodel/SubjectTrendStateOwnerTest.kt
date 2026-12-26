@@ -244,6 +244,18 @@ class SubjectTrendStateOwnerTest {
                     trendSubject(template, "物理", score = 66.0),
                 ),
             ),
+            trendReport(
+                template,
+                "第四次",
+                listOf(
+                    trendSubject(template, "數學A", score = 85.0),
+                    trendSubject(template, "英文", score = 78.0),
+                    trendSubject(template, "物理", score = 68.0),
+                    trendSubject(template, "數學-甲", score = 100.0),
+                    trendSubject(template, "英文", score = 100.0),
+                    trendSubject(template, "物理", score = 100.0),
+                ),
+            ),
         )
         val selected = linkedSetOf("數學", "數學A", "英文", "物理")
 
@@ -257,10 +269,13 @@ class SubjectTrendStateOwnerTest {
 
         val rawSeries = buildSubjectTrendSeries(reports, TrendMetric.RAW_SCORE, selected)
         assertEquals(listOf("數學", "英文", "物理"), rawSeries.keys.toList())
-        assertEquals(listOf(0, 1, 2), rawSeries.getValue("數學").map { it.examIndex })
+        assertEquals(listOf(0, 1, 2, 3), rawSeries.getValue("數學").map { it.examIndex })
         assertEquals("數學-甲", rawSeries.getValue("數學").first().subject.subjectName)
-        assertEquals(listOf(0, 1), rawSeries.getValue("英文").map { it.examIndex })
-        assertEquals(listOf(0, 1, 2), rawSeries.getValue("物理").map { it.examIndex })
+        assertEquals("數學A", rawSeries.getValue("數學").last().subject.subjectName)
+        assertEquals(listOf(0, 1, 3), rawSeries.getValue("英文").map { it.examIndex })
+        assertEquals("英文", rawSeries.getValue("英文").last().subject.subjectName)
+        assertEquals(listOf(0, 1, 2, 3), rawSeries.getValue("物理").map { it.examIndex })
+        assertEquals("物理", rawSeries.getValue("物理").last().subject.subjectName)
     }
 
     @Test
