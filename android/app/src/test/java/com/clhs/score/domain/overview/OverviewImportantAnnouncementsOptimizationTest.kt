@@ -77,6 +77,39 @@ class OverviewImportantAnnouncementsOptimizationTest {
         assertEquals("Requested element count -1 is less than zero.", error.message)
     }
 
+    @Test
+    fun firstDuplicateWinsBeforeFilteringAndSameDateTiesKeepLimitBoundaryOrder() {
+        val state = OverviewState(announcements = listOf(
+            announcement("later-pinned-live", "2026-10-08"),
+            announcement("later-pinned-live", "2026-10-10", pinned = true),
+            announcement("later-pinned-bookmark", "2026-10-08"),
+            announcement("tie-first", "2026-10-10"),
+            announcement("tie-second", "2026/10/10"),
+            announcement("tie-third", "2026-10-10"),
+        ))
+        val bookmarks = listOf(
+            AnnouncementBookmark.from(announcement("later-pinned-bookmark", "2026-10-10", pinned = true)),
+        )
+        val pinnedOnly = OverviewWidgetConfig.ListItems(20, listOf(AnnouncementPriority.Pinned))
+        assertEquals(
+            referenceSelection(state, pinnedOnly, emptySet(), bookmarks),
+            state.importantAnnouncements(pinnedOnly, emptySet(), bookmarks),
+        )
+        assertTrue(state.importantAnnouncements(pinnedOnly, emptySet(), bookmarks).isEmpty())
+
+        val tied = OverviewWidgetConfig.ListItems(2, listOf(AnnouncementPriority.Unread))
+        val unread = setOf("tie-first", "tie-second", "tie-third")
+        assertEquals(
+            referenceSelection(state, tied, unread, emptyList()),
+            state.importantAnnouncements(tied, unread, emptyList()),
+        )
+        assertEquals(
+            listOf("tie-first", "tie-second"),
+            state.importantAnnouncements(tied, unread, emptyList())
+                .map { (it.destination as OverviewDestination.Announcement).id },
+        )
+    }
+
     private fun referenceSelection(
         state: OverviewState,
         config: OverviewWidgetConfig.ListItems,
