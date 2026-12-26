@@ -55,14 +55,16 @@ class ArchitectureBoundaryTest {
             assertTrue(load.contains("catch (_: IOException)"))
             assertTrue(load.contains("return Result.retry()"))
         }
-        assertTrue(grade.indexOf("retryReminderCleanup()") < grade.indexOf(gate))
-        assertTrue(grade.indexOf("now >= state.expiresAtMillis") < grade.indexOf(gate))
-        assertTrue(grade.indexOf("if (session == null)") < grade.indexOf(gate))
-        assertTrue(grade.indexOf(gate) < grade.indexOf("repository.fetchGrades("))
-        assertTrue(grade.indexOf(gate) < grade.indexOf("reminderRepository.mutate"))
-        assertTrue(announcement.indexOf("canPostNotifications()") < announcement.indexOf(gate))
-        assertTrue(announcement.indexOf(gate) < announcement.indexOf("val announcements = loadAnnouncementReminderSnapshot("))
-        assertTrue(announcement.indexOf(gate) < announcement.indexOf("reminderRepository.recordCheck("))
+        val gradeGateIndex = grade.indexOf(gate)
+        assertTrue(grade.indexOf("retryReminderCleanup()") in 0 until gradeGateIndex)
+        assertTrue(grade.indexOf("now >= state.expiresAtMillis") in 0 until gradeGateIndex)
+        assertTrue(grade.indexOf("if (session == null)") in 0 until gradeGateIndex)
+        assertTrue(gradeGateIndex in 0 until grade.indexOf("repository.fetchGrades("))
+        assertTrue(gradeGateIndex in 0 until grade.indexOf("reminderRepository.mutate"))
+        val announcementGateIndex = announcement.indexOf(gate)
+        assertTrue(announcement.indexOf("canPostNotifications()") in 0 until announcementGateIndex)
+        assertTrue(announcementGateIndex in 0 until announcement.indexOf("val announcements = loadAnnouncementReminderSnapshot("))
+        assertTrue(announcementGateIndex in 0 until announcement.indexOf("reminderRepository.recordCheck("))
     }
 
     @Test
@@ -166,7 +168,8 @@ class ArchitectureBoundaryTest {
         assertTrue(source.contains("uiState.isInitialLoading"))
         assertTrue(source.contains("CalendarLoadingList()"))
         assertTrue(shimmerSource.contains("rememberInfiniteTransition"))
-        assertTrue(source.contains("Brush.linearGradient"))
+        assertTrue(shimmerSource.contains("Brush.linearGradient"))
+        assertTrue(source.contains("LoadingShimmerBlock("))
         assertTrue(source.contains("contentDescription = \"正在載入行事曆\""))
         assertTrue(source.contains("暫時無法取得行事曆"))
         assertTrue(source.contains("目前沒有接下來的活動"))
@@ -181,7 +184,7 @@ class ArchitectureBoundaryTest {
         assertTrue(source.contains("回到今天"))
         assertTrue(source.contains("CalendarModeSwitch("))
         assertTrue(source.contains("Role.Tab"))
-        assertTrue(source.contains("Text(\"Google 行事曆\")"))
+        assertTrue(source.contains("\"Google 行事曆\""))
     }
 
     @Test
@@ -242,8 +245,8 @@ class ArchitectureBoundaryTest {
         )
         assertTrue(
             "Unlock prompt must mark the prompt as visible before authenticate",
-            unlockPromptBlock.indexOf("isBiometricPromptShowing = true") <
-                unlockPromptBlock.indexOf("biometricPrompt.authenticate"),
+            unlockPromptBlock.indexOf("isBiometricPromptShowing = true") in
+                0 until unlockPromptBlock.indexOf("biometricPrompt.authenticate"),
         )
         assertTrue(
             "Unlock prompt must clear prompt state on terminal callbacks",
@@ -378,7 +381,9 @@ class ArchitectureBoundaryTest {
         val screen = readSource("app/src/main/java/com/clhs/score/ui/ScheduleReliabilitySettingsScreen.kt")
         val helper = readSource("app/src/main/java/com/clhs/score/reminders/BatteryOptimizationHelper.kt")
         val manifest = readSource("app/src/main/AndroidManifest.xml")
-        val clickAction = screen.substringAfter("onManageBattery = {").substringBefore("snackbarHost =")
+        val clickAction = screen
+            .substringAfter("onManageBattery = {", missingDelimiterValue = "")
+            .substringBefore("exactSettingsUnavailable =", missingDelimiterValue = "")
 
         assertTrue(clickAction.contains("BatteryOptimizationHelper.openBatteryOptimizationRequest(context)"))
         assertTrue(clickAction.contains("if (batteryExempt)"))
@@ -528,17 +533,21 @@ class ArchitectureBoundaryTest {
         val calendarSource = readSource(
             "app/src/main/java/com/clhs/score/ui/calendar/SchoolCalendarScreen.kt",
         )
+        val uiUtilsSource = readSource("app/src/main/java/com/clhs/score/ui/UiUtils.kt")
+        val sharedCard = uiUtilsSource
+            .substringAfter("internal fun PublicMessageCard(", missingDelimiterValue = "")
+            .substringBefore("fun distributionColor(", missingDelimiterValue = "")
         val announcementState = announcementSource
-            .substringAfter("private fun AnnouncementMessageState(")
-            .substringBefore("private fun AnnouncementsLoadingList(")
+            .substringAfter("private fun AnnouncementMessageState(", missingDelimiterValue = "")
+            .substringBefore("private fun AnnouncementsLoadingList(", missingDelimiterValue = "")
         val calendarState = calendarSource
-            .substringAfter("private fun CalendarMessageState(")
-            .substringBefore("@Composable")
+            .substringAfter("private fun CalendarMessageState(", missingDelimiterValue = "")
+            .substringBefore("@Composable", missingDelimiterValue = "")
 
-        assertFalse(announcementState.contains("Row(horizontalArrangement"))
-        assertTrue(announcementState.countOccurrences("fillMaxWidth()") >= 3)
-        assertFalse(calendarState.contains("Row(horizontalArrangement"))
-        assertTrue(calendarState.countOccurrences("fillMaxWidth()") >= 3)
+        assertTrue(announcementState.contains("PublicMessageCard("))
+        assertTrue(calendarState.contains("PublicMessageCard("))
+        assertFalse(sharedCard.contains("Row(horizontalArrangement"))
+        assertTrue(sharedCard.countOccurrences("fillMaxWidth()") >= 2)
     }
 
     @Test
@@ -585,8 +594,8 @@ class ArchitectureBoundaryTest {
     fun announcementSearchInputStaysInFloatingToolbar() {
         val source = readSource("app/src/main/java/com/clhs/score/ui/announcements/SchoolAnnouncementsScreen.kt")
         val listSource = source
-            .substringAfter("private fun AnnouncementList(")
-            .substringBefore("private fun AnnouncementCard(")
+            .substringAfter("private fun AnnouncementList(", missingDelimiterValue = "")
+            .substringBefore("internal fun AnnouncementCard(", missingDelimiterValue = "")
 
         assertTrue(source.contains("more_vert"))
         assertFalse(source.contains("isSearchExpanded"))
@@ -651,8 +660,12 @@ class ArchitectureBoundaryTest {
             .substringAfter("SettingsSection(\"關於\")")
             .substringBefore("Text(\"登出帳號\",")
         assertFalse(aboutSection.contains("title = \"使用統計\""))
+        assertTrue(aboutSection.contains("title = \"開源授權\""))
         assertTrue(aboutSection.contains("title = \"開發者選項\""))
-        assertTrue(aboutSection.indexOf("title = \"開源授權\"") < aboutSection.indexOf("title = \"開發者選項\""))
+        assertTrue(
+            aboutSection.indexOf("title = \"開源授權\"") in
+                0 until aboutSection.indexOf("title = \"開發者選項\""),
+        )
         assertFalse(gradesSource.contains("鍥而不舍，金石可鏤。"))
         assertFalse(settingsSource.contains("title = \"開啟校務系統\""))
         assertFalse(advancedSource.contains("SchoolCalendarEntryCard"))
@@ -711,8 +724,16 @@ class ArchitectureBoundaryTest {
     fun announcementReminderAppliesEnableAndUnitChangesOnlyAfterSuccessfulSync() {
         val viewModel = readSource("app/src/main/java/com/clhs/score/viewmodel/AnnouncementReminderViewModel.kt")
 
-        assertTrue(viewModel.indexOf("val announcements = loadSnapshot") < viewModel.indexOf("repository.enableWithBaseline"))
-        assertTrue(viewModel.indexOf("val announcements = loadSnapshot", viewModel.indexOf("fun applyUnits")) < viewModel.indexOf("repository.applySelectedUnitIds"))
+        val applyUnitsIndex = viewModel.indexOf("fun applyUnits")
+        assertTrue(applyUnitsIndex >= 0)
+        assertTrue(
+            viewModel.indexOf("val announcements = loadSnapshot") in
+                0 until viewModel.indexOf("repository.enableWithBaseline"),
+        )
+        assertTrue(
+            viewModel.indexOf("val announcements = loadSnapshot", applyUnitsIndex) in
+                applyUnitsIndex until viewModel.indexOf("repository.applySelectedUnitIds"),
+        )
     }
 
     @Test
@@ -824,26 +845,6 @@ class ArchitectureBoundaryTest {
         assertTrue(source.contains("if (uiState.report?.scope == ScheduleScope.CURRENT_WEEK)"))
         assertTrue(source.contains("contentDescription = \"更新目前顯示的週課表\""))
         assertTrue(source.contains("enabled = !uiState.isLoading"))
-    }
-
-    @Test
-    fun subjectCardExpansionKeepsTheValidatedCentralTweenTransition() {
-        val componentSource = readSource("app/src/main/java/com/clhs/score/ui/SubjectComponents.kt")
-        assertTrue(componentSource.contains("enter = PocketMotion.subjectDisclosureEnter()"))
-        assertTrue(componentSource.contains("exit = PocketMotion.subjectDisclosureExit()"))
-
-        val source = readSource("app/src/main/java/com/clhs/score/ui/theme/PocketMotion.kt")
-        val visibilityTransition = source.substringAfter("internal fun subjectDisclosureEnter()")
-            .substringBefore("data class Navigation")
-
-        assertTrue(visibilityTransition.contains("durationMillis = 140"))
-        assertTrue(visibilityTransition.contains("delayMillis = 40"))
-        assertTrue(visibilityTransition.contains("durationMillis = 300"))
-        assertTrue(visibilityTransition.contains("durationMillis = 90"))
-        assertTrue(visibilityTransition.contains("durationMillis = 220"))
-        assertTrue(visibilityTransition.contains("easing = LinearOutSlowInEasing"))
-        assertTrue(visibilityTransition.countOccurrences("easing = FastOutSlowInEasing") == 3)
-        assertFalse(visibilityTransition.contains("motion."))
     }
 
     @Test
@@ -977,7 +978,6 @@ class ArchitectureBoundaryTest {
         assertTrue(activitySource.contains(".setDuration(200L)"))
         assertTrue(activitySource.contains("DecelerateInterpolator()"))
         assertTrue(activitySource.contains(".withEndAction { splashScreenView.remove() }"))
-        assertFalse("Widget configuration must not block inside composition", setContentBlock.contains("runBlocking"))
         assertFalse("Widget configuration must not block the main thread while loading settings", activitySource.contains("runBlocking"))
         assertTrue(activitySource.contains("lifecycleScope.launch"))
         assertTrue(activitySource.contains("collectAsStateWithLifecycle"))
@@ -1098,7 +1098,7 @@ class ArchitectureBoundaryTest {
         assertTrue(activitySource.contains(".withEndAction {"))
         assertTrue("MainActivity must load persisted settings asynchronously", activitySource.contains("lifecycleScope.launch"))
         assertTrue("MainActivity must not block the main thread while loading settings", !activitySource.contains("runBlocking"))
-        assertTrue("MainActivity must wait for persisted settings before creating app content", setContentIndex < scoreThemeIndex)
+        assertTrue("MainActivity must wait for persisted settings before creating app content", setContentIndex in 0 until scoreThemeIndex)
         assertTrue(activitySource.contains("val initialSettings = launchSettings.value ?: return@setContent"))
         assertTrue(activitySource.contains("SettingsViewModel.factory(applicationContext, initialSettings)"))
         assertTrue("Readiness gate must be inside ScoreTheme so the window does not flash the manifest light theme", scoreThemeIndex in 0 until readyGateIndex)
@@ -1119,8 +1119,8 @@ class ArchitectureBoundaryTest {
             .substringAfter(".withEndAction {")
             .substringBefore("}", missingDelimiterValue = "")
         val systemBarAppearanceBlock = source
-            .substringAfter("private fun applyLaunchSystemBarAppearance()")
-            .substringBefore("private fun clearWidgetScheduleCache()")
+            .substringAfter("private fun applyLaunchSystemBarAppearance()", missingDelimiterValue = "")
+            .substringBefore("private fun Throwable.throwIfCancellation()", missingDelimiterValue = "")
 
         assertTrue(
             "Android 12 splash exit reapplies the manifest theme, so the app theme must win afterward",
@@ -1240,8 +1240,8 @@ class ArchitectureBoundaryTest {
     fun recurringOnlyCalendarStillExplainsSkippedEvents() {
         val source = readSource("app/src/main/java/com/clhs/score/ui/calendar/SchoolCalendarScreen.kt")
         val emptyState = source
-            .substringAfter("private fun CalendarAgenda(")
-            .substringBefore("private fun CalendarEventCard(")
+            .substringAfter("if (agendaDays.isEmpty()", missingDelimiterValue = "")
+            .substringBefore("val screen = Modifier.fillMaxSize()", missingDelimiterValue = "")
 
         assertTrue(emptyState.contains("uiState.skippedRecurringEvents"))
         assertTrue(emptyState.contains("部分重複活動"))

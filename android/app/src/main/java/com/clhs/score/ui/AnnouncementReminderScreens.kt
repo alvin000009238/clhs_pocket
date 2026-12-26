@@ -266,7 +266,7 @@ fun AnnouncementReminderSettingsScreen(
                                 Text(
                                     summary,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = if (reminder.enabled) {
+                                    color = if (reminder.enabled && !notificationBlocked) {
                                         contentColor.copy(alpha = 0.76f)
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -430,7 +430,7 @@ fun AnnouncementReminderUnitsScreen(
     onApplyResultConsumed: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    var pendingUnitIds by rememberSaveable {
+    var pendingUnitIds by rememberSaveable(uiState.isStateAvailable) {
         mutableStateOf(uiState.reminder.selectedUnitIds.toList())
     }
     var awaitingApply by rememberSaveable { mutableStateOf(false) }
@@ -494,7 +494,7 @@ fun AnnouncementReminderUnitsScreen(
                     awaitingApply = true
                     onApplyUnits(selectedUnitIds)
                 },
-                enabled = hasChanges && !uiState.isApplyingUnits,
+                enabled = uiState.isStateAvailable && hasChanges && !uiState.isApplyingUnits,
                 modifier = Modifier.semantics {
                     if (uiState.isApplyingUnits) contentDescription = "正在套用接收單位"
                 },

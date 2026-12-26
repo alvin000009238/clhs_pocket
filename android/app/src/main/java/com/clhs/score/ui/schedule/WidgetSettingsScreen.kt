@@ -78,8 +78,9 @@ internal fun WidgetSettingsScreen(
     val coroutineScope = rememberCoroutineScope()
     val cacheStore = remember { GradeCacheStore(context) }
     val snackbarHostState = remember { SnackbarHostState() }
-    val scheduleReports by cacheStore.widgetScheduleReportsFlow().collectAsStateWithLifecycle(
-        initialValue = null
+    val scheduleReportsFlow = remember(cacheStore) { cacheStore.widgetScheduleReportsFlow() }
+    val scheduleReports by scheduleReportsFlow.collectAsStateWithLifecycle(
+        initialValue = null,
     )
 
     var isSaving by remember { mutableStateOf(false) }

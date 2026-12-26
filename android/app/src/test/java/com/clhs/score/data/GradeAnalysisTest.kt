@@ -32,23 +32,6 @@ class GradeAnalysisTest {
     }
 
     @Test
-    fun previousExamLookupStaysInsideSameTerm() {
-        val year = YearTermOption(
-            text = "114上",
-            value = "114_1",
-            exams = listOf(
-                ExamOption("第一次段考", "E1"),
-                ExamOption("第二次段考", "E2"),
-                ExamOption("期末考", "E3"),
-            ),
-        )
-
-        assertEquals("E2", year.previousExamOf("E3")?.value)
-        assertNull(year.previousExamOf("E1"))
-        assertNull(year.previousExamOf("missing"))
-    }
-
-    @Test
     fun previousExamsLookupReturnsAtMostTwoInChronologicalOrder() {
         val year = YearTermOption(
             text = "114上",
@@ -173,7 +156,6 @@ class GradeAnalysisTest {
 
         assertEquals(listOf("第一次段考", "第二次段考", "期末考"), trend.points.map { it.examName })
         assertEquals(3, trend.points.size)
-        assertTrue(trend.averageLine.contains("→"))
     }
 
     @Test

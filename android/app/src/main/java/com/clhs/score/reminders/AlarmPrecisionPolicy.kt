@@ -54,11 +54,5 @@ internal suspend fun readAlarmScheduleState(context: Context): AlarmScheduleStat
     )
 }
 
-internal fun reliabilityMode(exactEnabled: Boolean, batteryExempt: Boolean): String = when {
-    exactEnabled && batteryExempt -> "排程可靠性良好"
-    exactEnabled || batteryExempt -> "標準排程可靠性"
-    else -> "使用系統預設排程"
-}
-
 internal fun batteryOptimizationStatus(exempt: Boolean): String =
     if (exempt) "已排除" else "仍受最佳化限制"

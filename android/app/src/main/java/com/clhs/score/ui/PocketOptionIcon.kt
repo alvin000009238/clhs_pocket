@@ -39,9 +39,6 @@ internal fun defaultOptionIconTone(icon: String): PocketOptionIconTone = when (i
 
 @Composable
 private fun PocketOptionIconTone.colors(): Pair<Color, Color> {
-    if (this == PocketOptionIconTone.Primary) {
-        return MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-    }
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     return when (this) {
         PocketOptionIconTone.Primary -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer

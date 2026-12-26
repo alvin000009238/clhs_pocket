@@ -33,26 +33,19 @@ internal fun JsonElement?.asArrayOrNull(): JsonArray? = this as? JsonArray
 
 internal fun JsonElement?.asPrimitiveOrNull(): JsonPrimitive? = this as? JsonPrimitive
 
-internal fun JsonObject.string(key: String, default: String = ""): String {
-    val element = this[key]
-    if (element == null || element is JsonNull) return default
-    return element.asPrimitiveOrNull()?.contentOrNull ?: default
-}
+internal fun JsonObject.string(key: String, default: String = ""): String =
+    this[key].asPrimitiveOrNull()?.contentOrNull ?: default
 
-internal fun JsonObject.boolean(key: String, default: Boolean = false): Boolean {
-    val primitive = this[key].asPrimitiveOrNull() ?: return default
-    return primitive.booleanOrNull ?: primitive.contentOrNull?.toBooleanStrictOrNull() ?: default
-}
+internal fun JsonObject.boolean(key: String, default: Boolean = false): Boolean =
+    this[key].asPrimitiveOrNull()?.booleanOrNull ?: default
 
 internal fun JsonObject.int(key: String): Int? {
     val primitive = this[key].asPrimitiveOrNull() ?: return null
-    return primitive.intOrNull ?: primitive.doubleOrNull?.toInt() ?: primitive.contentOrNull?.toDoubleOrNull()?.toInt()
+    return primitive.intOrNull ?: primitive.doubleOrNull?.toInt()
 }
 
-internal fun JsonObject.double(key: String): Double? {
-    val primitive = this[key].asPrimitiveOrNull() ?: return null
-    return primitive.doubleOrNull ?: primitive.contentOrNull?.toDoubleOrNull()
-}
+internal fun JsonObject.double(key: String): Double? =
+    this[key].asPrimitiveOrNull()?.doubleOrNull
 
 internal fun parseGradeReport(raw: String): GradeReport {
     val root = SchoolJson.parseToJsonElement(raw).jsonObject
@@ -141,8 +134,7 @@ internal fun parseGradeReport(raw: String): GradeReport {
 }
 
 internal fun parseOptions(raw: String): List<Pair<String, String>> {
-    val element = SchoolJson.parseToJsonElement(raw)
-    val array = element.asArrayOrNull() ?: element.jsonArray
+    val array = SchoolJson.parseToJsonElement(raw).jsonArray
     return array.mapNotNull { item ->
         val obj = item.asObjectOrNull() ?: return@mapNotNull null
         val text = obj.string("DisplayText").ifBlank { obj.string("text") }

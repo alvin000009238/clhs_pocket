@@ -11,6 +11,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -199,20 +200,39 @@ class SubjectTrendStateOwnerTest {
         assertEquals(82.0, series.getValue("數學").single().value, 0.001)
     }
 
-    private class RecordingGradeRepository(private val failedExams: Set<String> = emptySet()) : GradeRepository {
+    @Test
+    fun sessionGenerationCancellationClearsLoadingStateSoSubsequentLoadsProceed() = runTest {
+        val cancelledOnce = java.util.concurrent.atomic.AtomicBoolean(false)
+        val repository = object : GradeRepository by com.clhs.score.data.FakeGradeRepository() {
+            override suspend fun fetchGrades(
+                session: AuthenticatedSession,
+                yearValue: String,
+                examValue: String,
+                forceRefresh: Boolean,
+            ): GradeReport {
+                if (cancelledOnce.compareAndSet(false, true)) {
+                    throw kotlinx.coroutines.CancellationException("Session changed")
+                }
+                return FakeData.reportFor(yearValue, examValue)
+            }
+        }
+        val owner = SubjectTrendStateOwner(repository, NoOpAnalyticsLogger, this)
+        owner.initialize(FakeData.structure, SESSION)
+        runCurrent()
+
+        assertFalse(owner.state.value.isLoading)
+
+        owner.openForSubject("數學", FakeData.structure, SESSION)
+        runCurrent()
+
+        assertFalse(owner.state.value.isLoading)
+        assertTrue(owner.state.value.reports.isNotEmpty())
+    }
+
+    private class RecordingGradeRepository(
+        private val failedExams: Set<String> = emptySet(),
+    ) : GradeRepository by com.clhs.score.data.FakeGradeRepository() {
         val fetchCalls = mutableListOf<Pair<String, String>>()
-
-        override suspend fun restoreSession(): AuthenticatedSession = SESSION
-
-        override fun activateSession(session: AuthenticatedSession) = Unit
-
-        override suspend fun fetchStudentInfo(session: AuthenticatedSession): StudentInfo =
-            FakeData.reportFor("114_1", "114_1_E4").studentInfo
-
-        override suspend fun loadStructure(
-            session: AuthenticatedSession,
-            forceRefresh: Boolean,
-        ): List<YearTermOption> = FakeData.structure
 
         override suspend fun fetchGrades(
             session: AuthenticatedSession,
@@ -224,13 +244,6 @@ class SubjectTrendStateOwnerTest {
             if (examValue in failedExams) throw java.io.IOException("Exam data unavailable")
             return FakeData.reportFor(yearValue, examValue)
         }
-
-        override suspend fun logout(currentSession: AuthenticatedSession?) = Unit
-
-        override suspend fun loginWithCookies(
-            studentNo: String,
-            cookies: Map<String, String>,
-        ): AuthenticatedSession = SESSION
     }
 
     private companion object {

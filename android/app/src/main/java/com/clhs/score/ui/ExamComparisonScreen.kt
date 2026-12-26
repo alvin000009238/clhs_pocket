@@ -560,96 +560,21 @@ private fun ExamRefSelectionSheet(
     onSelect: (HistoryExamRef) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    val termsByValue = remember(structure) { structure.associateBy { it.value } }
+    ExamPickerBottomSheet(
+        structure = structure,
+        selectedYearValue = selectedRef?.yearValue,
+        selectedExamValue = selectedRef?.examValue,
+        onSelectExam = { yearValue, examValue ->
+            val term = termsByValue[yearValue] ?: return@ExamPickerBottomSheet
+            val exam = term.exams.firstOrNull { it.value == examValue } ?: return@ExamPickerBottomSheet
+            onSelect(HistoryExamRef(term, exam))
+        },
+        onDismiss = onDismiss,
+        title = title,
+        includeEmptyYears = false,
+        isExamEnabled = { yearValue, examValue ->
+            yearValue != unavailableRef?.yearValue || examValue != unavailableRef.examValue
+        },
     )
-    val orderedTerms = remember(structure) {
-        structure.sortedWith(
-            compareByDescending<YearTermOption> {
-                parseYearTerm(it.value, "0", "0").first.toIntOrNull() ?: 0
-            }.thenByDescending {
-                parseYearTerm(it.value, "0", "0").second.toIntOrNull() ?: 0
-            },
-        )
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.75f)
-                .padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-            ) {
-                orderedTerms.forEach { yearTerm ->
-                    if (yearTerm.exams.isEmpty()) return@forEach
-                    item(key = "cmp_header_${yearTerm.value}") {
-                        Text(
-                            text = yearTerm.text,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(
-                                start = 4.dp,
-                                top = if (yearTerm == orderedTerms.firstOrNull()) 0.dp else 12.dp,
-                                end = 4.dp,
-                                bottom = 4.dp,
-                            ),
-                        )
-                    }
-                    val reversed = yearTerm.exams.asReversed()
-                    itemsIndexed(
-                        items = reversed,
-                        key = { _, exam -> "cmp_${yearTerm.value}_${exam.value}" },
-                        contentType = { _, _ -> "exam-option" },
-                    ) { idx, exam ->
-                        val ref = HistoryExamRef(yearTerm, exam)
-                        val isSelected = selectedRef?.yearValue == yearTerm.value && selectedRef.examValue == exam.value
-                        SegmentedListItem(
-                            onClick = { onSelect(ref) },
-                            enabled = ref.yearValue != unavailableRef?.yearValue || ref.examValue != unavailableRef.examValue,
-                            shapes = ListItemDefaults.segmentedShapes(index = idx, count = reversed.size),
-                            colors = ListItemDefaults.segmentedColors(
-                                containerColor = if (isSelected) {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainer
-                                },
-                            ),
-                            trailingContent = {
-                                if (isSelected) {
-                                    FilledRoundedSymbol("check", tint = MaterialTheme.colorScheme.primary, contentDescription = null)
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { selected = isSelected },
-                        ) {
-                            Text(exam.text, fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal)
-                        }
-                    }
-                }
-            }
-        }
-    }
 }

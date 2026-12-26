@@ -16,15 +16,15 @@ internal fun MacrobenchmarkScope.ensureDemoSession() {
         checkNotNull(device.wait(Until.findObject(By.text("繼續")), UI_TIMEOUT_MILLIS)) {
             "Demo onboarding did not show appearance settings"
         }.click()
-        check(device.wait(Until.gone(By.text("選擇外觀|選擇喜歡的外觀".toPattern())), UI_TIMEOUT_MILLIS)) {
+        check(device.wait(Until.gone(By.text("選擇外觀")), UI_TIMEOUT_MILLIS)) {
             "Demo onboarding did not leave appearance settings"
         }
         checkNotNull(
-            device.wait(Until.findObject(By.text("暫時不要|先略過|繼續".toPattern())), UI_TIMEOUT_MILLIS),
+            device.wait(Until.findObject(By.text("暫時不要|繼續".toPattern())), UI_TIMEOUT_MILLIS),
         ) {
             "Demo onboarding did not show notification choice"
         }.click()
-        checkNotNull(device.wait(Until.findObject(By.text("登入校務帳號|使用學校帳號登入".toPattern())), UI_TIMEOUT_MILLIS)) {
+        checkNotNull(device.wait(Until.findObject(By.text("登入校務帳號")), UI_TIMEOUT_MILLIS)) {
             "Demo onboarding did not show demo login"
         }.click()
     }
@@ -50,23 +50,21 @@ internal fun MacrobenchmarkScope.openDemoDestination(
 }
 
 internal fun MacrobenchmarkScope.scrollContent() {
-    device.findObject(By.text("國語文"))?.setGestureMargin(device.displayWidth / 5)
     device.swipe(
         device.displayWidth / 2,
         device.displayHeight * 4 / 5,
         device.displayWidth / 2,
         device.displayHeight / 5,
-        400,
+        20,
     )
 }
 
 internal fun MacrobenchmarkScope.scrollGradesContent() {
-    device.findObject(By.desc("成績"))?.setGestureMargin(device.displayWidth / 5)
     device.swipe(
         device.displayWidth / 2,
         device.displayHeight * 4 / 5,
         device.displayWidth / 2,
         device.displayHeight / 5,
-        400,
+        20,
     )
 }

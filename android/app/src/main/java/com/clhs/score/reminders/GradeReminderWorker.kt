@@ -66,8 +66,10 @@ class GradeReminderWorker(
         }
         val now = System.currentTimeMillis()
         val state = try {
-            reminderRepository.loadState()
+            reminderRepository.loadStateOrThrow()
         } catch (_: IOException) {
+            return Result.retry()
+        } catch (_: SessionStorageException) {
             return Result.retry()
         }
         if (!state.enabled) return Result.success()

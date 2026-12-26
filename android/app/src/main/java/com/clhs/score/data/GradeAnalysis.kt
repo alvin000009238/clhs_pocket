@@ -130,9 +130,6 @@ data class GradeTrendPoint(
 data class GradeTrend(
     val points: List<GradeTrendPoint>,
 ) {
-    val averageLine: String = points.joinToString(" → ") { point ->
-        point.weightedAverage?.let { "%.1f".format(it) } ?: "--"
-    }
     val publishedPoints = points.filter { it.weightedAverage != null || it.classRank != null }
 }
 
@@ -215,12 +212,13 @@ fun buildGradeAnalysis(
     val subjectComparisons = comparison?.subjectComparisons.orEmpty()
     val subjectAnalyses = report.subjects.mapIndexed { index, subject ->
         val standard = report.standardFor(subject, index)
+        val hasValidScore = subject.hasValidScore()
         SubjectAnalysis(
             subject = subject,
             standard = standard,
-            level = standard?.let { gradeLevel(subject.scoreValue, it) },
-            standardDistance = standard?.takeIf { subject.hasValidScore() }?.let { standardDistance(subject.scoreValue, it) },
-            distributionSummary = standard?.let { distributionSummary(subject.scoreValue, it) },
+            level = standard?.takeIf { hasValidScore }?.let { gradeLevel(subject.scoreValue, it) },
+            standardDistance = standard?.takeIf { hasValidScore }?.let { standardDistance(subject.scoreValue, it) },
+            distributionSummary = standard?.takeIf { hasValidScore }?.let { distributionSummary(subject.scoreValue, it) },
             comparison = subjectComparisons[cleanSubjectName(subject.subjectName)],
             zScore = subjectZScore(subject, standard),
             classPercentile = percentile(subject.classRank?.toDouble(), subject.classRankCount),
@@ -228,11 +226,11 @@ fun buildGradeAnalysis(
         )
     }
     val strengths = report.subjects
-        .filter { it.diffValue >= 1.0 }
+        .filter { it.hasValidScore() && it.hasValidClassAverage() && it.diffValue >= 1.0 }
         .sortedByDescending { it.diffValue }
         .take(2)
     val weaknesses = report.subjects
-        .filter { it.diffValue <= -1.0 }
+        .filter { it.hasValidScore() && it.hasValidClassAverage() && it.diffValue <= -1.0 }
         .sortedBy { it.diffValue }
         .take(2)
 
@@ -288,12 +286,6 @@ fun percentile(rank: Double?, count: Int?): PercentileInfo? {
     if (rankInt <= 0) return null
     val topPercent = ((rank / count) * 100.0).roundToInt().coerceIn(1, 100)
     return PercentileInfo(rank = rankInt, count = count, topPercent = topPercent)
-}
-
-fun YearTermOption.previousExamOf(examValue: String?): ExamOption? {
-    if (examValue.isNullOrBlank()) return null
-    val index = exams.indexOfFirst { it.value == examValue }
-    return if (index > 0) exams[index - 1] else null
 }
 
 fun YearTermOption.previousExamsOf(examValue: String?, limit: Int = 2): List<ExamOption> {
@@ -357,12 +349,9 @@ fun buildGradeTrend(
 )
 
 fun deltaText(label: String, delta: Double, unit: String = ""): String {
-    val direction = when {
-        delta > 0.05 -> "+"
-        delta < -0.05 -> ""
-        else -> ""
-    }
-    return "$label $direction${"%.1f".format(delta)}$unit"
+    val normalized = if (abs(delta) < 0.05) 0.0 else delta
+    val direction = if (normalized > 0.0) "+" else ""
+    return "$label $direction${"%.1f".format(normalized)}$unit"
 }
 
 fun rankDeltaText(label: String, delta: Int): String = when {

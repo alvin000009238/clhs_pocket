@@ -47,7 +47,7 @@ class GradeSubjectBrowsingTest {
 
         val analyses = buildGradeAnalysis(report).subjects
         assertEquals(listOf(merged, otherRank.subject),
-            gradeSubjectsForDisplay(analyses, GradeSubjectSort.ScoreDescending, true).map { it.subject })
+            gradeSubjectsForDisplay(analyses, GradeSubjectSort.ScoreDescending, GradeSubjectFilter.Flunked).map { it.subject })
     }
 
     @Test
@@ -55,9 +55,9 @@ class GradeSubjectBrowsingTest {
         val subjects = listOf(subject("未公布", null), subject("甲", 80.0), subject("乙", 40.0), subject("丙", 80.0))
 
         assertEquals(listOf("乙", "甲", "丙", "未公布"),
-            gradeSubjectsForDisplay(subjects, GradeSubjectSort.ScoreAscending, false).map { it.subject.subjectName })
+            gradeSubjectsForDisplay(subjects, GradeSubjectSort.ScoreAscending, GradeSubjectFilter.All).map { it.subject.subjectName })
         assertEquals(listOf("甲", "丙", "乙", "未公布"),
-            gradeSubjectsForDisplay(subjects, GradeSubjectSort.ScoreDescending, false).map { it.subject.subjectName })
+            gradeSubjectsForDisplay(subjects, GradeSubjectSort.ScoreDescending, GradeSubjectFilter.All).map { it.subject.subjectName })
         assertEquals(listOf("未公布", "甲", "乙", "丙"), subjects.map { it.subject.subjectName })
     }
 
@@ -71,9 +71,9 @@ class GradeSubjectBrowsingTest {
         )
 
         assertEquals(listOf("低分", "高分", "待公布", "缺分"),
-            gradeSubjectsForDisplay(subjects, GradeSubjectSort.ScoreAscending, false).map { it.subject.subjectName })
+            gradeSubjectsForDisplay(subjects, GradeSubjectSort.ScoreAscending, GradeSubjectFilter.All).map { it.subject.subjectName })
         assertEquals(listOf("高分", "低分", "待公布", "缺分"),
-            gradeSubjectsForDisplay(subjects, GradeSubjectSort.ScoreDescending, false).map { it.subject.subjectName })
+            gradeSubjectsForDisplay(subjects, GradeSubjectSort.ScoreDescending, GradeSubjectFilter.All).map { it.subject.subjectName })
     }
 
     @Test
@@ -88,9 +88,9 @@ class GradeSubjectBrowsingTest {
         )
 
         assertEquals(listOf("空白零分", "空白低分", "已公布", "空格高分", "未公布", "未公布空白"),
-            gradeSubjectsForDisplay(subjects, GradeSubjectSort.ScoreAscending, false).map { it.subject.subjectName })
+            gradeSubjectsForDisplay(subjects, GradeSubjectSort.ScoreAscending, GradeSubjectFilter.All).map { it.subject.subjectName })
         assertEquals(listOf("空格高分", "已公布", "空白低分", "空白零分", "未公布", "未公布空白"),
-            gradeSubjectsForDisplay(subjects, GradeSubjectSort.ScoreDescending, false).map { it.subject.subjectName })
+            gradeSubjectsForDisplay(subjects, GradeSubjectSort.ScoreDescending, GradeSubjectFilter.All).map { it.subject.subjectName })
         assertEquals("--", subjects[4].subject.scoreDisplayText())
         assertEquals("0.0", subjects[5].subject.scoreDisplayText())
     }
@@ -106,17 +106,17 @@ class GradeSubjectBrowsingTest {
 
         assertEquals(
             listOf("五十九分", "待加強"),
-            gradeSubjectsForDisplay(subjects, GradeSubjectSort.SchoolOrder, true).map { it.subject.subjectName },
+            gradeSubjectsForDisplay(subjects, GradeSubjectSort.SchoolOrder, GradeSubjectFilter.Flunked).map { it.subject.subjectName },
         )
-        assertEquals(subjects, gradeSubjectsForDisplay(subjects, GradeSubjectSort.SchoolOrder, false))
+        assertEquals(subjects, gradeSubjectsForDisplay(subjects, GradeSubjectSort.SchoolOrder, GradeSubjectFilter.All))
     }
 
     @Test
     fun allPassingAndEmptyReportsHaveNoFilteredSubjects() {
         assertEquals(emptyList<SubjectAnalysis>(),
-            gradeSubjectsForDisplay(listOf(subject("及格", 80.0)), GradeSubjectSort.ScoreAscending, true))
+            gradeSubjectsForDisplay(listOf(subject("及格", 80.0)), GradeSubjectSort.ScoreAscending, GradeSubjectFilter.Flunked))
         assertEquals(emptyList<SubjectAnalysis>(),
-            gradeSubjectsForDisplay(emptyList(), GradeSubjectSort.ScoreDescending, false))
+            gradeSubjectsForDisplay(emptyList(), GradeSubjectSort.ScoreDescending, GradeSubjectFilter.All))
     }
 
     @Test

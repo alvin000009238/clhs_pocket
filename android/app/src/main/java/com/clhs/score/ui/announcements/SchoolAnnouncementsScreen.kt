@@ -1684,39 +1684,15 @@ private fun AnnouncementMessageCard(
     modifier: Modifier = Modifier,
     officialLabel: String = "學校網站",
 ) {
-    Card(
+    com.clhs.score.ui.PublicMessageCard(
+        title = title,
+        message = message,
+        actionLabel = actionLabel,
+        onAction = onAction,
+        secondaryActionLabel = if (onOpenOfficialWebsite != null) officialLabel else null,
+        onSecondaryAction = onOpenOfficialWebsite,
         modifier = modifier,
-        shape = MaterialTheme.shapes.largeIncreased,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onAction,
-                    modifier = Modifier.fillMaxWidth(),
-                    shapes = ButtonDefaults.shapes(),
-                ) { Text(actionLabel) }
-                onOpenOfficialWebsite?.let { openOfficialWebsite ->
-                    FilledTonalButton(
-                        onClick = openOfficialWebsite,
-                        modifier = Modifier.fillMaxWidth(),
-                        shapes = ButtonDefaults.shapes(),
-                    ) {
-                        Text(officialLabel)
-                    }
-                }
-            }
-        }
-    }
+    )
 }
 
 @Composable
@@ -1795,29 +1771,11 @@ private fun AnnouncementLoadingBlock(
     color: Color = MaterialTheme.colorScheme.surfaceContainer,
     shape: Shape = MaterialTheme.shapes.large,
 ) {
-    Spacer(
-        modifier = modifier
-            .height(height)
-            .clip(shape)
-            .background(color)
-            .drawWithCache {
-                val shimmerWidth = size.width * 0.55f
-                val shimmerBrush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color.White.copy(alpha = 0.20f),
-                        Color.Transparent,
-                    ),
-                    start = Offset.Zero,
-                    end = Offset(shimmerWidth, size.height),
-                )
-                onDrawBehind {
-                    val startX = (size.width + shimmerWidth) * shimmerProgress.value - shimmerWidth
-                    translate(left = startX, top = 0f) {
-                        drawRect(brush = shimmerBrush, size = androidx.compose.ui.geometry.Size(shimmerWidth, size.height))
-                    }
-                }
-            },
+    com.clhs.score.ui.LoadingShimmerBlock(
+        progress = shimmerProgress,
+        modifier = modifier.height(height),
+        color = color,
+        shape = shape,
     )
 }
 

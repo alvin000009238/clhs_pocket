@@ -9,7 +9,6 @@ object AnalyticsParameterSanitizer {
         AnalyticsParams.ENABLED,
         AnalyticsParams.ERROR_TYPE,
         AnalyticsParams.EXAM_COUNT_BUCKET,
-        AnalyticsParams.FEATURE,
         AnalyticsParams.FAILURE_REASON,
         AnalyticsParams.LOCKED,
         AnalyticsParams.METHOD,

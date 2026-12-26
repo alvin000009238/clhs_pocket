@@ -9,9 +9,13 @@ import androidx.compose.runtime.Stable
 import androidx.core.content.edit
 import com.clhs.score.BuildConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.time.Instant
+import kotlin.coroutines.resume
 
 enum class LocalDataCategory(
     val key: String,
@@ -74,7 +78,7 @@ class DeveloperDiagnostics(context: Context) {
 
     suspend fun clearLocalData(
         categories: Set<LocalDataCategory> = LocalDataCategory.entries.filter { it.isClearable }.toSet(),
-    ): LocalDataCleanupResult = withContext(Dispatchers.IO) {
+    ): LocalDataCleanupResult = withContext(Dispatchers.IO + NonCancellable) {
         val before = buildStorageDiagnostics().totalBytes
         val clearableCategories = categories.filter { it.isClearable }.toSet()
 
@@ -139,7 +143,10 @@ class DeveloperDiagnostics(context: Context) {
         val entries = listOf(
             StorageEntry(
                 LocalDataCategory.GradeCache,
-                dataDir.resolve("files/datastore/grade_cache.preferences_pb").safeSize(),
+                dataDir.resolve("files/datastore/grade_cache.preferences_pb").safeSize() +
+                    appContext.getDatabasePath("schedule_snapshots.db").safeSize() +
+                    File(appContext.getDatabasePath("schedule_snapshots.db").path + "-wal").safeSize() +
+                    File(appContext.getDatabasePath("schedule_snapshots.db").path + "-shm").safeSize(),
             ),
             StorageEntry(
                 LocalDataCategory.Settings,
@@ -164,10 +171,20 @@ class DeveloperDiagnostics(context: Context) {
         )
     }
 
-    private fun clearWebViewData() {
-        CookieManager.getInstance().removeAllCookies(null)
-        CookieManager.getInstance().flush()
-        WebStorage.getInstance().deleteAllData()
+    private suspend fun clearWebViewData() {
+        val cookieManager = withContext(Dispatchers.Main.immediate) {
+            CookieManager.getInstance().also { manager ->
+                withTimeoutOrNull(2_000L) {
+                    suspendCancellableCoroutine { continuation ->
+                        manager.removeAllCookies {
+                            if (continuation.isActive) continuation.resume(Unit)
+                        }
+                    }
+                }
+                WebStorage.getInstance().deleteAllData()
+            }
+        }
+        cookieManager.flush()
     }
 
     private fun File.deleteContents() {
@@ -187,6 +204,7 @@ class DeveloperDiagnostics(context: Context) {
         private const val EVENTS_KEY = "recent_events"
         private const val MAX_EVENTS = 20
         private const val SEPARATOR = "\u001F"
+        private val eventsLock = Any()
 
         fun recordEvent(context: Context, area: String, message: String) {
             val appContext = context.applicationContext
@@ -195,10 +213,12 @@ class DeveloperDiagnostics(context: Context) {
                 area = area.sanitizeDiagnosticText(),
                 message = message.sanitizeDiagnosticText(),
             )
-            val prefs = appContext.getSharedPreferences(DIAGNOSTICS_PREFS, Context.MODE_PRIVATE)
-            val updated = (recentEvents(appContext) + nextEvent).takeLast(MAX_EVENTS)
-            prefs.edit {
-                putString(EVENTS_KEY, updated.joinToString("\n") { it.serialize() })
+            synchronized(eventsLock) {
+                val prefs = appContext.getSharedPreferences(DIAGNOSTICS_PREFS, Context.MODE_PRIVATE)
+                val updated = (recentEvents(appContext) + nextEvent).takeLast(MAX_EVENTS)
+                prefs.edit {
+                    putString(EVENTS_KEY, updated.joinToString("\n") { it.serialize() })
+                }
             }
         }
 

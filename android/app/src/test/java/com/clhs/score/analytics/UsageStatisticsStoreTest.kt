@@ -77,20 +77,6 @@ class UsageStatisticsStoreTest {
         assertEquals(UsageMetric.GRADE_QUERY, usageMetricForEvent(AnalyticsEvents.GRADE_QUERY, success))
         assertEquals(UsageMetric.SCHEDULE_OPEN, usageMetricForEvent(AnalyticsEvents.SCHEDULE_OPEN, emptyMap()))
         assertEquals(
-            UsageMetric.SCHEDULE_OPEN,
-            usageMetricForEvent(
-                AnalyticsEvents.FEATURE_OPEN,
-                mapOf(AnalyticsParams.FEATURE to AnalyticsValues.FEATURE_SCHEDULE),
-            ),
-        )
-        assertEquals(
-            UsageMetric.SUBJECT_TREND_OPEN,
-            usageMetricForEvent(
-                AnalyticsEvents.FEATURE_OPEN,
-                mapOf(AnalyticsParams.FEATURE to AnalyticsValues.FEATURE_SUBJECT_TREND),
-            ),
-        )
-        assertEquals(
             UsageMetric.SCORE_SIMULATOR_OPEN,
             usageMetricForEvent(AnalyticsEvents.SCORE_SIMULATOR_USED, emptyMap()),
         )
@@ -108,12 +94,6 @@ class UsageStatisticsStoreTest {
         assertNull(usageMetricForEvent(AnalyticsEvents.EXPORT_GRADES, failure))
         assertNull(usageMetricForEvent(AnalyticsEvents.GRADE_REMINDER_START, failure))
         assertNull(usageMetricForEvent(AnalyticsEvents.ANNOUNCEMENT_REMINDER_START, failure))
-        assertNull(
-            usageMetricForEvent(
-                AnalyticsEvents.FEATURE_OPEN,
-                mapOf(AnalyticsParams.FEATURE to AnalyticsValues.FEATURE_SETTINGS),
-            ),
-        )
         assertNull(usageMetricForEvent(AnalyticsEvents.LOGOUT, emptyMap()))
     }
 

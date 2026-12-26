@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -39,7 +40,9 @@ internal class SettingsTransferViewModel(
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(SettingsTransferUiState())
     val state = mutableState.asStateFlow()
+    @Volatile
     private var previewSession: AuthenticatedSession? = null
+    @Volatile
     private var pendingExport: String? = null
     private var operation: Job? = null
     private var observedSession = currentSession()
@@ -63,31 +66,37 @@ internal class SettingsTransferViewModel(
     fun edit(text: String) {
         if (mutableState.value.busy || mutableState.value.loading) return
         if (text.length > SettingsTransferCodec.MAX_BYTES) {
-            mutableState.value = mutableState.value.copy(error = "設定超過 1 MiB")
+            mutableState.update { it.copy(error = "設定超過 1 MiB") }
             return
         }
-        mutableState.value = mutableState.value.copy(text = text, preview = null, error = null, message = null)
+        mutableState.update { it.copy(text = text, preview = null, error = null, message = null) }
     }
 
     fun loadCurrent() = work("無法讀取目前設定") {
         val text = SettingsTransferCodec.encode(repository.export())
-        mutableState.value = mutableState.value.copy(text = text, preview = null)
+        mutableState.update { it.copy(text = text, preview = null) }
     }
 
     fun previewImport() {
         if (mutableState.value.busy || mutableState.value.loading) return
         try {
             val document = SettingsTransferCodec.decode(mutableState.value.text)
-            previewSession = currentSession()
-            mutableState.value = mutableState.value.copy(preview = document, error = null,
-                canImportSubjects = previewSession != null && document.subjects != null)
+            val session = currentSession()
+            previewSession = session
+            mutableState.update {
+                it.copy(
+                    preview = document,
+                    error = null,
+                    canImportSubjects = session != null && document.subjects != null,
+                )
+            }
         } catch (error: IllegalArgumentException) {
-            mutableState.value = mutableState.value.copy(error = error.message)
+            mutableState.update { it.copy(error = error.message) }
         }
     }
 
-    fun dismissPreview() { mutableState.value = mutableState.value.copy(preview = null) }
-    fun consumeMessage() { mutableState.value = mutableState.value.copy(message = null) }
+    fun dismissPreview() { mutableState.update { it.copy(preview = null) } }
+    fun consumeMessage() { mutableState.update { it.copy(message = null) } }
 
     fun importSettings(includeSubjects: Boolean) {
         val document = mutableState.value.preview ?: return
@@ -97,7 +106,7 @@ internal class SettingsTransferViewModel(
             } finally {
                 withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) { onLayoutRestored() }
             }
-            mutableState.value = mutableState.value.copy(preview = null, message = "設定已還原")
+            mutableState.update { it.copy(preview = null, message = "設定已還原") }
             // Stored preferences are committed; synchronization failure must not suggest reimporting.
             try {
                 syncAllScheduleWidgets(application)
@@ -105,7 +114,7 @@ internal class SettingsTransferViewModel(
                     throw java.io.IOException("Reminder synchronization failed")
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                mutableState.value = mutableState.value.copy(message = "設定已還原，提醒同步失敗，請至排程可靠性頁面重試")
+                mutableState.update { it.copy(message = "設定已還原，提醒同步失敗，請至排程可靠性頁面重試") }
             }
         }
     }
@@ -114,9 +123,15 @@ internal class SettingsTransferViewModel(
         val text = application.contentResolver.openInputStream(uri)?.use(SettingsTransferCodec::read)
             ?: throw java.io.IOException("Cannot open document")
         val document = SettingsTransferCodec.decode(text)
-        previewSession = currentSession()
-        mutableState.value = mutableState.value.copy(text = text, preview = document,
-            canImportSubjects = previewSession != null && document.subjects != null)
+        val session = currentSession()
+        previewSession = session
+        mutableState.update {
+            it.copy(
+                text = text,
+                preview = document,
+                canImportSubjects = session != null && document.subjects != null,
+            )
+        }
     }
 
     fun exportCurrent(onReady: () -> Unit) = work("無法建立備份") {
@@ -126,7 +141,7 @@ internal class SettingsTransferViewModel(
 
     fun writeFile(uri: Uri?) {
         val text = pendingExport ?: run {
-            if (uri != null) mutableState.value = mutableState.value.copy(error = "備份操作已中斷，請重新儲存")
+            if (uri != null) mutableState.update { it.copy(error = "備份操作已中斷，請重新儲存") }
             return
         }
         pendingExport = null
@@ -134,26 +149,30 @@ internal class SettingsTransferViewModel(
         work("備份失敗，目的地可能留下未完成檔案，請重新儲存") {
             application.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
                 ?: throw java.io.IOException("Cannot open document")
-            mutableState.value = mutableState.value.copy(message = "備份已儲存")
+            mutableState.update { it.copy(message = "備份已儲存") }
         }
     }
 
     private fun work(fallback: String, action: suspend () -> Unit) {
         if (mutableState.value.busy) return
-        mutableState.value = mutableState.value.copy(busy = true, error = null, message = null)
+        mutableState.update { it.copy(busy = true, error = null, message = null) }
         operation = viewModelScope.launch {
             try { withContext(Dispatchers.IO) { action() } }
             catch (error: CancellationException) {
-                mutableState.value = mutableState.value.copy(preview = null, error = "帳號或操作已變更，請重新載入設定")
+                mutableState.update { it.copy(preview = null, error = "帳號或操作已變更，請重新載入設定") }
                 throw error
             } catch (error: Exception) {
-                mutableState.value = mutableState.value.copy(error = when (error) {
-                    is SettingsTransferRestoreException -> if (error.rollbackFailed)
-                        "還原失敗，部分設定可能已變更；請重新載入並檢查" else "還原失敗，已還原原設定"
-                    is IllegalArgumentException -> error.message ?: fallback
-                    else -> fallback
-                })
-            } finally { mutableState.value = mutableState.value.copy(busy = false, loading = false) }
+                mutableState.update {
+                    it.copy(
+                        error = when (error) {
+                            is SettingsTransferRestoreException -> if (error.rollbackFailed)
+                                "還原失敗，部分設定可能已變更；請重新載入並檢查" else "還原失敗，已還原原設定"
+                            is IllegalArgumentException -> error.message ?: fallback
+                            else -> fallback
+                        },
+                    )
+                }
+            } finally { mutableState.update { it.copy(busy = false, loading = false) } }
         }
     }
 
