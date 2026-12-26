@@ -6,6 +6,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.ceil
 
 class GradeAnalysisTest {
     @Test
@@ -353,6 +354,116 @@ class GradeAnalysisTest {
 
         assertTrue(buildImprovementImpacts(analysis, emptyMap()).isEmpty())
         assertTrue(buildImprovementImpacts(analysis, mapOf("國文" to 4)).isEmpty())
+    }
+
+    @Test
+    fun improvementImpactsMatchExactReferenceAcrossSubjectCountsAndValidationBoundaries() {
+        val template = buildGradeAnalysis(FakeData.latestReport())
+        for (count in listOf(7, 32, 64)) {
+            val analysis = template.copy(
+                subjects = List(count) { index ->
+                    val source = template.subjects[index % template.subjects.size]
+                    val exactScore = when (index % 8) {
+                        0 -> "59.99999999"
+                        1 -> "60.00000001"
+                        2 -> "73.12345678"
+                        3 -> "99.95000001"
+                        else -> "${68 + index % 29}.${(index * 1234567 % 100000000).toString().padStart(8, '0')}"
+                    }
+                    source.copy(
+                        subject = source.subject.copy(
+                            subjectName = "科目$index",
+                            score = exactScore.toDouble(),
+                            scoreDisplay = exactScore,
+                            absent = false,
+                            cheating = false,
+                        ),
+                    )
+                },
+            )
+            val credits = analysis.subjects.mapIndexed { index, item ->
+                item.subject.subjectName to (index % SimulatorCredits.MAX_CREDITS + 1)
+            }.toMap()
+
+            assertEquals(
+                "subject count=$count",
+                referenceImprovementImpacts(analysis, credits),
+                buildImprovementImpacts(analysis, credits),
+            )
+        }
+
+        val reportAnalysis = buildGradeAnalysis(FakeData.latestReport())
+        val reportCredits = SimulatorCredits.defaultCredits(FakeData.latestReport().subjects)!!
+        assertTrue(buildImprovementImpacts(reportAnalysis, reportCredits + ("額外科目" to 1)).isEmpty())
+        assertTrue(buildImprovementImpacts(reportAnalysis, reportCredits + ("國文" to 5)).isEmpty())
+
+        val invalidScoreAnalysis = reportAnalysis.copy(
+            subjects = reportAnalysis.subjects.mapIndexed { index, item ->
+                if (index == 0) item.copy(subject = item.subject.copy(scoreDisplay = "無效分數")) else item
+            },
+        )
+        assertTrue(buildImprovementImpacts(invalidScoreAnalysis, reportCredits).isEmpty())
+
+        val tooManySubjects = reportAnalysis.copy(
+            subjects = List(SimulatorCredits.MAX_SUBJECTS + 1) { index ->
+                val source = reportAnalysis.subjects[index % reportAnalysis.subjects.size]
+                source.copy(subject = source.subject.copy(subjectName = "超量科目$index"))
+            },
+        )
+        val tooManyCredits = tooManySubjects.subjects.associate { it.subject.subjectName to 1 }
+        assertTrue(buildImprovementImpacts(tooManySubjects, tooManyCredits).isEmpty())
+    }
+
+    private fun referenceImprovementImpacts(
+        analysis: GradeAnalysis,
+        appliedCredits: Map<String, Int>,
+        limit: Int = 3,
+    ): List<ImprovementImpactItem> {
+        if (appliedCredits.isEmpty()) return emptyList()
+        val subjects = analysis.subjects.map { it.subject }
+        if (subjects.any { cleanSubjectName(it.subjectName) !in appliedCredits }) return emptyList()
+        val baseline = SimulatorCredits.calculate(subjects, appliedCredits)
+        val currentAverage = baseline.weightedAverage ?: return emptyList()
+
+        return analysis.subjects.mapNotNull { item ->
+            val subject = item.subject
+            val subjectKey = cleanSubjectName(subject.subjectName)
+            val credit = appliedCredits.getValue(subjectKey)
+            val score = subject.scoreValue
+            if (score >= 99.95) return@mapNotNull null
+            val standard = item.standard
+            val (targetName, targetScore, isStretchTarget) = when {
+                score < 60.0 -> Triple("及格", 60.0, false)
+                standard?.average != null && score < standard.average -> Triple("均標", standard.average, false)
+                standard?.front != null && score < standard.front -> Triple("前標", standard.front, false)
+                standard?.top != null && score < standard.top -> Triple("頂標", standard.top, false)
+                subject.hasValidClassAverage() && score < subject.classAverageValue ->
+                    Triple("班均", subject.classAverageValue, false)
+                else -> Triple("滿分", 100.0, true)
+            }
+            val gap = (targetScore - score).coerceAtLeast(0.0)
+            if (gap < 0.5 || targetScore !in 0.0..100.0) return@mapNotNull null
+            val simulatedScore = ceil(targetScore).toInt()
+            val projectedAverage = SimulatorCredits.calculate(
+                subjects, appliedCredits, mapOf(subjectKey to simulatedScore.toBigDecimal()),
+            ).weightedAverage ?: return@mapNotNull null
+            isStretchTarget to ImprovementImpactItem(
+                subject = subject,
+                credit = credit,
+                averageGainPer10Points = 10.0 * credit / baseline.totalCredits,
+                targetLabel = "$targetName ${targetScore.toString().removeSuffix(".0")}",
+                targetScore = targetScore,
+                simulatedScore = simulatedScore,
+                gapToTarget = gap,
+                potentialAverageGain = (projectedAverage - currentAverage).toDouble(),
+                projectedAverage = projectedAverage.toDouble(),
+            )
+        }.sortedWith(
+            compareBy<Pair<Boolean, ImprovementImpactItem>> { it.first }
+                .thenByDescending { it.second.potentialAverageGain }
+                .thenByDescending { it.second.credit }
+                .thenBy { it.second.subject.scoreValue },
+        ).map { it.second }.take(limit)
     }
 
     @Test
