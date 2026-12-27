@@ -196,32 +196,73 @@ data class OverviewPlacement(val id: String, val column: Int, val row: Int, val 
 
 /** Reading-order packing. Legacy first-fit is used only to recover existing visual order. */
 object OverviewLayoutEngine {
+    private const val LIST_FLAG = 1
+    private const val REPEATABLE_FLAG = 2
+    private const val OWN_ROW_FLAG = 4
+
     fun columns(widthDp: Float, fontScale: Float): Int {
         val effectiveWidth = widthDp / fontScale.coerceAtLeast(1f)
         return when { widthDp < 320f || effectiveWidth < 280f -> 2; effectiveWidth < 600f -> 4; effectiveWidth < 840f -> 6; else -> 8 }
     }
 
     fun pack(widgets: List<OverviewWidgetInstance>, columns: Int, legacyOrder: Boolean = false): List<OverviewPlacement> {
-        require(columns in setOf(2, 4, 6, 8))
-        val occupied = mutableSetOf<Pair<Int, Int>>()
+        require(columns == 2 || columns == 4 || columns == 6 || columns == 8)
+        val enabledCount = widgets.count { it.enabled }
+        if (enabledCount == 0) return emptyList()
+
+        var rowMasks = IntArray(maxOf(8, enabledCount))
+        val fullRowMask = (1 shl columns) - 1
+        val placements = ArrayList<OverviewPlacement>(enabledCount)
+        var maxOccupiedRow = -1
         var minimumRow = 0
         var minimumColumn = 0
-        return widgets.filter { it.enabled }.map { widget ->
-            val validSize = widget.size.takeIf { it in OverviewWidgetDefinitions[widget.type]?.sizes.orEmpty() }
-                ?: OverviewWidgetSize(4, 1)
+
+        for (widget in widgets) {
+            if (!widget.enabled) continue
+
+            val definition = OverviewWidgetDefinitions[widget.type]
+            val validSize = widget.size.takeIf { it in definition?.sizes.orEmpty() } ?: OverviewWidgetSize(4, 1)
             val width = validSize.columns.coerceIn(1, columns)
             val height = validSize.rows
-            var row = if (widget.ownRow) (occupied.maxOfOrNull { it.second } ?: -1) + 1 else minimumRow
+            var row = if (widget.ownRow) maxOccupiedRow + 1 else minimumRow
             var column = if (widget.ownRow || legacyOrder) 0 else minimumColumn
-            while (column + width > columns || (row until row + height).any { y -> (column until column + width).any { x -> x to y in occupied } }) {
+
+            val widthMask = (1 shl width) - 1
+            while (true) {
+                if (column + width > columns) {
+                    column = 0
+                    row++
+                    continue
+                }
+                val mask = widthMask shl column
+                var blocked = false
+                for (y in row until row + height) {
+                    if (y < rowMasks.size && rowMasks[y] and mask != 0) {
+                        blocked = true
+                        break
+                    }
+                }
+                if (!blocked) break
                 column++
-                if (column + width > columns) { column = 0; row++ }
             }
-            for (y in row until row + height) for (x in if (widget.ownRow) 0 until columns else column until column + width) occupied.add(x to y)
-            if (widget.ownRow) { minimumRow = row + height; minimumColumn = 0 }
-            else if (!legacyOrder) { minimumRow = row; minimumColumn = column + width }
-            OverviewPlacement(widget.id, column, row, width, height)
+
+            if (row + height > rowMasks.size) {
+                rowMasks = rowMasks.copyOf(maxOf(row + height, rowMasks.size * 2))
+            }
+            val fillMask = if (widget.ownRow) fullRowMask else widthMask shl column
+            for (y in row until row + height) rowMasks[y] = rowMasks[y] or fillMask
+            maxOccupiedRow = maxOf(maxOccupiedRow, row + height - 1)
+
+            if (widget.ownRow) {
+                minimumRow = row + height
+                minimumColumn = 0
+            } else if (!legacyOrder) {
+                minimumRow = row
+                minimumColumn = column + width
+            }
+            placements.add(OverviewPlacement(widget.id, column, row, width, height))
         }
+        return placements
     }
 
     /**
@@ -232,38 +273,77 @@ object OverviewLayoutEngine {
      */
     fun arrange(widgets: List<OverviewWidgetInstance>, columns: Int, legacyOrder: Boolean = false): List<OverviewPlacement> {
         val packed = pack(widgets, columns, legacyOrder)
-        if (legacyOrder || columns <= 4) return packed
-        val enabled = widgets.filter { it.enabled }
-        fun isList(index: Int) = enabled[index].type in setOf("alerts", "calendar", "announcements")
-        fun isRepeatable(index: Int) = OverviewWidgetDefinitions[enabled[index].type]?.multiple == true
-        val lines = mutableListOf<MutableList<Int>>()
-        var used = columns
-        packed.indices.forEach { index ->
-            val width = if (isList(index)) columns / 2 else packed[index].columns
-            val line = lines.lastOrNull()
-            if (line == null || enabled[index].ownRow || line.any { enabled[it].ownRow || isList(it) != isList(index) } ||
-                used + width > columns) {
-                lines.add(mutableListOf()); used = 0
-            }
-            lines.last().add(index)
-            used += width
+        if (legacyOrder || columns <= 4 || packed.isEmpty()) return packed
+
+        val flags = IntArray(packed.size)
+        var index = 0
+        for (widget in widgets) {
+            if (!widget.enabled) continue
+            var widgetFlags = 0
+            if (isListType(widget.type)) widgetFlags = widgetFlags or LIST_FLAG
+            if (OverviewWidgetDefinitions[widget.type]?.multiple == true) widgetFlags = widgetFlags or REPEATABLE_FLAG
+            if (widget.ownRow) widgetFlags = widgetFlags or OWN_ROW_FLAG
+            flags[index++] = widgetFlags
         }
-        val result = arrayOfNulls<OverviewPlacement>(packed.size)
+
+        val result = ArrayList<OverviewPlacement>(packed.size)
+        var lineStart = 0
+        var usedColumns = 0
+        var lineIsList = false
+        var lineHasOwnRow = false
         var row = 0
-        for (line in lines) {
-            val widths = line.map { if (isList(it)) columns / 2 else packed[it].columns }.toMutableList()
-            repeat(columns - widths.sum()) { widths[it % widths.size]++ }
-            val height = line.maxOf { packed[it].rows }
-            var column = 0
-            line.forEachIndexed { position, index ->
-                result[index] = packed[index].copy(column = column, row = row, columns = widths[position],
-                    rows = if (isRepeatable(index)) height else packed[index].rows)
-                column += widths[position]
+
+        for (packedIndex in packed.indices) {
+            val widgetFlags = flags[packedIndex]
+            val ownRow = widgetFlags and OWN_ROW_FLAG != 0
+            val isList = widgetFlags and LIST_FLAG != 0
+            val width = if (isList) columns / 2 else packed[packedIndex].columns
+            if (packedIndex > lineStart &&
+                (ownRow || lineHasOwnRow || lineIsList != isList || usedColumns + width > columns)) {
+                row = appendLine(packed, flags, lineStart, packedIndex, usedColumns, columns, row, result)
+                lineStart = packedIndex
+                usedColumns = 0
+                lineHasOwnRow = false
             }
-            row += height
+            if (packedIndex == lineStart) lineIsList = isList
+            if (ownRow) lineHasOwnRow = true
+            usedColumns += width
         }
-        return result.map { requireNotNull(it) }
+        appendLine(packed, flags, lineStart, packed.size, usedColumns, columns, row, result)
+        return result
     }
+
+    private fun appendLine(
+        packed: List<OverviewPlacement>,
+        flags: IntArray,
+        start: Int,
+        end: Int,
+        usedColumns: Int,
+        columns: Int,
+        row: Int,
+        result: MutableList<OverviewPlacement>,
+    ): Int {
+        val count = end - start
+        val extra = columns - usedColumns
+        val baseExtra = extra / count
+        val extraRemainder = extra % count
+        var height = 0
+        for (index in start until end) height = maxOf(height, packed[index].rows)
+
+        var column = 0
+        for (index in start until end) {
+            val position = index - start
+            val baseWidth = if (flags[index] and LIST_FLAG != 0) columns / 2 else packed[index].columns
+            val width = baseWidth + baseExtra + if (position < extraRemainder) 1 else 0
+            val placement = packed[index]
+            result.add(OverviewPlacement(placement.id, column, row, width,
+                if (flags[index] and REPEATABLE_FLAG != 0) height else placement.rows))
+            column += width
+        }
+        return row + height
+    }
+
+    private fun isListType(type: String): Boolean = type == "alerts" || type == "calendar" || type == "announcements"
 
     /** Replace visible slots only; hidden/unknown rows keep their identities and settings. */
     fun inVisualOrder(widgets: List<OverviewWidgetInstance>, ids: List<String>): List<OverviewWidgetInstance> {

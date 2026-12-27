@@ -535,6 +535,8 @@ fun buildImprovementImpacts(
     if (subjects.any { cleanSubjectName(it.subjectName) !in appliedCredits }) return emptyList()
     val baseline = SimulatorCredits.calculate(subjects, appliedCredits)
     val currentAverage = baseline.weightedAverage ?: return emptyList()
+    val baselineWeightedTotal = baseline.weightedTotal ?: return emptyList()
+    val totalCredits = baseline.totalCredits
 
     return analysis.subjects.mapNotNull { item ->
         val subject = item.subject
@@ -555,9 +557,16 @@ fun buildImprovementImpacts(
         val gap = (targetScore - score).coerceAtLeast(0.0)
         if (gap < 0.5 || targetScore !in 0.0..100.0) return@mapNotNull null
         val simulatedScore = ceil(targetScore).toInt()
-        val projectedAverage = SimulatorCredits.calculate(
-            subjects, appliedCredits, mapOf(subjectKey to simulatedScore.toBigDecimal()),
-        ).weightedAverage ?: return@mapNotNull null
+        // The baseline calculation has already validated every score, name, and credit.
+        // Replace this subject's exact contribution instead of recalculating every subject.
+        val originalScore = SimulatorCredits.subjectScore(subject) ?: return@mapNotNull null
+        val projectedAverage = baselineWeightedTotal
+            .add(
+                BigDecimal(simulatedScore).subtract(originalScore)
+                    .multiply(BigDecimal.valueOf(credit.toLong())),
+            )
+            // Keep SimulatorCredits.calculate's 12-place HALF_UP average contract.
+            .divide(BigDecimal(totalCredits), 12, RoundingMode.HALF_UP)
         isStretchTarget to ImprovementImpactItem(
             subject = subject,
             credit = credit,

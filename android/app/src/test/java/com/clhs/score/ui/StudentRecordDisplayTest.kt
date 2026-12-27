@@ -9,6 +9,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.util.Collections
+import java.util.Random
 
 class StudentRecordDisplayTest {
     @Test
@@ -50,4 +52,61 @@ class StudentRecordDisplayTest {
         assertTrue(MeritFilter.ALL.includes(record("待確認")))
         assertTrue(MeritFilter.ALL.includes(record("")))
     }
+
+    @Test
+    fun meritDateSortMatchesComparatorAndParsesEachFilteredRecordOnce() {
+        for (size in listOf(100, 500, 2_000)) {
+            for (newestFirst in listOf(true, false)) {
+                val input = meritRecords(size, newestFirst)
+                for (filter in MeritFilter.entries) {
+                    val selected = input.filter(filter::includes)
+                    var parsedCount = 0
+                    val actual = sortMeritRecordsByDate(selected) { record ->
+                        parsedCount++
+                        recordDate(record.date)
+                    }
+                    val expected = selected.sortedWith(compareByDescending { recordDate(it.date) })
+                    assertEquals("Equivalent output for $size records, newestFirst=$newestFirst, filter=$filter", expected, actual)
+                    assertEquals("One date parse per selected record", selected.size, parsedCount)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun meritDateSortKeepsEqualDateInputOrderAndPlacesInvalidDatesLast() {
+        val records = listOf(
+            merit("115/10/22", "較新先到"),
+            merit("115/10/21", "同日先到"),
+            merit("校方日期待確認", "無效日期先到"),
+            merit("115/10/21", "同日後到"),
+            merit("115/02/30", "無效日期後到"),
+            merit("114/12/31", "較舊"),
+        )
+        val expected = records.sortedWith(compareByDescending { recordDate(it.date) })
+        assertEquals(expected, sortMeritRecordsByDate(records))
+        assertEquals(listOf("較新先到", "同日先到", "同日後到", "較舊", "無效日期先到", "無效日期後到"),
+            sortMeritRecordsByDate(records).map { it.reason })
+    }
+
+    private fun meritRecords(size: Int, newestFirst: Boolean): List<MeritRecord> {
+        val order = (0 until size).toMutableList()
+        if (newestFirst) order.reverse() else Collections.shuffle(order, Random(0x10_5eedL + size))
+        val base = LocalDate.of(2024, 1, 1)
+        return order.map { rank ->
+            val date = base.plusDays(rank.toLong())
+            MeritRecord(
+                date = "%03d/%02d/%02d".format(java.util.Locale.ROOT, date.year - 1911, date.monthValue, date.dayOfMonth),
+                checkDate = "",
+                cleanDate = "",
+                category = "官方分類-$rank",
+                count = 1,
+                reason = "測試紀錄-$rank",
+                yearTerm = "115上",
+                group = when (rank % 3) { 0 -> "獎"; 1 -> "懲"; else -> "未知" },
+            )
+        }
+    }
+
+    private fun merit(date: String, reason: String) = MeritRecord(date, "", "", "校方類別", 1, reason, "115上", "獎")
 }
