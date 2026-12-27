@@ -343,15 +343,34 @@ internal fun parseScheduleWeekOptionsOrNull(json: String): List<ScheduleWeekOpti
 internal fun selectScheduleWeek(
     options: List<ScheduleWeekOption>,
     targetDate: LocalDate,
-): ScheduleWeekOption? =
-    options
-        .filter { option ->
-            val start = runCatching { LocalDate.parse(option.startDate) }.getOrNull()
-            val end = runCatching { LocalDate.parse(option.endDate) }.getOrNull()
-            start != null && end != null && targetDate in start..end
+): ScheduleWeekOption? {
+    val targetIsoDate = targetDate.toString().takeIf { it.length == 10 }
+    var selected: ScheduleWeekOption? = null
+
+    for (option in options) {
+        val startDate = option.startDate
+        val endDate = option.endDate
+        if (targetIsoDate != null &&
+            ((startDate.length == 10 && startDate > targetIsoDate) ||
+                (endDate.length == 10 && endDate < targetIsoDate))
+        ) {
+            continue
         }
-        .distinctBy { it.value }
-        .singleOrNull()
+
+        val start = runCatching { LocalDate.parse(startDate) }.getOrNull() ?: continue
+        val end = runCatching { LocalDate.parse(endDate) }.getOrNull() ?: continue
+        if (targetDate !in start..end) continue
+
+        val firstMatch = selected
+        if (firstMatch == null) {
+            selected = option
+        } else if (firstMatch.value != option.value) {
+            return null
+        }
+    }
+
+    return selected
+}
 
 internal fun parseScheduleItems(timetableJson: String): List<ScheduleItem> {
     val root = runCatching { SchoolJson.parseToJsonElement(timetableJson) }.getOrNull() ?: return emptyList()
