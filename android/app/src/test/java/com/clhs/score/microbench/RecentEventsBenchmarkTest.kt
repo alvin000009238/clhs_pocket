@@ -6,7 +6,7 @@ import org.junit.Test
 import java.lang.management.ManagementFactory
 import java.time.LocalDateTime
 
-class Recent10whTest {
+class RecentEventsBenchmarkTest {
     @Volatile private var sink: Any? = null
     @Test fun measure() {
         val bean = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
