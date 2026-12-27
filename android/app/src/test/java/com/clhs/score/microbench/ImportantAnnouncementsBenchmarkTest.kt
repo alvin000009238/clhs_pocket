@@ -6,7 +6,7 @@ import java.lang.management.ManagementFactory
 import java.time.LocalDate
 import org.junit.Test
 
-class ImportantAnnouncements10whBenchmarkTest {
+class ImportantAnnouncementsBenchmarkTest {
     @Volatile private var sink: Any? = null
 
     @Test
