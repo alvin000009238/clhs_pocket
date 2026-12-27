@@ -149,7 +149,9 @@ fun MeritRecordsScreen(
 ) {
     var selectedGroup by remember(state.selectedSemester) { mutableStateOf(MeritFilter.ALL) }
     val records = state.merits.data.orEmpty()
-    val visibleRecords = remember(records, selectedGroup) { records.filter(selectedGroup::includes).sortedWith(compareByDescending { recordDate(it.date) }) }
+    val visibleRecords = remember(records, selectedGroup) {
+        sortMeritRecordsByDate(records.filter(selectedGroup::includes))
+    }
     StudentRecordsPage(
         state = state,
         refreshing = state.semestersLoading || state.merits.loading || state.meritHistory.loading,
