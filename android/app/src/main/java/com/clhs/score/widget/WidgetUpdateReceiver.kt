@@ -25,12 +25,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.temporal.TemporalAdjusters
+import java.time.format.DateTimeParseException
 
 class WidgetUpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -283,49 +281,67 @@ internal fun nextScheduleWidgetUpdateAt(report: ScheduleReport?, now: Instant): 
 
 private fun nextScheduleWidgetLocalBoundary(report: ScheduleReport?, now: LocalDateTime): LocalDateTime {
     val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay()
-    val nextCourseBoundary = report
-        ?.nextKnownWidgetBoundaries(now)
-        ?.minOrNull()
-        ?: nextMidnight
-    return minOf(nextMidnight, nextCourseBoundary)
-}
+    if (report == null) return nextMidnight
 
-private fun ScheduleReport.nextKnownWidgetBoundaries(now: LocalDateTime): Sequence<LocalDateTime> =
-    items.asSequence().flatMap { item ->
-        val dayOfWeek = runCatching { DayOfWeek.of(item.dayOfWeek) }.getOrNull()
-            ?: return@flatMap emptySequence()
-        val periodTime = PERIOD_TIMES.getOrNull(item.period - 1)
-            ?: return@flatMap emptySequence()
-        val date = nextWidgetDate(dayOfWeek, now)
-            ?: return@flatMap emptySequence()
-        sequenceOf(periodTime.startTime, periodTime.endTime)
-            .filterNotNull()
-            .mapNotNull { time ->
-                val candidate = date.atTime(time)
-                val next = if (scope == ScheduleScope.SEMESTER && !candidate.isAfter(now)) {
-                    candidate.plusWeeks(1)
-                } else {
-                    candidate
-                }
-                next.takeIf { it.isAfter(now) }
-            }
+    val isSemester = report.scope == ScheduleScope.SEMESTER
+    val weekStart: LocalDate?
+    val weekEnd: LocalDate?
+    if (isSemester) {
+        weekStart = null
+        weekEnd = null
+    } else {
+        val startText = report.weekStartDate ?: return nextMidnight
+        val endText = report.weekEndDate ?: return nextMidnight
+        val parsedStart = try {
+            LocalDate.parse(startText)
+        } catch (_: DateTimeParseException) {
+            return nextMidnight
+        }
+        val parsedEnd = try {
+            LocalDate.parse(endText)
+        } catch (_: DateTimeParseException) {
+            return nextMidnight
+        }
+        if (parsedEnd < parsedStart) return nextMidnight
+        weekStart = parsedStart
+        weekEnd = parsedEnd
     }
 
-private fun ScheduleReport.nextWidgetDate(
-    dayOfWeek: DayOfWeek,
-    now: LocalDateTime,
-) : LocalDate? {
-    return when (scope) {
-        ScheduleScope.SEMESTER -> now.toLocalDate().with(TemporalAdjusters.nextOrSame(dayOfWeek))
-        ScheduleScope.CURRENT_WEEK -> {
-            val start = weekStartDate
-                ?.let { value -> runCatching { LocalDate.parse(value) }.getOrNull() }
-                ?: return null
-            val end = weekEndDate
-                ?.let { value -> runCatching { LocalDate.parse(value) }.getOrNull() }
-                ?: return null
-            if (end < start) return null
-            start.with(TemporalAdjusters.nextOrSame(dayOfWeek)).takeIf { it <= end }
+    val today = now.toLocalDate()
+    val weekStartDayOfWeek = weekStart?.dayOfWeek?.value ?: 0
+    val items = report.items
+    val periodCount = PERIOD_TIMES.size
+    var nextBoundary = nextMidnight
+    var itemIndex = 0
+    while (itemIndex < items.size) {
+        val item = items[itemIndex]
+        itemIndex++
+        val dayOfWeek = item.dayOfWeek
+        if (dayOfWeek !in 1..7) continue
+        val periodIndex = item.period - 1
+        if (periodIndex < 0 || periodIndex >= periodCount) continue
+        val periodTime = PERIOD_TIMES[periodIndex]
+        val date = if (isSemester) {
+            val daysAhead = (dayOfWeek - today.dayOfWeek.value + 7) % 7
+            today.plusDays(daysAhead.toLong())
+        } else {
+            val start = weekStart ?: continue
+            val end = weekEnd ?: continue
+            val daysAhead = (dayOfWeek - weekStartDayOfWeek + 7) % 7
+            start.plusDays(daysAhead.toLong()).takeIf { it <= end } ?: continue
+        }
+        val startTime = periodTime.startTime
+        if (startTime != null) {
+            var candidate = date.atTime(startTime)
+            if (isSemester && !candidate.isAfter(now)) candidate = candidate.plusWeeks(1)
+            if (candidate.isAfter(now) && candidate.isBefore(nextBoundary)) nextBoundary = candidate
+        }
+        val endTime = periodTime.endTime
+        if (endTime != null) {
+            var candidate = date.atTime(endTime)
+            if (isSemester && !candidate.isAfter(now)) candidate = candidate.plusWeeks(1)
+            if (candidate.isAfter(now) && candidate.isBefore(nextBoundary)) nextBoundary = candidate
         }
     }
+    return nextBoundary
 }
