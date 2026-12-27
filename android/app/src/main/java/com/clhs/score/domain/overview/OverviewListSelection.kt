@@ -101,14 +101,14 @@ private fun compareAnnouncementCandidates(
 private const val MAX_ANNOUNCEMENT_LIST_LIMIT = 20
 
 internal fun OverviewState.recentEvents(config: OverviewWidgetConfig.ListItems): List<OverviewItem> {
-    val eventsById = calendarEvents.associateBy { it.id }
-    val personalEventsById = personalCalendarEvents.associateBy { it.id }
+    val eventsById = config.maxEventDurationDays?.let { calendarEvents.associateBy { it.id } }
+    val personalEventsById = config.maxEventDurationDays?.let { personalCalendarEvents.associateBy { it.id } }
     return items.asSequence().filter { it.kind == OverviewItemKind.CalendarEvent }
         .filter { item ->
             val maximum = config.maxEventDurationDays ?: return@filter true
             val event = when (val destination = item.destination) {
-                is OverviewDestination.CalendarEvent -> eventsById[destination.id]
-                is OverviewDestination.PersonalCalendarEvent -> personalEventsById[destination.id]
+                is OverviewDestination.CalendarEvent -> eventsById?.get(destination.id)
+                is OverviewDestination.PersonalCalendarEvent -> personalEventsById?.get(destination.id)
                 else -> null
             } ?: return@filter true
             Duration.between(event.start, event.endExclusive) <= Duration.ofDays(maximum.toLong())
