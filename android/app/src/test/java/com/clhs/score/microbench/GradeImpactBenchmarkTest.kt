@@ -7,9 +7,9 @@ import java.lang.management.ManagementFactory
 /**
  * Repeatable local JVM benchmark for improvement-impact calculation at 7, 16, 32, and 64 subjects.
  * It reports median and p95 nanoseconds per operation plus thread-allocated bytes per operation.
- * Run with `python scripts/verify_android.py check --tests 'com.clhs.score.microbench.Impact10whTest' --max-workers 2 -- -PenableMicrobenchmarks=true` from `android/`.
+ * Run with `python scripts/verify_android.py check --tests 'com.clhs.score.microbench.GradeImpactBenchmarkTest' --max-workers 2 -- -PenableMicrobenchmarks=true` from `android/`.
  */
-class Impact10whTest {
+class GradeImpactBenchmarkTest {
     @Volatile private var sink: Any? = null
     @Test fun measure() {
         val bean = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
