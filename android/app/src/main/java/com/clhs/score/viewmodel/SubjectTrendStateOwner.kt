@@ -105,55 +105,40 @@ fun buildTrendSummaries(
 ): List<SubjectTrendSummary> {
     if (reports.isEmpty()) return emptyList()
     if (metric == TrendMetric.OVERALL_SUMMARY) {
-        val avgValues = reports.mapNotNull { it.trendAverage() }
-        val avgSummary = avgValues.takeIf { it.isNotEmpty() }?.let { values ->
-            SubjectTrendSummary(
-                label = "加權平均",
-                latest = values.last(),
-                average = values.sum() / values.size,
-                best = values.max(),
-                worst = values.min(),
-                latestDelta = if (values.size >= 2) values.last() - values[values.lastIndex - 1] else null,
-                stabilitySd = computeSeriesStdDev(values),
-                count = values.size,
-                lowerIsBetter = false,
-            )
-        }
-        val classPctValues = reports.mapNotNull { report ->
-            percentile(report.examSummary?.classRank, report.examSummary?.classCount)?.topPercent?.toDouble()
-        }
-        val pctSummary = classPctValues.takeIf { it.isNotEmpty() }?.let { values ->
-            SubjectTrendSummary(
-                label = "班級前 %",
-                latest = values.last(),
-                average = values.sum() / values.size,
-                best = values.min(),
-                worst = values.max(),
-                latestDelta = if (values.size >= 2) values.last() - values[values.lastIndex - 1] else null,
-                stabilitySd = computeSeriesStdDev(values),
-                count = values.size,
-                lowerIsBetter = true,
-            )
-        }
+        val avgSummary = buildTrendSummary("加權平均", reports.mapNotNull { it.trendAverage() }, lowerIsBetter = false)
+        val pctSummary = buildTrendSummary(
+            label = "班級前 %",
+            values = reports.mapNotNull { report ->
+                percentile(report.examSummary?.classRank, report.examSummary?.classCount)?.topPercent?.toDouble()
+            },
+            lowerIsBetter = true,
+        )
         return listOfNotNull(avgSummary, pctSummary)
     }
 
     val lowerIsBetter = metric == TrendMetric.CLASS_PERCENTILE || metric == TrendMetric.YEAR_PERCENTILE
     return buildSubjectTrendSeries(reports, metric, selectedSubjectKeys).mapNotNull { (baseName, points) ->
-        val values = points.map { it.value }
-        if (values.isEmpty()) return@mapNotNull null
-        SubjectTrendSummary(
-            label = baseName,
-            latest = values.last(),
-            average = values.sum() / values.size,
-            best = if (lowerIsBetter) values.min() else values.max(),
-            worst = if (lowerIsBetter) values.max() else values.min(),
-            latestDelta = if (values.size >= 2) values.last() - values[values.lastIndex - 1] else null,
-            stabilitySd = computeSeriesStdDev(values),
-            count = values.size,
-            lowerIsBetter = lowerIsBetter,
-        )
+        buildTrendSummary(baseName, points.map { it.value }, lowerIsBetter)
     }
+}
+
+private fun buildTrendSummary(
+    label: String,
+    values: List<Double>,
+    lowerIsBetter: Boolean,
+): SubjectTrendSummary? {
+    if (values.isEmpty()) return null
+    return SubjectTrendSummary(
+        label = label,
+        latest = values.last(),
+        average = values.sum() / values.size,
+        best = if (lowerIsBetter) values.min() else values.max(),
+        worst = if (lowerIsBetter) values.max() else values.min(),
+        latestDelta = if (values.size >= 2) values.last() - values[values.lastIndex - 1] else null,
+        stabilitySd = computeSeriesStdDev(values),
+        count = values.size,
+        lowerIsBetter = lowerIsBetter,
+    )
 }
 
 @Immutable
@@ -166,28 +151,40 @@ internal fun buildSubjectTrendSeries(
     metric: TrendMetric,
     selectedSubjectKeys: Set<String>,
 ): Map<String, List<SubjectTrendPoint>> {
-    val families = selectedSubjectKeys.groupBy { getSubjectBaseName(it).ifBlank { it } }
-    return families.mapValues { (_, keys) ->
-        val keySet = keys.toSet()
-        reports.mapIndexedNotNull { examIndex, report ->
-            report.subjects.asSequence().withIndex()
-                .filter { (_, subject) -> cleanSubjectName(subject.subjectName).substringBefore("-").trim() in keySet }
-                .mapNotNull { (index, subject) ->
-                    val value = when (metric) {
-                        TrendMetric.RAW_SCORE -> subject.takeIf { it.hasValidScore() }?.scoreValue
-                        TrendMetric.CLASS_AVG_DIFF ->
-                            subject.takeIf { it.hasValidScore() && it.hasValidClassAverage() }?.diffValue
-                        TrendMetric.Z_SCORE -> subjectZScore(subject, report.standardFor(subject, index))
-                        TrendMetric.CLASS_PERCENTILE ->
-                            percentile(subject.classRank?.toDouble(), subject.classRankCount)?.topPercent?.toDouble()
-                        TrendMetric.YEAR_PERCENTILE ->
-                            percentile(subject.yearRank?.toDouble(), subject.yearRankCount)?.topPercent?.toDouble()
-                        TrendMetric.OVERALL_SUMMARY -> null
-                    }
-                    value?.takeIf { it.isFinite() }?.let { SubjectTrendPoint(examIndex, subject, it) }
-                }.firstOrNull()
+    if (selectedSubjectKeys.isEmpty()) return emptyMap()
+    val series = linkedMapOf<String, MutableList<SubjectTrendPoint>>()
+    // Keys in the same family share a single ordered series.
+    val pointsByKey = selectedSubjectKeys.associateWith { key ->
+        val family = getSubjectBaseName(key).ifBlank { key }
+        series.getOrPut(family) { mutableListOf() }
+    }
+
+    for ((examIndex, report) in reports.withIndex()) {
+        var remaining = series.size
+        for ((subjectIndex, subject) in report.subjects.withIndex()) {
+            val subjectKey = cleanSubjectName(subject.subjectName).substringBefore("-").trim()
+            val points = pointsByKey[subjectKey] ?: continue
+            if (points.lastOrNull()?.examIndex == examIndex) continue
+
+            val value = when (metric) {
+                TrendMetric.RAW_SCORE -> subject.takeIf { it.hasValidScore() }?.scoreValue
+                TrendMetric.CLASS_AVG_DIFF ->
+                    subject.takeIf { it.hasValidScore() && it.hasValidClassAverage() }?.diffValue
+                TrendMetric.Z_SCORE -> subjectZScore(subject, report.standardFor(subject, subjectIndex))
+                TrendMetric.CLASS_PERCENTILE ->
+                    percentile(subject.classRank?.toDouble(), subject.classRankCount)?.topPercent?.toDouble()
+                TrendMetric.YEAR_PERCENTILE ->
+                    percentile(subject.yearRank?.toDouble(), subject.yearRankCount)?.topPercent?.toDouble()
+                TrendMetric.OVERALL_SUMMARY -> null
+            }
+            if (value == null || !value.isFinite()) continue
+            points.add(SubjectTrendPoint(examIndex, subject, value))
+            remaining--
+            if (remaining == 0) break
         }
     }
+
+    return series
 }
 
 internal class SubjectTrendStateOwner(
@@ -394,7 +391,9 @@ internal class SubjectTrendStateOwner(
                                 ).mergeDuplicateSubjects()
                             }.onFailure { error ->
                                 error.throwIfCancellation()
-                                if (error is SchoolAuthenticationException) onAuthenticationExpired()
+                                if (error is SchoolAuthenticationException && currentRequestId == requestId) {
+                                    onAuthenticationExpired()
+                                }
                             }
                         }
                     }.awaitAll()
@@ -430,6 +429,9 @@ internal class SubjectTrendStateOwner(
                     applyPendingSubject(reports)
                 }
             }.onFailure { error ->
+                if (error is CancellationException && currentRequestId == requestId) {
+                    _state.update { it.copy(isLoading = false) }
+                }
                 error.throwIfCancellation()
                 if (currentRequestId != requestId) return@onFailure
                 logResult(AnalyticsValues.RESULT_FAILURE, selectedYears.size)

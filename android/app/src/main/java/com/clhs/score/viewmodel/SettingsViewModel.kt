@@ -83,7 +83,6 @@ data class SettingsUiState(
     val updateDownloadState: UpdateDownloadState = UpdateDownloadState.Idle,
     val versionTapCount: Int = 0,
     val showDeveloperUnlockedToast: Boolean = false,
-    val showRestartDialog: Boolean = false,
     val cwaKeyConfigured: Boolean = false,
     val isSavingCwaKey: Boolean = false,
     val cwaKeyMessage: String? = null,
@@ -163,7 +162,7 @@ class SettingsViewModel internal constructor(
     }
 
     fun setThemeMode(mode: ThemeMode) {
-        viewModelScope.launch { repository.setThemeMode(mode) }
+        viewModelScope.launch { saveSetting { repository.setThemeMode(mode) } }
     }
 
     fun setStartOnSchedule(enabled: Boolean) {
@@ -190,11 +189,11 @@ class SettingsViewModel internal constructor(
     }
 
     fun setDynamicColor(enabled: Boolean) {
-        viewModelScope.launch { repository.setDynamicColor(enabled) }
+        viewModelScope.launch { saveSetting { repository.setDynamicColor(enabled) } }
     }
 
     fun setAmoledBlack(enabled: Boolean) {
-        viewModelScope.launch { repository.setAmoledBlack(enabled) }
+        viewModelScope.launch { saveSetting { repository.setAmoledBlack(enabled) } }
     }
 
     fun setNotificationsEnabled(enabled: Boolean) {
@@ -202,7 +201,7 @@ class SettingsViewModel internal constructor(
             AnalyticsEvents.NOTIFICATION_TOGGLE,
             mapOf(AnalyticsParams.ENABLED to enabled),
         )
-        viewModelScope.launch { repository.setNotificationsEnabled(enabled) }
+        viewModelScope.launch { saveSetting { repository.setNotificationsEnabled(enabled) } }
     }
 
     suspend fun saveBackgroundPause(value: com.clhs.score.data.BackgroundPause): Boolean = viewModelScope.async {
@@ -408,7 +407,7 @@ class SettingsViewModel internal constructor(
         if (settings.value.developerEnabled) return
         val newCount = current.versionTapCount + 1
         if (newCount >= DEVELOPER_TAP_THRESHOLD) {
-            viewModelScope.launch { repository.setDeveloperEnabled(true) }
+            viewModelScope.launch { saveSetting { repository.setDeveloperEnabled(true) } }
             _uiState.update {
                 it.copy(versionTapCount = 0, showDeveloperUnlockedToast = true)
             }
@@ -423,22 +422,22 @@ class SettingsViewModel internal constructor(
 
     fun setBiometricEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            repository.setBiometricEnabled(enabled)
+            saveSetting { repository.setBiometricEnabled(enabled) }
         }
     }
 
     fun completeOnboarding() {
-        viewModelScope.launch { repository.setHasCompletedOnboarding(true) }
+        viewModelScope.launch { saveSetting { repository.setHasCompletedOnboarding(true) } }
     }
 
     fun restartOnboarding() {
-        viewModelScope.launch { repository.setHasCompletedOnboarding(false) }
+        viewModelScope.launch { saveSetting { repository.setHasCompletedOnboarding(false) } }
     }
 
     fun setWeatherSource(source: WeatherSource) {
         viewModelScope.launch {
             if (source == WeatherSource.CWA && cwaApiKeyStore?.hasKey() != true) return@launch
-            repository.setWeatherSource(source)
+            saveSetting { repository.setWeatherSource(source) }
         }
     }
 
@@ -466,7 +465,17 @@ class SettingsViewModel internal constructor(
                     return@launch
                 }
                 store.save(rawKey)
-                repository.setWeatherSourceAfterCwaCredentialChange(WeatherSource.CWA)
+                _uiState.update { it.copy(cwaKeyConfigured = true) }
+                try {
+                    repository.setWeatherSourceAfterCwaCredentialChange(WeatherSource.CWA)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    _uiState.update {
+                        it.copy(isSavingCwaKey = false, cwaKeyMessage = "授權碼已儲存，但切換氣象來源失敗，請重試")
+                    }
+                    return@launch
+                }
                 _uiState.update {
                     it.copy(cwaKeyConfigured = true, isSavingCwaKey = false, cwaKeyMessage = "授權碼已儲存")
                 }
@@ -483,21 +492,21 @@ class SettingsViewModel internal constructor(
     fun clearCwaApiKey() {
         val store = cwaApiKeyStore ?: return
         viewModelScope.launch {
-            runCatching { store.clear() }
-                .onSuccess {
-                    repository.setWeatherSource(WeatherSource.OPEN_METEO)
-                    _uiState.update { it.copy(cwaKeyConfigured = false, cwaKeyMessage = "授權碼已移除") }
-                }
-                .onFailure { _uiState.update { it.copy(cwaKeyMessage = "目前無法移除授權碼") } }
+            try {
+                store.clear()
+                _uiState.update { it.copy(cwaKeyConfigured = false) }
+                saveSetting { repository.setWeatherSource(WeatherSource.OPEN_METEO) }
+                _uiState.update { it.copy(cwaKeyMessage = "授權碼已移除") }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _uiState.update { it.copy(cwaKeyMessage = "目前無法移除授權碼") }
+            }
         }
     }
 
     fun dismissCwaKeyMessage() {
         _uiState.update { it.copy(cwaKeyMessage = null) }
-    }
-
-    fun dismissRestartDialog() {
-        _uiState.update { it.copy(showRestartDialog = false) }
     }
 
     companion object {

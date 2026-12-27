@@ -152,6 +152,63 @@ class SchoolCalendarViewModelTest {
     }
 
     @Test
+    fun visibleEventsMatchesOriginalSearchAcrossLargeAgendaAndUnicodeBoundaries() {
+        val start = LocalDateTime.of(2026, 8, 10, 9, 0)
+        val events = List(5_000) { index ->
+            val title = when {
+                index % 17 == 0 -> "高一第一次段考"
+                index % 29 == 0 -> "School Club"
+                index % 31 == 0 -> "Σχολείο活動"
+                index % 37 == 0 -> "𠮷野活動"
+                else -> "校園活動與社團課程練習第${index}場"
+            }
+            val location = when {
+                index % 5 == 0 -> "教學大樓101教室"
+                index % 3 == 0 -> "English Club"
+                else -> null
+            }
+            event("synthetic-$index", start, location = location, title = title)
+        }
+        val queries = listOf(
+            "",
+            " \t\u3000",
+            "段考",
+            "活動 教室",
+            "園遊會",
+            "club",
+            "段考 Club",
+            "段考\u3000Club",
+            "101教室",
+            "ſchool",
+            "ς",
+            "𠮷",
+            "１",
+            "段考–",
+        )
+
+        for (query in queries) {
+            val terms = calendarSearchTerms(query)
+            val expected = events.filter { event ->
+                terms.all { term ->
+                    event.title.contains(term, ignoreCase = true) ||
+                        event.location?.contains(term, ignoreCase = true) == true
+                }
+            }
+            val actual = SchoolCalendarUiState(events = events, searchQuery = query).visibleEvents
+            assertEquals("query=$query", expected.map(SchoolCalendarEvent::id), actual.map(SchoolCalendarEvent::id))
+        }
+    }
+
+    @Test
+    fun calendarSearchMatcherPreservesNullEmptyAndUnicodeCaseSemantics() {
+        assertTrue(calendarSearchMatches("  \u3000", null))
+        assertFalse(calendarSearchMatches("1", null))
+        assertEquals("School".contains("ſchool", ignoreCase = true), calendarSearchMatches("ſchool", "School"))
+        assertEquals("Σχολείο".contains("ςχ", ignoreCase = true), calendarSearchMatches("ςχ", "Σχολείο"))
+        assertEquals("Club".contains("clUb", ignoreCase = true), calendarSearchMatches("clUb", "Club"))
+    }
+
+    @Test
     fun firstLoadFailureShowsActionableError() = runTest(dispatcher) {
         val viewModel = SchoolCalendarViewModel(
             loadCached = { null },
@@ -164,10 +221,15 @@ class SchoolCalendarViewModelTest {
         assertTrue(viewModel.uiState.value.events.isEmpty())
     }
 
-    private fun event(id: String, start: LocalDateTime, location: String? = null): SchoolCalendarEvent =
+    private fun event(
+        id: String,
+        start: LocalDateTime,
+        location: String? = null,
+        title: String = id,
+    ): SchoolCalendarEvent =
         SchoolCalendarEvent(
             id = id,
-            title = id,
+            title = title,
             start = start,
             endExclusive = start.plusHours(1),
             isAllDay = false,

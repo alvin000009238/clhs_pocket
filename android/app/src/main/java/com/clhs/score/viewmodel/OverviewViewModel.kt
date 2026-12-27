@@ -359,13 +359,6 @@ class OverviewViewModel(
         false
     }
 
-    suspend fun savePreferences(value: OverviewPreferences): Boolean = try {
-        settingsRepository.setOverviewPreferences(value)
-        true
-    } catch (_: IOException) {
-        false
-    }
-
     companion object {
         fun factory(
             context: Context,

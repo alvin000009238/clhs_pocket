@@ -23,8 +23,26 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 2
+
+      - name: Test release guards
+        working-directory: .
+        run: python3 -m unittest discover -s .github/scripts -p "test_*.py"
+
+      # Keep the required check on every PR. Compare the tested merge with
+      # its base parent, including both sides of renames. Errors run the build.
+      - name: Check for documentation-only changes
+        id: changes
+        working-directory: .
+        run: |
+          if git diff --quiet --no-renames HEAD^1 HEAD -- . ':(exclude,glob)*.md' ':(exclude,glob)docs/**/*.md'; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+            echo "Only documentation changed. Skipping Android setup and build." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Set up JDK
+        if: steps.changes.outputs.docs_only != 'true'
         uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with:
           distribution: temurin
@@ -35,20 +53,19 @@ jobs:
             android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Set up Android SDK
+        if: steps.changes.outputs.docs_only != 'true'
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: 'platform-tools'
 
       - name: Install Android SDK packages
+        if: steps.changes.outputs.docs_only != 'true'
         run: |
           set +o pipefail
           yes | sdkmanager --licenses > /dev/null
           set -o pipefail
           sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
 
-      - name: Test release guards
-        working-directory: .
-        run: python3 -m unittest discover -s .github/scripts -p "test_*.py"
-
       - name: Verify Android app
+        if: steps.changes.outputs.docs_only != 'true'
         run: ./gradlew --no-daemon :app:testDemoDebugUnitTest :app:testProductionDebugUnitTest --tests com.clhs.score.FlavorConfigurationTest :app:lintDemoDebug :app:assembleDemoDebug :app:assembleProductionDebug --warning-mode all

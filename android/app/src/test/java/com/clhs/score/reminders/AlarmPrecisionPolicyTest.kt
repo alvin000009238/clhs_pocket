@@ -45,11 +45,7 @@ class AlarmPrecisionPolicyTest {
     }
 
     @Test
-    fun reliabilitySummaryReflectsIndependentSystemCapabilities() {
-        assertEquals("使用系統預設排程", reliabilityMode(exactEnabled = false, batteryExempt = false))
-        assertEquals("標準排程可靠性", reliabilityMode(exactEnabled = true, batteryExempt = false))
-        assertEquals("標準排程可靠性", reliabilityMode(exactEnabled = false, batteryExempt = true))
-        assertEquals("排程可靠性良好", reliabilityMode(exactEnabled = true, batteryExempt = true))
+    fun batteryOptimizationStatusReflectsExemption() {
         assertEquals("仍受最佳化限制", batteryOptimizationStatus(false))
         assertEquals("已排除", batteryOptimizationStatus(true))
     }

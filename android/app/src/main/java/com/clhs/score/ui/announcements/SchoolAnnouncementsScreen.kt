@@ -2,7 +2,7 @@ package com.clhs.score.ui.announcements
 
 import com.clhs.score.ui.PocketPicker
 import com.clhs.score.ui.PocketSheetHeader
-import com.clhs.score.ui.PocketMessageCard
+import com.clhs.score.ui.PublicMessageCard
 import com.clhs.score.ui.rememberPocketOverflowMenuState
 import com.clhs.score.ui.PocketOverflowDropdownMenu
 import com.clhs.score.ui.pocketOverflowMenuAnchor
@@ -1683,22 +1683,15 @@ private fun AnnouncementMessageCard(
     modifier: Modifier = Modifier,
     officialLabel: String = "學校網站",
 ) {
-    PocketMessageCard(title, message, modifier) {
-        Button(
-            onClick = onAction,
-            modifier = Modifier.fillMaxWidth(),
-            shapes = ButtonDefaults.shapes(),
-        ) { Text(actionLabel) }
-        onOpenOfficialWebsite?.let { openOfficialWebsite ->
-            FilledTonalButton(
-                onClick = openOfficialWebsite,
-                modifier = Modifier.fillMaxWidth(),
-                shapes = ButtonDefaults.shapes(),
-            ) {
-                Text(officialLabel)
-            }
-        }
-    }
+    PublicMessageCard(
+        title = title,
+        message = message,
+        actionLabel = actionLabel,
+        onAction = onAction,
+        secondaryActionLabel = if (onOpenOfficialWebsite != null) officialLabel else null,
+        onSecondaryAction = onOpenOfficialWebsite,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -1777,29 +1770,11 @@ private fun AnnouncementLoadingBlock(
     color: Color = MaterialTheme.colorScheme.surfaceContainer,
     shape: Shape = MaterialTheme.shapes.large,
 ) {
-    Spacer(
-        modifier = modifier
-            .height(height)
-            .clip(shape)
-            .background(color)
-            .drawWithCache {
-                val shimmerWidth = size.width * 0.55f
-                val shimmerBrush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color.White.copy(alpha = 0.20f),
-                        Color.Transparent,
-                    ),
-                    start = Offset.Zero,
-                    end = Offset(shimmerWidth, size.height),
-                )
-                onDrawBehind {
-                    val startX = (size.width + shimmerWidth) * shimmerProgress.value - shimmerWidth
-                    translate(left = startX, top = 0f) {
-                        drawRect(brush = shimmerBrush, size = androidx.compose.ui.geometry.Size(shimmerWidth, size.height))
-                    }
-                }
-            },
+    com.clhs.score.ui.LoadingShimmerBlock(
+        progress = shimmerProgress,
+        modifier = modifier.height(height),
+        color = color,
+        shape = shape,
     )
 }
 

@@ -72,7 +72,9 @@ class YouBikeRepository internal constructor(
     private val now: () -> Instant = Instant::now,
 ) {
     private val cacheLock = Any()
+    @Volatile
     private var latest = YouBikeState()
+    @Volatile
     private var stationStates: Map<String, YouBikeState> = emptyMap()
     private data class StationIndex(val stations: List<YouBikeStation>, val fetchedAt: Instant, val etag: String?)
 
@@ -129,11 +131,17 @@ class YouBikeRepository internal constructor(
         val index = fetchStationIndex()
         return withContext(Dispatchers.Default) {
             val normalizedQuery = input.replace('台', '臺')
+            var useExactContains = true
+            var normalizeStationTai = false
+            for (character in normalizedQuery) {
+                if (character == '臺') normalizeStationTai = true
+                if (character !in '\u4E00'..'\u9FFF' && character !in '0'..'9') useExactContains = false
+            }
             buildList(SEARCH_RESULT_LIMIT) {
                 val seenIds = HashSet<String>()
                 for (station in index) {
                     currentCoroutineContext().ensureActive()
-                    if (station.matchesNormalized(normalizedQuery) && seenIds.add(station.id)) {
+                    if (station.matchesNormalized(normalizedQuery, useExactContains, normalizeStationTai) && seenIds.add(station.id)) {
                         add(station)
                         if (size >= SEARCH_RESULT_LIMIT) break
                     }
@@ -318,13 +326,24 @@ private fun YouBikeStation.matches(query: String): Boolean =
     matchesNormalized(query.replace('台', '臺'))
 
 private fun YouBikeStation.matchesNormalized(normalizedQuery: String): Boolean =
-    name.containsNormalized(normalizedQuery) ||
-        district.containsNormalized(normalizedQuery) ||
-        address.containsNormalized(normalizedQuery)
+    matchesNormalized(normalizedQuery, useExactContains = false, normalizeStationTai = true)
 
-private fun String.containsNormalized(normalizedQuery: String): Boolean {
-    val normalized = if (indexOf('台') < 0) this else replace('台', '臺')
-    return normalized.contains(normalizedQuery, ignoreCase = true)
+private fun YouBikeStation.matchesNormalized(
+    normalizedQuery: String,
+    useExactContains: Boolean,
+    normalizeStationTai: Boolean,
+): Boolean =
+    name.containsNormalized(normalizedQuery, useExactContains, normalizeStationTai) ||
+        district.containsNormalized(normalizedQuery, useExactContains, normalizeStationTai) ||
+        address.containsNormalized(normalizedQuery, useExactContains, normalizeStationTai)
+
+private fun String.containsNormalized(
+    normalizedQuery: String,
+    useExactContains: Boolean,
+    normalizeStationTai: Boolean,
+): Boolean {
+    val candidate = if (normalizeStationTai && indexOf('台') >= 0) replace('台', '臺') else this
+    return if (useExactContains) candidate.contains(normalizedQuery) else candidate.contains(normalizedQuery, ignoreCase = true)
 }
 
 internal fun parseYouBikeSnapshot(
@@ -689,8 +708,8 @@ private class JsonStreamCursor private constructor(
         pos++
     }
 
-    fun readStringInto(sb: StringBuilder) {
-        sb.setLength(0)
+    fun readStringInto(sb: StringBuilder?) {
+        sb?.setLength(0)
         skipWhitespace()
         require(next() == '"'.code) { "Expected JSON string" }
         while (true) {
@@ -702,54 +721,28 @@ private class JsonStreamCursor private constructor(
             while (i < lim) {
                 val ch = buf[i]
                 if (ch == '"') {
-                    if (i > pos) sb.appendRange(buf, pos, i)
+                    if (sb != null && i > pos) sb.appendRange(buf, pos, i)
                     pos = i + 1
                     return
                 }
                 if (ch == '\\') {
-                    if (i > pos) sb.appendRange(buf, pos, i)
+                    if (sb != null && i > pos) sb.appendRange(buf, pos, i)
                     pos = i + 1
-                    sb.append(readEscapeChar())
+                    val escaped = readEscapeChar()
+                    sb?.append(escaped)
                     break
                 }
                 require(ch >= ' ') { "Unescaped control character in JSON string" }
                 i++
             }
             if (i == lim) {
-                if (lim > pos) sb.appendRange(buf, pos, lim)
+                if (sb != null && lim > pos) sb.appendRange(buf, pos, lim)
                 pos = lim
             }
         }
     }
 
-    private fun skipString() {
-        skipWhitespace()
-        require(next() == '"'.code) { "Expected JSON string" }
-        while (true) {
-            if (pos >= limit && !refill()) {
-                throw IllegalArgumentException("Unterminated JSON string")
-            }
-            var i = pos
-            val lim = limit
-            while (i < lim) {
-                val ch = buf[i]
-                if (ch == '"') {
-                    pos = i + 1
-                    return
-                }
-                if (ch == '\\') {
-                    pos = i + 1
-                    readEscapeChar()
-                    break
-                }
-                require(ch >= ' ') { "Unescaped control character in JSON string" }
-                i++
-            }
-            if (i == lim) {
-                pos = lim
-            }
-        }
-    }
+    private fun skipString() = readStringInto(null)
 
     private fun readEscapeChar(): Char {
         return when (val esc = next()) {

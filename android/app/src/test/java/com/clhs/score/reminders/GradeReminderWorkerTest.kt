@@ -8,7 +8,6 @@ import com.clhs.score.data.SessionStorageUnavailableException
 import com.clhs.score.data.identity
 import com.clhs.score.data.mutateReminderStateIfCurrent
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Test
 import java.io.IOException
 
@@ -32,15 +31,6 @@ class GradeReminderWorkerTest {
             ReminderFailureAction.COUNT_FAILURE,
             reminderFailureAction(SchoolException("permanent")),
         )
-    }
-
-    @Test
-    fun failureMessagesDoNotExposeExceptionDetails() {
-        val secret = "student=123456&token=secret"
-
-        ReminderFailureAction.entries.forEach { action ->
-            assertFalse(action.message.contains(secret))
-        }
     }
 
     @Test

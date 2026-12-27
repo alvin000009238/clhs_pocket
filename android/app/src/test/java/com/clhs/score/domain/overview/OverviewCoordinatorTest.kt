@@ -375,9 +375,9 @@ class OverviewCoordinatorTest {
         val end = LocalDateTime.parse("2026-09-04T16:55")
         val fetchedAt = end.minusHours(1).atZone(SCHOOL_ZONE).toInstant().toEpochMilli()
         assertEquals(1_000L, scheduleRefreshDelayMillis(report, end.minusSeconds(1)))
-        assertFalse(scheduleNeedsRefresh(report, fetchedAt, end.minusSeconds(1)))
+        assertFalse(scheduleNeedsRefresh(report, fetchedAt, end.minusSeconds(1).atZone(SCHOOL_ZONE).toInstant()))
         assertEquals(0L, scheduleRefreshDelayMillis(report, end))
-        assertTrue(scheduleNeedsRefresh(report, fetchedAt, end))
+        assertTrue(scheduleNeedsRefresh(report, fetchedAt, end.atZone(SCHOOL_ZONE).toInstant()))
     }
 
     @Test
@@ -390,13 +390,13 @@ class OverviewCoordinatorTest {
         val old = before.atZone(SCHOOL_ZONE).toInstant().toEpochMilli()
         val confirmed = start.atZone(SCHOOL_ZONE).toInstant().toEpochMilli()
         assertEquals(1000L, scheduleRefreshDelayMillis(report, before))
-        assertFalse(scheduleNeedsRefresh(report, old, before))
-        assertTrue(scheduleNeedsRefresh(report, old, start))
-        assertTrue(scheduleNeedsRefresh(report, null, start))
-        assertFalse(scheduleNeedsRefresh(report, confirmed, start))
+        assertFalse(scheduleNeedsRefresh(report, old, before.atZone(SCHOOL_ZONE).toInstant()))
+        assertTrue(scheduleNeedsRefresh(report, old, start.atZone(SCHOOL_ZONE).toInstant()))
+        assertTrue(scheduleNeedsRefresh(report, null, start.atZone(SCHOOL_ZONE).toInstant()))
+        assertFalse(scheduleNeedsRefresh(report, confirmed, start.atZone(SCHOOL_ZONE).toInstant()))
         val rollover = LocalDateTime.parse("2026-11-20T16:55")
         assertEquals(java.time.Duration.between(start, rollover).toMillis(), scheduleRefreshDelayMillis(report, start))
-        assertTrue(scheduleNeedsRefresh(report, confirmed, rollover))
+        assertTrue(scheduleNeedsRefresh(report, confirmed, rollover.atZone(SCHOOL_ZONE).toInstant()))
     }
 
     @Test

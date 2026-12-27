@@ -12,6 +12,7 @@ import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -79,21 +80,24 @@ def stats(samples: list[float]) -> dict[str, float]:
 
 
 def bench_config_cc(iterations: int, env: dict[str, str]) -> dict[str, object]:
-    cc_dir = android_dir() / ".gradle" / "configuration-cache"
+    with tempfile.TemporaryDirectory(prefix="pocket-bench-") as cache:
+        return measure_config_cache(iterations, env, Path(cache))
+
+
+def measure_config_cache(iterations: int, env: dict[str, str], cache: Path) -> dict[str, object]:
+    cc_dir = cache / "configuration-cache"
     miss_samples: list[float] = []
     hit_samples: list[float] = []
     sample_orders: list[list[str]] = []
-    args = [":app:help", "--console=plain"]
+    args = [":app:help", "--console=plain", "--project-cache-dir", str(cache)]
     run_gradle(args, env)
     for i in range(iterations):
         order = ["miss", "hit"] if i % 2 == 0 else ["hit", "miss"]
         sample_orders.append(order)
-        if order[0] == "hit":
-            run_gradle(args, env)
+        # Both sample types leave a valid entry for the next hit.
         for sample in order:
             if sample == "miss" and cc_dir.exists():
-                expected_root = (android_dir() / ".gradle").resolve()
-                if cc_dir.resolve() != expected_root / "configuration-cache":
+                if cc_dir.resolve() != cache.resolve() / "configuration-cache":
                     raise RuntimeError(f"Unexpected configuration cache location: {cc_dir}")
                 shutil.rmtree(cc_dir)
             elapsed, result = run_gradle(args, env)

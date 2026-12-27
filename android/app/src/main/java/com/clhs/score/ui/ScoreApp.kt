@@ -70,7 +70,6 @@ fun ScoreApp(
     onDismissUpdateResult: () -> Unit,
     onVersionTap: () -> Unit,
     onDismissDeveloperToast: () -> Unit,
-    onDismissRestartDialog: () -> Unit,
     onExportGrades: (List<ExamSelection>) -> Unit,
     onDismissExportResult: () -> Unit,
     analyticsLogger: AnalyticsLogger = NoOpAnalyticsLogger,
@@ -84,14 +83,19 @@ fun ScoreApp(
         factory = AnnouncementReminderViewModel.factory(context, analyticsLogger),
     )
     val announcementReminderUiState by announcementReminderViewModel.uiState.collectAsStateWithLifecycle()
-    SystemNotificationPermissionSync(
-        settings = settings,
-        onSetNotificationsEnabled = onSetNotificationsEnabled,
-        analyticsLogger = analyticsLogger,
+    NotificationPermissionSync(
+        enabled = settings.notificationsEnabled,
+        onRevoked = {
+            analyticsLogger.logEvent(
+                AnalyticsEvents.NOTIFICATION_PROMPT_ACTION,
+                mapOf(AnalyticsParams.ACTION to AnalyticsValues.ACTION_AUTO_DISABLED),
+            )
+            onSetNotificationsEnabled(false)
+        },
     )
-    AnnouncementReminderPermissionSync(
+    NotificationPermissionSync(
         enabled = announcementReminderUiState.reminder.enabled,
-        onDisable = { announcementReminderViewModel.setEnabled(false) },
+        onRevoked = { announcementReminderViewModel.setEnabled(false) },
     )
 
     UpdateResultDialog(
@@ -139,7 +143,6 @@ fun ScoreApp(
         onCheckUpdate = onCheckUpdate,
         onVersionTap = onVersionTap,
         onDismissDeveloperToast = onDismissDeveloperToast,
-        onDismissRestartDialog = onDismissRestartDialog,
         onExportGrades = onExportGrades,
         onDismissExportResult = onDismissExportResult,
         analyticsLogger = analyticsLogger,
@@ -153,54 +156,20 @@ fun ScoreApp(
 }
 
 @Composable
-private fun AnnouncementReminderPermissionSync(
+private fun NotificationPermissionSync(
     enabled: Boolean,
-    onDisable: () -> Unit,
+    onRevoked: () -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentEnabled by rememberUpdatedState(enabled)
-    val currentOnDisable by rememberUpdatedState(onDisable)
+    val currentOnRevoked by rememberUpdatedState(onRevoked)
 
     fun syncIfNeeded() {
-        if (currentEnabled && !context.canPostNotifications()) currentOnDisable()
+        if (currentEnabled && !context.canPostNotifications()) currentOnRevoked()
     }
 
     LaunchedEffect(enabled) { syncIfNeeded() }
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) syncIfNeeded()
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-}
-
-@Composable
-private fun SystemNotificationPermissionSync(
-    settings: AppSettings,
-    onSetNotificationsEnabled: (Boolean) -> Unit,
-    analyticsLogger: AnalyticsLogger,
-) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val notificationsEnabled by rememberUpdatedState(settings.notificationsEnabled)
-    val currentOnSetNotificationsEnabled by rememberUpdatedState(onSetNotificationsEnabled)
-
-    fun syncIfNeeded() {
-        if (notificationsEnabled && !context.canPostNotifications()) {
-            analyticsLogger.logEvent(
-                AnalyticsEvents.NOTIFICATION_PROMPT_ACTION,
-                mapOf(AnalyticsParams.ACTION to AnalyticsValues.ACTION_AUTO_DISABLED),
-            )
-            currentOnSetNotificationsEnabled(false)
-        }
-    }
-
-    LaunchedEffect(settings.notificationsEnabled) {
-        syncIfNeeded()
-    }
-
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) syncIfNeeded()

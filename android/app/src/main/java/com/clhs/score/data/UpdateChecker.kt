@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -78,10 +79,10 @@ class UpdateChecker(
                     }
                     ?.jsonObject
                     ?: return@executeCancellable UpdateResult.Error("找不到穩定版本")
-                val tagName = json["tag_name"]?.jsonPrimitive?.content.orEmpty()
+                val tagName = json["tag_name"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val remoteVersion = tagName.removePrefix("v")
-                val htmlUrl = json["html_url"]?.jsonPrimitive?.content.orEmpty().takeIfValidHttpsUrl()
-                val releaseBody = json["body"]?.jsonPrimitive?.content.orEmpty()
+                val htmlUrl = json["html_url"]?.jsonPrimitive?.contentOrNull.orEmpty().takeIfValidHttpsUrl()
+                val releaseBody = json["body"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val apkAsset = json["assets"]?.jsonArray
                     ?.firstOrNull { asset ->
                         asset.jsonObject["name"]?.jsonPrimitive?.content?.endsWith(".apk") == true

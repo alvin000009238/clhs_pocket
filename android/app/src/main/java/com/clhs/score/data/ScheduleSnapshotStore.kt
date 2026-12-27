@@ -102,15 +102,14 @@ internal abstract class ScheduleSnapshotDao {
         if (!shouldCommit()) throw CancellationException("Session changed")
         if (importedStudent != null && imported(importedStudent) != 0) return
         if (rows.isNotEmpty()) {
-            val existingById = if (rows.size <= 500) {
-                rowsByIds(rows.map { it.id }).associateBy { it.id }
-            } else {
-                rows.map { it.id }.chunked(500).flatMap { rowsByIds(it) }.associateBy { it.id }
-            }
+            val existingById = rows.map { it.id }.chunked(500).flatMap { rowsByIds(it) }.associateBy { it.id }
             val safeRows = rows.map { incoming ->
                 val previous = existingById[incoming.id]
-                if (previous != null && previous.capturedAt > incoming.capturedAt) previous
-                else incoming.copy(baselineOnly = incoming.baselineOnly && previous?.baselineOnly != false)
+                if (previous != null && previous.capturedAt > incoming.capturedAt) {
+                    previous.copy(baselineOnly = previous.baselineOnly && incoming.baselineOnly)
+                } else {
+                    incoming.copy(baselineOnly = incoming.baselineOnly && previous?.baselineOnly != false)
+                }
             }
             val baseRows = safeRows.filter { it.semesterId == null }
             val weekRows = safeRows.filter { it.semesterId != null }

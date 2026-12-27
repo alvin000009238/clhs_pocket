@@ -22,7 +22,6 @@ object AnalyticsEvents {
     const val UPDATE_CHECK = "update_check"
     const val SUBJECT_TREND_LOAD = "subject_trend_load"
     const val SCORE_SIMULATOR_USED = "score_simulator_used"
-    const val FEATURE_OPEN = "feature_open"
 }
 
 object AnalyticsParams {
@@ -31,7 +30,6 @@ object AnalyticsParams {
     const val ENABLED = "enabled"
     const val ERROR_TYPE = "error_type"
     const val EXAM_COUNT_BUCKET = "exam_count_bucket"
-    const val FEATURE = "feature"
     const val FAILURE_REASON = "failure_reason"
     const val LOCKED = "locked"
     const val METHOD = "method"
@@ -55,12 +53,6 @@ object AnalyticsParams {
 
 object AnalyticsValues {
     const val ACTION_AUTO_DISABLED = "auto_disabled"
-    const val FEATURE_OVERVIEW = "overview"
-    const val FEATURE_SCHEDULE = "schedule"
-    const val FEATURE_GRADES = "grades"
-    const val FEATURE_CAMPUS = "campus"
-    const val FEATURE_SETTINGS = "settings"
-    const val FEATURE_SUBJECT_TREND = "subject_trend"
     const val METHOD_BIOMETRIC = "biometric"
     const val METHOD_DEMO = "demo"
     const val METHOD_PIN = "pin"

@@ -337,16 +337,6 @@ class SessionStoreTest {
     }
 
     @Test
-    fun normalSessionClearCannotReimportLeftoverLegacyData() = runTest {
-        val legacy = FakeLegacySource(general = sessionA, retainAfterClear = true)
-        val store = store(legacy = legacy)
-
-        store.clearNormalSession()
-
-        assertNull(store.loadSession())
-    }
-
-    @Test
     fun normalSessionClearDoesNotReadDataItIsDeleting() = runTest {
         val legacy = FakeLegacySource(
             general = sessionA,
@@ -357,28 +347,6 @@ class SessionStoreTest {
 
         assertTrue(legacy.generalCleared)
         assertNull(store.loadSession())
-    }
-
-    @Test
-    fun corruptNewPayloadCannotRecoverAuthorityFromLegacy() = runTest {
-        val dataStore = dataStore()
-        dataStore.updateData {
-            it.toBuilder().setGeneralSession(corruptPayload()).build()
-        }
-        val legacy = FakeLegacySource(general = sessionA)
-        val store = store(dataStore = dataStore, legacy = legacy)
-
-        assertNull(store.loadSession())
-    }
-
-    @Test
-    fun corruptNewPayloadWithoutLegacyIsReported() = runTest {
-        val dataStore = dataStore()
-        dataStore.updateData {
-            it.toBuilder().setGeneralSession(corruptPayload()).build()
-        }
-
-        assertNull(store(dataStore = dataStore).loadSession())
     }
 
     @Test

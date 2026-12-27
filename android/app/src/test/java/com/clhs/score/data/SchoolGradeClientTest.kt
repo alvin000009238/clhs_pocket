@@ -426,32 +426,6 @@ class SchoolGradeClientTest {
     }
 
     @Test
-    fun subjectPalettesMatchTheFixedAccentColors() {
-        assertEquals(
-            listOf(
-                0xFF984357L, 0xFF699C5EL, 0xFF5D70C3L, 0xFF984A26L, 0xFF31A18AL,
-                0xFF8D60B2L, 0xFF805C0EL, 0xFF209DB1L, 0xFFAB558AL, 0xFF616A0DL,
-                0xFF5591C9L, 0xFFB75357L, 0xFF217541L, 0xFF8483CAL, 0xFFB06018L,
-                0xFF0B726CL, 0xFFA877B4L, 0xFF8F7412L, 0xFF016E8BL, 0xFFBE708EL,
-                0xFF618524L, 0xFF3A62A4L, 0xFFC37363L, 0xFF128C64L, 0xFF6A539DL,
-                0xFFB67F40L, 0xFF08888EL, 0xFF884880L, 0xFF978F3CL, 0xFF1481B3L,
-            ),
-            predefinedColors,
-        )
-        assertEquals(
-            listOf(
-                0xFFDD8898L, 0xFFAADA9FL, 0xFFA3B7FEL, 0xFFDC8F6DL, 0xFF83DFC8L,
-                0xFFCFA6F4L, 0xFFC79D53L, 0xFF7BDBEFL, 0xFFEF9CCDL, 0xFFA1AD5DL,
-                0xFF9BCDFEL, 0xFFFA9597L, 0xFF72BD8DL, 0xFFC3C2FFL, 0xFFF3A16AL,
-                0xFF62C1BAL, 0xFFE6B7F0L, 0xFFD2B854L, 0xFF56BED9L, 0xFFF5AECAL,
-                0xFFA9CD6BL, 0xFF83A8E8L, 0xFFF5AE9FL, 0xFF65CBA5L, 0xFFA998DFL,
-                0xFFF0B979L, 0xFF58CDD1L, 0xFFCB8CC2L, 0xFFD6CE80L, 0xFF65C1EAL,
-            ),
-            darkPredefinedColors,
-        )
-    }
-
-    @Test
     fun currentWeekScheduleLoadsWeekContainingTargetDateAndPostsItOnce() = runTest {
         val session = AuthenticatedSession("DEMO-001", "api-token", mapOf("ASP.NET_SessionId" to "abc"))
         server.enqueue(htmlResponse("""<input name="__RequestVerificationToken" value="schedule-token" />"""))

@@ -39,8 +39,6 @@ internal class GradeReminderMutationScope(
 
 class GradeReminderRepository(context: Context) {
     private val appContext = context.applicationContext
-    private val json
-        get() = IgnoreUnknownDefaultsJson
 
     val state: Flow<GradeReminderState> = combine(
         appContext.gradeReminderDataStore.data,
@@ -49,7 +47,7 @@ class GradeReminderRepository(context: Context) {
         if (!readable) null else prefs[KEY_STATE]
     }.distinctUntilChanged().map { serialized ->
         serialized?.let {
-            runCatching { json.decodeFromString<GradeReminderState>(it) }.getOrNull()
+            runCatching { IgnoreUnknownDefaultsJson.decodeFromString<GradeReminderState>(it) }.getOrNull()
         } ?: GradeReminderState()
     }.flowOn(Dispatchers.Default).catch { error ->
         if (error !is IOException && error !is SessionStorageException) throw error
@@ -59,19 +57,35 @@ class GradeReminderRepository(context: Context) {
 
     suspend fun loadState(): GradeReminderState = state.first()
 
+    internal suspend fun loadStateOrThrow(): GradeReminderState {
+        val readable = SessionStore(appContext).privateSnapshotAccess.first()
+        if (!readable) return GradeReminderState()
+        val serialized = appContext.gradeReminderDataStore.data.first()[KEY_STATE] ?: return GradeReminderState()
+        return runCatching { IgnoreUnknownDefaultsJson.decodeFromString<GradeReminderState>(serialized) }
+            .getOrElse { GradeReminderState() }
+    }
+
     internal suspend fun <T> mutate(block: suspend GradeReminderMutationScope.() -> T): T =
         mutationMutex.withLock { block.invoke(GradeReminderMutationScope(this)) }
 
     internal suspend fun writeStateLocked(state: GradeReminderState) {
         appContext.gradeReminderDataStore.edit { prefs ->
-            prefs[KEY_STATE] = json.encodeToString(state)
+            prefs[KEY_STATE] = IgnoreUnknownDefaultsJson.encodeToString(state)
         }
     }
 
     suspend fun clearLatestChangeSet() {
         mutate {
-            val current = loadState()
-            saveState(current.copy(latestChangeSet = null))
+            appContext.gradeReminderDataStore.edit { prefs ->
+                val serialized = prefs[KEY_STATE] ?: return@edit
+                val current = runCatching {
+                    IgnoreUnknownDefaultsJson.decodeFromString<GradeReminderState>(serialized)
+                }.getOrNull() ?: return@edit
+                if (current.latestChangeSet == null) return@edit
+                prefs[KEY_STATE] = IgnoreUnknownDefaultsJson.encodeToString(
+                    current.copy(latestChangeSet = null),
+                )
+            }
         }
     }
 
@@ -82,10 +96,10 @@ class GradeReminderRepository(context: Context) {
         var updated = false
         appContext.gradeReminderDataStore.edit { prefs ->
             val current = prefs[KEY_STATE]?.let { serialized ->
-                runCatching { json.decodeFromString<GradeReminderState>(serialized) }.getOrNull()
+                runCatching { IgnoreUnknownDefaultsJson.decodeFromString<GradeReminderState>(serialized) }.getOrNull()
             } ?: GradeReminderState()
             val next = mutateReminderStateIfCurrent(current, expected, transform) ?: return@edit
-            prefs[KEY_STATE] = json.encodeToString(next)
+            prefs[KEY_STATE] = IgnoreUnknownDefaultsJson.encodeToString(next)
             updated = true
         }
         return updated

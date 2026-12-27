@@ -98,6 +98,9 @@ class OverviewReliabilityTest {
     }
 
     @Test fun weatherFailurePreservesSnapshotAndRecoveryClearsFailure() = runBlocking<Unit> {
+        val scheduler = TestCoroutineScheduler()
+        dispatcher = UnconfinedTestDispatcher(scheduler)
+        Dispatchers.setMain(dispatcher)
         val fail = CompletableDeferred<Unit>()
         val attempts = AtomicInteger()
         val vm = viewModel(flow {
@@ -105,11 +108,16 @@ class OverviewReliabilityTest {
             if (attempts.incrementAndGet() == 1) { fail.await(); throw IOException() }
             awaitCancellation()
         })
-        val before = awaitState(vm) { it.weather is OverviewWeatherState.Available }
+        val before = withContext(Dispatchers.Default) { awaitState(vm) { it.weather is OverviewWeatherState.Available } }
         fail.complete(Unit)
-        val failed = awaitState(vm) { it.hasPartialFailure }
+        val failed = withContext(Dispatchers.Default) { awaitState(vm) { it.hasPartialFailure } }
         assertEquals(before.weather, failed.weather)
-        val recovered = awaitState(vm) { !it.hasPartialFailure && attempts.get() >= 2 }
+        scheduler.advanceTimeBy(999)
+        scheduler.runCurrent()
+        assertEquals(1, attempts.get())
+        scheduler.advanceTimeBy(1)
+        scheduler.runCurrent()
+        val recovered = withContext(Dispatchers.Default) { awaitState(vm) { !it.hasPartialFailure && attempts.get() >= 2 } }
         assertTrue(recovered.weather is OverviewWeatherState.Available)
     }
 
@@ -242,28 +250,44 @@ class OverviewReliabilityTest {
     }
 
     @Test fun returningToOverviewKeepsContentWithoutRefreshIndicatorWhileCacheReadIsPending() = runBlocking<Unit> {
+        val scheduler = TestCoroutineScheduler()
+        dispatcher = UnconfinedTestDispatcher(scheduler)
+        Dispatchers.setMain(dispatcher)
         val vm = viewModel()
-        val before = awaitState(vm) { it.hero != null && it.items.any { item -> item.kind == OverviewItemKind.Announcement } }
+        val before = withContext(Dispatchers.Default) {
+            awaitState(vm) { it.hero != null && it.items.any { item -> item.kind == OverviewItemKind.Announcement } }
+        }
         val pending = CompletableDeferred<CachedScheduleReport?>()
         val started = CompletableDeferred<Unit>()
         readSchedule = { started.complete(Unit); pending.await() }
-        vm.setClockEnabled(true)
-        withTimeout(10_000) { started.await() }
-        assertEquals(before.hero, vm.uiState.value.hero)
-        assertFalse(vm.uiState.value.isInitialLoading)
-        assertNull("Reading an already loaded schedule cache is not a network refresh",
-            withTimeoutOrNull(1_000) { vm.uiState.first { it.isScheduleRefreshing } })
-        assertTrue(vm.uiState.value.items.any { it.kind == OverviewItemKind.Announcement })
-        pending.complete(CachedScheduleReport(report("updated"), instant.toEpochMilli()))
-        awaitState(vm) { it.hero?.courseName == "updated" }
+        val sawScheduleRefreshing = java.util.concurrent.atomic.AtomicBoolean(false)
+        val observer = launch(Dispatchers.Default) {
+            vm.uiState.collect { if (it.isScheduleRefreshing) sawScheduleRefreshing.set(true) }
+        }
+        try {
+            vm.setClockEnabled(true)
+            withContext(Dispatchers.Default) { withTimeout(10_000) { started.await() } }
+            scheduler.advanceTimeBy(1_000)
+            scheduler.runCurrent()
+            yield()
+            assertEquals(before.hero, vm.uiState.value.hero)
+            assertFalse(vm.uiState.value.isInitialLoading)
+            assertFalse("Reading an already loaded schedule cache is not a network refresh", sawScheduleRefreshing.get())
+            assertFalse("Reading an already loaded schedule cache is not a network refresh", vm.uiState.value.isScheduleRefreshing)
+            assertTrue(vm.uiState.value.items.any { it.kind == OverviewItemKind.Announcement })
+            pending.complete(CachedScheduleReport(report("updated"), instant.toEpochMilli()))
+            withContext(Dispatchers.Default) { awaitState(vm) { it.hero?.courseName == "updated" } }
+        } finally {
+            observer.cancelAndJoin()
+        }
 
         val fetchStarted = CompletableDeferred<Unit>()
         fetchScheduleReport = { fetchStarted.complete(Unit); awaitCancellation() }
         readSchedule = { CachedScheduleReport(report("updated").copy(scope = ScheduleScope.SEMESTER),
             instant.minusSeconds(7 * 3600).toEpochMilli()) }
         vm.refresh()
-        withTimeout(10_000) { fetchStarted.await() }
-        val refreshing = awaitState(vm) { it.isScheduleRefreshing }
+        withContext(Dispatchers.Default) { withTimeout(10_000) { fetchStarted.await() } }
+        val refreshing = withContext(Dispatchers.Default) { awaitState(vm) { it.isScheduleRefreshing } }
         assertEquals("updated", refreshing.hero?.courseName)
         assertFalse(refreshing.isInitialLoading)
     }

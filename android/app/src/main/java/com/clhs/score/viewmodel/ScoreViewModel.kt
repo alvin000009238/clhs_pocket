@@ -387,7 +387,7 @@ class ScoreViewModel(
                     }.awaitAll()
                 }
                 withContext(Dispatchers.IO) {
-                    val csvPairs = reports.map { (sel, report) -> sel.displayName to report }
+                    val csvPairs = reports.map { (sel, report) -> sel.displayName to report.mergeDuplicateSubjects() }
                     val csv = GradeExporter.buildCsvContent(csvPairs)
                     GradeExporter.saveCsvToDownloads(
                         context = context,
@@ -702,7 +702,10 @@ class ScoreViewModel(
                 )
                 report to changeSet
             }.onSuccess { (report, changeSet) ->
-                if (requestId != gradeRequestId) return@onSuccess
+                if (requestId != gradeRequestId) {
+                    _gradesState.update { it.copy(isStartingGradeReminder = false) }
+                    return@onSuccess
+                }
                 analyticsLogger.logEvent(
                     AnalyticsEvents.GRADE_REMINDER_START,
                     mapOf(AnalyticsParams.RESULT to AnalyticsValues.RESULT_SUCCESS),
@@ -723,8 +726,16 @@ class ScoreViewModel(
                     )
                 }
             }.onFailure { error ->
-                error.throwIfCancellation()
-                if (requestId != gradeRequestId) return@onFailure
+                if (error is CancellationException) {
+                    if (requestId == gradeRequestId) {
+                        _gradesState.update { it.copy(isStartingGradeReminder = false, isLoadingGrades = false) }
+                    }
+                    throw error
+                }
+                if (requestId != gradeRequestId) {
+                    _gradesState.update { it.copy(isStartingGradeReminder = false) }
+                    return@onFailure
+                }
                 if (error is SchoolAuthenticationException) {
                     handleSessionExpired()
                     return@onFailure
@@ -760,6 +771,8 @@ class ScoreViewModel(
         }
         _gradesState.update {
             it.copy(
+                isStartingGradeReminder = false,
+                isLoadingGrades = false,
                 gradeReminderState = GradeReminderState(stoppedReason = "使用者關閉"),
                 gradeReminderChangeSet = null,
             )
@@ -838,7 +851,8 @@ class ScoreViewModel(
                             studentNo = restored.studentNo,
                         )
                     }
-                    viewModelScope.launch {
+                    studentInfoJob?.cancel()
+                    studentInfoJob = viewModelScope.launch {
                         runCatching { repository.loadCachedStudentInfo(restored) }
                             .onSuccess { studentInfo ->
                                 if (session == restored) {

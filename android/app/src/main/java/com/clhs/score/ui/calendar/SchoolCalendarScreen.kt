@@ -1,6 +1,6 @@
 package com.clhs.score.ui.calendar
 
-import com.clhs.score.ui.PocketMessageCard
+import com.clhs.score.ui.PublicMessageCard
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -116,6 +116,7 @@ private data class CalendarEntry(
 private class CalendarDateIndex(
     private val byDate: Map<LocalDate, List<CalendarEntry>>,
     private val longSpanEntries: List<CalendarEntry>,
+    private val hasReversedEvent: Boolean,
 ) {
     fun on(date: LocalDate): List<CalendarEntry> {
         val direct = byDate[date].orEmpty()
@@ -129,13 +130,26 @@ private class CalendarDateIndex(
             else -> (direct + extra).sortedWith(entryOrder)
         }
     }
+
+    fun agendaDates(entries: List<CalendarEntry>, anchors: List<LocalDate>): List<LocalDate> =
+        calendarAgendaDatesFromIndex(
+            eventCount = entries.size,
+            events = { entries.map { it.event } },
+            indexedDates = byDate.keys,
+            longSpanEvents = { longSpanEntries.asSequence().map { it.event }.asIterable() },
+            longSpanEventCount = longSpanEntries.size,
+            anchors = anchors,
+            hasReversedEvent = hasReversedEvent,
+        )
 }
 
 private fun List<CalendarEntry>.buildDateIndex(): CalendarDateIndex {
-    if (isEmpty()) return CalendarDateIndex(emptyMap(), emptyList())
+    if (isEmpty()) return CalendarDateIndex(emptyMap(), emptyList(), false)
     val byDate = HashMap<LocalDate, MutableList<CalendarEntry>>(size * 2)
     val longSpan = mutableListOf<CalendarEntry>()
+    var hasReversedEvent = false
     for (entry in this) {
+        if (entry.event.endExclusive.isBefore(entry.event.start)) hasReversedEvent = true
         val first = entry.event.start.toLocalDate()
         val last = entry.event.lastOccupiedDate()
         if (last.isBefore(first) || ChronoUnit.DAYS.between(first, last) > 60L) {
@@ -148,7 +162,7 @@ private fun List<CalendarEntry>.buildDateIndex(): CalendarDateIndex {
             current = current.plusDays(1)
         }
     }
-    return CalendarDateIndex(byDate, longSpan)
+    return CalendarDateIndex(byDate, longSpan, hasReversedEvent)
 }
 
 private val entryOrder = compareByDescending<CalendarEntry> { it.event.isAllDay }
@@ -243,8 +257,8 @@ fun SchoolCalendarScreen(
     var previousSearch by rememberSaveable { mutableStateOf(search) }
     val orderedEntries = remember(entries) { entries.sortedWith(entryOrder) }
     val dateIndex = remember(orderedEntries) { orderedEntries.buildDateIndex() }
-    val agendaDays = remember(agendaMode, entries, today, selected) {
-        if (agendaMode) CalendarAgendaDates(entries.map { it.event }, listOf(today, selected)) else emptyList()
+    val agendaDays = remember(agendaMode, dateIndex, entries, today, selected) {
+        if (agendaMode) dateIndex.agendaDates(entries, listOf(today, selected)) else emptyList()
     }
     val calendarLoaded = !uiState.isInitialLoading && uiState.errorMessage == null &&
         !uiState.personalLoading && !uiState.personalReadFailed
@@ -1180,7 +1194,6 @@ private fun CalendarDetailContent(entry: CalendarEntry, actions: @Composable () 
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun CalendarMessageState(
     title: String,
     message: String,
@@ -1189,24 +1202,15 @@ private fun CalendarMessageState(
     onOpenGoogleCalendar: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    PocketMessageCard(title, message, modifier.fillMaxWidth()) {
-        Button(
-            onClick = onAction,
-            modifier = Modifier.fillMaxWidth(),
-            shapes = ButtonDefaults.shapes(),
-        ) {
-            Text(actionLabel)
-        }
-        onOpenGoogleCalendar?.let { openGoogleCalendar ->
-            FilledTonalButton(
-                onClick = openGoogleCalendar,
-                modifier = Modifier.fillMaxWidth(),
-                shapes = ButtonDefaults.shapes(),
-            ) {
-                Text("Google 行事曆")
-            }
-        }
-    }
+    PublicMessageCard(
+        title = title,
+        message = message,
+        actionLabel = actionLabel,
+        onAction = onAction,
+        secondaryActionLabel = if (onOpenGoogleCalendar != null) "Google 行事曆" else null,
+        onSecondaryAction = onOpenGoogleCalendar,
+        modifier = modifier.fillMaxWidth(),
+    )
 }
 
 @Composable
@@ -1216,44 +1220,17 @@ private fun CalendarLoadingList() {
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "正在載入行事曆" },
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        LoadingBlock(height = 24.dp, widthFraction = 0.42f, shimmerProgress = shimmerProgress)
-        repeat(4) { LoadingBlock(height = 84.dp, shimmerProgress = shimmerProgress) }
+        com.clhs.score.ui.LoadingShimmerBlock(
+            progress = shimmerProgress,
+            modifier = Modifier.fillMaxWidth(0.42f).height(24.dp),
+        )
+        repeat(4) {
+            com.clhs.score.ui.LoadingShimmerBlock(
+                progress = shimmerProgress,
+                modifier = Modifier.fillMaxWidth().height(84.dp),
+            )
+        }
     }
-}
-
-@Composable
-private fun LoadingBlock(
-    height: Dp,
-    widthFraction: Float = 1f,
-    color: Color = MaterialTheme.colorScheme.surfaceContainer,
-    shimmerProgress: State<Float>,
-) {
-    val shape = MaterialTheme.shapes.large
-    Spacer(
-        modifier = Modifier
-            .fillMaxWidth(widthFraction)
-            .height(height)
-            .clip(shape)
-            .background(color)
-            .drawWithCache {
-                val shimmerWidth = size.width * 0.55f
-                val shimmerBrush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color.White.copy(alpha = 0.20f),
-                        Color.Transparent,
-                    ),
-                    start = Offset.Zero,
-                    end = Offset(shimmerWidth, size.height),
-                )
-                onDrawBehind {
-                    val startX = (size.width + shimmerWidth) * shimmerProgress.value - shimmerWidth
-                    translate(left = startX, top = 0f) {
-                        drawRect(brush = shimmerBrush, size = Size(shimmerWidth, size.height))
-                    }
-                }
-            },
-    )
 }
 
 private fun dateHeading(date: LocalDate, today: LocalDate): String =

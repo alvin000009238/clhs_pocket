@@ -99,6 +99,32 @@ class ScheduleWidgetDaySwitchTest {
     }
 
     @Test
+    fun nextUpdateFallsBackToMidnightWhenWeekBoundsAreInvalidOrReversed() {
+        val report = ScheduleReport(
+            yearTermValue = "1142",
+            classNo = "230",
+            scope = ScheduleScope.CURRENT_WEEK,
+            weekStartDate = monday.toString(),
+            weekEndDate = monday.plusDays(6).toString(),
+            items = listOf(lesson(period = 1)),
+        )
+        val invalidReports = listOf(
+            report.copy(weekStartDate = "2026-02-31"),
+            report.copy(weekEndDate = "2026-02-31"),
+            report.copy(weekStartDate = monday.plusDays(2).toString(), weekEndDate = monday.toString()),
+            report.copy(weekStartDate = null),
+            report.copy(weekEndDate = null),
+        )
+
+        invalidReports.forEach { invalidReport ->
+            assertEquals(
+                Instant.parse("2026-07-20T16:00:00Z"),
+                nextScheduleWidgetUpdateAt(invalidReport, Instant.parse("2026-07-20T01:05:00Z")),
+            )
+        }
+    }
+
+    @Test
     fun widgetDateCourseAndNextBoundaryUseSchoolTimezone() {
         val report = ScheduleReport(
             yearTermValue = "1142",
@@ -364,6 +390,32 @@ class ScheduleWidgetDaySwitchTest {
         assertEquals(true, state[WidgetShowClassroomKey])
         assertEquals(true, state[WidgetShowTimeKey])
         assertEquals(false, state[WidgetAfterLastClassKey])
+    }
+
+    @Test
+    fun boundaryTrackerClearsDeliveredAlarmWithoutDroppingSuccessor() {
+        val tracker = WidgetBoundaryTracker()
+        val firstGen = tracker.reserveGeneration()
+        val firstTarget = 10_000_000L
+        tracker.onBoundaryScheduled(firstGen, firstTarget)
+
+        // Pending earlier boundary (< 5 min away) is preserved.
+        assertEquals(firstTarget, tracker.pendingEarlierBoundaryEpochMillis(firstTarget - 60_000L, firstTarget + 240_000L))
+
+        // Once delivered, rolling the clock back must not treat the consumed boundary as pending.
+        tracker.onBoundaryDelivered(firstGen)
+        assertNull(tracker.pendingEarlierBoundaryEpochMillis(firstTarget - 120_000L, firstTarget + 180_000L))
+
+        // If a successor boundary was already scheduled, delivering an older generation must not clear it.
+        val secondGen = tracker.reserveGeneration()
+        val secondTarget = firstTarget + 600_000L
+        tracker.onBoundaryScheduled(secondGen, secondTarget)
+        tracker.onBoundaryDelivered(firstGen)
+        assertEquals(secondTarget, tracker.pendingEarlierBoundaryEpochMillis(secondTarget - 60_000L, secondTarget + 240_000L))
+
+        // Replacing with a recovery alarm clears the tracked boundary.
+        tracker.onCleared()
+        assertNull(tracker.pendingEarlierBoundaryEpochMillis(secondTarget - 60_000L, secondTarget + 240_000L))
     }
 
     private fun lesson(period: Int, dayOfWeek: Int = 1) =

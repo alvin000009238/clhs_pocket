@@ -2,23 +2,12 @@
 
 package com.clhs.score.ui.theme
 
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.IntOffset
 
 /**
@@ -51,22 +40,6 @@ object PocketMotion {
             )
         }
     }
-
-    internal fun subjectDisclosureEnter(): EnterTransition =
-        fadeIn(tween(durationMillis = 140, delayMillis = 40, easing = LinearOutSlowInEasing)) +
-            expandVertically(
-                expandFrom = Alignment.Top,
-                clip = false,
-                animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
-            )
-
-    internal fun subjectDisclosureExit(): ExitTransition =
-        fadeOut(tween(durationMillis = 90, easing = FastOutSlowInEasing)) +
-            shrinkVertically(
-                shrinkTowards = Alignment.Top,
-                clip = false,
-                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-            )
 
     @Immutable
     class Navigation internal constructor(

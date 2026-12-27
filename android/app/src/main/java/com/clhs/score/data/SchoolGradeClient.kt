@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.FormBody
 import okhttp3.Headers
 import okhttp3.HttpUrl
@@ -324,8 +325,8 @@ class SchoolGradeClient(
         }
         return rootArray.mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
-            val text = (obj["Text"] ?: obj["text"] ?: obj["DisplayText"])?.let { if (it is JsonPrimitive) it.content else null }
-            val value = (obj["Value"] ?: obj["value"])?.let { if (it is JsonPrimitive) it.content else null }
+            val text = (obj["Text"] ?: obj["text"] ?: obj["DisplayText"])?.let { if (it is JsonPrimitive) it.contentOrNull else null }
+            val value = (obj["Value"] ?: obj["value"])?.let { if (it is JsonPrimitive) it.contentOrNull else null }
             if (text != null && value != null) text to value else null
         }
     }
@@ -674,7 +675,7 @@ class SchoolGradeClient(
     private fun hiddenInput(html: String): String? {
         val doc = Jsoup.parse(html)
         val element = doc.selectFirst("""[name="__RequestVerificationToken"]""")
-        return (element?.attr("value") ?: element?.text())?.trim()?.takeIf { it.isNotBlank() }
+        return element?.attr("value")?.trim()?.takeIf { it.isNotBlank() }
     }
 
 

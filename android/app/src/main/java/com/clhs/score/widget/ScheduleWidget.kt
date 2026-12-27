@@ -302,6 +302,7 @@ suspend fun syncAllScheduleWidgets(
         var hasInstalledWidgets = false
         var glanceIdCount = 0
         var syncResult = "success"
+        var syncFailure: Throwable? = null
         try {
             val widgetIds = AppWidgetManager.getInstance(context)
                 .getAppWidgetIds(ComponentName(context, ScheduleWidgetReceiver::class.java))
@@ -358,9 +359,11 @@ suspend fun syncAllScheduleWidgets(
             }
             cacheStore.clearLegacyWidgetPreferences()
         } catch (error: CancellationException) {
+            syncFailure = error
             syncResult = "cancelled"
             throw error
         } catch (error: Exception) {
+            syncFailure = error
             syncResult = error.javaClass.simpleName
             AlarmDebugLog.event(context, "widget", "sync_error", "result" to syncResult,
                 "activeGlanceIdCount" to glanceIdCount)
@@ -368,14 +371,26 @@ suspend fun syncAllScheduleWidgets(
         } finally {
             // Receiver timeouts cancel the sync; still give the normal boundary alarm a bounded rearm.
             if (hasInstalledWidgets) {
-                withContext(NonCancellable) {
-                    withTimeout(1_000) {
-                        WidgetUpdateReceiver.scheduleNextUpdate(context, activeReports, reason = alarmReason)
+                var rearmError: Exception? = null
+                try {
+                    withContext(NonCancellable) {
+                        withTimeout(1_000) {
+                            WidgetUpdateReceiver.scheduleNextUpdate(context, activeReports, reason = alarmReason)
+                        }
                     }
+                } catch (error: Exception) {
+                    rearmError = error
+                    if (syncFailure == null) syncResult = error.javaClass.simpleName
+                    AlarmDebugLog.event(context, "widget", "rearm_error",
+                        "result" to error.javaClass.simpleName,
+                        "activeGlanceIdCount" to glanceIdCount)
                 }
                 AlarmDebugLog.event(context, "widget", "sync_finish",
                     "activeGlanceIdCount" to glanceIdCount, "dataAvailable" to activeReports.isNotEmpty(),
                     "result" to syncResult, "success" to (syncResult == "success"))
+                if (syncFailure == null && rearmError != null) {
+                    throw rearmError
+                }
             }
         }
     }

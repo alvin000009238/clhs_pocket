@@ -127,19 +127,23 @@ internal fun List<ScheduleSubjectOverride>.normalizedSubjectOverrides(): List<Sc
         .values
         .sortedBy(ScheduleSubjectOverride::originalSubjectName)
 
+private fun ScheduleItem.applySubjectOverride(
+    overridesBySubject: Map<String, ScheduleSubjectOverride>,
+): ScheduleItem {
+    val override = overridesBySubject[subjectName] ?: return this
+    return copy(
+        subjectName = override.customSubjectName ?: subjectName,
+        teacherName = override.customTeacherName ?: teacherName,
+        classroom = override.customClassroom ?: classroom,
+    )
+}
+
 internal fun List<ScheduleItem>.applySubjectOverrides(
     overrides: List<ScheduleSubjectOverride>,
 ): List<ScheduleItem> {
     if (overrides.isEmpty()) return this
     val overridesBySubject = overrides.associateBy(ScheduleSubjectOverride::originalSubjectName)
-    return map { item ->
-        val override = overridesBySubject[item.subjectName] ?: return@map item
-        item.copy(
-            subjectName = override.customSubjectName ?: item.subjectName,
-            teacherName = override.customTeacherName ?: item.teacherName,
-            classroom = override.customClassroom ?: item.classroom,
-        )
-    }
+    return map { item -> item.applySubjectOverride(overridesBySubject) }
 }
 
 @Serializable
@@ -225,17 +229,12 @@ internal fun ScheduleReport.displayItems(): List<ScheduleItem> =
 internal fun List<ScheduleChange>.applySubjectOverrides(
     overrides: List<ScheduleSubjectOverride>,
 ): List<ScheduleChange> {
-    if (overrides.isEmpty()) return this
+    if (isEmpty() || overrides.isEmpty()) return this
+    val overridesBySubject = overrides.associateBy(ScheduleSubjectOverride::originalSubjectName)
     return map { change ->
         change.copy(
-            semesterItem = change.semesterItem
-                ?.let(::listOf)
-                ?.applySubjectOverrides(overrides)
-                ?.single(),
-            weekItem = change.weekItem
-                ?.let(::listOf)
-                ?.applySubjectOverrides(overrides)
-                ?.single(),
+            semesterItem = change.semesterItem?.applySubjectOverride(overridesBySubject),
+            weekItem = change.weekItem?.applySubjectOverride(overridesBySubject),
         )
     }
 }
@@ -344,15 +343,34 @@ internal fun parseScheduleWeekOptionsOrNull(json: String): List<ScheduleWeekOpti
 internal fun selectScheduleWeek(
     options: List<ScheduleWeekOption>,
     targetDate: LocalDate,
-): ScheduleWeekOption? =
-    options
-        .filter { option ->
-            val start = runCatching { LocalDate.parse(option.startDate) }.getOrNull()
-            val end = runCatching { LocalDate.parse(option.endDate) }.getOrNull()
-            start != null && end != null && targetDate in start..end
+): ScheduleWeekOption? {
+    val targetIsoDate = targetDate.toString().takeIf { it.length == 10 }
+    var selected: ScheduleWeekOption? = null
+
+    for (option in options) {
+        val startDate = option.startDate
+        val endDate = option.endDate
+        if (targetIsoDate != null &&
+            ((startDate.length == 10 && startDate > targetIsoDate) ||
+                (endDate.length == 10 && endDate < targetIsoDate))
+        ) {
+            continue
         }
-        .distinctBy { it.value }
-        .singleOrNull()
+
+        val start = runCatching { LocalDate.parse(startDate) }.getOrNull() ?: continue
+        val end = runCatching { LocalDate.parse(endDate) }.getOrNull() ?: continue
+        if (targetDate !in start..end) continue
+
+        val firstMatch = selected
+        if (firstMatch == null) {
+            selected = option
+        } else if (firstMatch.value != option.value) {
+            return null
+        }
+    }
+
+    return selected
+}
 
 internal fun parseScheduleItems(timetableJson: String): List<ScheduleItem> {
     val root = runCatching { SchoolJson.parseToJsonElement(timetableJson) }.getOrNull() ?: return emptyList()

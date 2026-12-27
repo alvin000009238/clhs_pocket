@@ -720,8 +720,6 @@ class ScoreViewModelTest {
         repository.completeFetch("113_2_E1", FakeData.reportFor("113_2", "113_2_E1"))
         runCurrent()
         assertEquals(listOf("第一次段考"), viewModel.subjectTrendState.value.reports.mapNotNull { it.examSummary?.examName })
-
-        assertEquals(listOf("第一次段考"), viewModel.subjectTrendState.value.reports.mapNotNull { it.examSummary?.examName })
     }
 
     @Test

@@ -18,6 +18,7 @@ import com.clhs.score.data.WeatherConfiguration
 import com.clhs.score.data.WeatherSource
 import com.clhs.score.data.YouBikeRepository
 import com.clhs.score.data.YouBikeStation
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -389,7 +392,9 @@ class OverviewWidgetCoordinatorTest {
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test fun widgetWeatherConfigurationIoFailureRetainsSnapshotAndRecovers() = runBlocking<Unit> {
+        val scheduler = TestCoroutineScheduler()
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody(weather(28)))
             val fail = CompletableDeferred<Unit>()
@@ -401,8 +406,11 @@ class OverviewWidgetCoordinatorTest {
                 awaitCancellation()
             }
             val config = OverviewWidgetConfig.Weather()
-            val observation = record(coordinator(weatherRepository = weatherRepository(server), configuration = settings),
-                flowOf(listOf(OverviewWidgetInstance.create("weather", config))))
+            val observation = record(
+                coordinator(weatherRepository = weatherRepository(server), configuration = settings),
+                flowOf(listOf(OverviewWidgetInstance.create("weather", config))),
+                collectorDispatcher = UnconfinedTestDispatcher(scheduler),
+            )
             try {
                 observation.await { it.weatherLocations[config.resourceKey()] is OverviewWeatherState.Available }
                 fail.complete(Unit)
@@ -410,6 +418,11 @@ class OverviewWidgetCoordinatorTest {
                 val retained = failed.weatherLocations[config.resourceKey()] as? OverviewWeatherState.Available
                 assertEquals(28, retained?.snapshot?.temperatureCelsius)
                 assertTrue(retained?.failed == true)
+                scheduler.advanceTimeBy(999)
+                scheduler.runCurrent()
+                assertEquals(1, attempts.get())
+                scheduler.advanceTimeBy(1)
+                scheduler.runCurrent()
                 observation.await {
                     val weather = it.weatherLocations[config.resourceKey()] as? OverviewWeatherState.Available
                     weather != null && !weather.isRefreshing && !it.hasPartialFailure
@@ -420,7 +433,9 @@ class OverviewWidgetCoordinatorTest {
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test fun widgetWeatherFailureBeforeFirstSnapshotIsUnavailableAndRetries() = runBlocking<Unit> {
+        val scheduler = TestCoroutineScheduler()
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody(weather(28)))
             val attempts = AtomicInteger()
@@ -430,10 +445,18 @@ class OverviewWidgetCoordinatorTest {
                 awaitCancellation()
             }
             val config = OverviewWidgetConfig.Weather()
-            val observation = record(coordinator(weatherRepository = weatherRepository(server), configuration = settings),
-                flowOf(listOf(OverviewWidgetInstance.create("weather", config))))
+            val observation = record(
+                coordinator(weatherRepository = weatherRepository(server), configuration = settings),
+                flowOf(listOf(OverviewWidgetInstance.create("weather", config))),
+                collectorDispatcher = UnconfinedTestDispatcher(scheduler),
+            )
             try {
                 observation.await { it.hasPartialFailure && it.weatherLocations[config.resourceKey()] is OverviewWeatherState.Unavailable }
+                scheduler.advanceTimeBy(999)
+                scheduler.runCurrent()
+                assertEquals(1, attempts.get())
+                scheduler.advanceTimeBy(1)
+                scheduler.runCurrent()
                 observation.await { !it.hasPartialFailure && it.weatherLocations[config.resourceKey()] is OverviewWeatherState.Available }
                 assertEquals(2, attempts.get())
             } finally { observation.job.cancelAndJoin() }
@@ -481,9 +504,10 @@ class OverviewWidgetCoordinatorTest {
 
     private fun CoroutineScope.record(coordinator: OverviewCoordinator, widgets: Flow<List<OverviewWidgetInstance>>,
         visible: Flow<Boolean> = flowOf(true), refreshes: Flow<Unit> = emptyFlow(),
-        announcementRefreshes: Flow<Unit> = emptyFlow()): Observation {
+        announcementRefreshes: Flow<Unit> = emptyFlow(),
+        collectorDispatcher: CoroutineDispatcher = Dispatchers.Default): Observation {
         val state = MutableStateFlow(OverviewState())
-        val job = launch(Dispatchers.Default) {
+        val job = launch(collectorDispatcher) {
             coordinator.observe(
                 session = null, clockEnabled = visible, widgets = widgets,
                 weatherRefreshes = refreshes, announcementRefreshes = announcementRefreshes,

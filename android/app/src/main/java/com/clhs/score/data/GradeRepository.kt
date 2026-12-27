@@ -110,6 +110,7 @@ class SchoolGradeRepository(
             val cached = cacheStore.loadStructure(session.studentNo)
             if (cached != null) {
                 sessionStore.validateSession(session)
+                if (!isCurrentSession(session, generation)) throw CancellationException("Session changed")
                 return cached
             }
         }
@@ -118,12 +119,16 @@ class SchoolGradeRepository(
             isCurrentSession(session, generation)
         }
         sessionStore.validateSession(session)
+        if (!isCurrentSession(session, generation)) throw CancellationException("Session changed")
         return structure
     }
 
     override suspend fun loadCachedStudentInfo(session: AuthenticatedSession): StudentInfo? {
-        captureSessionGeneration(session)
-        return cacheStore.loadStudentInfo(session.studentNo).also { sessionStore.validateSession(session) }
+        val generation = captureSessionGeneration(session)
+        return cacheStore.loadStudentInfo(session.studentNo).also {
+            sessionStore.validateSession(session)
+            if (!isCurrentSession(session, generation)) throw CancellationException("Session changed")
+        }
     }
 
     override suspend fun fetchStudentInfo(session: AuthenticatedSession): StudentInfo {
@@ -133,6 +138,7 @@ class SchoolGradeRepository(
             isCurrentSession(session, generation)
         }
         sessionStore.validateSession(session)
+        if (!isCurrentSession(session, generation)) throw CancellationException("Session changed")
         return studentInfo
     }
 
@@ -147,6 +153,7 @@ class SchoolGradeRepository(
             val cached = cacheStore.loadGradeReport(session.studentNo, yearValue, examValue)
             if (cached != null) {
                 sessionStore.validateSession(session)
+                if (!isCurrentSession(session, generation)) throw CancellationException("Session changed")
                 return cached
             }
         }
@@ -155,6 +162,7 @@ class SchoolGradeRepository(
             isCurrentSession(session, generation)
         }
         sessionStore.validateSession(session)
+        if (!isCurrentSession(session, generation)) throw CancellationException("Session changed")
         return report
     }
 

@@ -593,16 +593,6 @@ internal fun scheduleNeedsRefresh(
     return age.isNegative || age > Duration.ofHours(6)
 }
 
-internal fun scheduleNeedsRefresh(
-    report: ScheduleReport,
-    fetchedAtMillis: Long?,
-    now: LocalDateTime,
-): Boolean = scheduleNeedsRefresh(
-    report,
-    fetchedAtMillis,
-    now.atZone(SCHOOL_ZONE).toInstant(),
-)
-
 internal fun scheduleRefreshDelayMillis(
     report: ScheduleReport,
     now: LocalDateTime,
