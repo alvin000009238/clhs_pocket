@@ -27,7 +27,7 @@ private val agendaTime = DateTimeFormatter.ofPattern("HH:mm")
 
 @Immutable
 internal class CalendarAgendaDates(
-    events: List<SchoolCalendarEvent>,
+    events: Iterable<SchoolCalendarEvent>,
     anchors: List<LocalDate>,
 ) : AbstractList<LocalDate>() {
     private data class Span(val firstDay: Long, val lastDay: Long, val firstIndex: Int) {
@@ -36,8 +36,10 @@ internal class CalendarAgendaDates(
 
     private val spans = buildList<Span> {
         val occupied = buildList {
-            events.filterNot { it.endExclusive.isBefore(it.start) }.forEach { event ->
-                add(event.start.toLocalDate().toEpochDay()..event.lastOccupiedDate().toEpochDay())
+            events.forEach { event ->
+                if (!event.endExclusive.isBefore(event.start)) {
+                    add(event.start.toLocalDate().toEpochDay()..event.lastOccupiedDate().toEpochDay())
+                }
             }
             anchors.forEach { date -> date.toEpochDay().let { add(it..it) } }
         }.sortedBy { it.first }
@@ -69,16 +71,18 @@ internal class CalendarAgendaDates(
 }
 
 internal fun calendarAgendaDatesFromIndex(
-    events: List<SchoolCalendarEvent>,
+    eventCount: Int,
+    events: () -> Iterable<SchoolCalendarEvent>,
     indexedDates: Collection<LocalDate>,
-    longSpanEvents: List<SchoolCalendarEvent>,
+    longSpanEvents: () -> Iterable<SchoolCalendarEvent>,
+    longSpanEventCount: Int,
     anchors: List<LocalDate>,
     hasReversedEvent: Boolean,
 ): List<LocalDate> {
-    if (hasReversedEvent || indexedDates.size + longSpanEvents.size >= events.size) {
-        return CalendarAgendaDates(events, anchors)
+    if (hasReversedEvent || indexedDates.size + longSpanEventCount >= eventCount) {
+        return CalendarAgendaDates(events(), anchors)
     }
-    return CalendarAgendaDates(longSpanEvents, indexedDates.toList() + anchors)
+    return CalendarAgendaDates(longSpanEvents(), indexedDates.toList() + anchors)
 }
 
 @Composable

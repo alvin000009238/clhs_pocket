@@ -177,7 +177,21 @@ class CalendarAgendaTest {
         hasReversedEvent: Boolean = false,
     ) {
         val original = CalendarAgendaDates(events, anchors)
-        val indexed = calendarAgendaDatesFromIndex(events, indexedDates, longSpanEvents, anchors, hasReversedEvent)
+        var originalEventsRequested = 0
+        var longSpanEventsRequested = 0
+        val indexed = calendarAgendaDatesFromIndex(
+            eventCount = events.size,
+            events = { originalEventsRequested++; events },
+            indexedDates = indexedDates,
+            longSpanEvents = { longSpanEventsRequested++; longSpanEvents },
+            longSpanEventCount = longSpanEvents.size,
+            anchors = anchors,
+            hasReversedEvent = hasReversedEvent,
+        )
+
+        val usesOriginalPath = hasReversedEvent || indexedDates.size + longSpanEvents.size >= events.size
+        assertEquals(if (usesOriginalPath) 1 else 0, originalEventsRequested)
+        assertEquals(if (usesOriginalPath) 0 else 1, longSpanEventsRequested)
 
         assertEquals(original.size, indexed.size)
         original.indices.forEach { index ->

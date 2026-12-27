@@ -117,8 +117,6 @@ private class CalendarDateIndex(
     private val longSpanEntries: List<CalendarEntry>,
     private val hasReversedEvent: Boolean,
 ) {
-    private val longSpanEvents = longSpanEntries.map { it.event }
-
     fun on(date: LocalDate): List<CalendarEntry> {
         val direct = byDate[date].orEmpty()
         if (longSpanEntries.isEmpty()) return direct
@@ -132,8 +130,16 @@ private class CalendarDateIndex(
         }
     }
 
-    fun agendaDates(events: List<SchoolCalendarEvent>, anchors: List<LocalDate>): List<LocalDate> =
-        calendarAgendaDatesFromIndex(events, byDate.keys, longSpanEvents, anchors, hasReversedEvent)
+    fun agendaDates(entries: List<CalendarEntry>, anchors: List<LocalDate>): List<LocalDate> =
+        calendarAgendaDatesFromIndex(
+            eventCount = entries.size,
+            events = { entries.map { it.event } },
+            indexedDates = byDate.keys,
+            longSpanEvents = { longSpanEntries.asSequence().map { it.event }.asIterable() },
+            longSpanEventCount = longSpanEntries.size,
+            anchors = anchors,
+            hasReversedEvent = hasReversedEvent,
+        )
 }
 
 private fun List<CalendarEntry>.buildDateIndex(): CalendarDateIndex {
@@ -250,9 +256,8 @@ fun SchoolCalendarScreen(
     var previousSearch by rememberSaveable { mutableStateOf(search) }
     val orderedEntries = remember(entries) { entries.sortedWith(entryOrder) }
     val dateIndex = remember(orderedEntries) { orderedEntries.buildDateIndex() }
-    val agendaEvents = remember(orderedEntries) { orderedEntries.map { it.event } }
-    val agendaDays = remember(agendaMode, dateIndex, agendaEvents, today, selected) {
-        if (agendaMode) dateIndex.agendaDates(agendaEvents, listOf(today, selected)) else emptyList()
+    val agendaDays = remember(agendaMode, dateIndex, entries, today, selected) {
+        if (agendaMode) dateIndex.agendaDates(entries, listOf(today, selected)) else emptyList()
     }
     val calendarLoaded = !uiState.isInitialLoading && uiState.errorMessage == null &&
         !uiState.personalLoading && !uiState.personalReadFailed
