@@ -239,26 +239,31 @@ object SimulatorCredits {
             candidates.size == 1 -> InferenceStatus.UNIQUE_UNDER_BOUNDS
             else -> InferenceStatus.AMBIGUOUS
         }
-        val rankedCandidates = if (candidates.size < 2) {
-            candidates
-        } else {
-            val coreSubjects = names.filter(::isCoreSubject).toSet()
-            val ranked = candidates.map { candidate ->
-                var hasOddCredit = false
-                var coreFourCount = 0
-                candidate.forEach { (name, credit) ->
-                    if (credit % 2 != 0) hasOddCredit = true
-                    if (credit == 4 && name in coreSubjects) coreFourCount++
-                }
-                RankedCandidate(candidate, hasOddCredit, coreFourCount)
-            }
-            // Stable sorting keeps DFS order when both ranking keys are equal.
-            ranked.sortedWith(
-                compareBy<RankedCandidate> { it.hasOddCredit }
-                    .thenByDescending { it.coreFourCount },
-            ).map { it.candidate }
-        }
+        val rankedCandidates = rankCandidates(candidates, names)
         return Inference(status, rankedCandidates, possibleTotals, nodes, truncation)
+    }
+
+    private fun rankCandidates(
+        candidates: List<Map<String, Int>>,
+        names: List<String>,
+    ): List<Map<String, Int>> {
+        if (candidates.size < 2) return candidates
+
+        val coreSubjects = names.filter(::isCoreSubject).toSet()
+        val ranked = candidates.map { candidate ->
+            var hasOddCredit = false
+            var coreFourCount = 0
+            candidate.forEach { (name, credit) ->
+                if (credit % 2 != 0) hasOddCredit = true
+                if (credit == 4 && name in coreSubjects) coreFourCount++
+            }
+            RankedCandidate(candidate, hasOddCredit, coreFourCount)
+        }
+        // Stable sorting keeps DFS order when both ranking keys are equal.
+        return ranked.sortedWith(
+            compareBy<RankedCandidate> { it.hasOddCredit }
+                .thenByDescending { it.coreFourCount },
+        ).map { it.candidate }
     }
 
     private data class RankedCandidate(
