@@ -186,7 +186,7 @@ internal fun ScoreSimulatorScreen(
             snackbarHost = { SwipeDismissibleSnackbarHost(snackbarHostState) },
         ) { padding ->
             Column(modifier = Modifier.padding(padding).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                EmptyAnalysisState("尚未載入成績資料。")
+                PocketSectionMessage("尚未載入成績資料")
             }
         }
         return
@@ -1029,17 +1029,4 @@ private fun ScoreStepButton(
             maxLines = 1,
         )
     }
-}
-
-@Composable
-private fun EmptyAnalysisState(message: String) {
-    Text(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.medium)
-            .padding(12.dp),
-        text = message,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
 }

@@ -43,7 +43,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -99,7 +98,7 @@ internal fun GradesAnalysisTab(
         }
     }
     val examAnalysis: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
             if (strengthMetrics.isNotEmpty()) {
                 SubjectStrengthDiagnosisCard(strengthMetrics, onSelectSubject)
             }
@@ -125,7 +124,7 @@ internal fun GradesAnalysisTab(
                 Box(Modifier.weight(1f)) { examAnalysis() }
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 trendAndTools()
                 examAnalysis()
             }
@@ -428,7 +427,7 @@ private fun SubjectStrengthDiagnosisCard(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        AnalysisSectionTitle("各科相對表現")
+        PocketSectionTitle("各科相對表現")
         Text(
             text = if (usesZScore) "各科的標準分數，數值以班級標準差為單位。" else "＋高於班均，－低於班均。數值是相差的分數。",
             style = MaterialTheme.typography.bodySmall,
@@ -569,7 +568,7 @@ private fun SubjectStrengthDiagnosisCard(
 @Composable
 private fun ExamDifficultySection(summary: ExamDifficultySummary) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        AnalysisSectionTitle("突出指標")
+        PocketSectionTitle("突出指標")
         summary.hardestSubject?.let {
             DifficultyCard("班均最低", it.subjectName, "%.1f 分".format(it.classAverageValue))
         }
@@ -620,7 +619,7 @@ internal fun ImprovementImpactCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            AnalysisSectionTitle("單科提分試算")
+            PocketSectionTitle("單科提分試算")
             if (needsCreditAttention) {
                 TextButton(onClick = hapticClick(onOpenCreditSettings), shapes = ButtonDefaults.shapes()) {
                     Text("確認學分")
@@ -695,35 +694,19 @@ private fun AnalysisToolsGroup(
     onOpenScoreSimulator: () -> Unit,
     onOpenExamComparison: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-        AnalysisToolRow("成績模擬器", "calculate", index = 0, enabled = true, onClick = onOpenScoreSimulator)
-        AnalysisToolRow("兩次段考對比", "compare_arrows", index = 1, enabled = canOpenComparison, onClick = onOpenExamComparison)
+    SettingsGroup {
+        SettingsRow(
+            title = "成績模擬器",
+            icon = "calculate",
+            compact = true,
+            onClick = onOpenScoreSimulator,
+        )
+        SettingsRow(
+            title = "兩次段考對比",
+            icon = "compare_arrows",
+            enabled = canOpenComparison,
+            compact = true,
+            onClick = onOpenExamComparison,
+        )
     }
-}
-
-@Composable
-private fun AnalysisToolRow(title: String, icon: String, index: Int, enabled: Boolean, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val tint = if (enabled) colors.onSecondaryContainer else colors.onSurfaceVariant.copy(alpha = 0.38f)
-    SegmentedListItem(
-        onClick = hapticClick(onClick),
-        enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        shapes = ListItemDefaults.segmentedShapes(index = index, count = 2),
-        colors = ListItemDefaults.segmentedColors(
-            containerColor = colors.secondaryContainer,
-            contentColor = colors.onSecondaryContainer,
-            disabledContainerColor = colors.surfaceContainerLow,
-        ),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        leadingContent = { OutlinedRoundedSymbol(icon, size = 20.dp, tint = tint, contentDescription = null) },
-        trailingContent = { OutlinedRoundedSymbol("keyboard_arrow_right", size = 18.dp, tint = tint, contentDescription = null) },
-    ) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-    }
-}
-
-@Composable
-private fun AnalysisSectionTitle(title: String) {
-    Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
 }

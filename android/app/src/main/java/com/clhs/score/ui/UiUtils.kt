@@ -3,9 +3,12 @@ package com.clhs.score.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Text
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -73,46 +76,21 @@ internal fun PublicMessageCard(
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
 ) {
-    androidx.compose.material3.Card(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.largeIncreased,
-        colors = androidx.compose.material3.CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        ),
-    ) {
-        androidx.compose.foundation.layout.Column(
-            modifier = Modifier.padding(24.dp),
-            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+    PocketMessageCard(title, message, modifier) {
+        Button(
+            onClick = onAction,
+            modifier = Modifier.fillMaxWidth(),
+            shapes = ButtonDefaults.shapes(),
         ) {
-            androidx.compose.material3.Text(
-                title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-            )
-            androidx.compose.material3.Text(
-                text = message,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            androidx.compose.foundation.layout.Column(
-                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            Text(actionLabel)
+        }
+        if (secondaryActionLabel != null && onSecondaryAction != null) {
+            FilledTonalButton(
+                onClick = onSecondaryAction,
+                modifier = Modifier.fillMaxWidth(),
+                shapes = ButtonDefaults.shapes(),
             ) {
-                androidx.compose.material3.Button(
-                    onClick = onAction,
-                    modifier = Modifier.fillMaxWidth(),
-                    shapes = androidx.compose.material3.ButtonDefaults.shapes(),
-                ) {
-                    androidx.compose.material3.Text(actionLabel)
-                }
-                if (secondaryActionLabel != null && onSecondaryAction != null) {
-                    androidx.compose.material3.FilledTonalButton(
-                        onClick = onSecondaryAction,
-                        modifier = Modifier.fillMaxWidth(),
-                        shapes = androidx.compose.material3.ButtonDefaults.shapes(),
-                    ) {
-                        androidx.compose.material3.Text(secondaryActionLabel)
-                    }
-                }
+                Text(secondaryActionLabel)
             }
         }
     }

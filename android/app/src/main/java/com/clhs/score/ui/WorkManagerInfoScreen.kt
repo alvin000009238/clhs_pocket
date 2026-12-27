@@ -1,9 +1,6 @@
 package com.clhs.score.ui
 
-import com.clhs.score.ui.navigation.navigationContentPadding
-
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -80,17 +77,22 @@ fun WorkManagerInfoScreen(onBack: () -> Unit) {
     val infos by workManager.getWorkInfosFlow(query).collectAsStateWithLifecycle(initialValue = emptyList())
     val groups = remember(infos) { groupWorkInfos(infos.map(WorkInfo::toWorkManagerItem)) }
 
+    WorkManagerContent(groups, onBack)
+}
+
+@Composable
+private fun WorkManagerContent(groups: Map<WorkManagerSection, List<WorkManagerItem>>, onBack: () -> Unit) {
     FloatingSubpageLayout(onBack = onBack) { pagePadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = readingContentPadding(navigationContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = pagePadding.calculateTopPadding() + 8.dp, bottom = pagePadding.calculateBottomPadding() + 16.dp))),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = pocketPagePadding(pagePadding),
+            verticalArrangement = Arrangement.spacedBy(PocketSpacing.item),
         ) {
             WorkManagerSection.entries.forEach { section ->
-                item { Text(section.label, style = MaterialTheme.typography.titleMedium) }
+                item { PocketSectionTitle(section.label, compact = true) }
                 val sectionInfos = groups[section].orEmpty()
                 if (sectionInfos.isEmpty()) {
-                    item { Text("-", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    item { PocketSectionMessage("目前沒有工作") }
                 } else {
                     items(sectionInfos, key = { it.id }) { info -> WorkInfoCard(info) }
                 }
@@ -103,7 +105,8 @@ fun WorkManagerInfoScreen(onBack: () -> Unit) {
 private fun WorkInfoCard(info: WorkManagerItem) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Text(
             text = buildString {
@@ -129,3 +132,12 @@ internal fun formatNextSchedule(timestampMillis: Long): String =
 
 private val WORK_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
     .withZone(ZoneId.systemDefault())
+
+@androidx.compose.ui.tooling.preview.Preview(name = "排程執行資訊", widthDp = 390, heightDp = 844)
+@Composable
+private fun WorkManagerContentPreview() {
+    com.clhs.score.ui.theme.ScoreTheme {
+        val work = WorkManagerItem("demo", listOf("Demo"), WorkInfo.State.RUNNING, 0L, 1)
+        WorkManagerContent(groupWorkInfos(listOf(work)), onBack = {})
+    }
+}

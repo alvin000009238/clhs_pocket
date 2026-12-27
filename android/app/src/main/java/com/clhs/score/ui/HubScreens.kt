@@ -7,23 +7,18 @@ import com.clhs.score.ui.navigation.navigationContentPadding
 import com.clhs.score.ui.theme.PocketVisual
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -34,7 +29,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -109,44 +103,45 @@ fun CampusScreen(
                         }
                     },
                 )
-                CampusTileRow {
+                SettingsGroup {
                     val hasUnread = unreadAnnouncementCount > 0
-                    CampusTile(
+                    SettingsRow(
                         title = "公告",
-                        description = if (hasUnread) "$unreadText 則未讀" else "學校最新消息",
+                        supportingText = if (hasUnread) "$unreadText 則未讀" else "學校最新消息",
                         icon = "campaign",
+                        iconBadge = hasUnread,
                         onClick = onOpenAnnouncements,
-                        hasUnread = hasUnread,
                     )
-                    CampusTile(
+                    SettingsRow(
                         title = "行事曆",
-                        description = "${state.now.year} 年 ${state.now.monthValue} 月",
+                        supportingText = "${state.now.year} 年 ${state.now.monthValue} 月",
                         icon = "calendar_today",
                         onClick = onOpenCalendar,
                     )
                 }
-                CampusTileRow {
-                    CampusTile(
+                SettingsGroup {
+                    SettingsRow(
                         title = "出缺勤",
-                        description = "請假與缺曠",
+                        supportingText = "請假與缺曠",
                         icon = "person",
                         onClick = onOpenAttendance,
                     )
-                    CampusTile(
+                    SettingsRow(
                         title = "獎懲",
-                        description = "功過紀錄",
+                        supportingText = "功過紀錄",
                         icon = "thumbs_up_down",
                         onClick = onOpenMerit,
                     )
                 }
                 if (onOpenSchoolWebsite != null) {
-                    CampusModuleCard(
-                        title = "欣河智慧校園平台",
-                        description = "前往校務系統",
-                        icon = "local_library",
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        onClick = onOpenSchoolWebsite,
-                    )
+                    SettingsGroup {
+                        SettingsRow(
+                            title = "欣河智慧校園平台",
+                            supportingText = "前往校務系統",
+                            icon = "local_library",
+                            onClick = onOpenSchoolWebsite,
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
             }
@@ -222,98 +217,6 @@ private fun PinnedAnnouncementCard(
                 )
                 OutlinedRoundedSymbol("arrow_forward", size = 24.dp, contentDescription = null)
             }
-        }
-    }
-}
-
-@Composable
-private fun CampusTileRow(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        content = content,
-    )
-}
-
-@Composable
-private fun androidx.compose.foundation.layout.RowScope.CampusTile(
-    title: String,
-    description: String,
-    icon: String,
-    onClick: () -> Unit,
-    hasUnread: Boolean = false,
-) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 128.dp),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box {
-                PocketOptionIcon(icon)
-                if (hasUnread) {
-                    Badge(modifier = Modifier.align(Alignment.TopEnd).size(8.dp))
-                }
-            }
-            Spacer(modifier = Modifier.weight(1f))
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.titleLargeEmphasized)
-                Text(
-                    description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CampusModuleCard(
-    title: String,
-    description: String,
-    icon: String,
-    containerColor: Color,
-    onClick: () -> Unit,
-) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier
-            .widthIn(max = 720.dp)
-            .fillMaxWidth()
-            .heightIn(min = 104.dp),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            PocketOptionIcon(icon)
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleLargeEmphasized,
-                )
-                Text(
-                    description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            OutlinedRoundedSymbol("arrow_forward", size = 24.dp, contentDescription = null)
         }
     }
 }

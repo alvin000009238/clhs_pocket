@@ -2,17 +2,13 @@
 
 package com.clhs.score.ui
 
-import com.clhs.score.ui.navigation.navigationContentPadding
-
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,10 +36,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.lerp
+import com.clhs.score.ui.theme.ScoreTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -187,73 +186,77 @@ internal fun ScheduleReliabilitySettingsContent(
         actions = { PocketCircleIconButton("info", "了解更多", onOpenFurtherInfo) },
     ) { pagePadding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 720.dp).fillMaxWidth(),
-            contentPadding = navigationContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = pagePadding.calculateTopPadding() + 8.dp, bottom = pagePadding.calculateBottomPadding() + 16.dp)),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+            contentPadding = pocketPagePadding(pagePadding),
+            verticalArrangement = Arrangement.spacedBy(PocketSpacing.section),
         ) {
             item {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            when {
-                                needsPermission -> "還差一步"
-                                exactOptIn -> "設定就緒"
-                                else -> "使用一般排程"
-                            },
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                        if (!exactOptIn) {
-                            Text(
-                                "課程通知與小工具更新可能延遲。",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("精確鬧鐘", modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+                    Text(
+                        if (exactOptIn) "讓課程通知與小工具按時更新。" else "課程通知與小工具更新可能延遲。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            item {
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .toggleable(value = exactOptIn, role = Role.Switch, onValueChange = onToggleExact)
+                            .heightIn(min = 80.dp)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PocketOptionIcon("alarm")
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("使用精確鬧鐘", style = MaterialTheme.typography.titleMediumEmphasized)
+                            if (!needsPermission) {
+                                Text(if (exactOptIn) "設定就緒" else "使用一般排程",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Switch(checked = exactOptIn, onCheckedChange = null)
+                    }
+                }
+            }
+            if (exactOptIn && needsExactSpecialAccess) {
+                item {
+                    val attention = needsPermission || exactSettingsUnavailable
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = if (attention) {
+                            lerp(MaterialTheme.colorScheme.surface, ScoreTheme.semanticColors.warning, 0.12f)
+                        } else MaterialTheme.colorScheme.surfaceContainerLow,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ) {
+                        if (attention) {
+                            Column(
+                                Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onManageExact).padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(if (exactSettingsUnavailable) "無法開啟" else "還差一步",
+                                    style = MaterialTheme.typography.titleMediumEmphasized)
+                                Text(
+                                    if (exactSettingsUnavailable) "請至 Android 設定搜尋「鬧鐘與提醒」。"
+                                    else "請在系統設定中授權，讓提醒準時送達。",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                Row(Modifier.align(Alignment.End).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("允許鬧鐘與提醒", style = MaterialTheme.typography.labelLarge)
+                                    OutlinedRoundedSymbol("keyboard_arrow_right", contentDescription = null)
+                                }
+                            }
+                        } else {
+                            ReliabilitySettingsRow(icon = "info", title = "系統授權", status = "已允許", onClick = onManageExact)
                         }
                     }
                 }
             }
             item {
-                Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth()
-                                .toggleable(value = exactOptIn, role = Role.Switch, onValueChange = onToggleExact)
-                                .heightIn(min = 80.dp)
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            PocketOptionIcon("alarm")
-                            Text("精確鬧鐘", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMediumEmphasized)
-                            Switch(checked = exactOptIn, onCheckedChange = null)
-                        }
-                        if (exactOptIn && needsExactSpecialAccess) {
-                            ReliabilitySettingsRow(
-                                icon = "alarm",
-                                title = if (needsPermission) "允許鬧鐘與提醒" else "系統授權",
-                                status = when {
-                                    exactSettingsUnavailable -> "無法開啟"
-                                    needsPermission -> "需設定"
-                                    else -> "已允許"
-                                },
-                                onClick = onManageExact,
-                                emphasized = needsPermission,
-                                supportingText = when {
-                                    exactSettingsUnavailable -> "請至 Android 設定搜尋「鬧鐘與提醒」。"
-                                    needsPermission -> "在系統設定中允許後返回。"
-                                    else -> null
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-            item {
-                Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column {
                 ReliabilitySettingsRow(
                     icon = "settings",
@@ -288,7 +291,6 @@ private fun ReliabilitySettingsRow(
     title: String,
     status: String,
     onClick: () -> Unit,
-    emphasized: Boolean = false,
     supportingText: String? = null,
     expanded: Boolean? = null,
 ) {
@@ -306,7 +308,7 @@ private fun ReliabilitySettingsRow(
             Text(
                 title,
                 style = MaterialTheme.typography.titleMediumEmphasized,
-                color = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             if (supportingText != null) {
                 Text(supportingText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -336,6 +338,42 @@ private fun ReliabilityOptionsPreview() {
         ScheduleReliabilitySettingsContent(
             exactOptIn = true, exactAccess = false, needsExactSpecialAccess = true,
             batteryExempt = false, onBack = {}, onToggleExact = {}, onManageBattery = {},
+        )
+    }
+}
+
+@androidx.compose.ui.tooling.preview.Preview(widthDp = 360, heightDp = 720)
+@Composable
+private fun ReliabilityReadyPreview() {
+    com.clhs.score.ui.theme.ScoreTheme {
+        ScheduleReliabilitySettingsContent(
+            exactOptIn = true, exactAccess = true, needsExactSpecialAccess = true,
+            batteryExempt = false, onBack = {}, onToggleExact = {}, onManageBattery = {},
+            exactSettingsUnavailable = false,
+        )
+    }
+}
+
+@androidx.compose.ui.tooling.preview.Preview(widthDp = 360, heightDp = 720)
+@Composable
+private fun ReliabilityOffPreview() {
+    com.clhs.score.ui.theme.ScoreTheme {
+        ScheduleReliabilitySettingsContent(
+            exactOptIn = false, exactAccess = false, needsExactSpecialAccess = true,
+            batteryExempt = false, onBack = {}, onToggleExact = {}, onManageBattery = {},
+            exactSettingsUnavailable = false,
+        )
+    }
+}
+
+@androidx.compose.ui.tooling.preview.Preview(widthDp = 360, heightDp = 720)
+@Composable
+private fun ReliabilityUnavailablePreview() {
+    com.clhs.score.ui.theme.ScoreTheme {
+        ScheduleReliabilitySettingsContent(
+            exactOptIn = true, exactAccess = false, needsExactSpecialAccess = true,
+            batteryExempt = false, onBack = {}, onToggleExact = {}, onManageBattery = {},
+            exactSettingsUnavailable = true,
         )
     }
 }

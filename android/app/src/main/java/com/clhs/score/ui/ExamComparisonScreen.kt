@@ -19,18 +19,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -40,12 +36,9 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedListItem
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,7 +60,6 @@ import com.clhs.score.data.ExamPairComparison
 import com.clhs.score.data.ExamPairSubjectDiff
 import com.clhs.score.data.HistoryExamRef
 import com.clhs.score.data.YearTermOption
-import com.clhs.score.data.parseYearTerm
 import com.clhs.score.data.rankDeltaText
 import com.clhs.score.ui.navigation.navigationContentPadding
 import com.clhs.score.viewmodel.ExamComparisonUiState
@@ -226,16 +218,13 @@ internal fun ExamComparisonContent(
                                     TextButton(onClick = hapticClick { showSortMenu = true }) {
                                         OutlinedRoundedSymbol(icon = "swap_vert", size = 18.dp, contentDescription = null)
                                         Text(sort.label, modifier = Modifier.padding(start = 4.dp))
-                                        OutlinedRoundedSymbol(icon = "keyboard_arrow_down", size = 18.dp, contentDescription = "排序")
+                                        OutlinedRoundedSymbol(icon = "keyboard_arrow_down", size = 20.dp, contentDescription = "排序")
                                     }
-                                    DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                                    PocketSelectionMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                                         ExamComparisonSort.entries.forEach { option ->
-                                            DropdownMenuItem(
+                                            PocketSelectionItem(
                                                 text = { Text(option.label) },
-                                                modifier = Modifier.semantics { selected = sort == option },
-                                                trailingIcon = {
-                                                    if (sort == option) FilledRoundedSymbol("check", contentDescription = null)
-                                                },
+                                                isSelected = sort == option,
                                                 onClick = {
                                                     sort = option
                                                     showSortMenu = false
@@ -292,10 +281,12 @@ internal fun ExamComparisonContent(
     }
 
     pickingTarget?.let { isTarget ->
-        ExamRefSelectionSheet(
+        val selected = if (isTarget) state.targetRef else state.baseRef
+        ExamPickerBottomSheet(
             title = if (isTarget) "對照考試" else "基準考試",
             structure = structure,
-            selectedRef = if (isTarget) state.targetRef else state.baseRef,
+            selectedYearValue = selected?.yearValue,
+            selectedExamValue = selected?.examValue,
             unavailableRef = if (isTarget) state.baseRef else state.targetRef,
             onSelect = { ref ->
                 pickingTarget = null
@@ -438,7 +429,7 @@ private fun ExamSlotButton(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(caption, style = MaterialTheme.typography.labelMedium)
-                OutlinedRoundedSymbol("keyboard_arrow_down", size = 18.dp, contentDescription = null)
+                OutlinedRoundedSymbol("keyboard_arrow_down", size = 20.dp, contentDescription = null)
             }
             Text(label, style = MaterialTheme.typography.bodyMedium)
             if (score != null) {
@@ -549,32 +540,4 @@ private fun ComparisonSubjectMetric(label: String, value: String) {
             textAlign = TextAlign.End,
         )
     }
-}
-
-@Composable
-private fun ExamRefSelectionSheet(
-    title: String,
-    structure: List<YearTermOption>,
-    selectedRef: HistoryExamRef?,
-    unavailableRef: HistoryExamRef?,
-    onSelect: (HistoryExamRef) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val termsByValue = remember(structure) { structure.associateBy { it.value } }
-    ExamPickerBottomSheet(
-        structure = structure,
-        selectedYearValue = selectedRef?.yearValue,
-        selectedExamValue = selectedRef?.examValue,
-        onSelectExam = { yearValue, examValue ->
-            val term = termsByValue[yearValue] ?: return@ExamPickerBottomSheet
-            val exam = term.exams.firstOrNull { it.value == examValue } ?: return@ExamPickerBottomSheet
-            onSelect(HistoryExamRef(term, exam))
-        },
-        onDismiss = onDismiss,
-        title = title,
-        includeEmptyYears = false,
-        isExamEnabled = { yearValue, examValue ->
-            yearValue != unavailableRef?.yearValue || examValue != unavailableRef.examValue
-        },
-    )
 }

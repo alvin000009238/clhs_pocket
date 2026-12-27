@@ -370,7 +370,11 @@ fun OpenSourceLicensesScreen(
                 }
             }
 
-            SectionHeader("第三方元件（${thirdPartyLicenses.size}）")
+            PocketSectionTitle(
+                "第三方元件（${thirdPartyLicenses.size}）",
+                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
+                compact = true,
+            )
 
             thirdPartyLicenses.forEach { license ->
                 ThirdPartyLicenseCard(
@@ -470,16 +474,5 @@ internal fun LogoutConfirmDialog(
                 shapes = ButtonDefaults.shapes(),
             ) { Text("取消") }
         },
-    )
-}
-
-@Composable
-private fun SectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
     )
 }

@@ -1,26 +1,15 @@
 package com.clhs.score.ui
 
-import com.clhs.score.ui.navigation.navigationContentPadding
-
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
@@ -32,9 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.clhs.score.data.BackgroundPause
 import kotlinx.coroutines.launch
@@ -61,13 +48,12 @@ internal fun BackgroundPauseSettingsScreen(
     val scope = rememberCoroutineScope()
     FloatingSubpageLayout(onBack = onBack) { pagePadding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 720.dp).fillMaxWidth(),
-            contentPadding = navigationContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = pagePadding.calculateTopPadding() + 8.dp, bottom = pagePadding.calculateBottomPadding() + 16.dp)),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = pocketPagePadding(pagePadding),
+            verticalArrangement = Arrangement.spacedBy(PocketSpacing.section),
         ) {
             item {
-                Card(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                SettingsGroup {
                     SettingsSwitchRow(
                         icon = "battery_saver",
                         title = "每天暫停背景檢查",
@@ -90,32 +76,22 @@ internal fun BackgroundPauseSettingsScreen(
                 }
             }
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.extraLarge,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                ) {
-                    Surface(onClick = { editingStart = true }, enabled = !saving, color = Color.Transparent) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp).padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            PocketOptionIcon("schedule", enabled = !saving)
-                            Text("開始時間", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMediumEmphasized)
-                            Text(formatPauseTime(current.startMinute), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Surface(onClick = { editingStart = false }, enabled = !saving, color = Color.Transparent) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp).padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            PocketOptionIcon("alarm", enabled = !saving)
-                            Text("結束時間", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMediumEmphasized)
-                            Text(formatPauseTime(current.endMinute), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                SettingsSection("暫停時段") {
+                    SettingsGroup {
+                        SettingsRow(
+                            icon = "schedule",
+                            title = "開始時間",
+                            value = formatPauseTime(current.startMinute),
+                            enabled = !saving,
+                            onClick = { editingStart = true },
+                        )
+                        SettingsRow(
+                            icon = "alarm",
+                            title = "結束時間",
+                            value = formatPauseTime(current.endMinute),
+                            enabled = !saving,
+                            onClick = { editingStart = false },
+                        )
                     }
                 }
             }
@@ -124,6 +100,7 @@ internal fun BackgroundPauseSettingsScreen(
                     "每天 ${formatPauseTime(current.startMinute)}–${formatPauseTime(current.endMinute)}${if (current.startMinute > current.endMinute) "（隔天）" else ""}，" +
                         "暫停已啟用的成績與學校公告的背景定期檢查，結束後於下一次原定檢查恢復。",
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             message?.let { text -> item { Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) } }

@@ -1,5 +1,6 @@
 package com.clhs.score.ui.calendar
 
+import com.clhs.score.ui.PublicMessageCard
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -1072,6 +1073,7 @@ private fun CalendarDetailSheet(
     var error by rememberSaveable { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -1200,7 +1202,7 @@ private fun CalendarMessageState(
     onOpenGoogleCalendar: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    com.clhs.score.ui.PublicMessageCard(
+    PublicMessageCard(
         title = title,
         message = message,
         actionLabel = actionLabel,

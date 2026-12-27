@@ -71,11 +71,10 @@ internal fun SimulatorCreditSheet(
         onDismissRequest = { if (!saving) onDismiss() },
         sheetState = sheetState,
         sheetGesturesEnabled = !saving,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("學分設定", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            }
+            PocketSheetHeader("學分設定", Modifier.padding(horizontal = 20.dp))
             SimulatorCreditPanel(report, state, onEdit, onToggleFixed, onInfer, onCandidate, onSave, onReset, onRetry)
         }
     }

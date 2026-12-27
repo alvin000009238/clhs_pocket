@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,8 +20,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.maxLength
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SearchBarDefaults
@@ -32,7 +29,6 @@ import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +48,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
@@ -94,6 +91,24 @@ private fun CampusSearchFloatingPreview() {
     }
 }
 
+@androidx.compose.ui.tooling.preview.Preview(name = "校園搜尋 · 來源狀態", widthDp = 360, heightDp = 800)
+@Composable
+private fun CampusSearchStatusPreview() {
+    com.clhs.score.ui.theme.ScoreTheme {
+        CampusSearchScreen(
+            announcements = SchoolAnnouncementsUiState(
+                searchQuery = "段考",
+                isInitialLoading = false,
+                errorMessage = "暫時無法搜尋公告",
+            ),
+            calendar = SchoolCalendarUiState(searchQuery = "段考"),
+            unreadIds = emptySet(),
+            onBack = {}, onSearch = {}, onRetryAnnouncements = {}, onRetryCalendar = {},
+            onLoadMore = {}, onOpenAnnouncement = {}, onOpenCalendarEvent = {},
+        )
+    }
+}
+
 @Composable
 fun CampusSearchScreen(
     announcements: SchoolAnnouncementsUiState,
@@ -128,8 +143,10 @@ fun CampusSearchScreen(
     val placementMotion = PocketMotion.contentReflow<IntOffset>()
     val effectsMotion = PocketMotion.stateChange<Float>()
 
+    // Layoutlib cannot open a real input connection for a static preview.
+    val preview = LocalInspectionMode.current
     LaunchedEffect(Unit) {
-        if (!focusRequested) {
+        if (!preview && !focusRequested) {
             focusRequester.requestFocus()
             focusRequested = true
         }
@@ -173,9 +190,7 @@ fun CampusSearchScreen(
                 leadingIcon = { OutlinedRoundedSymbol("search", contentDescription = null) },
                 trailingIcon = {
                     if (searchText.isNotEmpty()) {
-                        IconButton(onClick = { searchField.edit { replace(0, length, "") } }) {
-                            OutlinedRoundedSymbol("close", contentDescription = "清除搜尋")
-                        }
+                        PocketClearSearchButton { searchField.edit { replace(0, length, "") } }
                     }
                 },
             )
@@ -200,8 +215,7 @@ fun CampusSearchScreen(
                 if (query.isEmpty()) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("快速搜尋", style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.semantics { heading() })
+                            PocketSectionTitle("快速搜尋", compact = true)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf("期中考", "期末考", "校慶", "補考").forEach { suggestion ->
                                     SuggestionChip(onClick = hapticClick {
@@ -217,8 +231,7 @@ fun CampusSearchScreen(
                 } else {
                     if (filter != CampusSearchFilter.Announcements) {
                         item(key = "calendar-heading") {
-                            Text("行事曆", style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.semantics { heading() })
+                            PocketSectionTitle("行事曆")
                         }
                         val calendarLoading = calendar.isInitialLoading || query != calendar.searchQuery
                         item(key = "calendar-status") {
@@ -272,8 +285,7 @@ fun CampusSearchScreen(
                     }
                     if (filter != CampusSearchFilter.Calendar) {
                         item(key = "announcements-heading") {
-                            Text("學校公告", style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.semantics { heading() })
+                            PocketSectionTitle("學校公告")
                         }
                         val announcementsLoading = announcements.isInitialLoading || query != announcements.searchQuery
                         item(key = "announcements-status") {
@@ -327,12 +339,9 @@ private fun SearchSourceStatus(
     onRetry: () -> Unit,
 ) {
     when {
-        isLoading -> CircularProgressIndicator(Modifier.size(24.dp).semantics { contentDescription = "正在搜尋" })
-        error != null -> {
-            Text(error, color = MaterialTheme.colorScheme.error)
-            TextButton(onClick = onRetry) { Text("再試一次") }
-        }
-        isEmpty -> Text(emptyMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        isLoading -> PocketLoadingRow("正在搜尋")
+        error != null -> PocketRetryMessage(error, onRetry)
+        isEmpty -> PocketSectionMessage(emptyMessage)
     }
     notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
