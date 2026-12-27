@@ -39,6 +39,28 @@ internal fun attendanceDateGroups(details: List<AttendanceDetail>): List<Attenda
         .sortedWith(compareByDescending { recordDate(it.key) })
         .map { AttendanceDateGroup(it.key, it.value) }
 
+private data class DatedMeritRecord(val record: MeritRecord, val date: LocalDate?)
+
+internal fun sortMeritRecordsByDate(
+    records: List<MeritRecord>,
+    dateOf: (MeritRecord) -> LocalDate? = { recordDate(it.date) },
+): List<MeritRecord> {
+    val dates = records.map(dateOf)
+    var alreadyLatestFirst = true
+    for (index in 1 until dates.size) {
+        if (compareValues(dates[index - 1], dates[index]) < 0) {
+            alreadyLatestFirst = false
+            break
+        }
+    }
+    if (alreadyLatestFirst) return records
+
+    return records.indices
+        .map { index -> DatedMeritRecord(records[index], dates[index]) }
+        .sortedWith(compareByDescending { it.date })
+        .map { it.record }
+}
+
 internal fun recordDate(source: String): LocalDate? {
     val match = RECORD_DATE_PATTERN
         .matchEntire(source.trim()) ?: return null

@@ -151,28 +151,40 @@ internal fun buildSubjectTrendSeries(
     metric: TrendMetric,
     selectedSubjectKeys: Set<String>,
 ): Map<String, List<SubjectTrendPoint>> {
-    val families = selectedSubjectKeys.groupBy { getSubjectBaseName(it).ifBlank { it } }
-    return families.mapValues { (_, keys) ->
-        val keySet = keys.toSet()
-        reports.mapIndexedNotNull { examIndex, report ->
-            report.subjects.asSequence().withIndex()
-                .filter { (_, subject) -> cleanSubjectName(subject.subjectName).substringBefore("-").trim() in keySet }
-                .mapNotNull { (index, subject) ->
-                    val value = when (metric) {
-                        TrendMetric.RAW_SCORE -> subject.takeIf { it.hasValidScore() }?.scoreValue
-                        TrendMetric.CLASS_AVG_DIFF ->
-                            subject.takeIf { it.hasValidScore() && it.hasValidClassAverage() }?.diffValue
-                        TrendMetric.Z_SCORE -> subjectZScore(subject, report.standardFor(subject, index))
-                        TrendMetric.CLASS_PERCENTILE ->
-                            percentile(subject.classRank?.toDouble(), subject.classRankCount)?.topPercent?.toDouble()
-                        TrendMetric.YEAR_PERCENTILE ->
-                            percentile(subject.yearRank?.toDouble(), subject.yearRankCount)?.topPercent?.toDouble()
-                        TrendMetric.OVERALL_SUMMARY -> null
-                    }
-                    value?.takeIf { it.isFinite() }?.let { SubjectTrendPoint(examIndex, subject, it) }
-                }.firstOrNull()
+    if (selectedSubjectKeys.isEmpty()) return emptyMap()
+    val series = linkedMapOf<String, MutableList<SubjectTrendPoint>>()
+    // Keys in the same family share a single ordered series.
+    val pointsByKey = selectedSubjectKeys.associateWith { key ->
+        val family = getSubjectBaseName(key).ifBlank { key }
+        series.getOrPut(family) { mutableListOf() }
+    }
+
+    for ((examIndex, report) in reports.withIndex()) {
+        var remaining = series.size
+        for ((subjectIndex, subject) in report.subjects.withIndex()) {
+            val subjectKey = cleanSubjectName(subject.subjectName).substringBefore("-").trim()
+            val points = pointsByKey[subjectKey] ?: continue
+            if (points.lastOrNull()?.examIndex == examIndex) continue
+
+            val value = when (metric) {
+                TrendMetric.RAW_SCORE -> subject.takeIf { it.hasValidScore() }?.scoreValue
+                TrendMetric.CLASS_AVG_DIFF ->
+                    subject.takeIf { it.hasValidScore() && it.hasValidClassAverage() }?.diffValue
+                TrendMetric.Z_SCORE -> subjectZScore(subject, report.standardFor(subject, subjectIndex))
+                TrendMetric.CLASS_PERCENTILE ->
+                    percentile(subject.classRank?.toDouble(), subject.classRankCount)?.topPercent?.toDouble()
+                TrendMetric.YEAR_PERCENTILE ->
+                    percentile(subject.yearRank?.toDouble(), subject.yearRankCount)?.topPercent?.toDouble()
+                TrendMetric.OVERALL_SUMMARY -> null
+            }
+            if (value == null || !value.isFinite()) continue
+            points.add(SubjectTrendPoint(examIndex, subject, value))
+            remaining--
+            if (remaining == 0) break
         }
     }
+
+    return series
 }
 
 internal class SubjectTrendStateOwner(
